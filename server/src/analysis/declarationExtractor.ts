@@ -6,6 +6,7 @@ import { CompletionItemKind } from "vscode-languageserver";
 
 import {
     BLOCK_START_KEYWORDS,
+    BRANCH_KEYWORDS,
     canonicalTypeName,
     DECLARATION_KEYWORDS as DECLARATION_KEYWORD_LIST,
     DECLARATION_MODIFIERS,
@@ -132,6 +133,16 @@ export interface ICompactDeclarationOptions {
  * имени работал из соседнего файла и не работал в самом файле.
  */
 const BLOCK_START = new Set(BLOCK_START_KEYWORDS);
+/**
+ * Ветви уже открытого блока: ELSE, ELIF, ONERROR.
+ *
+ * Своего блока они не открывают, но за ними начинается предложение —
+ * и блок, открытый в этом предложении, обязан считаться. `else if (…)`
+ * в одной строке пишут постоянно, и без этого правила внутренний IF
+ * терялся: END после него закрывал чужой блок, и остаток класса
+ * оказывался на верхнем уровне файла.
+ */
+const BRANCH = new Set(BRANCH_KEYWORDS);
 const DECLARATION_KEYWORDS = new Set(DECLARATION_KEYWORD_LIST);
 const MODIFIERS = new Set(DECLARATION_MODIFIERS);
 
@@ -290,7 +301,8 @@ export function extractCompactDeclarations(
             if (BLOCK_START.has(keyword)) {
                 blocks.push({ keyword });
             }
-            canStartStatement = false;
+            /* За ветвью начинается предложение: см. BRANCH. */
+            canStartStatement = BRANCH.has(keyword);
             continue;
         }
 

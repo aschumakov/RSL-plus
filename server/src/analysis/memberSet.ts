@@ -11,6 +11,9 @@ import { findRslMemberInLevel } from "../features/fastClassChain";
 import {
     buildRslFastOwnClassMembers
 } from "../features/fastCompletionProvider";
+import {
+    isRslDynamicBuiltinClass
+} from "../builtins/standardLibraryData";
 import { normalizeIdentifier } from "../lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 
@@ -91,6 +94,14 @@ export interface IRslMemberSetOptions extends IRslClassChainOptions {
     classAmbiguous?(className: string): boolean;
     /** Файл библиотеки, а не проекта: см. RslTypeSource. */
     isLibraryUri?(uri: string): boolean;
+    /**
+     * Объявлен ли наследник этого класса рядом с ним.
+     *
+     * Если да, объявленный тип не говорит, какой объект пришёл: в RSL
+     * параметр `FD: SPFirst` получает наследника, и `FD.Group` —
+     * обращение к члену наследника, а не ошибка.
+     */
+    classHasDerived?(className: string, moduleUri: string): boolean;
 }
 
 /**
@@ -131,6 +142,20 @@ export function getRslMemberSet(
 
         if (base && options.classAmbiguous?.(base)) {
             weaken("ambiguous", "имя базы «" + base + "» неоднозначно");
+        }
+
+        /*
+         * Наследники важны только у САМОГО класса получателя: объект
+         * тут ровно он или его наследник. То, что наследник есть у
+         * базы, к делу не относится — этот наследник и есть наш
+         * класс.
+         */
+        const derived = levels.length === 1
+            ? derivedOfLevel(level, options)
+            : undefined;
+
+        if (derived) {
+            weaken("dynamic", derived);
         }
         visited.add(rslClassLevelKey(level));
 
@@ -303,12 +328,45 @@ function sourceOfLevel(
 }
 
 /**
+ * Есть ли у класса этого уровня наследник; текст причины или пусто.
+ *
+ * Спрашивается файл объявления класса: наследника объявляют рядом с
+ * базой — так написана и библиотека поставки, и прикладной код.
+ */
+function derivedOfLevel(
+    level: IRslClassLevel,
+    options: IRslMemberSetOptions
+): string | undefined {
+    if (!options.classHasDerived) {
+        return undefined;
+    }
+
+    const className = level.kind === "own"
+        ? level.className
+        : level.value.symbol.name;
+    const moduleUri = level.kind === "own"
+        ? options.uri
+        : level.value.moduleUri || "";
+
+    if (!moduleUri || !className) {
+        return undefined;
+    }
+
+    return options.classHasDerived(className, moduleUri)
+        ? "у класса «" + className + "» есть наследник"
+        : undefined;
+}
+
+/**
  * Полнота состава одного уровня.
  *
- * У класса файла и у класса встроенной библиотеки состав известен целиком: он
- * прочитан из объявления или выверен по руководству. У прикладного модуля —
- * только если полнота заявлена: справка описывает часть классов прозой, и
- * отсутствие члена там ничего не доказывает.
+ * У класса файла состав известен целиком: он прочитан из объявления.
+ * У прикладного модуля — только если полнота заявлена: справка
+ * описывает часть классов прозой, и отсутствие члена там ничего не
+ * доказывает.
+ *
+ * У встроенного класса состав выверен по руководству — кроме тех, что
+ * динамичны по существу: см. isRslDynamicBuiltinClass.
  */
 function ownCompleteness(
     level: IRslClassLevel,
@@ -320,9 +378,15 @@ function ownCompleteness(
 
     const owner = level.value.owner;
 
-    /* Без владельца и с пустым ключом — встроенный класс: он выверен. */
     if (!owner || !owner.moduleKey) {
-        return undefined;
+        return !level.value.moduleUri &&
+            isRslDynamicBuiltinClass(level.value.symbol.name)
+            ? {
+                completeness: "dynamic",
+                reason: "состав класса «" + level.value.symbol.name +
+                    "» дописывается на ходу"
+            }
+            : undefined;
     }
 
     const complete = options.platformMembersComplete?.(owner.moduleKey);

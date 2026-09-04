@@ -4,7 +4,10 @@ import {
     isProvenRslMemberSet,
     type IRslMemberSetOptions
 } from "../analysis/memberSet";
-import { countRslOwnClasses } from "../analysis/ownClasses";
+import {
+    countRslOwnClasses,
+    hasRslDerivedClass
+} from "../analysis/ownClasses";
 import { CompletionItemKind } from "vscode-languageserver";
 
 import { normalizeIdentifier, type IRslToken } from "../lexer";
@@ -366,7 +369,18 @@ export function chainOptions(
         classAmbiguous: className => countRslOwnClasses(
             context.module,
             className
-        ) > 1
+        ) > 1,
+        /*
+         * Наследник ищется в файле ОБЪЯВЛЕНИЯ класса: база лежит в модуле
+         * библиотеки, а наследник объявлен рядом с ней. Своя модель есть
+         * только у открытого файла — остальные спрашиваются у индекса.
+         */
+        classHasDerived: (className, moduleUri) => hasRslDerivedClass(
+            moduleUri === context.uri
+                ? context.module
+                : resolver.workspaceIndex.getModule(moduleUri),
+            className
+        )
     };
 }
 

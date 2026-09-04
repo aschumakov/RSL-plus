@@ -218,7 +218,17 @@ function completionOnce(snapshot, offset, transport) {
         () => undefined,
         index
     );
-    const items = members || buildRslFastCompletions(snapshot, offset, index);
+    /*
+     * Ответ про члены теперь трёхзначный: состав, «нужна модель» и «это не
+     * обращение к члену». Общий список уместен только у последнего: после
+     * точки общих имён не бывает ни при каком незнании.
+     */
+    const items = members.kind === "resolved-members"
+        ? members.items
+        : members.kind === "unresolved-member-access"
+            ? []
+            : buildRslFastCompletions(snapshot, offset, index);
+
     return transport.prepare(items).items.length;
 }
 

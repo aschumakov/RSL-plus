@@ -25,7 +25,10 @@ import {
     type IRslMemberSet,
     type IRslMemberSetOptions
 } from "./memberSet";
-import { countRslOwnClasses } from "./ownClasses";
+import {
+    countRslOwnClasses,
+    hasRslDerivedClass
+} from "./ownClasses";
 import {
     isRslClassType,
     rslTypeFromName,
@@ -483,6 +486,18 @@ export class RslTypeEngine {
              */
             classAmbiguous: className =>
                 countRslOwnClasses(module, className) > 1,
+            /*
+             * Наследник ищется в файле ОБЪЯВЛЕНИЯ класса, а не в
+             * открытом: база лежит в модуле библиотеки, и наследник
+             * объявлен рядом с ней.
+             */
+            classHasDerived: (className, moduleUri) =>
+                hasRslDerivedClass(
+                    moduleUri === uri
+                        ? module
+                        : this.index.getModule(moduleUri),
+                    className
+                ),
             ownClass: className => {
                 if (!module) {
                     return undefined;

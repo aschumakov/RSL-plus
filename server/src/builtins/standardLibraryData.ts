@@ -847,6 +847,12 @@ const CLASS_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
         property("Size", "Integer", "Размер массива."),
         property("MarshalByVal", "Bool", "Режим передачи массива."),
         method(
+            "Value",
+            "(index: Integer)",
+            "Variant",
+            "Значение элемента по индексу."
+        ),
+        method(
             "Sort",
             "(callback, data)",
             "Bool",
@@ -913,6 +919,12 @@ const CLASS_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
         "Структура записи как объект — альтернатива RECORD.",
         [
             property("Rec", "Record", "Связанная запись."),
+            method(
+                "item",
+                "(field: String)",
+                "Variant",
+                "Значение поля структуры по имени."
+            ),
             method(
                 "SetRecordAddr",
                 "(file, ind, offs, isFix)",
@@ -1566,6 +1578,35 @@ function balancedSignature(value: string): boolean {
         }
     }
     return stack.length === 0;
+}
+
+/**
+ * Встроенные классы, состав которых доказательством не служит.
+ *
+ * Описания стандартной библиотеки — выборка из руководства, и обычно этого
+ * довольно: у TStream или TBFile состав закрыт, и описка в члене находится.
+ * Но есть классы, у которых состав динамичен ПО СУЩЕСТВУ, и никакое
+ * пополнение описаний этого не изменит:
+ *
+ *   TArray       — «объекты класса Tarray имеют наименованные свойства —
+ *                  элементы массива» (руководство RSL);
+ *   TRecHandler  — накладывается на структуру записи из словаря, и её поля
+ *                  становятся его членами: ob.rec.field1, ob.item("field1");
+ *   TVarRecord   — то же про переменную часть записи.
+ *
+ * Проверено на настоящем проекте: без этого списка проверка состава давала
+ * больше сотни ложных жалоб на 120 файлах — TArray.Value, TRecHandler.Clear
+ * и прочие настоящие обращения.
+ */
+const DYNAMIC_MEMBER_CLASSES: ReadonlySet<string> = new Set([
+    "tarray",
+    "trechandler",
+    "tvarrecord"
+]);
+
+/** Доказывает ли отсутствие члена в описании отсутствие члена в языке. */
+export function isRslDynamicBuiltinClass(className: string): boolean {
+    return DYNAMIC_MEMBER_CLASSES.has(className.toLowerCase());
 }
 
 function classDef(
