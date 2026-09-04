@@ -1,3 +1,6 @@
+import type {
+    PlatformModuleCatalog
+} from "../builtins/platformModuleCatalog";
 import { CodeActionKind, type WorkspaceEdit } from "vscode-languageserver";
 
 import {
@@ -73,10 +76,21 @@ export function rslImportContextIsComplete(
  */
 export function findUnusedRslImports(
     module: IIndexedModule,
-    index: WorkspaceIndex
+    index: WorkspaceIndex,
+    /*
+     * Каталог прикладных модулей, если вызывающий им располагает.
+     *
+     * Без него `Import PTInter` выглядит ненайденным файлом, и полнота
+     * контекста считается не про то. Действие от этого не портится — оно
+     * ошибается в безопасную сторону и просто ничего не удаляет, — но
+     * совпадать с Problems перестаёт. Контекст действий каталога пока не
+     * несёт, и тащить его через весь реестр ради этого не стоит: параметр
+     * оставлен готовым.
+     */
+    platformModules?: PlatformModuleCatalog
 ): Set<string> {
-    const context = prepareUnusedImports(module, index);
-    const resolver = new RslScopeResolver(index);
+    const resolver = new RslScopeResolver(index, undefined, platformModules);
+    const context = prepareUnusedImports(module, index, platformModules);
 
     for (const token of module.lex.tokens) {
         if (

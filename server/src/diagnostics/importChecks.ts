@@ -184,7 +184,16 @@ export function createUnusedImportStage(
         }
 
         if (!context) {
-            context = prepareUnusedImports(module, index);
+            /*
+             * Каталог прикладных модулей берётся у резолвера: без него
+             * `Import PTInter` выглядит ненайденным файлом, а не
+             * прикладным модулем, и полнота считается не про то.
+             */
+            context = prepareUnusedImports(
+                module,
+                index,
+                resolver.platformModuleCatalog
+            );
         }
 
         const tokens = module.lex.tokens;

@@ -2,7 +2,6 @@ import {
     collectRslImportClosure
 } from "../indexing/importClosure";
 import {
-    buildImportContextState,
     type IRslImportContextState,
     type RslImportContextCompleteness
 } from "./importContextState";
@@ -113,22 +112,75 @@ export function resolveRslImportContext(
     }
 
     /*
-     * Видимые модули — тем же обходом, что и у всех: прикладное имя внутрь
-     * себя не пускает, его состав знает каталог.
+     * Один обход на оба вопроса: и какие модули видны, и всё ли видно.
+     *
+     * Прежде рядом стоял второй независимый расчёт полноты со своим
+     * обходом того же графа. Два обхода одного графа — две возможности
+     * разойтись: одному имя видно, другому нет.
      */
+    const ambiguous = new Set<string>();
+    const opaque = new Set<string>();
+    const pending = new Set<string>();
+    const pendingPlatform = new Set<string>();
+    /*
+     * Каталог файлов проекта ещё не построен: судить об отсутствии файла
+     * по пустому каталогу нельзя — там пока нет ни одного.
+     */
+    let loading = !index.workspaceFilesReady;
+
+    if (!options.seedImports && !index.getModule(uri)) {
+        loading = true;
+    }
+
     const closure = collectRslImportClosure(index, uri, {
         seedImports: options.seedImports,
         skipName: importName => {
-            if (!platform?.knowsModule(importName)) {
-                return false;
+            if (platform?.knowsModule(importName)) {
+                addPlatformModule(platform, importName, visiblePlatform);
+                collectPlatformState(
+                    platform,
+                    importName,
+                    pendingPlatform,
+                    opaque
+                );
+
+                return true;
             }
 
-            addPlatformModule(platform, importName, visiblePlatform);
+            /*
+             * Каталог прикладных модулей ещё не прочитан: имя МОГЛО
+             * оказаться прикладным модулем, и считать его отсутствующим
+             * рано. А если прочитать его НЕ УДАЛОСЬ, ждать нечего —
+             * состав так и останется неизвестным, и это непрозрачный
+             * источник, а не незавершённая загрузка.
+             */
+            if (platform?.indexState === "loading") {
+                loading = true;
+            } else if (platform?.indexState === "failed") {
+                opaque.add(importName);
+            }
 
-            return true;
+            return false;
         }
     });
-    const state = buildImportContextState(index, uri, platform);
+
+    closure.ambiguous.forEach(name => ambiguous.add(name));
+    /* Имя не разрешилось ни в один файл: источник непрозрачен. */
+    closure.missing.forEach(name => opaque.add(name));
+    /* Файл есть, но ещё не прочитан: контекст не полон, но и не потерян. */
+    closure.unloaded.forEach(name => pending.add(name));
+
+    const state: IRslImportContextState = Object.freeze({
+        completeness: chooseCompleteness(
+            loading || pending.size > 0 || pendingPlatform.size > 0,
+            ambiguous.size > 0,
+            opaque.size > 0
+        ),
+        ambiguous: Object.freeze([...ambiguous].sort()),
+        opaque: Object.freeze([...opaque].sort()),
+        pending: Object.freeze([...pending].sort()),
+        pendingPlatformModules: Object.freeze([...pendingPlatform].sort())
+    });
 
     return {
         uri,
@@ -154,13 +206,20 @@ function describeDirectImport(
          * Прикладной модуль: состав знает каталог, и полнота у него своя —
          * пока он читается, судить о нём рано.
          */
+        const pendingPlatform = new Set<string>();
+        const opaque = new Set<string>();
+
+        collectPlatformState(platform, name, pendingPlatform, opaque);
+
         return {
             name,
             kind: "platform",
             closureUris: EMPTY,
-            completeness: platform.moduleState(name) === "loading"
+            completeness: pendingPlatform.size > 0
                 ? "loading"
-                : "complete"
+                : opaque.size > 0
+                    ? "opaque"
+                    : "complete"
         };
     }
 
@@ -248,6 +307,69 @@ function describeDirectImport(
     closure.missing.forEach(() => weaken("opaque"));
 
     return { name, kind: "workspace", uri, closureUris, completeness };
+}
+
+/**
+ * Состояние прикладного модуля и всего, до чего он доводит.
+ *
+ * Читается — контекст пока не полон и станет полным сам. Прочитать не
+ * удалось или модуля нет — источник непрозрачен, и ждать нечего.
+ *
+ * Идём и по тому, что модуль ПОДКЛЮЧАЕТ (imports: их имена видны, и
+ * состояние важно), и по тому, от чего он ЗАВИСИТ (dependencies: имена
+ * не открываются, но без их состава неполон он сам — класс модуля может
+ * наследовать класс зависимости).
+ */
+function collectPlatformState(
+    platform: PlatformModuleCatalog,
+    moduleName: string,
+    pendingPlatform: Set<string>,
+    opaque: Set<string>
+): void {
+    const queue = [normalizeIdentifier(moduleName)];
+    const visited = new Set<string>();
+
+    for (let at = 0; at < queue.length; at++) {
+        const key = queue[at];
+
+        if (visited.has(key)) {
+            continue;
+        }
+
+        visited.add(key);
+
+        const state = platform.moduleState(key);
+
+        if (state === "loading") {
+            pendingPlatform.add(key);
+        } else if (state === "failed" || state === "missing") {
+            opaque.add(key);
+        }
+
+        queue.push(...platform.dependenciesOf(key));
+        queue.push(...platform.importsOfModule(key));
+    }
+}
+
+/*
+ * Порядок важен: «ещё грузится» полезнее вызывающему, чем
+ * «неоднозначно», — через мгновение может стать complete. Прозрачное
+ * отсутствие файла самый слабый сигнал: сам он не изменится.
+ */
+function chooseCompleteness(
+    isLoading: boolean,
+    isAmbiguous: boolean,
+    isOpaque: boolean
+): RslImportContextCompleteness {
+    if (isLoading) {
+        return "loading";
+    }
+
+    if (isAmbiguous) {
+        return "ambiguous";
+    }
+
+    return isOpaque ? "opaque" : "complete";
 }
 
 /** Прикладной модуль и то, что он открывает собой. */
