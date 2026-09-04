@@ -1,5 +1,12 @@
 import { collectRslImportClosure } from "../indexing/importClosure";
 import {
+    resolveRslImportContext,
+    type IRslDirectImport
+} from "../analysis/resolvedImportContext";
+import type {
+    PlatformModuleCatalog
+} from "../builtins/platformModuleCatalog";
+import {
     moduleReferenceKey,
     rslModuleBaseName
 } from "../core/language/moduleName";
@@ -9,7 +16,6 @@ import {
 import { sameUri } from "../core/identity/uriKey";
 import { rangeInModule } from "../core/documentPosition";
 import type { Range } from "vscode-languageserver";
-import { normalizeIdentifier } from "../lexer";
 import type { WorkspaceIndex } from "../workspaceIndex";
 import {
     RslProjectIndexView,
@@ -62,8 +68,14 @@ export interface IRslDependencyEnvironment {
     index: WorkspaceIndex;
     /** Один вход к сведениям уровня проекта; создаётся по индексу. */
     view?: RslProjectIndexView;
-    /** Знает ли платформа модуль с таким именем. */
-    knowsPlatformModule?(name: string): boolean;
+    /**
+     * Каталог прикладных модулей поставки.
+     *
+     * Нужен целиком, а не одним предикатом: вид узла берётся из общего
+     * Import-контекста, и он же решает, что модуль поставки сильнее
+     * файла проекта с тем же именем.
+     */
+    platformModules?: PlatformModuleCatalog;
 }
 
 /** Один уровень дерева. */
@@ -88,69 +100,70 @@ function dependenciesOf(
     }
 
     const ancestors = new Set(request.ancestors || []);
-    const direct = collectRslImportClosure(index, request.uri, {
-        directOnly: true
+    /*
+     * Разбор Import — общий. Панель тем и полезна, что показывает
+     * ровно то, чем сервер пользуется сам: свой набор правил здесь
+     * означал бы объяснение не про то.
+     */
+    const context = resolveRslImportContext(index, request.uri, {
+        platformModules: environment.platformModules
     });
     const byKey = new Map<string, IRslDependencyNode>();
 
-    for (const name of module.imports) {
-        const key = moduleReferenceKey(name);
+    for (const item of context.directImports) {
+        const key = moduleReferenceKey(item.name);
 
         if (byKey.has(key)) {
             continue;
         }
 
-        byKey.set(key, classify(environment, name, direct, ancestors));
+        byKey.set(key, describe(index, item, ancestors));
     }
 
     return [...byKey.values()].sort(byName);
 }
 
-/** К какому виду отнести написанное имя. */
-function classify(
-    environment: IRslDependencyEnvironment,
-    name: string,
-    direct: ReturnType<typeof collectRslImportClosure>,
+/**
+ * Узел дерева по прямому Import.
+ *
+ * Вид узла — это kind контекста, слово в слово: прикладной модуль,
+ * неоднозначное имя, ненайденный файл, найденный файл. Отдельный вид
+ * «файл есть, но ещё не прочитан» контекст называет полнотой этого
+ * Import, и панели он важен: раскрывать такой узел пока нечего.
+ */
+function describe(
+    index: WorkspaceIndex,
+    item: IRslDirectImport,
     ancestors: ReadonlySet<string>
 ): IRslDependencyNode {
-    const wanted = normalizeIdentifier(itemName(name));
+    const name = item.name;
 
-    /*
-     * Каталог платформы спрашивается первым: у прикладного модуля RS-Bank
-     * преимущество перед файлом проекта с тем же именем, и это правило живёт
-     * в одном месте — см. importClosure.
-     */
-    if (environment.knowsPlatformModule?.(itemName(name))) {
+    if (item.kind === "platform") {
         return { name, state: "platform" };
     }
 
-    if (direct.ambiguous.some(item => normalizeIdentifier(itemName(item)) === wanted)) {
+    if (item.kind === "ambiguous") {
         return { name, state: "ambiguous" };
     }
 
-    if (direct.missing.some(item => normalizeIdentifier(itemName(item)) === wanted)) {
-        return { name, state: "missing" };
+    const own = item.uri ? index.getModule(item.uri) : undefined;
+
+    if (!item.uri || !own) {
+        return {
+            name,
+            uri: item.uri,
+            state: item.kind === "missing" ? "missing" : "unloaded"
+        };
     }
 
-    if (direct.unloaded.some(item => normalizeIdentifier(itemName(item)) === wanted)) {
-        return { name, state: "unloaded" };
-    }
-
-    const found = direct.modules.find(item =>
-        normalizeIdentifier(moduleNameOfUri(item.uri)) === wanted);
-
-    if (!found) {
-        return { name, state: "missing" };
-    }
-
-    const cycle = ancestors.has(found.uri);
+    const cycle = ancestors.has(own.uri);
 
     return {
         name,
-        uri: found.uri,
+        uri: own.uri,
         state: "resolved",
         cycle: cycle || undefined,
-        expandable: !cycle && found.imports.length > 0
+        expandable: !cycle && own.imports.length > 0
     };
 }
 
@@ -357,15 +370,6 @@ function resolvedUriOf(
     const resolved = environment.index.resolveWorkspaceFile(moduleName);
 
     return resolved.kind === "resolved" ? resolved.value : "";
-}
-
-/** Имя элемента Import без пути и расширения. */
-function itemName(value: string): string {
-    const key = moduleReferenceKey(value);
-    const slash = key.lastIndexOf("/");
-    const name = slash < 0 ? key : key.slice(slash + 1);
-
-    return name.endsWith(".mac") ? name.slice(0, -4) : name;
 }
 
 function moduleNameOfUri(uri: string): string {

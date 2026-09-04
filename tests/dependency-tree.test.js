@@ -32,20 +32,16 @@ const {
     findRslImportRange
 } = require("../server/out/features/dependencyTree");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
+const {
+    PlatformModuleCatalog
+} = require("../server/out/builtins/platformModuleCatalog");
 
 let passed = 0;
 let failed = 0;
+const tests = [];
 
 function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
+    tests.push({ name, action });
 }
 
 const MAIN = "file:///d:/tree/payment.mac";
@@ -65,21 +61,24 @@ function project() {
     index.updateExternalModule(CARDS_TWO, "Macro CardsTwo()\nEnd;\n", 1);
     index.updateOpenModule(
         MAIN,
-        "Import common, cards, missing, SomeInter;\nMacro Run()\nEnd;\n",
+        "Import common, cards, missing, PsInter;\nMacro Run()\nEnd;\n",
         1
     );
 
     return index;
 }
 
-const PLATFORM = new Set(["someinter"]);
+/*
+ * Каталог поставки настоящий, а не набор имён.
+ *
+ * Панель полезна тем, что показывает ровно то, чем пользуется сервер:
+ * подменять здесь правила разбора Import значило бы проверять не панель.
+ */
+let platformModules;
 
 function level(index, uri, options = {}) {
     return buildRslDependencyLevel(
-        {
-            index,
-            knowsPlatformModule: name => PLATFORM.has(name.toLowerCase())
-        },
+        { index, platformModules },
         { uri, ...options }
     );
 }
@@ -91,7 +90,7 @@ test("уровень показывает все виды зависимосте
     assert.strictEqual(byName.get("common"), "resolved");
     assert.strictEqual(byName.get("cards"), "ambiguous", "два файла с этим именем");
     assert.strictEqual(byName.get("missing"), "missing");
-    assert.strictEqual(byName.get("SomeInter"), "platform");
+    assert.strictEqual(byName.get("PsInter"), "platform");
 });
 
 test("раскрывается только то, у чего есть дети", () => {
@@ -421,12 +420,30 @@ test("перезапись Import обновляет обратный индек
     assert.deepStrictEqual(resolved(B_LIB), [ONE, TWO].sort());
 });
 
-console.log(
-    failed === 0
-        ? "\nПройдено: " + passed
-        : "\nПройдено: " + passed + ", провалено: " + failed
-);
+(async () => {
+    platformModules = new PlatformModuleCatalog({ log: () => undefined });
 
-if (failed > 0) {
-    process.exitCode = 1;
-}
+    await platformModules.ensureIndexLoaded();
+
+    for (const item of tests) {
+        try {
+            item.action();
+            passed++;
+            console.log("[OK] " + item.name);
+        } catch (error) {
+            failed++;
+            console.error("[FAIL] " + item.name);
+            console.error(error);
+        }
+    }
+
+    console.log(
+        failed === 0
+            ? "\nПройдено: " + passed
+            : "\nПройдено: " + passed + ", провалено: " + failed
+    );
+
+    if (failed > 0) {
+        process.exitCode = 1;
+    }
+})();

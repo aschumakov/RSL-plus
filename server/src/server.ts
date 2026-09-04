@@ -1047,8 +1047,7 @@ connection.onInitialized(() => {
             items: buildRslDependencyLevel(
                 {
                     index: workspaceIndex,
-                    knowsPlatformModule: name =>
-                        platformModules.knowsModule(name)
+                    platformModules
                 },
                 request
             )

@@ -122,7 +122,7 @@ export function addSelfImportDiagnostics(
     for (const reference of GetImportDefinitionTargetsFromTokens(
         module.lex.tokens
     )) {
-        const imported = index.findModuleByName(reference.moduleName);
+        const imported = index.importedModule(reference.moduleName);
         const workspaceUri = index.findWorkspaceFileUri(reference.moduleName);
 
         if (

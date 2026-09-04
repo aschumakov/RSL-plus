@@ -4,6 +4,10 @@ import type {
 import { CodeActionKind, type WorkspaceEdit } from "vscode-languageserver";
 
 import {
+    isRslDirectImportComplete,
+    resolveRslImportContext
+} from "../analysis/resolvedImportContext";
+import {
     markUsedImport,
     prepareUnusedImports
 } from "../diagnostics/importChecks";
@@ -57,14 +61,22 @@ export function rslImportContextIsComplete(
         return false;
     }
 
-    const declarations = collectRslImports(module);
-
-    if (declarations.length === 0) {
+    if (collectRslImports(module).length === 0) {
         return false;
     }
 
-    return declarations.every(declaration =>
-        declaration.items.every(item => !!index.findModuleByName(item.name)));
+    /*
+     * Полнота — у общего контекста, по каждому Import отдельно.
+     *
+     * Прежде здесь спрашивали прочитанные модели по базовому имени:
+     * порядка поиска они не знают, и цепочку за Import не проходят —
+     * а имя, которым соседний Import оправдан, может лежать как раз
+     * там.
+     */
+    const context = resolveRslImportContext(index, module.uri);
+
+    return context.directImports.length > 0 &&
+        context.directImports.every(isRslDirectImportComplete);
 }
 
 /**

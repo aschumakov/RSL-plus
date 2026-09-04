@@ -1,16 +1,16 @@
 import {
-    collectRslImportClosure
-} from "./indexing/importClosure";
-import {
     CompletionItem,
     CompletionItemKind
 } from "vscode-languageserver";
 
 import { createSymbolId, RslSymbol } from "./symbols/rslSymbol";
 import {
-    buildImportContextState,
     type IRslImportContextState
 } from "./analysis/importContextState";
+import {
+    resolveRslImportContext,
+    type IRslResolvedImportContext
+} from "./analysis/resolvedImportContext";
 import {
     displayTypeName,
     isRslType,
@@ -27,7 +27,6 @@ import {
     IIndexedSymbol,
     WorkspaceIndex
 } from "./workspaceIndex";
-import { LruCache } from "./core/lruCache";
 import {
     RslSemanticState,
     sameRslHotStamp,
@@ -43,15 +42,6 @@ import type {
 } from "./builtins/platformModuleCatalog";
 
 export const RSL_BUILTIN_URI = "rsl-builtin:/standard-library";
-
-/**
- * Сколько документов держат свои производные наборы.
- *
- * Resolver живёт всё время работы сервера, а ключом здесь служит URI: без
- * границы обе карты росли бы на каждый открытый за сессию файл и не уменьшались
- * никогда. Открытых документов одновременно единицы, поэтому запас велик.
- */
-const DOCUMENT_CACHE_ENTRIES = 32;
 
 /**
  * Полнота Import-контекста зависит от окружения документа целиком.
@@ -285,18 +275,7 @@ export class RslScopeResolver {
     private memberTypeGuard = new Set<IConstructorAssignment>();
     /** Модули, индекс присваиваний которых строится сейчас. */
     private assignmentIndexInProgress = new WeakSet<IIndexedModule>();
-    /*
-     * Видимые прикладные модули на документ.
-     *
-     * Считаются по Import и сбрасываются по номеру ревизии индекса: набор
-     * зависит и от текста файла, и от того, какие импортированные модули уже
-     * разобраны. Кэш нужен потому, что обход вызывается из Completion, а тот
-     * срабатывает на каждое нажатие.
-     */
-    private visibleModulesByUri = new LruCache<
-        string,
-        { revision: string; modules: readonly string[] }
-    >(DOCUMENT_CACHE_ENTRIES);
+
     /**
      * Общая модель актуальности семантических ответов.
      *
@@ -468,22 +447,32 @@ export class RslScopeResolver {
     }
 
     /**
+     * Разобранный Import-контекст документа — один на всех потребителей.
+     *
+     * Считается один раз на окружение и кэшируется тем же ключом, что и
+     * остальные семантические ответы. Спрашивать его отдельно каждому
+     * потребителю нельзя: расчёт не дорогой, но ответы обязаны быть
+     * одним и тем же ответом, а не двумя похожими.
+     */
+    getResolvedImportContext(uri: string): IRslResolvedImportContext {
+        return this.state.remember(
+            uri,
+            "resolvedImportContext",
+            IMPORT_CONTEXT_STATE_DEPENDS,
+            () => resolveRslImportContext(this.index, uri, {
+                platformModules: this.platformModules
+            })
+        );
+    }
+
+    /**
      * Полнота Import-контекста документа.
      *
      * Нужна проверкам, которые делают вывод из отсутствия символа: пока
      * контекст не complete, «не нашли» и «нет» — разные утверждения.
      */
     getImportContextState(uri: string): IRslImportContextState {
-        return this.state.remember(
-            uri,
-            "importContextState",
-            IMPORT_CONTEXT_STATE_DEPENDS,
-            () => buildImportContextState(
-                this.index,
-                uri,
-                this.platformModules
-            )
-        );
+        return this.getResolvedImportContext(uri).state;
     }
 
     getCacheStats(): { hits: number; misses: number } {
@@ -1282,88 +1271,18 @@ export class RslScopeResolver {
             return [];
         }
 
+        /*
+         * Свежий текст: контекст собирается на месте, кэш не годится —
+         * его ключ только что набранный Import ещё не описывает.
+         */
         if (seedImports) {
-            return this.expandPlatformModules(uri, seedImports);
+            return resolveRslImportContext(this.index, uri, {
+                platformModules: catalog,
+                seedImports
+            }).visiblePlatformModules;
         }
 
-        const cached = this.visibleModulesByUri.get(uri);
-        /*
-         * Ревизия каталога входит в ключ наравне с ревизией индекса: состав
-         * зависит и от Import в тексте, и от того, какие модули уже прочитаны.
-         * Индекс каталога читается асинхронно, и первый ответ «модулей не
-         * видно» без этого оставался в кэше до следующей правки текста.
-         */
-        const revision = `${this.index.revision}:${catalog.revision}`;
-
-        if (cached?.revision === revision) {
-            return cached.modules;
-        }
-
-        const modules = this.expandPlatformModules(
-            uri,
-            this.index.getModule(uri)?.imports || []
-        );
-        this.visibleModulesByUri.set(uri, { revision, modules });
-        return modules;
-    }
-
-    /** Прикладные модули, видимые из заданного списка Import, транзитивно. */
-    private expandPlatformModules(
-        uri: string,
-        seedImports: readonly string[]
-    ): readonly string[] {
-        const catalog = this.platformModules;
-
-        if (!catalog) {
-            return Object.freeze([]);
-        }
-
-        const found = new Set<string>();
-
-        /*
-         * Обход цепочки Import общий: см. collectRslImportClosure.
-         *
-         * Прикладные модули забираются до разрешения имени: у каталога
-         * платформы преимущество перед файлом проекта с тем же именем, и внутрь
-         * такого имени обход не заходит — состав модуля знает каталог.
-         */
-        /*
-         * Модуль открывает и то, что подключает сам.
-         *
-         * `total` у себя пишет `Import rsd`, и файл, подключивший
-         * total, видит имена rsd — так же, как если бы подключил
-         * файл проекта, который пишет тот же Import. Обход по
-         * подключённому идёт вглубь: цепочка бывает длиннее одного
-         * шага, а повторов не будет — их отсекает сам Set.
-         */
-        const addModule = (moduleName: string): void => {
-            if (found.has(moduleName)) {
-                return;
-            }
-
-            found.add(moduleName);
-
-            for (const next of catalog.importsOfModule(moduleName)) {
-                if (catalog.knowsModule(next)) {
-                    addModule(next);
-                }
-            }
-        };
-
-        collectRslImportClosure(this.index, uri, {
-            seedImports,
-            skipName: importName => {
-                if (!catalog.knowsModule(importName)) {
-                    return false;
-                }
-
-                addModule(importName);
-
-                return true;
-            }
-        });
-
-        return Object.freeze(Array.from(found));
+        return this.getResolvedImportContext(uri).visiblePlatformModules;
     }
 
     /**

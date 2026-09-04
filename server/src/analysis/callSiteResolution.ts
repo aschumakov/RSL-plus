@@ -42,7 +42,7 @@ export function resolveRslStringCallSite(
      * Названный файл или модуль имеет преимущество: там имя искали явно.
      */
     if (site.moduleName) {
-        const named = index.findModuleByName(normalizeModuleName(site.moduleName));
+        const named = index.importedModule(normalizeModuleName(site.moduleName));
         const found = named && findCallable(named, wanted);
 
         return found ? { uri: named.uri, symbol: found } : undefined;

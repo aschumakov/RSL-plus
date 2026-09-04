@@ -1023,7 +1023,6 @@ function planWorkspaceRslDiagnostics(
             () => {
                 result.push(...buildRedundantImportDiagnostics(
                     module,
-                    index,
                     resolver
                 ));
             }

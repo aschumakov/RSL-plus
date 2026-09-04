@@ -2,6 +2,7 @@ import {
     collectRslImportClosure
 } from "../indexing/importClosure";
 import {
+    chooseRslImportCompleteness,
     type IRslImportContextState,
     type RslImportContextCompleteness
 } from "./importContextState";
@@ -171,7 +172,7 @@ export function resolveRslImportContext(
     closure.unloaded.forEach(name => pending.add(name));
 
     const state: IRslImportContextState = Object.freeze({
-        completeness: chooseCompleteness(
+        completeness: chooseRslImportCompleteness(
             loading || pending.size > 0 || pendingPlatform.size > 0,
             ambiguous.size > 0,
             opaque.size > 0
@@ -349,27 +350,6 @@ function collectPlatformState(
         queue.push(...platform.dependenciesOf(key));
         queue.push(...platform.importsOfModule(key));
     }
-}
-
-/*
- * Порядок важен: «ещё грузится» полезнее вызывающему, чем
- * «неоднозначно», — через мгновение может стать complete. Прозрачное
- * отсутствие файла самый слабый сигнал: сам он не изменится.
- */
-function chooseCompleteness(
-    isLoading: boolean,
-    isAmbiguous: boolean,
-    isOpaque: boolean
-): RslImportContextCompleteness {
-    if (isLoading) {
-        return "loading";
-    }
-
-    if (isAmbiguous) {
-        return "ambiguous";
-    }
-
-    return isOpaque ? "opaque" : "complete";
 }
 
 /** Прикладной модуль и то, что он открывает собой. */

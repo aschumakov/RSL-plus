@@ -137,7 +137,7 @@ export function buildRslContextCompletions(
             stringIndex
         );
         const target = moduleName
-            ? index.findModuleByName(moduleName)
+            ? index.importedModule(moduleName)
             : undefined;
         return target
             ? buildMacroItems([target], replacement, typedPrefix)

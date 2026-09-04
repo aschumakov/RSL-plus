@@ -1,3 +1,4 @@
+import { findRslChainDot } from "../analysis/accessChain";
 import {
     getRslMemberSet,
     isProvenRslMemberSet,
@@ -88,9 +89,22 @@ export function resolveRslReference(
 
     const receiver = findRslReceiverBefore(context.tokens, token);
 
-    return receiver
-        ? resolveMember(context, resolver, token, receiver)
-        : resolveName(context, index, token);
+    if (receiver) {
+        return resolveMember(context, resolver, token, receiver);
+    }
+
+    /*
+     * Простого получателя нет, а точка перед именем есть: слева цепочка
+     * вроде `cmd.Execute().MoveNext`. Искать такое имя среди обычных —
+     * ошибка: оно не имя области видимости, а член чужого класса, и ответ
+     * получился бы про постороннее объявление. Тип результата вызова знает
+     * модель, ей и отвечать.
+     */
+    if (findRslChainDot(context.tokens, token.start + 1) >= 0) {
+        return { kind: "needs-model" };
+    }
+
+    return resolveName(context, index, token);
 }
 
 /** Имя перед точкой, стоящей непосредственно перед токеном. */

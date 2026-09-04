@@ -9,8 +9,8 @@ import {
     type IRslMemberCompletionState
 } from "./completionCandidates";
 import {
-    collectRslImportClosure
-} from "../indexing/importClosure";
+    resolveRslImportContext
+} from "../analysis/resolvedImportContext";
 import {
     CompletionItem,
     CompletionList,
@@ -380,15 +380,17 @@ export class RslCompletionProvider {
         const wanted = getFastDocumentImports(
             this.environment.getFastDocumentSnapshot(document)
         );
+
         /*
-         * Обход общий: см. collectRslImportClosure.
+         * Разбор Import общий: см. resolveRslImportContext.
          *
          * Import берутся из текста текущей версии, а не из модели — она на
          * быстром пути отстаёт. Для этого и существует seedImports.
          */
-        return collectRslImportClosure(index, document.uri, {
+        return [...resolveRslImportContext(index, document.uri, {
+            platformModules: this.environment.resolver.platformModuleCatalog,
             seedImports: wanted
-        }).modules;
+        }).visibleWorkspaceModules];
     }
 
     /**

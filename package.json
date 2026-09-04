@@ -632,7 +632,8 @@
       "bench:diagnostics": "npm run compile && node --expose-gc --max-old-space-size=6144 build/bench-diagnostics-scale.js",
       "bench:project": "npm run compile && node --max-old-space-size=6144 build/bench-project-versions.js",
       "bench:memory": "node --expose-gc build/bench-project-memory.js",
-      "bench:cli": "npm run compile && node --expose-gc build/bench-cli-check.js"
+      "bench:cli": "npm run compile && node --expose-gc build/bench-cli-check.js",
+      "bench:prewarm": "npm run compile && node build/bench-library-prewarm.js"
    },
    "devDependencies": {
       "@types/node": "22.16.5",
