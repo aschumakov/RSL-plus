@@ -99,30 +99,48 @@ export function readRslAccessChain(
     }
 }
 
-/** Индекс токена «точка», к которому относится позиция; -1, если её нет. */
+/**
+ * Индекс токена «точка», к которому относится позиция; -1, если её нет.
+ *
+ * Нужный токен — последний, начавшийся до позиции, и ищется он двоичным
+ * поиском. Проход от конца потока обходился дорого не сам по себе:
+ * спрашивают это раз на каждое обращение к члену, и на большом файле
+ * стоимость всего прохода проверки становилась квадратичной.
+ */
 export function findRslChainDot(
     tokens: readonly IRslToken[],
     offset: number
 ): number {
-    for (let at = tokens.length - 1; at >= 0; at--) {
-        const token = tokens[at];
+    let low = 0;
+    let high = tokens.length;
 
-        if (token.start >= offset) {
-            continue;
+    /* Первый токен, начавшийся не раньше позиции: нужен тот, что перед ним. */
+    while (low < high) {
+        const middle = (low + high) >> 1;
+
+        if (tokens[middle].start >= offset) {
+            high = middle;
+        } else {
+            low = middle + 1;
         }
-
-        /*
-         * Между точкой и позицией допускается уже набранная часть имени —
-         * и ничего больше: `rs.mo` это обращение к члену, `rs.mo + 1` нет.
-         */
-        if (token.kind === "identifier" && token.end <= offset) {
-            return isSymbol(tokens[at - 1], ".") ? at - 1 : -1;
-        }
-
-        return isSymbol(token, ".") ? at : -1;
     }
 
-    return -1;
+    const at = low - 1;
+    const token = tokens[at];
+
+    if (!token) {
+        return -1;
+    }
+
+    /*
+     * Между точкой и позицией допускается уже набранная часть имени —
+     * и ничего больше: `rs.mo` это обращение к члену, `rs.mo + 1` нет.
+     */
+    if (token.kind === "identifier" && token.end <= offset) {
+        return isSymbol(tokens[at - 1], ".") ? at - 1 : -1;
+    }
+
+    return isSymbol(token, ".") ? at : -1;
 }
 
 function isSymbol(token: IRslToken | undefined, raw: string): boolean {

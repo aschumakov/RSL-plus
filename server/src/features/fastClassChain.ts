@@ -193,52 +193,73 @@ export function findRslClassMember(
     memberName: string,
     options: IRslClassChainOptions
 ): IRslClassMember | undefined {
-    const wanted = normalizeIdentifier(memberName);
-
     for (const level of walkRslClassChain(className, options)) {
-        if (level.kind === "own") {
-            const found = level.info.members.find(member =>
-                normalizeIdentifier(member.name) === wanted
-            );
-
-            /*
-             * Приватный член виден только внутри своего класса. Снаружи
-             * поиск продолжается по базовым: там может быть открытый
-             * одноимённый, и именно он доступен через объект.
-             */
-            if (found && (!found.isPrivate || insideClass(level.info, options.offset))) {
-                return {
-                    name: found.name,
-                    typeName: found.typeName,
-                    moduleUri: options.uri,
-                    isPrivate: found.isPrivate,
-                    signature: ownMethodSignature(
-                        options.fastIndex,
-                        level.info,
-                        found.name
-                    )
-                };
-            }
-
-            continue;
-        }
-
-        const found = level.value.symbol.children.find(child =>
-            normalizeIdentifier(child.name) === wanted &&
-            child.visibility !== "private"
-        );
+        const found = findRslMemberInLevel(level, memberName, options);
 
         if (found) {
-            return {
-                symbol: found,
-                name: found.name,
-                typeName: found.typeName,
-                moduleUri: level.value.moduleUri
-            };
+            return found;
         }
     }
 
     return undefined;
+}
+
+/**
+ * Член на ОДНОМ уровне иерархии.
+ *
+ * Отдельно от обхода, потому что уровни бывают уже собраны: состав
+ * класса их помнит, и обходить иерархию второй раз ради поиска в нём
+ * значило бы отвечать дважды на один вопрос.
+ */
+export function findRslMemberInLevel(
+    level: IRslClassLevel,
+    memberName: string,
+    options: IRslClassChainOptions
+): IRslClassMember | undefined {
+    const wanted = normalizeIdentifier(memberName);
+
+    if (level.kind === "own") {
+        const found = level.info.members.find(member =>
+            normalizeIdentifier(member.name) === wanted
+        );
+
+        /*
+         * Приватный член виден только внутри своего класса. Снаружи
+         * поиск продолжается по базовым: там может быть открытый
+         * одноимённый, и именно он доступен через объект.
+         */
+        if (!found ||
+            (found.isPrivate && !insideClass(level.info, options.offset))
+        ) {
+            return undefined;
+        }
+
+        return {
+            name: found.name,
+            typeName: found.typeName,
+            moduleUri: options.uri,
+            isPrivate: found.isPrivate,
+            signature: ownMethodSignature(
+                options.fastIndex,
+                level.info,
+                found.name
+            )
+        };
+    }
+
+    const found = level.value.symbol.children.find(child =>
+        normalizeIdentifier(child.name) === wanted &&
+        child.visibility !== "private"
+    );
+
+    return found
+        ? {
+            symbol: found,
+            name: found.name,
+            typeName: found.typeName,
+            moduleUri: level.value.moduleUri
+        }
+        : undefined;
 }
 
 /**

@@ -167,6 +167,88 @@ test("проверку членов можно выключить", () => {
 });
 
 
+test("проверка цепочек обращений растёт линейно", () => {
+    if (!isFullTestRun()) {
+        /* Замер времени — в полном наборе: см. tests/test-mode.js. */
+        return;
+    }
+
+    /*
+     * Цепочка `a.b.c` — не то же самое, что `a.b`: у второго звена нет
+     * имени в области видимости, и тип получателя даёт разбор цепочки.
+     * Спрашивать его заново на каждое звено значит платить разрешением
+     * первого звена и составом его класса столько раз, сколько в файле
+     * обращений, — на настоящем файле это была четверть прохода.
+     *
+     * Замер сравнительный: удвоение обращений не имеет права удорожать
+     * проверку больше чем в два с половиной раза.
+     */
+    const sample = count => {
+        const lines = [
+            "Class TInner()",
+            "  Var Value;",
+            "End;",
+            "Class THolder()",
+            "  Var Inner: TInner;",
+            "End;",
+            "Macro Make(): THolder",
+            "End;",
+            "Macro Test()",
+            "  Var holder: THolder = THolder();",
+            "  Var total = 0;"
+        ];
+
+        for (let index = 0; index < count; index++) {
+            /*
+             * Два вида цепочки, и оба дорогие по-своему: звено после
+             * точки и звено после вызова. У второго получателя нет имени
+             * вовсе, и тип его даёт только разбор цепочки.
+             */
+            lines.push("  total = total + holder.Inner.Value;");
+            lines.push("  total = total + Make().Inner.Value;");
+        }
+
+        lines.push("  return total;", "End;", "");
+
+        return lines.join(String.fromCharCode(10));
+    };
+    const prepared = new Map([1000, 2000].map(count => {
+        const index = new WorkspaceIndex();
+
+        index.registerWorkspaceFiles([MAIN]);
+
+        return [count, {
+            index,
+            module: index.updateOpenModule(MAIN, sample(count), 1)
+        }];
+    }));
+    const measure = count => {
+        const context = prepared.get(count);
+
+        buildRslDiagnostics(context.module, context.index);
+    };
+
+    /* Заодно ответ обязан быть верным: настоящие члены не жалоба. */
+    assert.deepStrictEqual(
+        codes(
+            buildRslDiagnostics(
+                prepared.get(1000).module,
+                prepared.get(1000).index
+            ),
+            "unknown-member"
+        ),
+        [],
+        "и Inner, и Value у своих классов есть"
+    );
+    assertLinearGrowth(
+        assert,
+        measure,
+        1000,
+        2000,
+        "удвоение цепочек"
+    );
+});
+
 test("проверка обращений через точку растёт линейно", () => {
     if (!isFullTestRun()) {
         /* Замер времени — в полном наборе: см. tests/test-mode.js. */

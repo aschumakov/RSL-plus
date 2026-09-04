@@ -1,3 +1,4 @@
+import { countRslOwnClasses } from "../analysis/ownClasses";
 import { normalizeIdentifier, type IRslToken } from "../lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule } from "../workspaceIndex";
@@ -31,9 +32,6 @@ import {
  * Если хоть одно условие не выполнено, проверка молчит — «не нашли» и «нет» это
  * разные утверждения, и вторым пугать пользователя нельзя.
  */
-/** CompletionItemKind.Class: вид объявления класса в дереве символов. */
-const CLASS_KIND = 7;
-
 export interface IRslMemberFinding {
     name: string;
     className: string;
@@ -83,6 +81,14 @@ export function createRslMemberChecker(
     const { module, resolver } = options;
     /* Состав класса считается один раз на файл: имён после точки много. */
     const setByClass = new Map<string, IRslMemberSet>();
+    /*
+     * Тип имени, уже разобранного этим проходом.
+     *
+     * Ключ — начало имени, и следующему звену цепочки этого довольно:
+     * его получатель — ровно это имя. Пустая строка значит «тип
+     * неизвестен» и запоминается тоже: это ответ, а не его отсутствие.
+     */
+    const typeByStart = new Map<number, string>();
 
     const chainOptions = (offset: number): IRslMemberSetOptions => ({
         resolver,
@@ -99,7 +105,8 @@ export function createRslMemberChecker(
          * Одноимённые классы в одном файле: о каком из них речь, неизвестно.
          * Состав такого имени недоказуем, и проверка обязана молчать.
          */
-        classAmbiguous: className => countOwnClasses(module, className) > 1,
+        classAmbiguous: className =>
+            countRslOwnClasses(module, className) > 1,
         ownClass: className => {
             const found = resolver.resolveTypeName(
                 module.uri,
@@ -128,53 +135,92 @@ export function createRslMemberChecker(
         return built;
     };
 
+    /**
+     * Тип получателя: из памяти прохода, из имени или из цепочки.
+     *
+     * Порядок именно такой. Память сильнее всего: там лежит тип,
+     * посчитанный на предыдущем звене этой же цепочки. Дальше
+     * различаются два случая, и путать их нельзя: обычное имя
+     * типизируется разрешением имени, а звено после точки — только
+     * общим разбором цепочки. Разрешение имени ответило бы про
+     * постороннее объявление: `b` в `a.b.c` — член, а не имя области.
+     */
+    const receiverType = (
+        tokens: readonly IRslToken[],
+        index: number,
+        receiver: IRslToken
+    ): string => {
+        const known = typeByStart.get(receiver.start);
+
+        if (known !== undefined) {
+            return known;
+        }
+
+        /*
+         * Общий слой спрашивается только у НАСТОЯЩЕЙ цепочки: конец
+         * вызова или звено после точки. Спрашивать его у каждого
+         * нетипизированного имени значило бы платить разбором цепочки
+         * за каждое обращение через точку — а их на большом файле
+         * тысячи, и почти все с получателем типа Variant.
+         */
+        if (isChainReceiver(tokens, index, receiver)) {
+            return options.receiverTypeAt?.(tokens[index].start) || "";
+        }
+
+        return receiver.kind === "identifier"
+            ? receiverTypeName(module, resolver, receiver)
+            : "";
+    };
+
     return {
         check(tokens, index, receiver) {
             const token = tokens[index];
-            /*
-             * Простой получатель — своим разбором, цепочка — общим.
-             * Порядок такой, потому что простой случай знает больше:
-             * у него есть правила видимости и вывод из присваивания.
-             */
-            /*
-             * Простой получатель — своим разбором: у него есть правила
-             * видимости и вывод из присваивания.
-             */
-            const simple = receiver.kind === "identifier"
-                ? receiverTypeName(module, resolver, receiver)
-                : "";
-            /*
-             * Общий слой спрашивается только у НАСТОЯЩЕЙ цепочки: конец
-             * вызова или звено после точки. Спрашивать его у каждого
-             * нетипизированного имени значило бы платить разбором цепочки
-             * за каждое обращение через точку — а их на большом файле
-             * тысячи, и почти все с получателем типа Variant.
-             */
-            const typeName = simple ||
-                (isChainReceiver(tokens, index, receiver)
-                    ? options.receiverTypeAt?.(token.start) || ""
-                    : "");
+            /* Цепочка продолжается: за именем сразу ещё одна точка. */
+            const continues = isSymbol(tokens[index + 1], ".");
+            const typeName = receiverType(tokens, index, receiver);
 
             if (!typeName || normalizeIdentifier(typeName) === "variant") {
+                if (continues) {
+                    /* Дальше по цепочке тип не появится: помним и это. */
+                    typeByStart.set(token.start, "");
+                }
+
                 return undefined;
             }
 
             const set = setOf(typeName, receiver.start);
+            const proven = isProvenRslMemberSet(set);
 
             /*
-             * Состав недоказуем — молчим. Это не «член есть», а «сказать
-             * нечего»: цепочка наследования известна не до конца, класс
-             * пришёл из неполной документации или разрешается неоднозначно.
+             * Ни жаловаться, ни запоминать: состав недоказуем, и
+             * следующего звена нет. Это самый частый случай на большом
+             * файле, и поиск члена здесь был бы работой впустую.
+             *
+             * Недоказуемость — это не «член есть», а «сказать нечего»:
+             * цепочка наследования известна не до конца, класс пришёл из
+             * неполной документации или разрешается неоднозначно.
              */
-            if (!isProvenRslMemberSet(set)) {
+            if (!proven && !continues) {
                 return undefined;
             }
 
-            if (findRslMemberSetMember(
+            const member = findRslMemberSetMember(
                 set,
                 token.value,
                 chainOptions(receiver.start)
-            )) {
+            );
+
+            if (continues) {
+                /*
+                 * Тип найденного члена — это тип следующего получателя.
+                 * Запоминается он независимо от полноты состава: полнота
+                 * решает, можно ли ЖАЛОВАТЬСЯ, а тип члена известен и у
+                 * неполного класса.
+                 */
+                typeByStart.set(token.start, member?.typeName || "");
+            }
+
+            if (!proven || member) {
                 return undefined;
             }
 
@@ -222,32 +268,9 @@ function receiverTypeName(
         : typeName;
 }
 
-/** Сколько классов с таким именем объявлено в файле. */
-function countOwnClasses(
-    module: IIndexedModule,
-    className: string
-): number {
-    const wanted = normalizeIdentifier(className);
-    let count = 0;
-
-    const visit = (symbol: { name: string; kind: number;
-        children: readonly { name: string; kind: number;
-            children: readonly unknown[] }[] }): void => {
-        if (
-            symbol.kind === CLASS_KIND &&
-            normalizeIdentifier(symbol.name) === wanted
-        ) {
-            count++;
-        }
-
-        for (const child of symbol.children) {
-            visit(child as never);
-        }
-    };
-
-    visit(module.symbolTree as never);
-
-    return count;
+function isSymbol(token: IRslToken | undefined, raw: string): boolean {
+    return token !== undefined && token.kind === "symbol" &&
+        token.raw === raw;
 }
 
 /**

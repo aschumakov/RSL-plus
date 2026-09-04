@@ -7,7 +7,7 @@ import {
     type IRslClassLevel,
     type IRslClassMember
 } from "../features/fastClassChain";
-import { findRslClassMember } from "../features/fastClassChain";
+import { findRslMemberInLevel } from "../features/fastClassChain";
 import {
     buildRslFastOwnClassMembers
 } from "../features/fastCompletionProvider";
@@ -216,15 +216,32 @@ export function rslMemberSetHas(
     return findRslMemberSetMember(set, memberName, options) !== undefined;
 }
 
-/** Член набора по имени — тот же поиск, что и у перехода с Hover. */
+/**
+ * Член набора по имени — по уже собранным уровням.
+ *
+ * Прежде здесь стоял повторный обход иерархии по имени класса: набор
+ * членов был единым только на словах, а отвечали на вопрос дважды и
+ * независимо. Теперь ответ ровно один — тот же, что у перехода, Hover
+ * и подсказки.
+ */
 export function findRslMemberSetMember(
     set: IRslMemberSet,
     memberName: string,
     options: IRslMemberSetOptions
 ): IRslClassMember | undefined {
-    return set.resolved
-        ? findRslClassMember(set.className, memberName, options)
-        : undefined;
+    if (!set.resolved) {
+        return undefined;
+    }
+
+    for (const level of set.levels) {
+        const found = findRslMemberInLevel(level, memberName, options);
+
+        if (found) {
+            return found;
+        }
+    }
+
+    return undefined;
 }
 
 /**
