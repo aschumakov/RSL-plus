@@ -136,11 +136,24 @@ export function createRslMemberChecker(
              * Порядок такой, потому что простой случай знает больше:
              * у него есть правила видимости и вывод из присваивания.
              */
-            const typeName = (receiver.kind === "identifier"
+            /*
+             * Простой получатель — своим разбором: у него есть правила
+             * видимости и вывод из присваивания.
+             */
+            const simple = receiver.kind === "identifier"
                 ? receiverTypeName(module, resolver, receiver)
-                : "") ||
-                options.receiverTypeAt?.(token.start) ||
-                "";
+                : "";
+            /*
+             * Общий слой спрашивается только у НАСТОЯЩЕЙ цепочки: конец
+             * вызова или звено после точки. Спрашивать его у каждого
+             * нетипизированного имени значило бы платить разбором цепочки
+             * за каждое обращение через точку — а их на большом файле
+             * тысячи, и почти все с получателем типа Variant.
+             */
+            const typeName = simple ||
+                (isChainReceiver(tokens, index, receiver)
+                    ? options.receiverTypeAt?.(token.start) || ""
+                    : "");
 
             if (!typeName || normalizeIdentifier(typeName) === "variant") {
                 return undefined;
@@ -235,4 +248,36 @@ function countOwnClasses(
     visit(module.symbolTree as never);
 
     return count;
+}
+
+/**
+ * Похож ли получатель на цепочку, а не на простое имя.
+ *
+ * Два вида: конец вызова — `cmd.Execute().` — и звено после точки —
+ * `obj.Child.`. Признак чисто синтаксический и стоит два сравнения:
+ * решать это разбором цепочки было бы дороже самого вопроса.
+ */
+function isChainReceiver(
+    tokens: readonly IRslToken[],
+    memberIndex: number,
+    receiver: IRslToken
+): boolean {
+    if (receiver.kind === "symbol" && receiver.raw === ")") {
+        return true;
+    }
+
+    /* Ищем точку перед самим получателем: значит он тоже член. */
+    for (let at = memberIndex - 1; at >= 0; at--) {
+        const token = tokens[at];
+
+        if (token === receiver) {
+            const before = tokens[at - 1];
+
+            return before !== undefined &&
+                before.kind === "symbol" &&
+                before.raw === ".";
+        }
+    }
+
+    return false;
 }
