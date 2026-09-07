@@ -294,8 +294,34 @@ function describeDirectImport(
                 return false;
             }
 
-            if (platform.moduleState(importName) === "loading") {
+            /*
+             * Полнота КОНКРЕТНОГО direct Import обязана учитывать весь
+             * прикладной хвост так же, как общая полнота документа.
+             *
+             * Иначе в цепочке
+             *
+             *     main -> a.mac -> BrokenPlatform
+             *
+             * весь контекст уже opaque, а сам Import a ошибочно оставался
+             * complete — и unused-import получал право делать вывод из
+             * неполного набора имён.
+             */
+            const pendingPlatform = new Set<string>();
+            const opaquePlatform = new Set<string>();
+
+            collectPlatformState(
+                platform,
+                importName,
+                pendingPlatform,
+                opaquePlatform
+            );
+
+            if (pendingPlatform.size > 0) {
                 weaken("loading");
+            }
+
+            if (opaquePlatform.size > 0) {
+                weaken("opaque");
             }
 
             return true;

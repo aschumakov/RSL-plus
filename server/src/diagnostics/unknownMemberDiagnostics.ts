@@ -94,6 +94,62 @@ export function createRslMemberChecker(
      * неизвестен» и запоминается тоже: это ответ, а не его отсутствие.
      */
     const typeByStart = new Map<number, string>();
+    /*
+     * Глобальный каталог наследников нужен только для ОТРИЦАТЕЛЬНОГО вывода.
+     *
+     * Не включаем его в обычный MemberSet: implementationsOf() — глобальный
+     * вопрос, и задавать его на каждое obj.member означало бы вернуть
+     * дорогой cold path. Здесь он вызывается только когда проверка уже
+     * собирается сказать «члена нет».
+     */
+    const projectDerivedByClass = new Map<string, boolean>();
+
+    const hasProjectDerived = (set: IRslMemberSet): boolean => {
+        const level = set.levels[0];
+
+        if (!level) {
+            return false;
+        }
+
+        /*
+         * Для своего класса URI — текущий файл. Для внешнего — файл
+         * объявления. У builtin/platform URI нет; если в проекте вообще есть
+         * наследник класса с таким именем, отрицательный вывод безопаснее
+         * подавить.
+         */
+        const targetUri = level.kind === "own"
+            ? module.uri
+            : level.value.moduleUri;
+        const key = normalizeIdentifier(set.className) + "\u0000" +
+            (targetUri || "");
+
+        if (projectDerivedByClass.has(key)) {
+            return projectDerivedByClass.get(key) === true;
+        }
+
+        const catalog = resolver.workspaceIndex.catalog;
+        const derived = catalog.implementationsOf(set.className).some(symbol => {
+            if (!targetUri) {
+                return true;
+            }
+
+            /*
+             * Если база разрешилась, она должна вести именно в проверяемый
+             * класс. undefined трактуем консервативно: каталог ещё не доказал,
+             * что это ДРУГОЙ одноимённый класс.
+             */
+            const declared = catalog.classDeclaringUri(
+                symbol.uri,
+                symbol.baseClassName
+            );
+
+            return declared === undefined || declared === targetUri;
+        });
+
+        projectDerivedByClass.set(key, derived);
+
+        return derived;
+    };
 
     const chainOptions = (offset: number): IRslMemberSetOptions => ({
         resolver,
@@ -237,6 +293,15 @@ export function createRslMemberChecker(
             }
 
             if (!proven || member) {
+                return undefined;
+            }
+
+            /*
+             * Локальный MemberSet уже знает наследников рядом с классом.
+             * Последняя страховка — наследник в другом файле проекта:
+             * параметр базового типа может получить его экземпляр.
+             */
+            if (hasProjectDerived(set)) {
                 return undefined;
             }
 
