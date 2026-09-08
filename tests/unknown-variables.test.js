@@ -1216,6 +1216,44 @@ async function main() {
     });
 
     /*
+     * ─── Объявления FILE и RECORD ──────────────────────────────────────────
+     */
+    await test("спецификаторы FILE и RECORD именами не считаются", () => {
+        /*
+         * Руководство, «Использование конструкций FILE и RECORD»:
+         *
+         *     [local | private] FILE идентификатор
+         *         (имя объекта [, имя словаря]) [список параметров]
+         *
+         * В скобках — имя таблицы во внутреннем словаре и имя словаря,
+         * дальше спецификаторы SORT <n>, KEY <n>, WRITE, APPEND, MEM, TXT,
+         * DBF, DIALOG, BTR. Ни то, ни другое переменными не является.
+         *
+         * На рабочем проекте это была четвёрка key, write, txt и dialog в
+         * первой десятке: 2033 предупреждения из 32 565.
+         */
+        const context = open([
+            "private file curr( \"currency.dbt\" ) key 0;",
+            "file TmpSvod (\"tmp_svod.tmp\") key 1000 write;",
+            "file PlDoc (rmaket, \"euro.def\") write;",
+            "file LogFile() txt 250;",
+            "record penspay_dial (AccPensP, \"Pension.lbr\") dialog;",
+            "file Счета (account) write;",
+            "Macro T()",
+            "  return НетТакогоИмени;",
+            "End;"
+        ].join(String.fromCharCode(10)));
+
+        assert.deepStrictEqual(
+            collectUnknownVariables(context.module, context.resolver, {
+                mode: "strict"
+            }).map(item => item.name),
+            ["НетТакогоИмени"],
+            "ни спецификатор, ни имя таблицы, ни имя словаря не имя"
+        );
+    });
+
+    /*
      * ─── Неоднозначный Import ──────────────────────────────────────────────
      */
     await test("имя из неоднозначного модуля не считается неопределённым",

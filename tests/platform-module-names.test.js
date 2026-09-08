@@ -132,12 +132,20 @@ test("модуль платформы открывает то, что подкл
      * назвать `RsbPayment` без `Import PaymInter` по-прежнему нельзя.
      */
     const known = await platform();
+    const opened = known.importsOfModule("total");
 
-    assert.deepStrictEqual(
-        known.importsOfModule("total"),
-        ["rsd"],
-        "total обязан числиться подключающим rsd"
-    );
+    /*
+     * Список взят из первой строки самого total.mac поставки, поэтому
+     * сверяется не он целиком, а то, ради чего заведён: rsd открывает
+     * классы RSD, SbCrdInter — константы LO_* и MakeOperation.
+     */
+    for (const name of ["rsd", "SbCrdInter"]) {
+        assert.ok(
+            opened.some(item => item.toLowerCase() === name.toLowerCase()),
+            "total обязан числиться подключающим " + name + ": " +
+                opened.join(", ")
+        );
+    }
 
     const uri = "file:///d:/names/uses-total.mac";
     const source = [

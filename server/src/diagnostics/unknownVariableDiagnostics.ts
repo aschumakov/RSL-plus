@@ -15,6 +15,7 @@ import {
 import { normalizeIdentifier, type IRslToken } from "../lexer";
 import {
     collectRslDeclarationStarts,
+    collectRslFileRecordRanges,
     collectRslImportRanges,
     createRslAssignmentCheckFacts,
     isInsideRslImport,
@@ -251,6 +252,11 @@ function* unknownVariableSteps(
     const known = readKnownGlobals(options.knownGlobalsFile);
     const declarationStarts = collectRslDeclarationStarts(module);
     const importRanges = collectRslImportRanges(module);
+    /*
+     * Объявления FILE и RECORD: внутри них имён-выражений нет —
+     * см. collectRslFileRecordRanges.
+     */
+    const fileRanges = collectRslFileRecordRanges(module);
     const result: IRslUnknownVariableFinding[] = [];
     const reason: RslUnknownVariableReason = isFullyKnownImportContext(state)
         ? "no-declaration"
@@ -270,6 +276,7 @@ function* unknownVariableSteps(
      * десятка на каждое имя.
      */
     let importIndex = 0;
+    let fileIndex = 0;
 
     for (let index = 0; index < tokens.length; index++) {
         if (index % CANCEL_CHECK_INTERVAL === 0 && index > 0) {
@@ -290,8 +297,16 @@ function* unknownVariableSteps(
             importIndex++;
         }
 
+        while (
+            fileIndex < fileRanges.length &&
+            fileRanges[fileIndex].end < token.start
+        ) {
+            fileIndex++;
+        }
+
         if (token.kind !== "identifier" ||
-            isInsideRslImport(importRanges, importIndex, token)) {
+            isInsideRslImport(importRanges, importIndex, token) ||
+            isInsideRslImport(fileRanges, fileIndex, token)) {
             continue;
         }
 

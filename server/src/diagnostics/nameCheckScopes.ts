@@ -222,6 +222,44 @@ export function collectRslImportRanges(
         .map(node => ({ start: node.start, end: node.end }));
 }
 
+/**
+ * Диапазоны объявлений FILE и RECORD.
+ *
+ * Внутри такого объявления имён-выражений нет вовсе: в скобках имя
+ * таблицы во внутреннем словаре и имя словаря, дальше спецификаторы
+ * SORT, KEY, WRITE, APPEND, MEM, TXT, DBF, DIALOG, BTR — см. раздел
+ * руководства «Использование конструкций FILE и RECORD». Разрешать их
+ * как имена нельзя: `file curr("currency.dbt") key 0;` давал
+ * «Идентификатор key не определён».
+ *
+ * Объявления бывают и внутри макросов, поэтому обход по всему дереву,
+ * а не только по корню.
+ */
+export function collectRslFileRecordRanges(
+    module: IIndexedModule
+): readonly IRslOffsetRange[] {
+    const result: IRslOffsetRange[] = [];
+
+    const walk = (node: IRslSyntaxNode): void => {
+        if (
+            node.kind === "FileDeclaration" ||
+            node.kind === "RecordDeclaration"
+        ) {
+            result.push({ start: node.start, end: node.end });
+
+            return;
+        }
+
+        for (const child of node.children) {
+            walk(child);
+        }
+    };
+
+    walk(module.syntax.root);
+
+    return result.sort((left, right) => left.start - right.start);
+}
+
 /** Попадает ли токен в диапазон Import, на котором стоит указатель. */
 export function isInsideRslImport(
     ranges: readonly IRslOffsetRange[],

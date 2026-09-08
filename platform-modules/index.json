@@ -269,7 +269,11 @@
       "file": "replib.json",
       "classes": 0,
       "procedures": 3,
-      "constants": 0
+      "constants": 0,
+      "imports": [
+        "RsbDataSet",
+        "total"
+      ]
     },
     "Reporting": {
       "file": "reporting.json",
@@ -331,7 +335,10 @@
       "procedures": 0,
       "constants": 0,
       "membersComplete": true,
-      "variables": 1
+      "variables": 1,
+      "imports": [
+        "rslx"
+      ]
     },
     "rsexts": {
       "file": "rsexts.json",
@@ -411,7 +418,15 @@
       "procedures": 28,
       "constants": 0,
       "imports": [
-        "rsd"
+        "BankInter",
+        "CTInter",
+        "FIInter",
+        "LoansFind",
+        "LoansGUI",
+        "PTInter",
+        "SbCrdInter",
+        "rsd",
+        "Календарь"
       ]
     },
     "TSInter": {
