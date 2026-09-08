@@ -304,6 +304,39 @@ test("Использование переменной до объявления 
     assert.strictEqual(item.severity, 1);
 });
 
+test("«else if» в одной строке повторным ELSE не считается", () => {
+    /*
+     * Внутренний IF после ELSE — свой блок со своим END. Пока слово
+     * после ELSE предложения не начинало, он не считался: второй ELSE
+     * приписывался внешнему IF, а последний END оказывался лишним. На
+     * файле поставки от этого разъезжались границы всего класса, и
+     * дальше сыпались «Идентификатор … не определён».
+     */
+    const items = diagnosticsFor([
+        "Macro Test(Col, Width)",
+        "  if (NOT ValType(Width))",
+        "       if (ValType(Col) == V_INTEGER)",
+        "            return 1;",
+        "       else return 2;",
+        "       end;",
+        "  else if (ValType(Col) == V_INTEGER)",
+        "            Width = 3;",
+        "       else Width = 4;",
+        "       end;",
+        "       return Width;",
+        "  end;",
+        "End;"
+    ].join("\n"));
+
+    assert.deepStrictEqual(
+        codes(items).filter(code =>
+            code === "duplicate-else" || code === "extra-end" ||
+            code === "missing-end"),
+        [],
+        "блоки сбалансированы: " + codes(items).join(", ")
+    );
+});
+
 test("Повторный ELSE является ошибкой", () => {
     const items = diagnosticsFor([
         "Macro Test()",

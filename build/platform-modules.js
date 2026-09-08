@@ -203,47 +203,52 @@ function collectProblems(modules, owners, standard) {
                 });
             }
 
-            if (!item.base) {
-                continue;
-            }
+            /*
+             * Баз бывает несколько: справка объявляет класс наследником
+             * двух сразу. Проверяется каждая — своя запись в
+             * dependencies нужна для каждой.
+             */
+            for (const base of [].concat(item.base || [])) {
+                const baseKey = lower(base);
+                const candidates = owners.get(baseKey);
 
-            const baseKey = lower(item.base);
-            const candidates = owners.get(baseKey);
+                if (UNDOCUMENTED_TYPES.has(baseKey)) {
+                    continue;
+                }
 
-            if (UNDOCUMENTED_TYPES.has(baseKey)) {
-                continue;
-            }
+                if (!candidates && !standard.has(baseKey)) {
+                    problems.push({
+                        kind: "missing-base-class",
+                        module: module.name,
+                        detail: `${item.name} наследует неизвестный ${base}`
+                    });
+                    continue;
+                }
 
-            if (!candidates && !standard.has(baseKey)) {
-                problems.push({
-                    kind: "missing-base-class",
-                    module: module.name,
-                    detail: `${item.name} наследует неизвестный ${item.base}`
-                });
-                continue;
-            }
+                if (!candidates) {
+                    /* База из стандартной библиотеки: Import не нужен. */
+                    continue;
+                }
 
-            if (!candidates) {
-                /* Базовый класс стандартной библиотеки: Import не нужен. */
-                continue;
-            }
+                const resolved = resolveOwner(modules, owners, key, base);
 
-            const resolved = resolveOwner(modules, owners, key, item.base);
+                if (!resolved) {
+                    /*
+                     * Класс существует, но не в этом модуле и не в его
+                     * объявленных зависимостях: без записи в dependencies
+                     * редактор не получит унаследованных членов.
+                     */
+                    const target = candidates.values().next().value;
 
-            if (!resolved) {
-                /*
-                 * Класс существует, но не в этом модуле и не в его объявленных
-                 * зависимостях: без записи в dependencies редактор не получит
-                 * унаследованных членов.
-                 */
-                const target = candidates.values().next().value;
-                require_(key, target);
-                problems.push({
-                    kind: "undeclared-dependency",
-                    module: module.name,
-                    detail: `${item.name} наследует ${item.base} из ` +
-                        `${modules.get(target).name}, но зависимость не объявлена`
-                });
+                    require_(key, target);
+                    problems.push({
+                        kind: "undeclared-dependency",
+                        module: module.name,
+                        detail: `${item.name} наследует ${base} из ` +
+                            `${modules.get(target).name}, но зависимость ` +
+                            "не объявлена"
+                    });
+                }
             }
         }
 

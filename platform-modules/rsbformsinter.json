@@ -3,7 +3,10 @@
   "classes": [
     {
       "name": "TRsbActiveVisualComponent",
-      "base": "TRsbVisualComponent",
+      "base": [
+        "TRsbVisualComponent",
+        "TRsbEventSource"
+      ],
       "summary": "Базовый класс визуального компонента, являющегося источником событий.",
       "members": []
     },

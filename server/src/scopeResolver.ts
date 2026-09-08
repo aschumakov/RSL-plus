@@ -956,7 +956,7 @@ export class RslScopeResolver {
             return undefined;
         }
 
-        const base = this.resolveBaseClass(uri, tree, classSymbol);
+        const base = this.firstBaseClass(uri, tree, classSymbol);
 
         if (
             !base ||
@@ -1013,7 +1013,7 @@ export class RslScopeResolver {
             return undefined;
         }
 
-        const base = this.resolveBaseClass(uri, tree, {
+        const base = this.firstBaseClass(uri, tree, {
             uri,
             symbolId: currentClass.id,
             symbol: currentClass
@@ -1044,7 +1044,7 @@ export class RslScopeResolver {
             return undefined;
         }
 
-        const base = this.resolveBaseClass(uri, tree, {
+        const base = this.firstBaseClass(uri, tree, {
             uri,
             symbolId: currentClass.id,
             symbol: currentClass
@@ -1069,20 +1069,30 @@ export class RslScopeResolver {
         classSymbol: IIndexedSymbol,
         memberName: string
     ): IIndexedSymbol | undefined {
-        const base = this.resolveBaseClass(uri, tree, classSymbol);
+        const visited = new Set<string>([
+            `${classSymbol.uri}#${classSymbol.symbol.id}`
+        ]);
 
-        return base
-            ? this.resolveMemberInHierarchy(
+        for (const base of this.resolveBaseClasses(
+            uri,
+            tree,
+            classSymbol
+        )) {
+            const found = this.resolveMemberInHierarchy(
                 uri,
                 tree,
                 offset,
                 base,
                 memberName,
-                new Set<string>([
-                    `${classSymbol.uri}#${classSymbol.symbol.id}`
-                ])
-            )
-            : undefined;
+                visited
+            );
+
+            if (found) {
+                return found;
+            }
+        }
+
+        return undefined;
     }
 
     getCompletions(
@@ -1579,13 +1589,50 @@ export class RslScopeResolver {
      * класса `RsbBBPayment` могла разрешиться в произвольный одноимённый класс
      * проекта — и подставить его состав членов.
      */
-    private resolveBaseClass(
+    /**
+     * Первая объявленная база.
+     *
+     * Нужна там, где речь об одном классе: инициализатор `InitBase`
+     * называет именно его.
+     */
+    private firstBaseClass(
         requestUri: string,
         requestTree: RslSymbol,
         classSymbol: IIndexedSymbol
     ): IIndexedSymbol | undefined {
-        const baseClassName = classSymbol.symbol.baseClassName;
+        return this.resolveBaseClasses(
+            requestUri,
+            requestTree,
+            classSymbol
+        )[0];
+    }
 
+    private resolveBaseClasses(
+        requestUri: string,
+        requestTree: RslSymbol,
+        classSymbol: IIndexedSymbol
+    ): IIndexedSymbol[] {
+        /*
+         * Баз бывает несколько: описания поставки объявляют класс
+         * наследником двух сразу — TRsbActiveVisualComponent наследует
+         * TRsbVisualComponent и TRsbEventSource.
+         */
+        return classSymbol.symbol.baseClassNames
+            .map(name => this.resolveOneBaseClass(
+                requestUri,
+                requestTree,
+                classSymbol,
+                name
+            ))
+            .filter((item): item is IIndexedSymbol => item !== undefined);
+    }
+
+    private resolveOneBaseClass(
+        requestUri: string,
+        requestTree: RslSymbol,
+        classSymbol: IIndexedSymbol,
+        baseClassName: string
+    ): IIndexedSymbol | undefined {
         if (!baseClassName) {
             return undefined;
         }
@@ -1653,14 +1700,16 @@ export class RslScopeResolver {
         const result: RslSymbol[] = [];
         const taken = new Set<string>();
         const visited = new Set<string>();
-        let current: IIndexedSymbol | undefined = classSymbol;
+        /* Очередь, а не цепочка: у класса бывает несколько баз. */
+        const queue: IIndexedSymbol[] = [classSymbol];
 
-        while (current) {
+        for (let at = 0; at < queue.length; at++) {
+            const current = queue[at];
             const classKey = `${current.uri}#${current.symbol.id}`;
 
             /* Та же защита от циклической цепочки, что и в разрешении члена. */
             if (visited.has(classKey)) {
-                break;
+                continue;
             }
             visited.add(classKey);
 
@@ -1686,7 +1735,11 @@ export class RslScopeResolver {
                 result.push(child);
             }
 
-            current = this.resolveBaseClass(requestUri, requestTree, current);
+            queue.push(...this.resolveBaseClasses(
+                requestUri,
+                requestTree,
+                current
+            ));
         }
 
         return result;
@@ -1746,24 +1799,31 @@ export class RslScopeResolver {
             };
         }
 
-        const baseClass = this.resolveBaseClass(
+        /*
+         * Базы перебираются по порядку: первая объявленная ближе, и её
+         * член перекрывает одноимённый из второй — как перекрывает
+         * собственный член класса.
+         */
+        for (const baseClass of this.resolveBaseClasses(
             requestUri,
             requestTree,
             classSymbol
-        );
+        )) {
+            const found = this.resolveMemberInHierarchy(
+                requestUri,
+                requestTree,
+                offset,
+                baseClass,
+                memberName,
+                visited
+            );
 
-        if (!baseClass) {
-            return undefined;
+            if (found) {
+                return found;
+            }
         }
 
-        return this.resolveMemberInHierarchy(
-            requestUri,
-            requestTree,
-            offset,
-            baseClass,
-            memberName,
-            visited
-        );
+        return undefined;
     }
 
     private resolveMember(

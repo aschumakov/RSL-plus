@@ -24,6 +24,8 @@ export interface IRslBuiltinDefinition {
      * базового класса требует правки всех производных.
      */
     base?: string;
+    /** Базы, если их несколько: см. RslSymbol.baseClassNames. */
+    bases?: readonly string[];
     children?: readonly IRslBuiltinDefinition[];
 }
 

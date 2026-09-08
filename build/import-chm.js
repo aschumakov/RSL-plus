@@ -516,7 +516,7 @@ function parseProcedure(text) {
  * поле остаётся пустым, а подпись показывает одно имя.
  */
 const CONSTANT_LINE =
-    /^([A-ZА-ЯЁ][A-ZА-ЯЁ0-9_]*)\s*(?:=\s*([^–—]*?)\s*)?[–—]\s*(\S.*)$/u;
+    /^(_?[A-ZА-ЯЁ][A-ZА-ЯЁ0-9_]*)\s*(?:=\s*([^–—]*?)\s*)?[–—]\s*(\S.*)$/u;
 
 /**
  * Описание константы.
@@ -549,6 +549,41 @@ function constantSummary(value) {
         : trimmed + ".";
 
     return closed.length > 200 ? closed.slice(0, 197) + "..." : closed;
+}
+
+/*
+ * Строки обвязки страницы: заголовок, меню, кнопки печати.
+ *
+ * Они есть на каждой странице и к содержимому отношения не имеют:
+ * без их отсева доля «строк-констант» всегда мала.
+ */
+const PAGE_CHROME =
+    /^(Содержание|Меню|Перейти к началу страницы|Печать раздела|Развернуть\/свернуть.*)$/u;
+
+/**
+ * Страница целиком — перечень констант.
+ *
+ * Раздел «Виды участников операции по легализации» константами не
+ * назван и в разделе «… константы» не лежит, а состоит из них одних.
+ * Признак — что ПОЧТИ ВСЁ содержимое страницы такие строки: у обычной
+ * страницы описания между ними стоит проза.
+ */
+function looksLikeConstantPage(text) {
+    const lines = text.split("\n")
+        .map(line => line.trim())
+        .filter(Boolean)
+        .filter(line => !PAGE_CHROME.test(line));
+    /* Первые две строки — заголовок раздела, он повторён дважды. */
+    const body = lines.slice(2);
+
+    if (body.length < 3) {
+        return false;
+    }
+
+    const constants = body.filter(line => CONSTANT_LINE.test(line));
+
+    return constants.length >= 3 &&
+        constants.length * 4 >= body.length * 3;
 }
 
 /** Константы со страницы-группы. */
@@ -615,7 +650,8 @@ const CONSTANT_CUE = /констант|возможные значения/iu;
  * (`ErrCode – выходной параметр`), и принимать их за константы значило бы
  * звать в подсказке имена, которых в языке нет.
  */
-const INLINE_CONSTANT_NAME = /^[A-ZА-ЯЁ][A-ZА-ЯЁ0-9]*(?:_[A-ZА-ЯЁ0-9]+)+$/u;
+const INLINE_CONSTANT_NAME =
+    /^_?[A-ZА-ЯЁ][A-ZА-ЯЁ0-9]*(?:_[A-ZА-ЯЁ0-9]+)+$/u;
 
 /*
  * Сколько строк после фразы просматривается.
@@ -865,9 +901,17 @@ function parseClass(chmDirectory, entry) {
     const name = (/^[A-Za-z_][A-Za-z0-9_]*$/.test(keyed || "") ? keyed : "") ||
         (title && title[1]) ||
         entry.topicName;
-    const base =
-        /наследник\w*\s+(?:стандартного\s+)?класса\s+([A-Za-z_][A-Za-z0-9_]*)/i
+    /*
+     * Баз бывает две: «Класс является наследником класса
+     * TRsbVisualComponent и TRsbEventSource». Берутся обе — у
+     * второй лежит addEventHandler, и без неё он не находился.
+     */
+    const baseMatch =
+        /наследник[а-яё]*\s+(?:стандартного\s+)?класса\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s+и\s+([A-Za-z_][A-Za-z0-9_]*))?/iu
             .exec(text);
+    const bases = baseMatch
+        ? [baseMatch[1], baseMatch[2]].filter(Boolean)
+        : [];
     const summaryMatch =
         /Конструктор класса[^.]*\.|Класс\s+\w+\s+(?:предназначен|представляет)[^.]*\./
             .exec(text);
@@ -907,7 +951,7 @@ function parseClass(chmDirectory, entry) {
 
     return {
         name,
-        base: base ? base[1] : undefined,
+        base: bases.length > 1 ? bases : bases[0],
         summary: shortSummary(summaryMatch ? summaryMatch[0] : `Класс ${name}.`),
         members: Array.from(members.values())
     };
@@ -1037,7 +1081,13 @@ function main() {
 
         const parsed = parseClass(chmDirectory, entry);
 
-        if (parsed && parsed.members.length > 0) {
+        /*
+         * Класс без членов всё равно передаётся дальше, если у него есть
+         * база: на странице TRsbActiveVisualComponent нет ничего, кроме
+         * фразы о наследовании, а именно она и связывает форму с источником
+         * событий. Новым классом пустое описание не станет — см. слияние.
+         */
+        if (parsed && (parsed.members.length > 0 || parsed.base)) {
             addition(moduleName).classes.push(parsed);
         }
 
@@ -1080,7 +1130,10 @@ function main() {
             addition(moduleName).variables.push(...special);
         }
 
-        if (contents.constantPages.has(page.toLowerCase())) {
+        if (
+            contents.constantPages.has(page.toLowerCase()) ||
+            looksLikeConstantPage(text)
+        ) {
             addition(moduleName).constants.push(...parseConstants(text));
             continue;
         }
@@ -1137,7 +1190,10 @@ function main() {
             );
 
             if (!existing) {
-                if (STANDARD_CLASSES.has(item.name.toLowerCase())) {
+                if (
+                    STANDARD_CLASSES.has(item.name.toLowerCase()) ||
+                    item.members.length === 0
+                ) {
                     continue;
                 }
 
@@ -1189,11 +1245,26 @@ function main() {
                     existing.members.length + " членов");
             }
 
-            if (!existing.base && item.base) {
-                existing.base = item.base;
+            /*
+             * База дополняется, а не переписывается: у каталога она
+             * бывает поправлена руками. Но если справка называет две,
+             * а записана одна, недостающая добавляется.
+             */
+            const knownBases = existing.base
+                ? [].concat(existing.base)
+                : [];
+            const parsedBases = item.base ? [].concat(item.base) : [];
+            const missingBases = parsedBases.filter(name =>
+                !knownBases.some(known =>
+                    known.toLowerCase() === name.toLowerCase()));
+
+            if (missingBases.length > 0) {
+                const merged = [...knownBases, ...missingBases];
+
+                existing.base = merged.length > 1 ? merged : merged[0];
                 changed = true;
                 report.push(moduleName + "." + item.name + ": база " +
-                    item.base);
+                    merged.join(" + "));
             }
         }
 

@@ -124,43 +124,56 @@ export function* walkRslClassChain(
      * Класс своего файла спрашивается первым: он ближе всех и
      * перекрывает одноимённый из подключённого модуля — как и в языке.
      */
-    let current = options.ownClass?.(wanted) ||
+    const first = options.ownClass?.(wanted) ||
         options.resolver.findFastClass(
             options.uri,
             wanted,
             options.imports
         );
+    /*
+     * Очередь, а не цепочка: у класса бывает несколько баз.
+     *
+     * Обход в ширину — сначала все базы уровня, потом их базы: так
+     * ближайшее объявление имени побеждает, как и в языке.
+     */
+    const queue = first ? [first] : [];
 
-    while (current) {
+    for (let at = 0; at < queue.length; at++) {
+        const current = queue[at];
         const level: IRslClassLevel = { kind: "external", value: current };
         const key = rslClassLevelKey(level);
 
         if (visited.has(key)) {
-            return;
+            continue;
         }
 
         visited.add(key);
         yield level;
 
-        const base = current.symbol.baseClassName || "";
+        for (const base of current.symbol.baseClassNames) {
+            if (!base) {
+                continue;
+            }
 
-        if (!base) {
-            return;
+            /*
+             * База класса своего файла тоже чаще всего своя. У класса
+             * чужого модуля она разрешается в контексте владельца —
+             * иначе одноимённый класс текущего файла подменил бы
+             * чужую базу.
+             */
+            const next = (current.moduleUri === options.uri
+                ? options.ownClass?.(base)
+                : undefined) ||
+                options.resolver.findFastBaseClass(
+                    current,
+                    base,
+                    options.imports
+                );
+
+            if (next) {
+                queue.push(next);
+            }
         }
-
-        /*
-         * База класса своего файла тоже чаще всего своя. У класса
-         * чужого модуля она разрешается в контексте владельца — иначе
-         * одноимённый класс текущего файла подменил бы чужую базу.
-         */
-        current = (current.moduleUri === options.uri
-            ? options.ownClass?.(base)
-            : undefined) ||
-            options.resolver.findFastBaseClass(
-                current,
-                base,
-                options.imports
-            );
     }
 }
 

@@ -1,6 +1,93 @@
 {
  "version": 1,
  "symbols": {
+  "_fm_action_add_new": [
+   "FMInter"
+  ],
+  "_fm_action_correct": [
+   "FMInter"
+  ],
+  "_fm_action_query_remove": [
+   "FMInter"
+  ],
+  "_fm_action_query_subst": [
+   "FMInter"
+  ],
+  "_fm_bene_ident_completed": [
+   "FMInter"
+  ],
+  "_fm_bene_ident_not_completed": [
+   "FMInter"
+  ],
+  "_fm_beneficiary_none": [
+   "FMInter"
+  ],
+  "_fm_card_holder_client": [
+   "FMInter"
+  ],
+  "_fm_card_holder_none": [
+   "FMInter"
+  ],
+  "_fm_card_holder_not_client": [
+   "FMInter"
+  ],
+  "_fm_card_holder_other": [
+   "FMInter"
+  ],
+  "_fm_docum_foreign": [
+   "FMInter"
+  ],
+  "_fm_docum_other": [
+   "FMInter"
+  ],
+  "_fm_docum_rus": [
+   "FMInter"
+  ],
+  "_fm_employer": [
+   "FMInter"
+  ],
+  "_fm_fpf_be": [
+   "FMInter"
+  ],
+  "_fm_fpf_none": [
+   "FMInter"
+  ],
+  "_fm_fpf_other": [
+   "FMInter"
+  ],
+  "_fm_fpf_relative": [
+   "FMInter"
+  ],
+  "_fm_inst": [
+   "FMInter"
+  ],
+  "_fm_party_order": [
+   "FMInter"
+  ],
+  "_fm_party_payer": [
+   "FMInter"
+  ],
+  "_fm_party_payer_represent": [
+   "FMInter"
+  ],
+  "_fm_party_receiver": [
+   "FMInter"
+  ],
+  "_fm_party_receiver_represent": [
+   "FMInter"
+  ],
+  "_fm_party_type_none": [
+   "FMInter"
+  ],
+  "_fm_payrec_not_specif": [
+   "FMInter"
+  ],
+  "_fm_persn": [
+   "FMInter"
+  ],
+  "_fm_represent_not_specif": [
+   "FMInter"
+  ],
   "ac_normal": [
    "DeskInter"
   ],

@@ -34,6 +34,8 @@ export class BuiltinSymbol {
     readonly value: string;
     /** Имя базового класса; пусто, если класс ничего не наследует. */
     readonly base: string;
+    /** Все базы: описание поставки объявляет и две сразу. */
+    readonly bases: readonly string[];
     readonly children: readonly BuiltinSymbol[];
 
     constructor(definition: IRslBuiltinDefinition) {
@@ -44,7 +46,12 @@ export class BuiltinSymbol {
         this.summary = definition.summary || "";
         this.insertText = definition.insertText || "";
         this.value = definition.value || "";
-        this.base = definition.base || "";
+        const bases = (definition.bases && definition.bases.length
+            ? definition.bases
+            : [definition.base || ""]).filter(Boolean);
+
+        this.base = bases[0] || "";
+        this.bases = Object.freeze([...bases]);
         this.children = Object.freeze(
             (definition.children || []).map(item => new BuiltinSymbol(item))
         );
@@ -125,6 +132,7 @@ export class BuiltinSymbol {
              * же обрабатывает наследование классов пользователя.
              */
             baseClassName: this.base || undefined,
+            baseClassNames: this.bases,
             children: this.children.map(child => child.toRslSymbol(id))
         });
     }

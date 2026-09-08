@@ -38,6 +38,10 @@ const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
 const { getDefaults } = require("../server/out/defaults");
 const {
+    findRslMemberSetMember,
+    getRslMemberSet
+} = require("../server/out/analysis/memberSet");
+const {
     buildRslHoverContent
 } = require("../server/out/features/hoverFormatter");
 const {
@@ -118,6 +122,60 @@ async function ask(name, imports = []) {
         messages: found.map(item => item.message)
     };
 }
+
+test("класс с двумя базами открывает состав обеих", async () => {
+    /*
+     * Справка: «Класс TRsbActiveVisualComponent является наследником
+     * класса TRsbVisualComponent И TRsbEventSource». Язык множественного
+     * наследования не поддерживает, а описания поставки его объявляют —
+     * и вторая ветка не должна теряться: addEventHandler лежит именно в
+     * ней, и без неё он был неизвестен в 172 файлах проекта.
+     */
+    const known = await platform();
+
+    /* Состав модуля форм читается отдельно: MOVED его не включает. */
+    await known.ensureModules(["RsbFormsInter"]);
+
+    const uri = "file:///d:/names/two-bases.mac";
+    const source = [
+        "Import RsbFormsInter;",
+        "Class (TRsbPanel) MyPanel",
+        "  Macro Init()",
+        "    addEventHandler(1, 2);",
+        "  End;",
+        "End;",
+        ""
+    ].join("\n");
+    const index = new WorkspaceIndex();
+
+    index.registerWorkspaceFiles([uri]);
+
+    const module = index.updateOpenModule(uri, source, 1);
+    const resolver = new RslScopeResolver(index, undefined, known);
+    const options = {
+        resolver,
+        uri,
+        imports: module.imports,
+        offset: source.length - 1
+    };
+    const set = getRslMemberSet("TRsbPanel", options);
+    const levels = set.levels.map(level => level.kind === "own"
+        ? level.className
+        : level.value.symbol.name);
+
+    assert.ok(
+        levels.includes("TRsbEventSource"),
+        "вторая база обязана попасть в цепочку: " + levels.join(" -> ")
+    );
+    assert.ok(
+        findRslMemberSetMember(set, "addEventHandler", options),
+        "член второй базы обязан находиться"
+    );
+    assert.ok(
+        findRslMemberSetMember(set, "getControl", options),
+        "и члены первой ветки на месте"
+    );
+});
 
 test("модуль платформы открывает то, что подключает сам", async () => {
     /*

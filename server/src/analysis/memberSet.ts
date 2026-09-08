@@ -138,10 +138,13 @@ export function getRslMemberSet(
     for (const level of walkRslClassChain(className, options)) {
         levels.push(level);
 
-        const base = baseNameOf(level);
-
-        if (base && options.classAmbiguous?.(base)) {
-            weaken("ambiguous", "имя базы «" + base + "» неоднозначно");
+        for (const base of baseNamesOf(level)) {
+            if (options.classAmbiguous?.(base)) {
+                weaken(
+                    "ambiguous",
+                    "имя базы «" + base + "» неоднозначно"
+                );
+            }
         }
 
         /*
@@ -400,11 +403,18 @@ function ownCompleteness(
         };
 }
 
-/** Имя базы уровня; пусто, если база не объявлена. */
+/** Имена баз уровня; пусто, если база не объявлена. */
+function baseNamesOf(level: IRslClassLevel): readonly string[] {
+    if (level.kind === "own") {
+        return level.info.baseName ? [level.info.baseName] : [];
+    }
+
+    return level.value.symbol.baseClassNames.filter(Boolean);
+}
+
+/** Первая база уровня: ею объясняют неполноту состава. */
 function baseNameOf(level: IRslClassLevel): string {
-    return level.kind === "own"
-        ? level.info.baseName || ""
-        : level.value.symbol.baseClassName || "";
+    return baseNamesOf(level)[0] || "";
 }
 
 function publicMembers(symbol: RslSymbol): CompletionItem[] {

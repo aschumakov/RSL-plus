@@ -43,7 +43,7 @@ export interface IPlatformModuleMember {
 
 export interface IPlatformModuleClass {
     name: string;
-    base?: string;
+    base?: string | readonly string[];
     summary: string;
     members: readonly IPlatformModuleMember[];
 }
@@ -762,7 +762,10 @@ function classDefinition(item: IPlatformModuleClass): IRslBuiltinDefinition {
         typeName: item.name,
         signature: `${item.name}(...)`,
         summary: item.summary,
-        base: item.base,
+        base: typeof item.base === "string" ? item.base : undefined,
+        bases: Array.isArray(item.base)
+            ? item.base
+            : (item.base ? [item.base] : undefined),
         children: item.members.map(member => member.isMethod
             ? {
                 name: member.name,

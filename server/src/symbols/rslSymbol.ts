@@ -43,6 +43,15 @@ export interface IRslSymbolInit {
     builtin?: boolean;
     parameterText?: string;
     baseClassName?: string;
+    /**
+     * Базы класса, если их несколько.
+     *
+     * Язык множественного наследования не поддерживает, и у класса из
+     * файла база одна. А описания поставки объявляют класс наследником
+     * двух сразу: TRsbActiveVisualComponent — наследник
+     * TRsbVisualComponent и TRsbEventSource.
+     */
+    baseClassNames?: readonly string[];
     children?: RslSymbol[];
 }
 
@@ -68,6 +77,8 @@ export class RslSymbol {
     readonly isBuiltin: boolean;
     readonly parameterText: string;
     readonly baseClassName: string;
+    /** Все базы: см. IRslSymbolInit.baseClassNames. */
+    readonly baseClassNames: readonly string[];
     readonly children: readonly RslSymbol[];
 
     constructor(init: IRslSymbolInit) {
@@ -86,7 +97,12 @@ export class RslSymbol {
         this.documentation = init.documentation || "";
         this.isBuiltin = init.builtin === true;
         this.parameterText = init.parameterText || "";
-        this.baseClassName = init.baseClassName || "";
+        const bases = (init.baseClassNames && init.baseClassNames.length
+            ? init.baseClassNames
+            : [init.baseClassName || ""]).filter(Boolean);
+
+        this.baseClassName = bases[0] || "";
+        this.baseClassNames = Object.freeze([...bases]);
         this.children = Object.freeze([...(init.children || [])]);
         Object.freeze(this);
     }
