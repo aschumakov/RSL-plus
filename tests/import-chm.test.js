@@ -234,6 +234,35 @@ test("имя из фразы-заголовка", () => {
     assert.strictEqual(parsed.name, "MakeOperation");
 });
 
+/*
+ * Прописной регистр — признак для страниц, где перечень стоит среди
+ * прозы: там по нему константа отличается от параметра метода. На
+ * странице, которую разделом констант назвало оглавление, доказывать
+ * нечего, а имена там бывают и смешанные: «BAi – платёж по базовому
+ * активу», «ЗалогИмущества = 3». Без послабления в каталог не попадали
+ * ни BAi/CAi/CRi/BRi PaymInter, ни виды обеспечения SbCrdInter.
+ */
+test("раздел констант принимает и смешанный регистр", () => {
+    const lines = [
+        "BAi – платеж по базовому активу.",
+        "ЗалогИмущества = 3 – залог имущества.",
+        "PM_PURP_AVANCE – аванс/задаток."
+    ];
+    const strict = parseConstants(page(lines));
+    const loose = parseConstants(page(lines), true);
+
+    assert.deepStrictEqual(
+        strict.map(item => item.name),
+        ["PM_PURP_AVANCE"],
+        "без послабления имя обязано быть прописным"
+    );
+    assert.deepStrictEqual(
+        loose.map(item => item.name),
+        ["BAi", "ЗалогИмущества", "PM_PURP_AVANCE"]
+    );
+    assert.strictEqual(loose[1].value, "3");
+});
+
 test("константы с значением и без него", () => {
     const parsed = parseConstants(page([
         "RSB_EV_MOUSE =2 – идентификатор события мыши.",

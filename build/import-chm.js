@@ -518,6 +518,18 @@ function parseProcedure(text) {
 const CONSTANT_LINE =
     /^(_?[A-ZА-ЯЁ][A-ZА-ЯЁ0-9_]*)\s*(?:=\s*([^–—]*?)\s*)?[–—]\s*(\S.*)$/u;
 
+/*
+ * То же, но имя любое.
+ *
+ * Раздел констант объявляет их и не прописными: «BAi – платёж по
+ * базовому активу», «ЗалогИмущества = 3 – залог имущества». Требование
+ * прописных нужно там, где перечень стоит среди прозы и его надо
+ * отличить от параметров, — а на странице, которую разделом констант
+ * назвало само оглавление, доказывать нечего.
+ */
+const CONSTANT_LINE_ANY =
+    /^(_?[A-Za-zА-Яа-яЁё][A-Za-z0-9А-Яа-яЁё_]*)\s*(?:=\s*([^–—]*?)\s*)?[–—]\s*(\S.*)$/u;
+
 /**
  * Описание константы.
  *
@@ -586,12 +598,18 @@ function looksLikeConstantPage(text) {
         constants.length * 4 >= body.length * 3;
 }
 
-/** Константы со страницы-группы. */
-function parseConstants(text) {
+/**
+ * Константы со страницы-группы.
+ *
+ * `loose` — страницу назвало разделом констант оглавление, и имя
+ * принимается любое; иначе только ПРОПИСНЫЕ.
+ */
+function parseConstants(text, loose) {
+    const pattern = loose ? CONSTANT_LINE_ANY : CONSTANT_LINE;
     const result = [];
 
     for (const line of text.split("\n").map(item => item.trim())) {
-        const found = CONSTANT_LINE.exec(line);
+        const found = pattern.exec(line);
 
         if (!found || found[1].length < 2) {
             continue;
@@ -1130,11 +1148,13 @@ function main() {
             addition(moduleName).variables.push(...special);
         }
 
-        if (
-            contents.constantPages.has(page.toLowerCase()) ||
-            looksLikeConstantPage(text)
-        ) {
-            addition(moduleName).constants.push(...parseConstants(text));
+        const declaredConstants =
+            contents.constantPages.has(page.toLowerCase());
+
+        if (declaredConstants || looksLikeConstantPage(text)) {
+            addition(moduleName).constants.push(
+                ...parseConstants(text, declaredConstants)
+            );
             continue;
         }
 

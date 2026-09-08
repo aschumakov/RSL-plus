@@ -17,7 +17,7 @@
       "file": "bankinter.json",
       "classes": 30,
       "procedures": 244,
-      "constants": 377,
+      "constants": 379,
       "dependencies": [
         "AcquirerObjects",
         "PaymInter"
@@ -85,7 +85,7 @@
       "file": "dealsinter.json",
       "classes": 2,
       "procedures": 23,
-      "constants": 163
+      "constants": 169
     },
     "DeposInter": {
       "file": "deposinter.json",
@@ -103,13 +103,13 @@
       "file": "dpinter.json",
       "classes": 1,
       "procedures": 46,
-      "constants": 413
+      "constants": 542
     },
     "DvInter": {
       "file": "dvinter.json",
       "classes": 0,
       "procedures": 6,
-      "constants": 41
+      "constants": 42
     },
     "ExchangeInter": {
       "file": "exchangeinter.json",
@@ -215,7 +215,7 @@
       "file": "payminter.json",
       "classes": 47,
       "procedures": 168,
-      "constants": 686,
+      "constants": 741,
       "dependencies": [
         "BankInter"
       ]
@@ -242,7 +242,7 @@
       "file": "psinter.json",
       "classes": 11,
       "procedures": 32,
-      "constants": 170,
+      "constants": 174,
       "dependencies": [
         "PaymInter"
       ]
@@ -251,7 +251,7 @@
       "file": "ptinter.json",
       "classes": 17,
       "procedures": 78,
-      "constants": 426
+      "constants": 430
     },
     "RcbCoreInter": {
       "file": "rcbcoreinter.json",
@@ -391,7 +391,7 @@
       "file": "sbcrdinter.json",
       "classes": 1,
       "procedures": 82,
-      "constants": 641,
+      "constants": 659,
       "variables": 11
     },
     "SFInter": {
@@ -410,7 +410,7 @@
       "file": "spinter.json",
       "classes": 0,
       "procedures": 52,
-      "constants": 295
+      "constants": 318
     },
     "total": {
       "file": "total.json",
@@ -475,7 +475,7 @@
       "file": "gate.json",
       "classes": 3,
       "procedures": 4,
-      "constants": 3
+      "constants": 10
     }
   }
 }

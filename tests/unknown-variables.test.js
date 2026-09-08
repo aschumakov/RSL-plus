@@ -416,6 +416,68 @@ async function main() {
      * сообщения о них здесь быть не должно: пока их только читают, имя
      * вполне может прийти извне проекта.
      */
+    /*
+     * Справка «Структура программы» о модификаторе private: «С точки
+     * зрения C++ этот модификатор можно рассматривать, как protected,
+     * либо как private c автоматическим объявлением всех классов
+     * наследников друзьями базового класса». В проекте на этом ловилось
+     * 24 ложных находки одного файла cb/or_exl_h.mac: CAddressDiapazon
+     * читает m_bCol и m_bRow своей базы CAddress.
+     */
+    await test("приватное поле базы наследнику видно", () => {
+        const source = [
+            "Class CAddress",
+            "  Private Var m_bCol;",
+            "End;",
+            "Class(CAddress) CDiap",
+            "  Macro Use()",
+            "    Return m_bCol;",
+            "  End;",
+            "End;"
+        ].join(String.fromCharCode(10));
+        const context = open(source);
+
+        assert.deepStrictEqual(
+            names(buildUnknownVariableDiagnostics(
+                context.module,
+                context.resolver,
+                { mode: "strict" }
+            )),
+            []
+        );
+    });
+
+    /*
+     * Своим приватное поле видно, чужим — нет: без этой половины правило
+     * «наследник — друг» превращается в «приватного нет вовсе».
+     */
+    await test("приватное поле класса снаружи остаётся закрытым", () => {
+        const source = [
+            "Class CAddress",
+            "  Private Var m_bCol;",
+            "  Var Address;",
+            "End;",
+            "Macro Outside()",
+            "  Var a;",
+            "  a = CAddress();",
+            "  Println(a.m_bCol);",
+            "End;"
+        ].join(String.fromCharCode(10));
+        const context = open(source);
+        const found = buildUnknownVariableDiagnostics(
+            context.module,
+            context.resolver,
+            { mode: "strict", checkMembers: true }
+        );
+
+        assert.deepStrictEqual(
+            found
+                .filter(item => item.code === "unknown-member")
+                .map(item => String(item.data.name)),
+            ["m_bCol"]
+        );
+    });
+
     await test("неизвестные процедура, класс и константа не проверяются", () => {
         const context = open([
             "Macro Test()",

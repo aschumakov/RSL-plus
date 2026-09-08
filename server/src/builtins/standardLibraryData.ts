@@ -611,6 +611,14 @@ const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
         "Создаёт объект ActiveX по моникеру."
     ),
     procedure(
+        "ClrObj (asName:String, className:String):Object",
+        "Создаёт объект CLR-класса className из сборки asName."
+    ),
+    procedure(
+        "WeakRef (obj:Object):Object",
+        "Возвращает слабую ссылку на объект: она не продлевает его жизнь."
+    ),
+    procedure(
         "ClassKind (obj:Object [, mask:Integer]):Integer",
         "Определяет вид объекта."
     ),
@@ -1561,6 +1569,93 @@ const VALUE_CONSTANTS: readonly IRslBuiltinDefinition[] = [
     valueConstant("OptVal", "Умалчиваемое значение.")
 ];
 
+/*
+ * Коды региональных настроек: параметр code процедуры GetLocaleInfo.
+ *
+ * Справка перечисляет их в описании самой процедуры, а не в разделе
+ * констант, — каталог их не знал, и LOCALE_SDECIMAL оказывался
+ * незнакомым именем в 124 файлах проекта.
+ */
+const LOCALE_CONSTANTS: readonly IRslBuiltinDefinition[] = [
+    constant("LOCALE_SDECIMAL", "Разделитель дробной части."),
+    constant("LOCALE_SMONDECIMALSEP", "Разделитель копеек."),
+    constant("LOCALE_SDATE", "Разделитель даты."),
+    constant("LOCALE_STIME", "Разделитель времени."),
+    constant("LOCALE_SLONGDATE", "Формат даты."),
+    constant("LOCALE_SSHORTDATE", "Короткий формат даты."),
+    constant("LOCALE_STIMEFORMAT", "Формат времени.")
+];
+
+/*
+ * Глобальные переменные платформы.
+ *
+ * Справка: «Глобальные переменные используются в макросах и доступны в
+ * любой из подсистем». Объявления у них в тексте нет и Import им не
+ * нужен — макрос шага операции просто присваивает ALG_RESULT код
+ * возврата, — поэтому строгий режим видел здесь необъявленное имя.
+ */
+const GLOBAL_VARIABLES: readonly IRslBuiltinDefinition[] = [
+    globalVariable("ALG_RESULT", "Integer",
+        "Код возврата макроса, определяющий выполнение следующих шагов " +
+            "операции или операции в целом."),
+    globalVariable("ALG_UPDATE", "Integer",
+        "Битовый флаг: какая переменная будет обновлена в базе данных."),
+    globalVariable("ALG_STAT", "Integer",
+        "Код возврата макроса: НЕТ_ОШИБКИ = 0, ЕСТЬ_ОШИБКА = 1664."),
+    globalVariable("ALG_WHATDO", "Integer",
+        "Номер события, при котором вызван макрос."),
+    globalVariable("ALG_SECONDDO", "Integer", "Уточнение события."),
+    globalVariable("ALG_VARPARTSIZE", "Integer",
+        "Длина переменной части таблицы."),
+    globalVariable("ALG_PARAM", "Record",
+        "Запись таблицы параметров выполняемого шага операции."),
+    globalVariable("ALG_DEPOSITOR", "Record",
+        "Текущая запись таблицы ddepositr_dbt."),
+    globalVariable("ALG_RET_OP", "Record",
+        "Данные операции: заполняется при работе в контексте операции."),
+    globalVariable("SC_ACC", "Record",
+        "Текущая запись таблицы карточных счетов dScAcc_dbt."),
+    globalVariable("SC_CARD", "Record",
+        "Текущая запись таблицы карточек dScCard_dbt."),
+    globalVariable("SC_CODIF", "Record",
+        "Текущая запись таблицы кодификатора dScCodif_dbt."),
+    globalVariable("SC_DTRAN", "Record",
+        "Текущая запись таблицы документов транзакции dScDTran_dbt."),
+    globalVariable("SC_LGP", "Record",
+        "Текущая запись таблицы групп dScLGrPr_dbt."),
+    globalVariable("SC_LINK", "Record",
+        "Текущая запись таблицы связей «карточка-счет» dScLink_dbt."),
+    globalVariable("SC_MAIL", "Record",
+        "Текущая запись таблицы сеансов связей dScMail_dbt."),
+    globalVariable("SC_MAILIT", "Record",
+        "Текущая запись расшифровки сеансов связей dScMailIt_dbt."),
+    globalVariable("SC_PS", "Record",
+        "Текущая запись таблицы платежных систем dScPos_dbt."),
+    globalVariable("SC_PSS", "Record",
+        "Текущая запись таблицы схем расчета dScPSSch_dbt."),
+    globalVariable("SC_TRAN", "Record",
+        "Текущая запись таблицы транзакций dScAuth_dbt."),
+    globalVariable("CUR_SBDEPDOC", "Record",
+        "Запись таблицы dsbdepdoc_dbt или dfcdepdoc_dbt."),
+    globalVariable("DEP_ACC_REC", "Record",
+        "Текущая запись таблицы счетов."),
+    globalVariable("PC_ACC_REC", "Record",
+        "Запись таблицы параметров расчета процентов."),
+    globalVariable("CardsLimitOverRunDate", "Date",
+        "Дата операционного дня, в котором превышено лицензионное " +
+            "ограничение на количество открытых пластиковых карт."),
+    globalVariable("PrimaryDataInputMode", "Bool",
+        "Признак режима первоначального ввода договора."),
+    globalVariable("RtCurDate", "Date",
+        "Дата операционного дня в RS-Retail."),
+    globalVariable("RtRCurDate", "Date",
+        "Значение переменной Rcurdate ИБС RS-Bank в RS-Retail."),
+    globalVariable("SavedCurDate", "Date",
+        "Сохраненная дата операционного дня."),
+    globalVariable("SavedRCurDate", "Date",
+        "Значение переменной Rcurdate ИБС RS-Bank в RS-Retail.")
+];
+
 export const RSL_STANDARD_LIBRARY: readonly IRslBuiltinDefinition[] =
     Object.freeze([
         ...CLASS_DEFINITIONS,
@@ -1569,7 +1664,9 @@ export const RSL_STANDARD_LIBRARY: readonly IRslBuiltinDefinition[] =
         ...DIALOG_RESULT_CONSTANTS,
         ...MESSAGE_BOX_CONSTANTS,
         ...RSD_CONSTANTS,
-        ...VALUE_CONSTANTS
+        ...VALUE_CONSTANTS,
+        ...LOCALE_CONSTANTS,
+        ...GLOBAL_VARIABLES
     ]);
 
 /**
@@ -1605,6 +1702,26 @@ function valueConstant(
         name,
         kind: CompletionItemKind.Constant,
         typeName: "Variant",
+        summary
+    };
+}
+
+/**
+ * Глобальная переменная платформы.
+ *
+ * Не константа: её присваивают. Тип назван в справке — определитель
+ * записи, дата, код, — и он же нужен выводу типов: `ALG_PARAM.Sum`
+ * без него разобрать нечем.
+ */
+function globalVariable(
+    name: string,
+    typeName: string,
+    summary: string
+): IRslBuiltinDefinition {
+    return {
+        name,
+        kind: CompletionItemKind.Variable,
+        typeName,
         summary
     };
 }

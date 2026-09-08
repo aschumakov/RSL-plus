@@ -271,6 +271,15 @@ export class RslScopeResolver {
         stamp: IRslHotStamp;
         byKey: Map<string, IResolutionCacheEntry>;
     }>();
+    /**
+     * Предки класса: ключи всех его баз по цепочке.
+     *
+     * Считаются один раз на символ класса. Спрашивает их проверка
+     * доступа к приватному члену, а её зовут на каждый член каждого
+     * уровня иерархии — вести цепочку заново каждый раз значит
+     * пройти её столько раз, сколько в классе членов.
+     */
+    private ancestorsByClass = new WeakMap<RslSymbol, ReadonlySet<string>>();
     /** Присваивания, тип которых сейчас вычисляется: защита от цикла. */
     private memberTypeGuard = new Set<IConstructorAssignment>();
     /** Модули, индекс присваиваний которых строится сейчас. */
@@ -2781,18 +2790,79 @@ export class RslScopeResolver {
         return platform || normalizeIdentifier(name);
     }
 
+    /**
+     * Доступен ли приватный член этого класса из точки запроса.
+     *
+     * Приватным в RSL закрывают состав от чужих, но не от наследников:
+     * справка «Структура программы» называет модификатор protected —
+     * «private c автоматическим объявлением всех классов наследников
+     * друзьями базового класса». Поэтому `private var m_bCol`,
+     * объявленный в CAddress, виден и в теле CAddressDiapazon. Пока
+     * доступ разрешался одному только своему классу, строгий режим
+     * сообщал о таких полях «идентификатор не определён» — на коде,
+     * который компилятор принимает.
+     */
     private canAccessPrivateMembers(
         uri: string,
         tree: RslSymbol,
         offset: number,
         classSymbol: IIndexedSymbol
     ): boolean {
-        if (classSymbol.uri !== uri) {
+        const inner = innermostClass(getScopeChain(tree, offset));
+
+        if (!inner) {
             return false;
         }
 
-        return innermostClass(getScopeChain(tree, offset)) ===
-            classSymbol.symbol;
+        if (classSymbol.uri === uri && inner === classSymbol.symbol) {
+            return true;
+        }
+
+        return this.ancestorClasses(uri, tree, inner).has(
+            `${classSymbol.uri}#${classSymbol.symbol.id}`
+        );
+    }
+
+    /** Ключи всех предков класса — тех, чьим другом он является. */
+    private ancestorClasses(
+        uri: string,
+        tree: RslSymbol,
+        classSymbol: RslSymbol
+    ): ReadonlySet<string> {
+        const cached = this.ancestorsByClass.get(classSymbol);
+
+        if (cached) {
+            return cached;
+        }
+
+        const keys = new Set<string>();
+        const queue: IIndexedSymbol[] = [{
+            uri,
+            symbolId: classSymbol.id,
+            symbol: classSymbol
+        }];
+
+        for (let at = 0; at < queue.length; at++) {
+            for (const base of this.resolveBaseClasses(
+                uri,
+                tree,
+                queue[at]
+            )) {
+                const key = `${base.uri}#${base.symbol.id}`;
+
+                /* Тот же ключ — та же ветка: он и от цикла защищает. */
+                if (keys.has(key)) {
+                    continue;
+                }
+
+                keys.add(key);
+                queue.push(base);
+            }
+        }
+
+        this.ancestorsByClass.set(classSymbol, keys);
+
+        return keys;
     }
 
     private getReceiverToken(

@@ -106,7 +106,9 @@ export function buildRslFastMemberCompletions(
 export function buildRslFastOwnClassMembers(
     index: IFastCompletionIndex,
     className: string,
-    offset: number
+    offset: number,
+    /** Запрос стоит внутри наследника этого класса. */
+    friend = false
 ): CompletionItem[] | undefined {
     const own = findFastClass(index, className, offset);
 
@@ -114,18 +116,20 @@ export function buildRslFastOwnClassMembers(
         return undefined;
     }
 
-    return ownClassItems(own, offset);
+    return ownClassItems(own, offset, friend);
 }
 
 function ownClassItems(
     own: IFastClassInfo,
-    offset: number
+    offset: number,
+    friend = false
 ): CompletionItem[] {
     /*
-     * Приватный член виден только внутри своего класса — в том числе когда
-     * класс объявлен в этом же файле.
+     * Приватный член виден внутри своего класса и его наследников:
+     * справка называет этот модификатор protected.
      */
-    const insideOwnClass = offset >= own.start && offset <= own.end;
+    const insideOwnClass = friend ||
+        (offset >= own.start && offset <= own.end);
 
     return own.members
         .filter(member => insideOwnClass || !member.isPrivate)

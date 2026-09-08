@@ -29,11 +29,15 @@ export type IRslClassLevel =
         kind: "own";
         className: string;
         info: IFastClassInfo;
+        /** Запрос стоит внутри этого класса или его наследника. */
+        friend?: boolean;
     }
     | {
         /** Класс из подключённого модуля или прикладного каталога. */
         kind: "external";
         value: IRslFastClass;
+        /** Запрос стоит внутри этого класса или его наследника. */
+        friend?: boolean;
     };
 
 export interface IRslClassChainOptions {
@@ -81,6 +85,14 @@ export function* walkRslClassChain(
 ): Generator<IRslClassLevel> {
     const visited = new Set<string>();
     let wanted = className;
+    /*
+     * Приватный член базы виден наследнику: справка называет
+     * модификатор protected — «private c автоматическим объявлением
+     * всех классов наследников друзьями базового класса». Как только
+     * обход прошёл класс, внутри которого стоит запрос, все
+     * следующие уровни — его предки, и их приватное ему доступно.
+     */
+    let friend = false;
 
     /* Пока база объявлена в этом же файле, её даёт индекс версии. */
     while (options.fastIndex) {
@@ -94,10 +106,13 @@ export function* walkRslClassChain(
             break;
         }
 
+        friend = friend || insideClass(own, options.offset);
+
         const level: IRslClassLevel = {
             kind: "own",
             className: wanted,
-            info: own
+            info: own,
+            friend
         };
 
         if (visited.has(rslClassLevelKey(level))) {
@@ -140,7 +155,17 @@ export function* walkRslClassChain(
 
     for (let at = 0; at < queue.length; at++) {
         const current = queue[at];
-        const level: IRslClassLevel = { kind: "external", value: current };
+
+        friend = friend ||
+            (current.moduleUri === options.uri &&
+                options.offset !== undefined &&
+                current.symbol.contains(options.offset));
+
+        const level: IRslClassLevel = {
+            kind: "external",
+            value: current,
+            friend
+        };
         const key = rslClassLevelKey(level);
 
         if (visited.has(key)) {
@@ -237,12 +262,15 @@ export function findRslMemberInLevel(
         );
 
         /*
-         * Приватный член виден только внутри своего класса. Снаружи
-         * поиск продолжается по базовым: там может быть открытый
+         * Приватный член виден внутри своего класса и его
+         * наследников (см. walkRslClassChain). Снаружи поиск
+         * продолжается по базовым: там может быть открытый
          * одноимённый, и именно он доступен через объект.
          */
         if (!found ||
-            (found.isPrivate && !insideClass(level.info, options.offset))
+            (found.isPrivate &&
+                !level.friend &&
+                !insideClass(level.info, options.offset))
         ) {
             return undefined;
         }
@@ -262,7 +290,7 @@ export function findRslMemberInLevel(
 
     const found = level.value.symbol.children.find(child =>
         normalizeIdentifier(child.name) === wanted &&
-        child.visibility !== "private"
+        (level.friend === true || child.visibility !== "private")
     );
 
     return found
@@ -299,13 +327,18 @@ export function collectRslClassMembers(
                 (options.fastIndex && buildRslFastOwnClassMembers(
                     options.fastIndex,
                     level.className,
-                    options.offset ?? 0
+                    options.offset ?? 0,
+                    level.friend === true
                 )) || []
             );
             continue;
         }
 
-        addUnique(items, taken, publicMembers(level.value.symbol));
+        addUnique(
+            items,
+            taken,
+            publicMembers(level.value.symbol, level.friend === true)
+        );
     }
 
     return found ? items : undefined;
@@ -374,10 +407,14 @@ function ownMethodSignature(
     return candidates?.find(item => item.ownerStart === info.start);
 }
 
-/** Открытые члены символа класса: приватные чужого модуля недоступны. */
-function publicMembers(symbol: RslSymbol): CompletionItem[] {
+/** Открытые члены символа класса; наследнику видны и приватные. */
+function publicMembers(
+    symbol: RslSymbol,
+    friend: boolean
+): CompletionItem[] {
     return symbol.children
-        .filter(member => member.visibility !== "private")
+        .filter(member =>
+            friend || member.visibility !== "private")
         .map(member => ({
             label: member.name,
             kind: member.kind,

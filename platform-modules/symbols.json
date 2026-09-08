@@ -166,6 +166,9 @@
   "acclmcng_kind_stop": [
    "BankInter"
   ],
+  "accnotefiid": [
+   "PsInter"
+  ],
   "accoper_check_acc_close_date": [
    "BankInter"
   ],
@@ -477,6 +480,18 @@
   "adm_documents": [
    "SPInter"
   ],
+  "adr_finmon": [
+   "PTInter"
+  ],
+  "adr_party": [
+   "PTInter"
+  ],
+  "adr_post": [
+   "PTInter"
+  ],
+  "adr_user": [
+   "PTInter"
+  ],
   "ai_sbook_num": [
    "DeposInter"
   ],
@@ -678,6 +693,9 @@
   "avoirisskind_saving_certificate": [
    "FIInter"
   ],
+  "bai": [
+   "PaymInter"
+  ],
   "balmoneysum": [
    "PaymInter"
   ],
@@ -851,6 +869,15 @@
   "bocurrencypaymentparm": [
    "PaymInter"
   ],
+  "bofficekindmove": [
+   "SPInter"
+  ],
+  "bofficekindreserve": [
+   "SPInter"
+  ],
+  "bofficekindsp": [
+   "SPInter"
+  ],
   "bomemorialorderparm": [
    "PaymInter"
   ],
@@ -908,6 +935,9 @@
   "breakoperation": [
    "InsCarryDoc"
   ],
+  "bri": [
+   "PaymInter"
+  ],
   "bsmamortcarry": [
    "BankInter"
   ],
@@ -931,6 +961,9 @@
   ],
   "by_order_sign_pay": [
    "FMInter"
+  ],
+  "cai": [
+   "PaymInter"
   ],
   "calc_exp": [
    "SbCrdInter"
@@ -1046,10 +1079,22 @@
   "carryplandocuments": [
    "InsCarryDoc"
   ],
+  "case_uni_tc_cessioncredit": [
+   "SbCrdInter"
+  ],
   "case_uni_tc_guarantee": [
    "SbCrdInter"
   ],
+  "case_uni_tc_karta": [
+   "SbCrdInter"
+  ],
+  "case_uni_tc_notset": [
+   "SbCrdInter"
+  ],
   "case_uni_tc_overdraft": [
+   "SbCrdInter"
+  ],
+  "case_uni_tc_standartcredit": [
    "SbCrdInter"
   ],
   "cash_bof_addorder": [
@@ -2662,6 +2707,9 @@
   "credit_claim": [
    "SbCrdInter"
   ],
+  "cri": [
+   "PaymInter"
+  ],
   "critwaitacceptex": [
    "CommonInter"
   ],
@@ -2880,6 +2928,9 @@
   ],
   "currtostr": [
    "ExchangeInter"
+  ],
+  "custodyintandem": [
+   "SPInter"
   ],
   "cwm_nodoubling": [
    "BankInter"
@@ -3326,6 +3377,9 @@
   "dl_createpmlinkbyrq": [
    "DealsInter"
   ],
+  "dl_custodyaccounting": [
+   "DealsInter"
+  ],
   "dl_custodyaccounting_carrydoc": [
    "DealsInter"
   ],
@@ -3367,6 +3421,9 @@
   ],
   "dl_issue_union": [
    "OprInter"
+  ],
+  "dl_kindlinkcustody": [
+   "DealsInter"
   ],
   "dl_kindlinkcustody_double": [
    "DealsInter"
@@ -3536,6 +3593,9 @@
   "dl_movingdoc_ext": [
    "OprInter"
   ],
+  "dl_ndaysbeforeinsertdepodraft": [
+   "DealsInter"
+  ],
   "dl_nptx_inserttaxobject": [
    "DealsInter"
   ],
@@ -3641,6 +3701,15 @@
    "DealsInter"
   ],
   "dl_txhold_optype_outmoney": [
+   "DealsInter"
+  ],
+  "dl_txop_close": [
+   "DealsInter"
+  ],
+  "dl_txop_open": [
+   "DealsInter"
+  ],
+  "dl_txop_prep": [
    "DealsInter"
   ],
   "dl_undefstat": [
@@ -3967,13 +4036,346 @@
   "dp_addloroowntoregline": [
    "DPInter"
   ],
+  "dp_admacc_account": [
+   "DPInter"
+  ],
+  "dp_admacc_balance": [
+   "DPInter"
+  ],
+  "dp_admacc_block": [
+   "DPInter"
+  ],
+  "dp_admacc_client": [
+   "DPInter"
+  ],
+  "dp_admacc_code_currency": [
+   "DPInter"
+  ],
+  "dp_admacc_depopart": [
+   "DPInter"
+  ],
+  "dp_admacc_deporoot": [
+   "DPInter"
+  ],
+  "dp_admacc_deporoottype": [
+   "DPInter"
+  ],
+  "dp_admacc_indoorstorage": [
+   "DPInter"
+  ],
+  "dp_admacc_isemissivecurrency": [
+   "DPInter"
+  ],
+  "dp_admacc_kind_account": [
+   "DPInter"
+  ],
+  "dp_admacc_open_close": [
+   "DPInter"
+  ],
+  "dp_admacc_total": [
+   "DPInter"
+  ],
+  "dp_admavoir_avoirkind": [
+   "DPInter"
+  ],
+  "dp_admavoir_drawingdate": [
+   "DPInter"
+  ],
+  "dp_admavoir_facevalue": [
+   "DPInter"
+  ],
+  "dp_admavoir_facevaluefi": [
+   "DPInter"
+  ],
   "dp_admavoir_fiid": [
+   "DPInter"
+  ],
+  "dp_admavoir_incomevoltype": [
+   "DPInter"
+  ],
+  "dp_admavoir_incomevolume": [
+   "DPInter"
+  ],
+  "dp_admavoir_isclosed": [
+   "DPInter"
+  ],
+  "dp_admavoir_issued": [
+   "DPInter"
+  ],
+  "dp_admavoir_issuer": [
    "DPInter"
   ],
   "dp_admavoir_lsin": [
    "DPInter"
   ],
+  "dp_admavoir_name": [
+   "DPInter"
+  ],
+  "dp_admavoir_qty": [
+   "DPInter"
+  ],
+  "dp_admavoir_total": [
+   "DPInter"
+  ],
+  "dp_admcert_autokey": [
+   "DPInter"
+  ],
+  "dp_admcert_avoircode": [
+   "DPInter"
+  ],
+  "dp_admcert_avoirkind": [
+   "DPInter"
+  ],
+  "dp_admcert_avoirname": [
+   "DPInter"
+  ],
+  "dp_admcert_copies": [
+   "DPInter"
+  ],
+  "dp_admcert_facevalue": [
+   "DPInter"
+  ],
+  "dp_admcert_facevaluefi": [
+   "DPInter"
+  ],
   "dp_admcert_fiid": [
+   "DPInter"
+  ],
+  "dp_admcert_issuer": [
+   "DPInter"
+  ],
+  "dp_admcert_issuerdate": [
+   "DPInter"
+  ],
+  "dp_admcert_numberfirst": [
+   "DPInter"
+  ],
+  "dp_admcert_numberlast": [
+   "DPInter"
+  ],
+  "dp_admcert_series": [
+   "DPInter"
+  ],
+  "dp_admcert_status": [
+   "DPInter"
+  ],
+  "dp_admcert_total": [
+   "DPInter"
+  ],
+  "dp_admcert_xid": [
+   "DPInter"
+  ],
+  "dp_admdacnt_autokey": [
+   "DPInter"
+  ],
+  "dp_admdacnt_briefcode": [
+   "DPInter"
+  ],
+  "dp_admdacnt_code": [
+   "DPInter"
+  ],
+  "dp_admdacnt_coraccount": [
+   "DPInter"
+  ],
+  "dp_admdacnt_curator": [
+   "DPInter"
+  ],
+  "dp_admdacnt_incomedelivery": [
+   "DPInter"
+  ],
+  "dp_admdacnt_isbase": [
+   "DPInter"
+  ],
+  "dp_admdacnt_kind": [
+   "DPInter"
+  ],
+  "dp_admdacnt_operator": [
+   "DPInter"
+  ],
+  "dp_admdacnt_orderdelivery": [
+   "DPInter"
+  ],
+  "dp_admdacnt_owner": [
+   "DPInter"
+  ],
+  "dp_admdacnt_statementdelivery": [
+   "DPInter"
+  ],
+  "dp_admdacnt_status": [
+   "DPInter"
+  ],
+  "dp_admdacnt_total": [
+   "DPInter"
+  ],
+  "dp_admdacnt_type": [
+   "DPInter"
+  ],
+  "dp_admdpart_autokey": [
+   "DPInter"
+  ],
+  "dp_admdpart_avoirstatus": [
+   "DPInter"
+  ],
+  "dp_admdpart_briefcode": [
+   "DPInter"
+  ],
+  "dp_admdpart_incomedelivery": [
+   "DPInter"
+  ],
+  "dp_admdpart_kind": [
+   "DPInter"
+  ],
+  "dp_admdpart_operator": [
+   "DPInter"
+  ],
+  "dp_admdpart_orderdelivery": [
+   "DPInter"
+  ],
+  "dp_admdpart_owner": [
+   "DPInter"
+  ],
+  "dp_admdpart_root": [
+   "DPInter"
+  ],
+  "dp_admdpart_roottype": [
+   "DPInter"
+  ],
+  "dp_admdpart_statementdelivery": [
+   "DPInter"
+  ],
+  "dp_admdpart_status": [
+   "DPInter"
+  ],
+  "dp_admdpart_total": [
+   "DPInter"
+  ],
+  "dp_admparty_address": [
+   "DPInter"
+  ],
+  "dp_admparty_birsplase": [
+   "DPInter"
+  ],
+  "dp_admparty_born": [
+   "DPInter"
+  ],
+  "dp_admparty_codebank": [
+   "DPInter"
+  ],
+  "dp_admparty_codedepos": [
+   "DPInter"
+  ],
+  "dp_admparty_codedistrict": [
+   "DPInter"
+  ],
+  "dp_admparty_codeinn": [
+   "DPInter"
+  ],
+  "dp_admparty_codeplace": [
+   "DPInter"
+  ],
+  "dp_admparty_codeprovince": [
+   "DPInter"
+  ],
+  "dp_admparty_codestreet": [
+   "DPInter"
+  ],
+  "dp_admparty_country": [
+   "DPInter"
+  ],
+  "dp_admparty_district": [
+   "DPInter"
+  ],
+  "dp_admparty_e_mail": [
+   "DPInter"
+  ],
+  "dp_admparty_fax": [
+   "DPInter"
+  ],
+  "dp_admparty_flat": [
+   "DPInter"
+  ],
+  "dp_admparty_house": [
+   "DPInter"
+  ],
+  "dp_admparty_index": [
+   "DPInter"
+  ],
+  "dp_admparty_ismale": [
+   "DPInter"
+  ],
+  "dp_admparty_legalform": [
+   "DPInter"
+  ],
+  "dp_admparty_name": [
+   "DPInter"
+  ],
+  "dp_admparty_notresident": [
+   "DPInter"
+  ],
+  "dp_admparty_nrcountry": [
+   "DPInter"
+  ],
+  "dp_admparty_numcorps": [
+   "DPInter"
+  ],
+  "dp_admparty_numperson": [
+   "DPInter"
+  ],
+  "dp_admparty_paperissueddate": [
+   "DPInter"
+  ],
+  "dp_admparty_paperissuer": [
+   "DPInter"
+  ],
+  "dp_admparty_paperkind": [
+   "DPInter"
+  ],
+  "dp_admparty_papernumber": [
+   "DPInter"
+  ],
+  "dp_admparty_paperseries": [
+   "DPInter"
+  ],
+  "dp_admparty_partyid": [
+   "DPInter"
+  ],
+  "dp_admparty_phonenumber": [
+   "DPInter"
+  ],
+  "dp_admparty_phonenumber2": [
+   "DPInter"
+  ],
+  "dp_admparty_place": [
+   "DPInter"
+  ],
+  "dp_admparty_postindex": [
+   "DPInter"
+  ],
+  "dp_admparty_province": [
+   "DPInter"
+  ],
+  "dp_admparty_region": [
+   "DPInter"
+  ],
+  "dp_admparty_regnumber": [
+   "DPInter"
+  ],
+  "dp_admparty_shortname": [
+   "DPInter"
+  ],
+  "dp_admparty_status": [
+   "DPInter"
+  ],
+  "dp_admparty_street": [
+   "DPInter"
+  ],
+  "dp_admparty_telegraph": [
+   "DPInter"
+  ],
+  "dp_admparty_telexnumber": [
+   "DPInter"
+  ],
+  "dp_admparty_total": [
    "DPInter"
   ],
   "dp_changepmaccstate": [
@@ -3991,6 +4393,21 @@
   "dp_crpfindsettacc": [
    "DPInter"
   ],
+  "dp_dacmngr_agentid": [
+   "DPInter"
+  ],
+  "dp_dacmngr_depoaccid": [
+   "DPInter"
+  ],
+  "dp_dacmngr_depotype": [
+   "DPInter"
+  ],
+  "dp_dacmngr_operator": [
+   "DPInter"
+  ],
+  "dp_dacmngr_total": [
+   "DPInter"
+  ],
   "dp_deletedpacapau": [
    "DPInter"
   ],
@@ -4005,6 +4422,24 @@
   ],
   "dp_depoper_repay": [
    "OprInter"
+  ],
+  "dp_dptmngr_agentid": [
+   "DPInter"
+  ],
+  "dp_dptmngr_depoaccid": [
+   "DPInter"
+  ],
+  "dp_dptmngr_deporoot": [
+   "DPInter"
+  ],
+  "dp_dptmngr_operator": [
+   "DPInter"
+  ],
+  "dp_dptmngr_roottype": [
+   "DPInter"
+  ],
+  "dp_dptmngr_total": [
+   "DPInter"
   ],
   "dp_getacc_acc_closed": [
    "DPInter"
@@ -4358,6 +4793,9 @@
    "DPInter"
   ],
   "dp_selectkindoper": [
+   "DPInter"
+  ],
+  "dp_selfdivision": [
    "DPInter"
   ],
   "dp_spdraft_operation": [
@@ -4796,6 +5234,9 @@
    "DvInter"
   ],
   "dv_position_short": [
+   "DvInter"
+  ],
+  "dv_runfromtrust": [
    "DvInter"
   ],
   "dv_tickcost": [
@@ -5358,6 +5799,12 @@
   ],
   "firole_undef": [
    "CTInter"
+  ],
+  "flagob_setvalue": [
+   "SbCrdInter"
+  ],
+  "flagob_unsetvalue": [
+   "SbCrdInter"
   ],
   "fldcommentrt": [
    "CommonInter"
@@ -6391,6 +6838,30 @@
   "ifrs_setworkperiod": [
    "IFRSInter"
   ],
+  "igalgoid_cor": [
+   "SbCrdInter"
+  ],
+  "igalgoid_curpay": [
+   "SbCrdInter"
+  ],
+  "igalgoid_kop": [
+   "SbCrdInter"
+  ],
+  "igalgoid_mcd": [
+   "SbCrdInter"
+  ],
+  "igalgoid_mo": [
+   "SbCrdInter"
+  ],
+  "igalgoid_opc": [
+   "SbCrdInter"
+  ],
+  "igalgoid_pp": [
+   "SbCrdInter"
+  ],
+  "igalgoid_pt": [
+   "SbCrdInter"
+  ],
   "igeteventsourceinfo": [
    "BankInter"
   ],
@@ -6444,6 +6915,9 @@
   ],
   "infocarry": [
    "BankInter"
+  ],
+  "ini": [
+   "PaymInter"
   ],
   "init_duty": [
    "SbCrdInter"
@@ -7118,13 +7592,154 @@
   "kvitpayments": [
    "InsCarryDoc"
   ],
+  "kz_pncppm_amount": [
+   "PaymInter"
+  ],
+  "kz_pncppm_bankcode": [
+   "PaymInter"
+  ],
+  "kz_pncppm_bankrnn": [
+   "PaymInter"
+  ],
+  "kz_pncppm_codekind": [
+   "PaymInter"
+  ],
   "kz_pncppm_comisscode": [
+   "PaymInter"
+  ],
+  "kz_pncppm_corrcode": [
+   "PaymInter"
+  ],
+  "kz_pncppm_corrcodekind": [
+   "PaymInter"
+  ],
+  "kz_pncppm_corrrnn": [
    "PaymInter"
   ],
   "kz_pncppm_count": [
    "PaymInter"
   ],
+  "kz_pncppm_date": [
+   "PaymInter"
+  ],
+  "kz_pncppm_departmentname": [
+   "PaymInter"
+  ],
+  "kz_pncppm_fi_code": [
+   "PaymInter"
+  ],
   "kz_pncppm_fi_name": [
+   "PaymInter"
+  ],
+  "kz_pncppm_ground": [
+   "PaymInter"
+  ],
+  "kz_pncppm_isinstancy": [
+   "PaymInter"
+  ],
+  "kz_pncppm_kindcode_acc": [
+   "PaymInter"
+  ],
+  "kz_pncppm_kindcode_bnf": [
+   "PaymInter"
+  ],
+  "kz_pncppm_kindcode_corr": [
+   "PaymInter"
+  ],
+  "kz_pncppm_kindcode_pay": [
+   "PaymInter"
+  ],
+  "kz_pncppm_knp_name": [
+   "PaymInter"
+  ],
+  "kz_pncppm_knp_note": [
+   "PaymInter"
+  ],
+  "kz_pncppm_kzcontractdate": [
+   "PaymInter"
+  ],
+  "kz_pncppm_kzcontractnumber": [
+   "PaymInter"
+  ],
+  "kz_pncppm_kzips": [
+   "PaymInter"
+  ],
+  "kz_pncppm_kzpayercode": [
+   "PaymInter"
+  ],
+  "kz_pncppm_kzreceivercode": [
+   "PaymInter"
+  ],
+  "kz_pncppm_kzreceivercountry": [
+   "PaymInter"
+  ],
+  "kz_pncppm_kzreceivercountryname": [
+   "PaymInter"
+  ],
+  "kz_pncppm_number": [
+   "PaymInter"
+  ],
+  "kz_pncppm_numberpack": [
+   "PaymInter"
+  ],
+  "kz_pncppm_payeraccount": [
+   "PaymInter"
+  ],
+  "kz_pncppm_payercode": [
+   "PaymInter"
+  ],
+  "kz_pncppm_payercodekind": [
+   "PaymInter"
+  ],
+  "kz_pncppm_payerinn": [
+   "PaymInter"
+  ],
+  "kz_pncppm_payername": [
+   "PaymInter"
+  ],
+  "kz_pncppm_pbankcode": [
+   "PaymInter"
+  ],
+  "kz_pncppm_pbankrnn": [
+   "PaymInter"
+  ],
+  "kz_pncppm_pcodekind": [
+   "PaymInter"
+  ],
+  "kz_pncppm_pkindcode_acc": [
+   "PaymInter"
+  ],
+  "kz_pncppm_preceiverbankname": [
+   "PaymInter"
+  ],
+  "kz_pncppm_priority": [
+   "PaymInter"
+  ],
+  "kz_pncppm_receiveraccount": [
+   "PaymInter"
+  ],
+  "kz_pncppm_receiverbankname": [
+   "PaymInter"
+  ],
+  "kz_pncppm_receivercode": [
+   "PaymInter"
+  ],
+  "kz_pncppm_receivercodekind": [
+   "PaymInter"
+  ],
+  "kz_pncppm_receivercorrbankname": [
+   "PaymInter"
+  ],
+  "kz_pncppm_receiverinn": [
+   "PaymInter"
+  ],
+  "kz_pncppm_receivername": [
+   "PaymInter"
+  ],
+  "kz_pncppm_reference": [
+   "PaymInter"
+  ],
+  "kz_pncppm_valuedate": [
    "PaymInter"
   ],
   "lastdayinmonth": [
@@ -13192,6 +13807,9 @@
   "prevind1": [
    "BankInter"
   ],
+  "pri": [
+   "PaymInter"
+  ],
   "primaryfordoc": [
    "OprInter"
   ],
@@ -13203,6 +13821,12 @@
   ],
   "printreports": [
    "CommonInter"
+  ],
+  "prt_credit": [
+   "PaymInter"
+  ],
+  "prt_debet": [
+   "PaymInter"
   ],
   "ps_buycurorder": [
    "OprInter"
@@ -14378,6 +15002,33 @@
   "ptsk_veksacc": [
    "PTInter"
   ],
+  "purpbase": [
+   "SPInter"
+  ],
+  "purpbaseback": [
+   "SPInter"
+  ],
+  "purpcontr": [
+   "SPInter"
+  ],
+  "purpcontrback": [
+   "SPInter"
+  ],
+  "purpdepocarry": [
+   "SPInter"
+  ],
+  "purpderivative": [
+   "SPInter"
+  ],
+  "purpnkd": [
+   "SPInter"
+  ],
+  "purpnkdback": [
+   "SPInter"
+  ],
+  "purppremium": [
+   "SPInter"
+  ],
   "pusherrormessage": [
    "CommonInter"
   ],
@@ -14866,6 +15517,15 @@
   ],
   "repoperdaysopenedrecord": [
    "Reporting"
+  ],
+  "reportmovefromindex1": [
+   "PsInter"
+  ],
+  "reportmovefromindex2": [
+   "PsInter"
+  ],
+  "reportmovefromindexw": [
+   "PsInter"
   ],
   "repparameter": [
    "Reporting"
@@ -15767,6 +16427,9 @@
   "rsldefcon": [
    "rsd"
   ],
+  "rsldefenv": [
+   "rsd"
+  ],
   "rsldsagrmnt": [
    "safecells"
   ],
@@ -15923,6 +16586,9 @@
   ],
   "s_target": [
    "SbCrdInter"
+  ],
+  "sc_integratedmode": [
+   "SPInter"
   ],
   "sc_needcalccom": [
    "SPInter"
@@ -16085,6 +16751,9 @@
   ],
   "selectuniqclient": [
    "MonTransInter"
+  ],
+  "selfdivision": [
+   "SPInter"
   ],
   "sendbki": [
    "SbCrdInter"
@@ -16552,6 +17221,9 @@
   "simpledoc": [
    "OprInter"
   ],
+  "sizendoc": [
+   "BankInter"
+  ],
   "sizesum": [
    "BankInter"
   ],
@@ -16574,6 +17246,12 @@
    "DPInter"
   ],
   "sp_admopmask": [
+   "DPInter"
+  ],
+  "sp_admopreqdatebegin": [
+   "DPInter"
+  ],
+  "sp_admopreqdateend": [
    "DPInter"
   ],
   "sp_amountsecur": [
@@ -16615,10 +17293,16 @@
   "sp_begindate": [
    "DPInter"
   ],
+  "sp_brokercommpaytransit": [
+   "SPInter"
+  ],
   "sp_buyforperiod": [
    "SPInter"
   ],
   "sp_calcforrepo": [
+   "SPInter"
+  ],
+  "sp_calcoutlayfull": [
    "SPInter"
   ],
   "sp_cb_close": [
@@ -16650,6 +17334,9 @@
   ],
   "sp_codeissuer": [
    "DPInter"
+  ],
+  "sp_codekindindepoacc": [
+   "SPInter"
   ],
   "sp_codeoperator": [
    "DPInter"
@@ -16703,6 +17390,9 @@
    "SPInter"
   ],
   "sp_deals_edit_record": [
+   "SPInter"
+  ],
+  "sp_dealsthroughbrokeraccount": [
    "SPInter"
   ],
   "sp_deldealwithlinks": [
@@ -17199,6 +17889,18 @@
   ],
   "sp_paymissale": [
    "SPInter"
+  ],
+  "sp_pdeponentiurisd": [
+   "DPInter"
+  ],
+  "sp_pdeponentname": [
+   "DPInter"
+  ],
+  "sp_poperatoriurisd": [
+   "DPInter"
+  ],
+  "sp_poperatorname": [
+   "DPInter"
   ],
   "sp_postman_code": [
    "DPInter"
@@ -17867,6 +18569,12 @@
    "SPInter"
   ],
   "taxlots_undef": [
+   "SPInter"
+  ],
+  "taxnds": [
+   "SPInter"
+  ],
+  "taxsale": [
    "SPInter"
   ],
   "tcardactionrsl": [
@@ -19079,6 +19787,9 @@
   "txrest_buysale": [
    "SPInter"
   ],
+  "txrest_closed": [
+   "SPInter"
+  ],
   "txrest_clsloan": [
    "SPInter"
   ],
@@ -19095,6 +19806,9 @@
    "SPInter"
   ],
   "txrest_getput": [
+   "SPInter"
+  ],
+  "txrest_open": [
    "SPInter"
   ],
   "txrest_opsloan": [
@@ -20406,6 +21120,9 @@
   "вставитьтребованиефнс": [
    "WIdInter"
   ],
+  "вставкачерезкеш": [
+   "Шлюз"
+  ],
   "выбратьсохраненндаты": [
    "ReptCBInter"
   ],
@@ -20442,6 +21159,9 @@
   "деньвыносанапросрочку_2": [
    "SbCrdInter"
   ],
+  "длина_номера_документа": [
+   "BankInter"
+  ],
   "добавитьпараметры": [
    "SbCrdInter"
   ],
@@ -20449,6 +21169,15 @@
    "RmInter"
   ],
   "допровестинедопроведенныйдокумент": [
+   "SbCrdInter"
+  ],
+  "залогдрагметаллов": [
+   "SbCrdInter"
+  ],
+  "залогимущества": [
+   "SbCrdInter"
+  ],
+  "залогцб": [
    "SbCrdInter"
   ],
   "записатьблок": [
@@ -20532,6 +21261,9 @@
   "количествопереоформлений": [
    "total"
   ],
+  "корректировка": [
+   "Шлюз"
+  ],
   "названиенаселенногопункта": [
    "replib"
   ],
@@ -20547,6 +21279,9 @@
   "начисление_отчисление_процентов": [
    "PercInter"
   ],
+  "непосредственнаявставка": [
+   "Шлюз"
+  ],
   "нкд": [
    "SPInter"
   ],
@@ -20558,6 +21293,9 @@
   ],
   "номерсчета": [
    "total"
+  ],
+  "обновить": [
+   "Шлюз"
   ],
   "обновитьзаголовоквыписки": [
    "WIdInter"
@@ -20808,6 +21546,9 @@
   "поместитьвнезавершенные": [
    "WIdInter"
   ],
+  "поручительство": [
+   "SbCrdInter"
+  ],
   "порядокбалансовогосчета": [
    "ReptCBInter"
   ],
@@ -20928,11 +21669,17 @@
   "свойствапеременной": [
    "ReptCBInter"
   ],
+  "синхронизировать": [
+   "Шлюз"
+  ],
   "сквитоватьплатеж": [
    "WIdInter"
   ],
   "следующеезначениекурса": [
    "FIInter"
+  ],
+  "создать": [
+   "Шлюз"
   ],
   "создатьдокумент": [
    "SbCrdInter"
@@ -21047,6 +21794,9 @@
   ],
   "текущийразмерфайла": [
    "WIdInter"
+  ],
+  "удалить": [
+   "Шлюз"
   ],
   "удалитьзначенияпеременных": [
    "ReptCBInter"

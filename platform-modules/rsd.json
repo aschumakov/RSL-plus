@@ -513,6 +513,11 @@
       "name": "RslDefCon",
       "typeName": "RsdConnection",
       "description": "Предопределённый объект класса RsdConnection: соединение, которое система устанавливает сама."
+    },
+    {
+      "name": "RslDefEnv",
+      "typeName": "RsdEnvironment",
+      "description": "Предопределённый объект класса RsdEnvironment: окружение по умолчанию, подключённое к драйверу ODBC."
     }
   ]
 }
