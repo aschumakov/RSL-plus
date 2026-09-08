@@ -13,6 +13,15 @@ import {
 } from "../symbols/rslSymbol";
 import type { IRslBuiltinDefinition } from "./standardLibraryData";
 
+/**
+ * Подпись кончается объявленным типом результата.
+ *
+ * Имя типа бывает и кириллическим, а перед двоеточием стоит не обязательно
+ * закрывающая скобка: у процедуры без параметров там имя, у процедуры с
+ * необязательными параметрами — квадратная скобка.
+ */
+const RETURN_TYPE_TAIL = /:\s*@?[\wА-Яа-яЁё]+\s*$/u;
+
 /** Семантический символ стандартной библиотеки, не связанный с файлом. */
 export class BuiltinSymbol {
     readonly name: string;
@@ -69,7 +78,16 @@ export class BuiltinSymbol {
             this.kind === CompletionItemKind.Function ||
             this.kind === CompletionItemKind.Method
         ) {
-            const suffix = /\)\s*:\s*\w+\s*$/u.test(this.signature)
+            /*
+             * Тип результата дописывается только если его в подписи нет.
+             *
+             * Прежде признаком служила закрывающая скобка перед двоеточием, и
+             * подпись без неё получала тип дважды: `Date [ (day, mon, year) ]:
+             * Date: Date`, `IsGUI: Bool: Bool`. Так выглядят процедуры без
+             * параметров и с необязательными параметрами в квадратных
+             * скобках — семь штук в справочнике.
+             */
+            const suffix = RETURN_TYPE_TAIL.test(this.signature)
                 ? ""
                 : `: ${this.typeName}`;
             return `${this.signature}${suffix}`;
