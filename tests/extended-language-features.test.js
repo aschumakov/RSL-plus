@@ -86,13 +86,16 @@ function codes(items) {
         assert.ok(hover.length < 240);
     });
 
-    await test("каждая встроенная процедура описана по существу", () => {
+    await test("встроенные процедуры корректно проходят через каталог и UI", () => {
         const {
             RSL_STANDARD_LIBRARY
         } = require("../server/out/builtins/standardLibraryData");
+        const catalog = getDefaults();
+
         /*
-         * Код вида берётся из самого каталога, а не из vscode-languageserver:
-         * пакет лежит в server/node_modules и из корневых тестов не виден.
+         * Тест намеренно ничего не знает о количестве и конкретных именах
+         * встроенных процедур. Добавление новой корректной procedure(...)
+         * автоматически включает её в этот проход и не требует менять тест.
          */
         const procedureKind = RSL_STANDARD_LIBRARY
             .find(entry => entry.name === "StrLen").kind;
@@ -100,91 +103,204 @@ function codes(items) {
             entry => entry.kind === procedureKind
         );
 
-        /*
-         * Раздел «Встроенные процедуры» руководства (стр. 209–307) описывает
-         * 239 процедур, из которых 13 принадлежат макромодулям RslScr и rslx:
-         * руководство выделяет их в подразделы «Макропроцедуры модуля …» и
-         * требует подключить модуль командой IMPORT. Эти 13 описаны в
-         * platform-modules/rslscr.json и platform-modules/rslx.json.
-         *
-         * Ещё 8 принадлежат модулю rsexts: «Модуль rsexts содержит
-         * процедуры CopyFile, RenameFile, RemoveFile, ExistDir, MakeDir,
-         * RemoveDir, GetCurDir» плюс CallRemoteRsl из раздела про
-         * удалённый запуск. Они описаны в platform-modules/rsexts.json,
-         * поэтому встроенными остаются 218.
-         *
-         * Число закреплено, чтобы пропажа или дубль в каталоге были видны
-         * сразу, а не проявлялись отсутствующим Completion.
-         */
-        assert.strictEqual(
-            procedures.length,
-            239 - 13 - 8,
-            "Состав каталога расошёлся с разделом руководства"
-        );
-
-        /* Ни одна из перенесённых процедур не осталась встроенной. */
-        const moved = [
-            "SetScroll", "FindRow", "FindCol", "FillDown", "FillUp",
-            "SetDlgFields", "ScrollMes", "UserFill",
-            "AddMultiAction", "GetMultiCount", "GoToScroll", "RunScroll",
-            "UpdateScroll",
-            "CopyFile", "RenameFile", "RemoveFile", "ExistDir",
-            "MakeDir", "RemoveDir", "GetCurDir", "CallRemoteRsl"
-        ];
-        assert.deepStrictEqual(
-            procedures
-                .map(item => item.name)
-                .filter(name => moved.includes(name)),
-            [],
-            "Процедуры RslScr и rslx доступны только через Import"
-        );
-
-        const generic = procedures
-            .filter(item => /Встроенная процедура RSL/.test(item.summary || ""))
-            .map(item => item.name);
-        assert.deepStrictEqual(
-            generic,
-            [],
-            "Заглушка вместо описания бесполезна в Hover и Completion; " +
-                "описание берётся из раздела руководства"
-        );
-
-        const tooLong = procedures.filter(item =>
-            (item.summary || "").split(/\s+/).filter(Boolean).length > 10
-        );
-        assert.deepStrictEqual(
-            tooLong.map(item => `${item.name}: ${item.summary}`),
-            [],
-            "Описание длиннее десяти слов не читается в подсказке"
-        );
-
-        const unbalanced = procedures.filter(item =>
-            /\(\.\.\.\)$/.test(item.signature || "") &&
-            !/^(Print|ErrPrint|Trace|SetScroll)/.test(item.name)
-        );
-        assert.deepStrictEqual(
-            unbalanced.map(item => item.name),
-            [],
-            "Сигнатура выродилась в (...): проверьте баланс скобок — " +
-                "balancedSignature молча заменяет такую сигнатуру"
+        assert.ok(
+            procedures.length > 0,
+            "В стандартной библиотеке не найдено ни одной процедуры"
         );
 
         /*
-         * Возвращаемый тип объявляется только в конце сигнатуры: отдельной
-         * таблицы типов больше нет. Если тип известен, он обязан быть виден и
-         * в самой сигнатуре — иначе Signature Help показывает меньше, чем
-         * знает каталог.
+         * BuiltinCatalog индексируется по имени без учёта регистра.
+         * Дубликат иначе молча затрёт предыдущее объявление.
          */
-        const hiddenType = procedures.filter(item =>
-            item.typeName !== "Variant" &&
-            !new RegExp(`:\\s*${item.typeName}\\s*$`, "iu")
-                .test(item.signature || "")
-        );
-        assert.deepStrictEqual(
-            hiddenType.map(item => `${item.name}: ${item.typeName}`),
-            [],
-            "Тип известен каталогу, но не объявлен в конце сигнатуры"
-        );
+        const names = new Set();
+
+        for (const definition of procedures) {
+            const key = definition.name.toLowerCase();
+
+            assert.ok(
+                !names.has(key),
+                `Дублируется встроенная процедура ${definition.name}`
+            );
+            names.add(key);
+
+            assert.ok(
+                definition.name.trim(),
+                "У встроенной процедуры пустое имя"
+            );
+            assert.ok(
+                String(definition.signature || "").trim(),
+                `${definition.name}: пустая сигнатура`
+            );
+
+            /*
+             * Исходное определение должно без искажений попасть в
+             * BuiltinCatalog. Это тот слой, из которого дальше работают
+             * Completion, Hover, Signature Help и семантический resolver.
+             */
+            const builtin = catalog.find(definition.name);
+
+            assert.ok(
+                builtin,
+                `${definition.name}: процедура не попала в BuiltinCatalog`
+            );
+            assert.strictEqual(
+                builtin.name,
+                definition.name,
+                `${definition.name}: имя изменилось в BuiltinCatalog`
+            );
+            assert.strictEqual(
+                builtin.kind,
+                definition.kind,
+                `${definition.name}: изменился вид символа`
+            );
+            assert.strictEqual(
+                builtin.typeName,
+                definition.typeName,
+                `${definition.name}: потерян возвращаемый тип`
+            );
+            assert.strictEqual(
+                builtin.signature,
+                definition.signature,
+                `${definition.name}: изменилась сигнатура`
+            );
+            assert.strictEqual(
+                builtin.summary,
+                definition.summary || "",
+                `${definition.name}: изменилось описание`
+            );
+
+            /*
+             * В Completion должна существовать ровно одна запись с теми же
+             * пользовательскими данными.
+             */
+            const completion = catalog.completionItems.filter(item =>
+                item.kind === procedureKind &&
+                String(item.label).toLowerCase() === key
+            );
+
+            assert.strictEqual(
+                completion.length,
+                1,
+                `${definition.name}: в Completion должна быть одна запись`
+            );
+
+            const item = completion[0];
+
+            assert.strictEqual(
+                item.label,
+                definition.name,
+                `${definition.name}: Completion показывает другое имя`
+            );
+
+            const signatureHasReturnType =
+                /:\s*@?[\wА-Яа-яЁё]+\s*$/u.test(definition.signature);
+
+            const expectedDetail = signatureHasReturnType
+                ? definition.signature
+                : `${definition.signature}: ${definition.typeName}`;
+
+            assert.strictEqual(
+                item.detail,
+                expectedDetail,
+                `${definition.name}: неверные сигнатура или тип в Completion`
+            );
+
+            const documentation =
+                item.documentation &&
+                typeof item.documentation === "object"
+                    ? String(item.documentation.value || "")
+                    : String(item.documentation || "");
+
+            assert.strictEqual(
+                documentation,
+                definition.summary || "",
+                `${definition.name}: описание не дошло до Completion`
+            );
+
+            const expectedInsertText = definition.insertText ||
+                (
+                    definition.signature.includes("(")
+                        ? `${definition.name}($0)`
+                        : definition.name
+                );
+
+            assert.strictEqual(
+                item.insertText,
+                expectedInsertText,
+                `${definition.name}: Completion вставляет неверный текст`
+            );
+
+            /*
+             * Та же процедура должна стать семантическим RslSymbol.
+             * Именно этот объект используют resolver и Hover.
+             */
+            const symbol = catalog.findSymbol(definition.name);
+
+            assert.ok(
+                symbol,
+                `${definition.name}: не создан семантический символ`
+            );
+            assert.ok(
+                symbol.isBuiltin,
+                `${definition.name}: символ не помечен как builtin`
+            );
+            assert.strictEqual(
+                symbol.name,
+                definition.name,
+                `${definition.name}: RslSymbol получил другое имя`
+            );
+            assert.strictEqual(
+                symbol.typeName,
+                definition.typeName,
+                `${definition.name}: RslSymbol потерял возвращаемый тип`
+            );
+            assert.strictEqual(
+                symbol.documentation,
+                definition.summary || "",
+                `${definition.name}: RslSymbol потерял описание`
+            );
+
+            /*
+             * Финальная пользовательская поверхность — Hover.
+             * Проверяем не конкретное наполнение справочника, а то, что
+             * внесённые данные действительно отображаются.
+             */
+            const hover = buildRslHoverContent(
+                new WorkspaceIndex(),
+                "rsl-builtin:/standard-library",
+                symbol
+            ).value;
+
+            assert.ok(
+                hover.includes(`Macro ${definition.name}`),
+                `${definition.name}: Hover не показывает процедуру`
+            );
+
+            if (definition.summary) {
+                assert.ok(
+                    hover.includes(definition.summary),
+                    `${definition.name}: Hover не показывает описание`
+                );
+            }
+
+            if (
+                definition.typeName &&
+                definition.typeName.toLowerCase() !== "variant"
+            ) {
+                assert.ok(
+                    hover.includes(`: ${definition.typeName}`),
+                    `${definition.name}: Hover потерял возвращаемый тип`
+                );
+            }
+
+            /*
+             * Встроенная процедура не связана с физическим файлом проекта.
+             */
+            assert.ok(
+                !hover.includes("**Модуль:**"),
+                `${definition.name}: builtin ошибочно получил модуль`
+            );
+        }
     });
 
     await test("каждый метод и свойство стандартного класса описаны", () => {

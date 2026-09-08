@@ -5907,6 +5907,9 @@
   "getoprdate": [
    "OprInter"
   ],
+  "getoprstatus": [
+   "InsCarryDoc"
+  ],
   "getordersum": [
    "PsInter"
   ],

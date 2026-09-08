@@ -297,11 +297,21 @@ export function createRslMemberChecker(
             }
 
             /*
-             * Локальный MemberSet уже знает наследников рядом с классом.
-             * Последняя страховка — наследник в другом файле проекта:
-             * параметр базового типа может получить его экземпляр.
+             * Наследник делает отсутствие члена недоказуемым только там,
+             * где тип ПРЯМО объявлен у переменной/параметра. Такой параметр
+             * базового типа действительно может получить любой производный
+             * объект, и его дополнительный член будет допустим во время
+             * исполнения.
+             *
+             * Но если тип получателя выведен из присваивания результата
+             * вызова (`value = Factory(): SomeClass`), именно возвращаемый тип
+             * является контрактом, по которому работают Completion/Hover.
+             * Подавлять для него любой unknown-member только из-за наличия
+             * наследников означало бы снова расходиться с подсказкой и не
+             * ловить обычные опечатки.
              */
-            if (hasProjectDerived(set)) {
+            if (hasExplicitReceiverType(module, resolver, receiver) &&
+                hasProjectDerived(set)) {
                 return undefined;
             }
 
@@ -323,20 +333,25 @@ function receiverTypeName(
     resolver: RslScopeResolver,
     receiver: IRslToken
 ): string {
-    const resolved = resolver.resolveAt(
+    /*
+     * Используем тот же действующий тип, что и семантический слой.
+     *
+     * В RSL переменная может появиться без Var:
+     *
+     *     rs = GetRecordset();
+     *     rs.MoveNext();
+     *
+     * resolveAt() для такого rs ничего не возвращает — отдельного символа
+     * объявления нет. Но effectiveTypeNameAt() умеет взять тип результата
+     * вызова из ближайшего достижимого присваивания. Поэтому проверка состава
+     * не должна требовать явного объявления переменной.
+     *
+     * Это общее правило для любой видимой функции или макропроцедуры
+     * с известным возвращаемым типом.
+     */
+    const typeName = resolver.effectiveTypeNameAt(
         module.uri,
         module.symbolTree,
-        receiver.start
-    );
-
-    if (!resolved) {
-        return "";
-    }
-
-    const typeName = resolver.effectiveTypeName(
-        module.uri,
-        module.symbolTree,
-        resolved.symbol,
         receiver.start
     );
 
@@ -347,6 +362,35 @@ function receiverTypeName(
     return !typeName || normalizeIdentifier(typeName) === "variant"
         ? ""
         : typeName;
+}
+
+
+/**
+ * Есть ли у получателя явно объявленный конкретный тип.
+ *
+ * Variant (в том числе неявный) сюда не относится: его текущий тип выводится
+ * из присваивания и потому должен проверяться как фактически известный тип.
+ */
+function hasExplicitReceiverType(
+    module: IIndexedModule,
+    resolver: RslScopeResolver,
+    receiver: IRslToken
+): boolean {
+    if (receiver.kind !== "identifier") {
+        return false;
+    }
+
+    const resolved = resolver.resolveAt(
+        module.uri,
+        module.symbolTree,
+        receiver.start
+    );
+
+    return !!resolved &&
+        resolved.uri === module.uri &&
+        !resolved.symbol.isTypeVariant &&
+        !!resolved.symbol.typeName &&
+        normalizeIdentifier(resolved.symbol.typeName) !== "variant";
 }
 
 function isSymbol(token: IRslToken | undefined, raw: string): boolean {

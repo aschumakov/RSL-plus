@@ -234,6 +234,32 @@ const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
         "Разбирает Money на три целых числа."
     ),
 
+    /* Математические процедуры. */
+    procedure("Exp (number): Double", "Вычисляет экспоненту."),
+    procedure("Log (number): Double", "Вычисляет натуральный логарифм."),
+    procedure(
+        "Log10 (number): Double",
+        "Вычисляет десятичный логарифм."
+    ),
+    procedure(
+        "Pow (number, number): Double",
+        "Возводит первое число в степень, заданную вторым."
+    ),
+    procedure("Sqrt (number): Double", "Вычисляет квадратный корень."),
+    procedure("Abs (number): Double", "Возвращает модуль числа."),
+    procedure(
+        "Min (number, number): Double",
+        "Возвращает минимальное из двух чисел."
+    ),
+    procedure(
+        "Max (number, number): Double",
+        "Возвращает максимальное из двух чисел."
+    ),
+    procedure(
+        "Mod (val1:Variant, val2:Variant):Variant",
+        "Возвращает остаток от деления val1 на val2."
+    ),
+
     /* Работа со строками. */
     procedure("StrLen (string): Integer", "Возвращает длину строки."),
     procedure(
@@ -1519,6 +1545,20 @@ const RSD_CONSTANTS: readonly IRslBuiltinDefinition[] = [
     )
 ];
 
+/*
+ * Символические значения языка.
+ *
+ * Тип у них не числовой: это сами значения, а не коды. NULL язык знает и как
+ * литерал — здесь у него появляется описание для Hover и подсказки; NullVal и
+ * OptVal каталогу не были известны вовсе, и написанное по документации имя
+ * попадало в Problems как необъявленное.
+ */
+const VALUE_CONSTANTS: readonly IRslBuiltinDefinition[] = [
+    valueConstant("Null", "Пусто."),
+    valueConstant("NullVal", "Нулевое значение."),
+    valueConstant("OptVal", "Умалчиваемое значение.")
+];
+
 export const RSL_STANDARD_LIBRARY: readonly IRslBuiltinDefinition[] =
     Object.freeze([
         ...CLASS_DEFINITIONS,
@@ -1526,7 +1566,8 @@ export const RSL_STANDARD_LIBRARY: readonly IRslBuiltinDefinition[] =
         ...DIALOG_MESSAGE_CONSTANTS,
         ...DIALOG_RESULT_CONSTANTS,
         ...MESSAGE_BOX_CONSTANTS,
-        ...RSD_CONSTANTS
+        ...RSD_CONSTANTS,
+        ...VALUE_CONSTANTS
     ]);
 
 /**
@@ -1543,6 +1584,25 @@ function constant(
         name,
         kind: CompletionItemKind.Constant,
         typeName: "Integer",
+        summary
+    };
+}
+
+/**
+ * Символическое значение языка.
+ *
+ * Отличается от константы интерактивного режима типом: там код, который
+ * сравнивают с числом, здесь само значение, и приписывать ему Integer значило
+ * бы обещать подсказке и выводу типов то, чего руководство не говорит.
+ */
+function valueConstant(
+    name: string,
+    summary: string
+): IRslBuiltinDefinition {
+    return {
+        name,
+        kind: CompletionItemKind.Constant,
+        typeName: "Variant",
         summary
     };
 }
