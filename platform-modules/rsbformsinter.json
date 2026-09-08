@@ -66,6 +66,12 @@
           "isMethod": true,
           "signature": "onItemSelected(eventHandler:Object)",
           "description": "Метод регистрирует обработчик события, определяемого константой RSB_EV_ITEM_SELECTED."
+        },
+        {
+          "name": "getChoiceText",
+          "isMethod": true,
+          "signature": "getChoiceText (Id:Integer):String",
+          "description": "Метод возвращает значение элемента выпадающего списка с идентификационным номером, указанным в параметре Id."
         }
       ]
     },
@@ -370,6 +376,36 @@
           "isMethod": true,
           "signature": "updateNavigationRoute()",
           "description": "Метод предназначен для обновления маршрута перемещения по элементам управления, расположенным на экранной форме."
+        },
+        {
+          "name": "getControl",
+          "isMethod": true,
+          "signature": "getControl (n:Integer, String):Object",
+          "description": "Метод возвращает элемент управления по его индексу или наименованию."
+        },
+        {
+          "name": "getLabel",
+          "isMethod": true,
+          "signature": "getLabel (n:Integer):Object",
+          "description": "Метод возвращает текстовую метку по ее индексу."
+        },
+        {
+          "name": "getMenu",
+          "isMethod": true,
+          "signature": "getMenu ():Object",
+          "description": "Метод возвращает меню формы."
+        },
+        {
+          "name": "numLabels",
+          "isMethod": true,
+          "signature": "numLabels ():Integer",
+          "description": "Метод возвращает количество текстовых меток, расположенных на экранной форме."
+        },
+        {
+          "name": "run",
+          "isMethod": true,
+          "signature": "run ():Integer",
+          "description": "Метод позволяет отобразить активную форму."
         }
       ]
     },
@@ -383,6 +419,18 @@
           "isMethod": true,
           "signature": "addForm(form:Object)",
           "description": "Метод предназначен для добавления новой формы в контейнер."
+        },
+        {
+          "name": "getForm",
+          "isMethod": true,
+          "signature": "getForm (n:Integer):Object",
+          "description": "Метод возвращает форму, расположенную в контейнере, по ее индексу."
+        },
+        {
+          "name": "numForms",
+          "isMethod": true,
+          "signature": "numForms ():Integer",
+          "description": "Метод возвращает количество форм в контейнере."
         }
       ]
     },
@@ -678,6 +726,12 @@
           "isMethod": true,
           "signature": "setStatus(newStatus:String)",
           "description": "Метод устанавливает новую статус-строку окна."
+        },
+        {
+          "name": "use",
+          "isMethod": true,
+          "signature": "use ():Integer",
+          "description": "Метод позволяет сделать активным отображаемое окно."
         }
       ]
     },
@@ -751,6 +805,12 @@
           "isMethod": true,
           "signature": "run():Integer",
           "description": "Метод позволяет отобразить окно на экране в интерактивном режиме."
+        },
+        {
+          "name": "use",
+          "isMethod": true,
+          "signature": "use ():Integer",
+          "description": "Метод позволяет перевести ранее отображенное окно в модальный интерактивный режим."
         }
       ]
     },
@@ -824,6 +884,47 @@
       "name": "RSB_EV_WINDOW_CLOSING",
       "value": "0",
       "description": "Идентификатор события, которое генерируется при инициировании закрытия окна."
+    },
+    {
+      "name": "FBS",
+      "value": "",
+      "description": "Кнопка с тенью."
+    },
+    {
+      "name": "FBT",
+      "value": "",
+      "description": "Кнопка."
+    },
+    {
+      "name": "FCL",
+      "value": "",
+      "description": "Элемент управления типа CheckBox или RadioButton."
+    },
+    {
+      "name": "FET",
+      "value": "",
+      "description": "Редактируемое поле."
+    },
+    {
+      "name": "FSP",
+      "value": "",
+      "description": "Вложенная панель."
+    },
+    {
+      "name": "FVT",
+      "value": "",
+      "description": "Нередактируемое поле."
+    },
+    {
+      "name": "FVW",
+      "value": "",
+      "description": "Многострочное нередактируемое поле."
+    },
+    {
+      "name": "FWR",
+      "value": "",
+      "description": "Многострочное редактируемое поле."
     }
-  ]
+  ],
+  "variables": []
 }

@@ -20,6 +20,7 @@ import {
     type IRslSymbolRef
 } from "./symbols/symbolRef";
 import { FileCatalog } from "./indexing/fileCatalog";
+import { pickDeterministicCandidate } from "./indexing/moduleNames";
 import {
     RslLibraryModuleIndex
 } from "./indexing/libraryModuleIndex";
@@ -816,6 +817,13 @@ export class WorkspaceIndex {
      * Когда файла нет нигде, последнее слово остаётся за
      * загруженными моделями: так отвечают заглушки и модули,
      * которых на диске ещё нет.
+     *
+     * Неоднозначное имя разбирается по первому кандидату — тому же, что
+     * выбирает загрузчик. Предупреждение о неоднозначном Import остаётся, и
+     * вывод из ОТСУТСТВИЯ имени по такому контексту по-прежнему запрещён, но
+     * не видеть модуль вовсе хуже: в настоящем проекте `Import funk`
+     * разрешается в несколько файлов, и полторы тысячи обращений к его
+     * именам выглядели неопределёнными.
      */
     importedModule(name: string): IIndexedModule | undefined {
         const resolution = this.resolveWorkspaceFile(name);
@@ -824,10 +832,14 @@ export class WorkspaceIndex {
             return this.modules.get(resolution.value);
         }
 
-        /* Неоднозначность выбором по базовому имени не решается. */
-        return resolution.kind === "ambiguous"
-            ? undefined
-            : this.findModuleByName(name);
+        if (resolution.kind === "ambiguous") {
+            return this.modules.get(pickDeterministicCandidate(
+                resolution.candidates,
+                uri => uri
+            ));
+        }
+
+        return this.findModuleByName(name);
     }
 
     findSymbols(name: string): IIndexedSymbol[] { return this.symbols.find(name); }

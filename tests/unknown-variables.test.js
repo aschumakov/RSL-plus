@@ -1216,6 +1216,68 @@ async function main() {
     });
 
     /*
+     * ─── Неоднозначный Import ──────────────────────────────────────────────
+     */
+    await test("имя из неоднозначного модуля не считается неопределённым",
+        () => {
+        /*
+         * `Import funk` в настоящем проекте разрешается в несколько файлов
+         * с таким именем. Прежде такой модуль не разбирался вовсе, и всё,
+         * что он объявляет, попадало в Problems как неопределённое: на
+         * рабочем проекте это полторы тысячи упоминаний одного имени.
+         *
+         * Теперь имя разбирается по первому кандидату — но предупреждение о
+         * самой неоднозначности остаётся: выбор сделан за автора кода, и
+         * знать об этом он должен.
+         */
+        const first = "file:///d:/one/funk.mac";
+        const second = "file:///d:/two/funk.mac";
+        const context = open(
+            [
+                "Import funk;",
+                "Macro Test()",
+                "  return LnGetRecordset();",
+                "End;"
+            ].join(String.fromCharCode(10)),
+            [MAIN, first, second]
+        );
+
+        context.index.updateExternalModule(
+            first,
+            "Macro LnGetRecordset()" + String.fromCharCode(10) + "End;",
+            1
+        );
+        context.index.updateExternalModule(
+            second,
+            "Macro LnGetRecordset()" + String.fromCharCode(10) + "End;",
+            1
+        );
+
+        assert.deepStrictEqual(
+            collectUnknownVariables(context.module, context.resolver, {
+                mode: "strict"
+            }).map(item => item.name),
+            [],
+            "имя объявлено в модуле, который подключён, — пусть и одним из двух"
+        );
+
+        const reported = new RslDiagnosticEngine()
+            .buildWorkspace(context.module, context.index)
+            .filter(item => item.code === "ambiguous-import")
+            .map(item => String(item.message));
+
+        assert.strictEqual(
+            reported.length,
+            1,
+            "о неоднозначности по-прежнему говорится: " + reported.join("; ")
+        );
+        assert.ok(
+            /^Import funk\.mac неоднозначен: /u.test(reported[0]),
+            reported[0]
+        );
+    });
+
+    /*
      * ─── Audit-режим ───────────────────────────────────────────────────────
      */
     /*

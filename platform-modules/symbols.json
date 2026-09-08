@@ -483,6 +483,9 @@
   "aoot_party": [
    "DPInter"
   ],
+  "apos": [
+   "RslScr"
+  ],
   "appkindtodockind": [
    "CommonInter"
   ],
@@ -3685,6 +3688,9 @@
   "dldoc_pmclaim": [
    "OprInter"
   ],
+  "dlgfields": [
+   "RslScr"
+  ],
   "dlmm_type_conf": [
    "MesInter"
   ],
@@ -4888,6 +4894,15 @@
   "fault": [
    "Шлюз"
   ],
+  "fbs": [
+   "RsbFormsInter"
+  ],
+  "fbt": [
+   "RsbFormsInter"
+  ],
+  "fcl": [
+   "RsbFormsInter"
+  ],
   "fcond_expdate": [
    "SbCrdInter"
   ],
@@ -4899,6 +4914,9 @@
   ],
   "fdepcarry": [
    "BankInter"
+  ],
+  "fet": [
+   "RsbFormsInter"
   ],
   "fi_change_nominal": [
    "FIInter"
@@ -5037,6 +5055,9 @@
   ],
   "filecommentrt": [
    "CommonInter"
+  ],
+  "filefields": [
+   "RslScr"
   ],
   "filldown": [
    "RslScr"
@@ -5353,8 +5374,20 @@
   "freereservemass": [
    "BankInter"
   ],
+  "fsp": [
+   "RsbFormsInter"
+  ],
   "fullpath": [
    "CommonInter"
+  ],
+  "fvt": [
+   "RsbFormsInter"
+  ],
+  "fvw": [
+   "RsbFormsInter"
+  ],
+  "fwr": [
+   "RsbFormsInter"
   ],
   "fx_insertdlreslnk": [
    "FXInter"
@@ -7010,6 +7043,9 @@
   "lastdayinmonth": [
    "Календарь",
    "CommonInter"
+  ],
+  "lastused": [
+   "RslScr"
   ],
   "lcauthorisationpanel": [
    "LCInter"
@@ -8677,6 +8713,9 @@
   "nextregnum": [
    "DeskInter"
   ],
+  "nfields": [
+   "RslScr"
+  ],
   "no_expperc": [
    "SbCrdInter"
   ],
@@ -8826,6 +8865,9 @@
   ],
   "notekind_wldecision_payeradress": [
    "BankInter"
+  ],
+  "nrec": [
+   "RslScr"
   ],
   "num_fiisskind": [
    "FIInter"
@@ -15635,6 +15677,9 @@
   "rslbinarydata": [
    "BankInter"
   ],
+  "rsldefcon": [
+   "rsd"
+  ],
   "rsldsagrmnt": [
    "safecells"
   ],
@@ -15878,6 +15923,9 @@
   ],
   "scr_userview": [
    "BankInter"
+  ],
+  "scrff": [
+   "RslScr"
   ],
   "scrollmes": [
    "RslScr"
@@ -20102,6 +20150,84 @@
   ],
   "xcompl_makepartynotetext": [
    "PTInter"
+  ],
+  "{basecur}": [
+   "ExchangeInter"
+  ],
+  "{bic}": [
+   "ExchangeInter"
+  ],
+  "{dmoney_max}": [
+   "ExchangeInter"
+  ],
+  "{exaddress}": [
+   "ExchangeInter"
+  ],
+  "{exbanknumber}": [
+   "ExchangeInter"
+  ],
+  "{exname_bank}": [
+   "ExchangeInter"
+  ],
+  "{exoper}": [
+   "ExchangeInter"
+  ],
+  "{exregnumber}": [
+   "ExchangeInter"
+  ],
+  "{extelnumb}": [
+   "ExchangeInter"
+  ],
+  "{fio_oper}": [
+   "ExchangeInter"
+  ],
+  "{group_mode}": [
+   "SbCrdInter"
+  ],
+  "{group_oper}": [
+   "SbCrdInter"
+  ],
+  "{inctaxnonresidenttarif}": [
+   "ExchangeInter"
+  ],
+  "{inctaxresidenttarif}": [
+   "ExchangeInter"
+  ],
+  "{nationalcur}": [
+   "ExchangeInter"
+  ],
+  "{okpo}": [
+   "ExchangeInter"
+  ],
+  "{percout}": [
+   "SbCrdInter"
+  ],
+  "{rsl_tools_version}": [
+   "SbCrdInter"
+  ],
+  "{taxtarif}": [
+   "ExchangeInter"
+  ],
+  "{typeperson}": [
+   "SbCrdInter"
+  ],
+  "{version}": [
+   "SbCrdInter"
+  ],
+  "{курсы_мводб}": [
+   "SbCrdInter"
+  ],
+  "{просрочка_229}": [
+   "SbCrdInter"
+  ],
+  "{резерв_по_портфелю}": [
+   "SbCrdInter"
+  ],
+  "{резерв_просрочка_портфель}": [
+   "SbCrdInter"
+  ],
+  "{филиал}": [
+   "SbCrdInter"
   ],
   "анонсироватьдаты": [
    "ReptCBInter"

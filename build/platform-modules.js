@@ -101,7 +101,8 @@ function readCatalog() {
             entry,
             classes: body.classes || [],
             procedures: body.procedures || [],
-            constants: body.constants || []
+            constants: body.constants || [],
+            variables: body.variables || []
         });
     }
 
@@ -461,6 +462,18 @@ function buildSymbolOwners(modules) {
         }
 
         for (const item of module.constants) {
+            add(item.name, module.name);
+        }
+
+        /*
+         * Спецпеременные — такое же объявление модуля, как остальные.
+         *
+         * `RslDefCon` из rsd — предопределённый объект соединения, и в
+         * настоящем проекте он встречается в 443 файлах. Без него подсказка
+         * «описан в модуле, который не подключён» о самом частом имени
+         * поставки не знала.
+         */
+        for (const item of module.variables || []) {
             add(item.name, module.name);
         }
     }

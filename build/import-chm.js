@@ -328,14 +328,29 @@ function readContents(chmDirectory) {
         inConstants[node.depth] = /^(?:\S+\s+)?константы$/iu.test(node.name);
         const owner = owners.filter(Boolean).pop() || "";
 
-        if (!node.page || !owner) {
+        if (!node.page) {
             continue;
         }
 
-        ownerByPage.set(node.page, owner);
+        /*
+         * Раздел, не назвавший модуль, больше не отбрасывает свои страницы.
+         *
+         * Заголовок раздела бывает описанием, а не именем: «RSL-модуль для
+         * работы с экранными формами» — это RsbFormsInter, и по такому
+         * названию модуль не опознать. Прежде весь его подраздел пропадал
+         * целиком: пятнадцать классов, включая TRsbForm, у которого в
+         * каталоге не хватало getControl, getLabel, getMenu и numLabels.
+         *
+         * Модуль страницы всё равно определяется дальше — по префиксу имени
+         * файла (`rsbformsinter_…`), и это тот же ключ, что в каталоге.
+         * Здесь остаётся только не потерять сам топик.
+         */
+        if (owner) {
+            ownerByPage.set(node.page, owner);
 
-        if (own && !rootByModule.has(owner)) {
-            rootByModule.set(owner, node.page);
+            if (own && !rootByModule.has(owner)) {
+                rootByModule.set(owner, node.page);
+            }
         }
 
         if (inConstants.some(Boolean)) {
@@ -866,12 +881,28 @@ function parseClass(chmDirectory, entry) {
         }
     };
 
-    parseProperties(text).forEach(add);
-    parseMethods(text).forEach(add);
+    /*
+     * Одноимённая с классом строка — конструктор, а не член.
+     *
+     * `RsdConnection (env, [constr], [user], [password])` на странице класса
+     * RsdConnection описывает, как объект создают. Членом класса он не
+     * является: подсказка после точки предлагала бы создать соединение внутри
+     * соединения.
+     */
+    const isConstructor = member =>
+        member.name.toLowerCase() === String(name).toLowerCase();
+
+    parseProperties(text).filter(item => !isConstructor(item)).forEach(add);
+    parseMethods(text).filter(item => !isConstructor(item)).forEach(add);
     entry.continuations.forEach(file => {
         const continuation = readText(file);
-        parseMethods(continuation).forEach(add);
-        parseProperties(continuation).forEach(add);
+
+        parseMethods(continuation)
+            .filter(item => !isConstructor(item))
+            .forEach(add);
+        parseProperties(continuation)
+            .filter(item => !isConstructor(item))
+            .forEach(add);
     });
 
     return {
@@ -880,6 +911,37 @@ function parseClass(chmDirectory, entry) {
         summary: shortSummary(summaryMatch ? summaryMatch[0] : `Класс ${name}.`),
         members: Array.from(members.values())
     };
+}
+
+/**
+ * Файл в том же виде, в каком он лежал.
+ *
+ * Часть каталога записана в одну строку, часть — с отступом в два пробела, и
+ * это решение автора файла, а не импортёра. Прежде импортёр писал по-своему:
+ * модули сжимал в строку, указатель раскладывал с отступом в один пробел. От
+ * этого правка одного числа давала diff на полтысячи строк, в котором ничего
+ * не разглядеть — а смотреть на такой diff перед записью в каталог как раз и
+ * надо.
+ */
+function sameShapeJson(file, value) {
+    let previous = "";
+
+    try {
+        previous = fs.readFileSync(file, "utf8");
+    } catch (error) {
+        void error;
+    }
+
+    const lines = previous.split("\n");
+    const multiline = lines.length > 3;
+    const indent = multiline
+        ? ((lines[1] || "").match(/^ +/) || ["  "])[0].length
+        : 0;
+    const text = multiline
+        ? JSON.stringify(value, null, indent)
+        : JSON.stringify(value);
+
+    return previous.endsWith("\n") || !previous ? text + "\n" : text;
 }
 
 function main() {
@@ -1232,7 +1294,7 @@ function main() {
         } else {
             delete entry.variables;
         }
-        fs.writeFileSync(file, JSON.stringify(body), "utf8");
+        fs.writeFileSync(file, sameShapeJson(file, body), "utf8");
     }
 
     report.sort();
@@ -1253,11 +1315,7 @@ function main() {
     );
 
     if (write) {
-        fs.writeFileSync(
-            INDEX_FILE,
-            JSON.stringify(index, null, 1) + "\n",
-            "utf8"
-        );
+        fs.writeFileSync(INDEX_FILE, sameShapeJson(INDEX_FILE, index), "utf8");
         console.log("Каталог обновлён.");
     } else {
         console.log("Это отчёт. Для записи добавьте --write");

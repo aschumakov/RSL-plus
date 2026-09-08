@@ -1,4 +1,5 @@
 import type { IIndexedModule, ModuleResolution } from "./indexTypes";
+import { pickDeterministicCandidate } from "./moduleNames";
 
 /**
  * Какие модули видны из документа через цепочку Import.
@@ -109,24 +110,52 @@ export function collectRslImportClosure(
 
             const resolution = index.resolveWorkspaceFile(name);
 
-            if (resolution.kind === "ambiguous") {
-                ambiguous.push(name);
-                continue;
-            }
-
-            if (resolution.kind !== "resolved") {
+            if (resolution.kind === "missing") {
                 missing.push(name);
                 continue;
             }
 
-            if (seenUris.has(resolution.value)) {
+            /*
+             * Неоднозначное имя всё равно разбирается — по первому кандидату.
+             *
+             * Оно остаётся в списке ambiguous: предупреждение о неоднозначном
+             * Import никуда не девается, и вывод из ОТСУТСТВИЯ имени по такому
+             * контексту по-прежнему делать нельзя. Но молчать про весь модуль
+             * хуже: `Import funk` в настоящем проекте разрешается в несколько
+             * файлов, и без разбора хоть одного из них полторы тысячи
+             * обращений к его именам выглядели неопределёнными.
+             *
+             * Кандидат выбирается тем же способом, что и у загрузчика:
+             * порядок не зависит от того, как шёл обход диска.
+             */
+            if (resolution.kind === "ambiguous") {
+                ambiguous.push(name);
+            }
+
+            const target = resolution.kind === "resolved"
+                ? resolution.value
+                : pickDeterministicCandidate(
+                    resolution.candidates,
+                    uri => uri
+                );
+
+            if (seenUris.has(target)) {
                 continue;
             }
 
-            const imported = index.getModule(resolution.value);
+            const imported = index.getModule(target);
 
             if (!imported) {
-                unloaded.push(name);
+                /*
+                 * Неоднозначное имя недочитанным не называется: оно уже
+                 * названо неоднозначным, а это разные приговоры. Недочитанное
+                 * дочитается и станет полным, неоднозначное — нет, и вызывающий
+                 * обязан видеть именно второе.
+                 */
+                if (resolution.kind !== "ambiguous") {
+                    unloaded.push(name);
+                }
+
                 continue;
             }
 

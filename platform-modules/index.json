@@ -317,7 +317,7 @@
       "file": "rsbformsinter.json",
       "classes": 22,
       "procedures": 0,
-      "constants": 11
+      "constants": 19
     },
     "RsbObjFactory": {
       "file": "rsbobjfactory.json",
@@ -330,7 +330,8 @@
       "classes": 7,
       "procedures": 0,
       "constants": 0,
-      "membersComplete": true
+      "membersComplete": true,
+      "variables": 1
     },
     "rsexts": {
       "file": "rsexts.json",

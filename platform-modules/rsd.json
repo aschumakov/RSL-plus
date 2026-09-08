@@ -406,6 +406,18 @@
           "isMethod": false,
           "typeName": "String",
           "description": "Тип объекта, где произошла ошибка."
+        },
+        {
+          "name": "SQLState",
+          "isMethod": false,
+          "typeName": "Variant",
+          "description": "код состояния SQL, установленный после возникновения ошибки (RO)."
+        },
+        {
+          "name": "NativeError",
+          "isMethod": false,
+          "typeName": "Variant",
+          "description": "код ошибки драйвера (RO)."
         }
       ]
     },
@@ -495,5 +507,12 @@
     }
   ],
   "procedures": [],
-  "constants": []
+  "constants": [],
+  "variables": [
+    {
+      "name": "RslDefCon",
+      "typeName": "RsdConnection",
+      "description": "Предопределённый объект класса RsdConnection: соединение, которое система устанавливает сама."
+    }
+  ]
 }
