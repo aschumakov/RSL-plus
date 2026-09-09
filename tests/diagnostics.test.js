@@ -183,6 +183,69 @@ test("параметр внешней Macro доступен во вложенн
     );
 });
 
+/*
+ * `this.имя` — обращение к члену, и правило LOCAL к нему не относится.
+ *
+ * Разрешение имени намеренно разбирает `this.x` как обычное имя, чтобы
+ * находить собственные поля класса. Из-за этого параметр конструктора
+ * перекрывал одноимённое свойство родителя: в наследнике RsbParty
+ * строка `abs(this.partyid)` объявлялась ошибкой — «локальный объект
+ * конструктора», — хотя partyid там свойство базы, доступное любому
+ * методу. Настоящая находка в этом же файле сторожит, что правило не
+ * выключилось целиком.
+ */
+test("this.имя членом считается, а не локальным объектом конструктора", () => {
+    const source = [
+        "Local Var кэшМодуля;",
+        "Class (RsbParty) URsbParty(partyid)",
+        "  Macro AddOwn(own)",
+        "    return Abs(this.partyid) + own;",
+        "  End;",
+        "  InitRsbParty(partyid);",
+        "End;",
+        "Private Macro Test()",
+        "  return кэшМодуля;",
+        "End;"
+    ].join(String.fromCharCode(10));
+    const violations = diagnosticsFor(source).filter(value =>
+        value.code === "local-visibility-violation"
+    );
+
+    assert.deepStrictEqual(
+        violations.map(value => value.message),
+        [
+            "кэшМодуля — локальный объект процедуры инициализации модуля; " +
+                "доступен только внутри неё и local-процедур того же уровня"
+        ],
+        "жаловаться можно только на настоящий LOCAL модуля"
+    );
+});
+
+/*
+ * Справка: «Для этих целей служит стандартное свойство RSL-классов
+ * _extObj, возвращающее ссылку на внешний объект. Это свойство позволяет
+ * переопределять методы базового класса в дочернем и сохраняет
+ * возможность вызова методов базового класса».
+ */
+test("_extObj — стандартное свойство, а не неизвестное имя", () => {
+    const source = [
+        "Class (TBFile) TBFileEx(name, mode, key)",
+        "  InitTBFile(name, mode, key);",
+        "  Macro GetDirect(pos)",
+        "    return _extObj.GetDirect(pos);",
+        "  End;",
+        "End;"
+    ].join(String.fromCharCode(10));
+    const unknown = diagnosticsFor(source, undefined, {
+        unknownVariables: "strict"
+    }).filter(value =>
+        value.code === "unknown-variable" &&
+        String(value.data.name) === "_extObj"
+    );
+
+    assert.deepStrictEqual(unknown, []);
+});
+
 /* Параметр не должен и глушить правило: настоящее нарушение рядом с ним ловится. */
 test("параметр Macro не отменяет проверку LOCAL модуля", () => {
     const source = [

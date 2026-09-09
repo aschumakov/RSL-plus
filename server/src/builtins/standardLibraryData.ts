@@ -1562,6 +1562,30 @@ const RSD_CONSTANTS: readonly IRslBuiltinDefinition[] = [
 ];
 
 /*
+ * Стандартное свойство RSL-классов.
+ *
+ * Справка: «Особенностью использования RSL-классов, унаследованных
+ * от внешних классов, является невозможность обращения напрямую к
+ * методам родительского класса после того, как в дочернем классе
+ * эти методы были переопределены. Для этих целей служит стандартное
+ * свойство RSL-классов _extObj, возвращающее ссылку на внешний
+ * объект».
+ *
+ * Пишется оно голым именем внутри класса — `return
+ * _extObj.GetDirect(pos)`, — поэтому и записано именем, а не членом
+ * каждого класса: разрешение имён ищет его там же, где `this`.
+ */
+const CLASS_VALUES: readonly IRslBuiltinDefinition[] = [
+    {
+        name: "_extObj",
+        kind: CompletionItemKind.Variable,
+        typeName: "Object",
+        summary: "Ссылка на внешний объект: через неё вызывают " +
+            "методы базового класса, переопределённые в дочернем."
+    }
+];
+
+/*
  * Символические значения языка.
  *
  * Тип у них не числовой: это сами значения, а не коды. NULL язык знает и как
@@ -1672,7 +1696,8 @@ export const RSL_STANDARD_LIBRARY: readonly IRslBuiltinDefinition[] =
         ...RSD_CONSTANTS,
         ...VALUE_CONSTANTS,
         ...LOCALE_CONSTANTS,
-        ...GLOBAL_VARIABLES
+        ...GLOBAL_VARIABLES,
+        ...CLASS_VALUES
     ]);
 
 /**

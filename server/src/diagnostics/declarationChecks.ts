@@ -261,8 +261,21 @@ export function createLocalVisibilityStage(
 
     return createResolverScanStage(
         () => cachedSignificantTokens(module.lex.tokens),
+        /*
+         * Имя после точки — обращение к члену, и правило LOCAL к нему
+         * не относится вовсе: у члена своя видимость (public,
+         * private), а LOCAL описывает объект конструктора.
+         *
+         * Разрешение имени этой разницы не делает намеренно: `this.x`
+         * оно разбирает как обычное имя, чтобы находить собственные
+         * поля класса. Из-за этого `this.partyid` в наследнике
+         * RsbParty объявлялось локальным объектом конструктора —
+         * хотя partyid там свойство родителя, доступное любому
+         * методу.
+         */
         (tokens, index) => tokens[index].kind === "identifier" &&
-            !declarationStarts.has(tokens[index].start),
+            !declarationStarts.has(tokens[index].start) &&
+            !isRslMemberReference(tokens, index),
         (tokens, index) => addLocalVisibilityDiagnostic(
             module,
             getResolver(),
@@ -321,6 +334,18 @@ export function prepareLocalVisibility(
             declarationStarts.add(findObjectNameRange(module, symbol).start);
         }
     }
+}
+
+/** Стоит ли имя сразу за точкой: тогда это член, а не имя области. */
+function isRslMemberReference(
+    tokens: readonly IRslToken[],
+    index: number
+): boolean {
+    const previous = tokens[index - 1];
+
+    return previous !== undefined &&
+        previous.kind === "symbol" &&
+        previous.raw === ".";
 }
 
 /** Одна ссылка: доступен ли ей local-объект, на который она указывает. */

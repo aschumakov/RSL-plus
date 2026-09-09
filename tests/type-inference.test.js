@@ -285,6 +285,61 @@ console.log(
         : "\nПройдено: " + passed + ", провалено: " + failed
 );
 
+/*
+ * Заголовок процедуры кончается закрывающей скобкой.
+ *
+ * Просмотр объявленного типа шёл от имени вперёд до «;» или «,», а
+ * открывающая скобка списка параметров стоит ДО имени и в счётчик
+ * глубины не попадает. Поэтому у последнего параметра без типа просмотр
+ * уходил из заголовка в тело и брал тип первого же объявления с
+ * двоеточием: у `Macro AddGroupDoc(pDocs, pDocID)` со строкой
+ * `Var CurDoc: TBFile;` типом pDocID становился TBFile — и обращение
+ * `pDocID.Size` объявлялось несуществующим членом.
+ */
+test("тип из тела не приписывается последнему параметру", () => {
+    const board = stand([
+        "Macro AddGroupDoc(pDocs, pDocID)",
+        "  Var CurDoc: TBFile;",
+        "  CurDoc = OpenFile(\"a\");",
+        "  return pDo|cID;",
+        "End;"
+    ]);
+
+    assert.ok(
+        unknown(board.engine.typeOfSymbolAt(MAIN, board.offset)),
+        "параметр без типа обязан остаться неизвестным, а не стать TBFile"
+    );
+});
+
+/* Своё объявление при этом читается как прежде. */
+test("объявленный тип переменной тела на месте", () => {
+    const board = stand([
+        "Macro AddGroupDoc(pDocs, pDocID)",
+        "  Var CurDoc: TBFile;",
+        "  Cur|Doc = OpenFile(\"a\");",
+        "End;"
+    ]);
+
+    assert.strictEqual(
+        board.engine.typeOfSymbolAt(MAIN, board.offset),
+        "TBFile"
+    );
+});
+
+/* И типизированный параметр по-прежнему типизирован. */
+test("объявленный тип параметра читается", () => {
+    const board = stand([
+        "Macro Handle(document: TBFile, silent)",
+        "  return docu|ment;",
+        "End;"
+    ]);
+
+    assert.strictEqual(
+        board.engine.typeOfSymbolAt(MAIN, board.offset),
+        "TBFile"
+    );
+});
+
 if (failed > 0) {
     process.exitCode = 1;
 }
