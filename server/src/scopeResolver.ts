@@ -213,6 +213,16 @@ interface IConstructorAssignment {
     member?: {
         receiver: string;
         method: string;
+        /**
+         * Остальные звенья цепочки по порядку.
+         *
+         * `env = This.Connection().Environment()` — это два звена, и
+         * тип у переменной от второго. Раньше запоминалось только
+         * первое, остаток строки отбрасывался, и env получала тип
+         * Connection: обращения к членам окружения оказывались
+         * несуществующими.
+         */
+        rest?: readonly string[];
     };
 }
 
@@ -2584,17 +2594,38 @@ export class RslScopeResolver {
                 return "";
             }
 
-            const resolved = this.resolveMemberInHierarchy(
-                module.uri,
-                tree,
-                assignment.offset,
-                receiverClass,
-                member.method,
-                new Set<string>()
-            );
+            let current = receiverClass;
+            let typeName = "";
 
-            const typeName = resolved?.symbol.typeName || "";
-            return normalizeIdentifier(typeName) === "variant" ? "" : typeName;
+            for (const name of [member.method, ...(member.rest || [])]) {
+                const resolved: IIndexedSymbol | undefined =
+                    this.resolveMemberInHierarchy(
+                        module.uri,
+                        tree,
+                        assignment.offset,
+                        current,
+                        name,
+                        new Set<string>()
+                    );
+
+                typeName = resolved?.symbol.typeName || "";
+
+                if (!typeName || normalizeIdentifier(typeName) === "variant") {
+                    return "";
+                }
+
+                /* Следующее звено ищется в классе этого типа. */
+                const next = this.findClassSymbol(module.uri, tree, typeName);
+
+                if (!next) {
+                    /* Класса нет — но сам тип известен и годится итогом. */
+                    return typeName;
+                }
+
+                current = next;
+            }
+
+            return typeName;
         } finally {
             this.memberTypeGuard.delete(assignment);
         }
@@ -2666,9 +2697,7 @@ export class RslScopeResolver {
                 };
             } else if (
                 next.kind === "symbol" && next.raw === "." &&
-                tokens[index + 4]?.kind === "identifier" &&
-                tokens[index + 5]?.kind === "symbol" &&
-                tokens[index + 5].raw === "("
+                tokens[index + 4]?.kind === "identifier"
             ) {
                 /*
                  * Вызов метода: `rs = cmd.Execute()`. Тип результата у метода
@@ -2679,7 +2708,8 @@ export class RslScopeResolver {
                     offset: target.start,
                     member: {
                         receiver: callee.value,
-                        method: tokens[index + 4].value
+                        method: tokens[index + 4].value,
+                        rest: chainRest(tokens, index + 5)
                     }
                 };
             } else if (endsStatement(next)) {
@@ -3009,6 +3039,66 @@ function innermostRange(
     }
 
     return undefined;
+}
+
+/**
+ * Звенья цепочки после первого вызова: `.Environment()`, `.Command`.
+ *
+ * Просмотр начинается со скобки первого вызова и идёт до конца
+ * инструкции. Скобки пропускаются вместе с содержимым: аргумент вызова
+ * сам бывает цепочкой, и его звенья к нашей не относятся.
+ */
+function chainRest(
+    tokens: readonly IRslToken[],
+    openIndex: number
+): string[] {
+    const rest: string[] = [];
+    let depth = 0;
+
+    for (let at = openIndex; at < tokens.length; at++) {
+        const token = tokens[at];
+
+        if (token.kind !== "symbol") {
+            continue;
+        }
+
+        if (token.raw === "(") {
+            depth++;
+            continue;
+        }
+
+        if (token.raw === ")") {
+            depth--;
+
+            if (depth < 0) {
+                /* Закрылась чужая скобка: цепочка кончилась. */
+                break;
+            }
+
+            continue;
+        }
+
+        if (depth > 0) {
+            continue;
+        }
+
+        if (token.raw === ".") {
+            const name = tokens[at + 1];
+
+            if (!name || name.kind !== "identifier") {
+                break;
+            }
+
+            rest.push(name.value);
+            at++;
+            continue;
+        }
+
+        /* Что угодно ещё на нулевой глубине заканчивает цепочку. */
+        break;
+    }
+
+    return rest;
 }
 
 function isAfterDot(tokens: readonly IRslToken[], index: number): boolean {

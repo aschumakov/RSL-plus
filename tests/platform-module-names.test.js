@@ -388,6 +388,41 @@ test("имя перенесённого модуля доступно по Impor
  * одну сигнатуру сверху и не взял ни одной, поэтому они записаны в
  * каталог руками; проверка сторожит, чтобы их оттуда не вымыло.
  */
+/*
+ * Место члена в справке и место в языке иногда расходятся.
+ *
+ * AddUserCmdParam описан на странице методов RsdRecordset, но зовут его
+ * у команды — и единственный пример справки
+ * (`cmdDel.AddUserCmdParam(...)`), и весь корпус
+ * (`rs.UpdateCommand.AddUserCmdParam(...)`). RefreshCommand справка
+ * перечисляет наравне с DeleteCommand, а в каталог он не попал;
+ * NullConversion и BlobLimitSize описаны только у наследника и в
+ * примере, хотя код ставит их набору данных вообще.
+ */
+test("состав RsdCommand и RsdRecordset — по коду, а не по месту в справке", async () => {
+    const known = await platform();
+    const command = known.findClass(["rsd"], "RsdCommand");
+    const recordset = known.findClass(["rsd"], "RsdRecordset");
+    const has = (item, name) => item.symbol.children.some(child =>
+        child.name.toLowerCase() === name.toLowerCase());
+
+    assert.ok(
+        has(command, "AddUserCmdParam"),
+        "AddUserCmdParam — метод команды"
+    );
+    assert.ok(
+        !has(recordset, "AddUserCmdParam"),
+        "и у набора данных его быть не должно"
+    );
+
+    for (const name of ["RefreshCommand", "NullConversion", "BlobLimitSize"]) {
+        assert.ok(
+            has(recordset, name),
+            name + " — свойство RsdRecordset"
+        );
+    }
+});
+
 test("побитовые операции числятся за BankInter", async () => {
     const known = await platform();
     const names = ["bAND", "bNOT", "bOR", "bSHL", "bSHR", "bXOR"];

@@ -196,6 +196,12 @@
           "isMethod": true,
           "signature": "Close(): Bool",
           "description": "Закрывает команду."
+        },
+        {
+          "name": "AddUserCmdParam",
+          "isMethod": true,
+          "signature": "AddUserCmdParam(nameParm: String, nameField: String, versionValue: Integer): Bool",
+          "description": "Добавляет специальный параметр к пользовательской команде набора данных: AutoRefresh, DeleteCommand, InsertCommand, InsupdCommand, RefreshCommand или UpdateCommand."
         }
       ]
     },
@@ -306,6 +312,21 @@
           "description": "Команда чтения данных после вставки."
         },
         {
+          "name": "RefreshCommand",
+          "typeName": "RsdCommand",
+          "description": "Пользовательская команда обновления записи."
+        },
+        {
+          "name": "NullConversion",
+          "typeName": "Bool",
+          "description": "Флаг преобразования NULL-значений."
+        },
+        {
+          "name": "BlobLimitSize",
+          "typeName": "Integer",
+          "description": "Предельный размер BLOB-поля, читаемого вместе с записью."
+        },
+        {
           "name": "Open",
           "isMethod": true,
           "signature": "Open(): Bool",
@@ -376,12 +397,6 @@
           "isMethod": true,
           "signature": "Delete(): Bool",
           "description": "Удаляет запись из набора."
-        },
-        {
-          "name": "AddUserCmdParam",
-          "isMethod": true,
-          "signature": "AddUserCmdParam(nameParm: String, nameField: String, versionValue: Integer): Bool",
-          "description": "Добавляет параметр команде набора; версия значения задаётся RSDRVER_*."
         }
       ]
     },

@@ -106,6 +106,67 @@ async function receiverAt(chain) {
     return engine.resolveReceiverType(URI, at);
 }
 
+/*
+ * Цепочка, присвоенная переменной: тип берётся у ПОСЛЕДНЕГО звена.
+ *
+ * Настоящий код из custom/common_dlg.mac:
+ *
+ *     env = This.Connection().Environment();
+ *     if ((env != NULL) and (env.ErrorCount > 0))
+ *         env.ClearErrors();
+ *
+ * Запоминалось одно первое звено, остаток строки отбрасывался — и env
+ * получала тип Connection. Обращения к членам окружения после этого
+ * объявлялись несуществующими.
+ *
+ * Скобки на свойстве не опечатка: Object RSL знает свойства с
+ * параметрами, и чтение свойства со скобками язык принимает.
+ */
+test("переменной с цепочкой достаётся тип последнего звена", async () => {
+    const catalog = new PlatformModuleCatalog({ log: () => undefined });
+
+    await catalog.ensureModules(["rsd"]);
+
+    const source = [
+        "Import rsd;",
+        "Macro T(cmd: RsdCommand)",
+        "  env = cmd.Connection().Environment();",
+        "  plain = cmd.Connection.Environment;",
+        "  first = cmd.Execute().Command;",
+        "  return env;",
+        "End;",
+        ""
+    ].join(String.fromCharCode(10));
+    const uri = "file:///d:/chain/assigned.mac";
+    const index = new WorkspaceIndex();
+
+    index.registerWorkspaceFiles([uri]);
+
+    const module = index.updateOpenModule(uri, source, 1);
+    const resolver = new RslScopeResolver(index, getDefaults(), catalog);
+    const typeOf = name => resolver.effectiveTypeNameAt(
+        uri,
+        module.symbolTree,
+        source.indexOf(name + " =")
+    );
+
+    assert.strictEqual(
+        typeOf("env"),
+        "RsdEnvironment",
+        "последнее звено — Environment, а не Connection"
+    );
+    assert.strictEqual(
+        typeOf("plain"),
+        "RsdEnvironment",
+        "цепочка из свойств без скобок читается так же"
+    );
+    assert.strictEqual(
+        typeOf("first"),
+        "RsdCommand",
+        "после вызова метода цепочка продолжается"
+    );
+});
+
 test("вызов процедуры типизируется по результату", async () => {
     const type = await receiverAt("GetRecordset().MoveNext");
 
