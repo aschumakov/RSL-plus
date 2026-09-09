@@ -210,6 +210,24 @@ export const SCALAR_TYPES: readonly IRslScalarType[] = Object.freeze([
         keyword: "SpecVal",
         typeCode: "",
         title: "Специальное значение «Нулевое» или «Умалчиваемое»"
+    },
+    /*
+     * Единственный тип, которого нет в справке.
+     *
+     * Страницы про BigInt в руководстве нет ни одной, но код
+     * поставки и проекта пользуется им во всех трёх положенных
+     * типу местах: объявление `AccTrnID:bigint` (85 раз в 39
+     * файлах), преобразование `bigInt(x)` (111 в 29) и код типа
+     * `ValType(x) == V_BIGINT` (4 в 3). Это идентификатор
+     * проводки — целое, которое в Integer не умещается.
+     *
+     * Молчать о нём дороже, чем записать: без него `bigInt(…)` и
+     * V_BIGINT оказывались в Problems незнакомыми именами.
+     */
+    {
+        keyword: "BigInt",
+        typeCode: "V_BIGINT",
+        title: "Целое число повышенной разрядности"
     }
 ]);
 
@@ -300,6 +318,8 @@ export const VALUE_TYPE_CONSTANTS: readonly string[] = Object.freeze([
      */
     "V_FREF",
     "V_SREF",
+    /* Код типа BigInt: см. SCALAR_TYPES — в справке его тоже нет. */
+    "V_BIGINT",
     "V_AREF",
     "V_TREF",
     "V_DREF"

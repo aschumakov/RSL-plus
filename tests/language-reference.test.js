@@ -72,15 +72,32 @@ test("справочник описывает язык одним списком
      * Список закреплён целиком: он отвечает не только за подсказку типа, но и
      * за проверку обращения к членам, а руководство делит все типы на скалярные
      * и объектные и члены даёт только объектным.
+     *
+     * BigInt — единственный, кого в таблице нет. Основанием ему служит не
+     * справка, а код: поставка и проект пользуются им во всех трёх
+     * положенных типу местах — объявление, преобразование, код типа.
+     * Список закреплён целиком именно затем, чтобы такое исключение
+     * нельзя было добавить молча.
      */
     assert.deepStrictEqual(
         reference.SCALAR_TYPES.map(item => item.keyword),
         [
             "Integer", "Double", "DoubleL", "String", "Bool", "Date", "Time",
             "DateTime", "MemAddr", "ProcRef", "MethodRef", "Decimal",
-            "Numeric", "Money", "MoneyL", "SpecVal"
+            "Numeric", "Money", "MoneyL", "SpecVal", "BigInt"
         ]
     );
+
+    /* Все три формы BigInt: тип, код типа и процедура преобразования. */
+    assert.ok(reference.isRslType("bigint"));
+    assert.ok(reference.isRslType("BigInt"));
+    assert.ok(reference.isScalarRslType("bigint"), "у BigInt нет членов");
+    assert.strictEqual(reference.displayTypeName("BIGINT"), "BigInt");
+    assert.ok(
+        reference.VALUE_TYPE_CONSTANTS.includes("V_BIGINT"),
+        "код типа обязан быть среди констант VALTYPE"
+    );
+    assert.ok(!reference.isReservedWord("bigint"), "имя типа именем быть может");
 
     /*
      * Код типа из той же таблицы. У SpecVal символьной константы нет —

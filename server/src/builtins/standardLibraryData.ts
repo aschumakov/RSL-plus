@@ -164,6 +164,8 @@ const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
         "Формирует отформатированную строку из параметров."
     ),
     procedure("Money (val): Money", "Преобразует значение в Money."),
+    /* Тип в справке не описан — см. SCALAR_TYPES про BigInt. */
+    procedure("BigInt (val): BigInt", "Преобразует значение в BigInt."),
     procedure(
         "MkStr (val1, val2): String",
         "Возвращает строку из символа-заполнителя."
