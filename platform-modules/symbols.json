@@ -714,6 +714,9 @@
   "balspsumdate": [
    "PaymInter"
   ],
+  "band": [
+   "BankInter"
+  ],
   "bank_debet": [
    "BankInter"
   ],
@@ -842,6 +845,9 @@
   "bnk_torstrace": [
    "PaymInter"
   ],
+  "bnot": [
+   "BankInter"
+  ],
   "bo_cb": [
    "FIInter"
   ],
@@ -889,6 +895,9 @@
   ],
   "bopspayorderparm": [
    "PaymInter"
+  ],
+  "bor": [
+   "BankInter"
   ],
   "borrowaccountclaim": [
    "InsCarryDoc"
@@ -938,6 +947,12 @@
   "bri": [
    "PaymInter"
   ],
+  "bshl": [
+   "BankInter"
+  ],
+  "bshr": [
+   "BankInter"
+  ],
   "bsmamortcarry": [
    "BankInter"
   ],
@@ -952,6 +967,9 @@
   ],
   "buygoal_undef": [
    "CTInter"
+  ],
+  "bxor": [
+   "BankInter"
   ],
   "by_order_sign_enrol": [
    "FMInter"

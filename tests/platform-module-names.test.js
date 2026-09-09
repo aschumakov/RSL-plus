@@ -381,6 +381,41 @@ test("имя перенесённого модуля доступно по Impor
     }
 });
 
+/*
+ * Справка: «Процедуры, выполняющие побитовые операции, определены в
+ * модуле BankInter» — и перечисляет шесть штук одной страницей
+ * bankinter_proc_bit_operations.htm. Импортёр берёт со страницы ровно
+ * одну сигнатуру сверху и не взял ни одной, поэтому они записаны в
+ * каталог руками; проверка сторожит, чтобы их оттуда не вымыло.
+ */
+test("побитовые операции числятся за BankInter", async () => {
+    const known = await platform();
+    const names = ["bAND", "bNOT", "bOR", "bSHL", "bSHR", "bXOR"];
+
+    for (const name of names) {
+        assert.deepStrictEqual(
+            known.modulesDeclaring(name),
+            ["BankInter"],
+            name + " обязан числиться за BankInter"
+        );
+    }
+
+    /* Тип результата назван в справке: Integer у всех шести. */
+    for (const name of names) {
+        const answer = await ask(name, ["BankInter"]);
+
+        assert.ok(
+            answer.resolved,
+            name + " обязан разрешаться при Import BankInter"
+        );
+        assert.deepStrictEqual(
+            answer.messages,
+            [],
+            name + ": при подключённом модуле сказать нечего"
+        );
+    }
+});
+
 test("без Import проверка называет недостающий модуль", async () => {
     /*
      * Это и есть цена переноса, и она названа прямо: пока имена лежали в

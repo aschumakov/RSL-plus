@@ -16,7 +16,7 @@
     "BankInter": {
       "file": "bankinter.json",
       "classes": 30,
-      "procedures": 244,
+      "procedures": 250,
       "constants": 379,
       "dependencies": [
         "AcquirerObjects",
