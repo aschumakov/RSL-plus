@@ -340,6 +340,67 @@ test("приватное базы из чужого файла ложной ош
     );
 });
 
+/*
+ * У TBFile членами становятся поля таблицы из внутреннего словаря.
+ *
+ * Руководство: «Объекты класса Tbfile имеют свойство по умолчанию item.
+ * Параметр этого свойства указывает имя поля или номер поля записи
+ * таблицы в соответствии со структурой, описанной во внутреннем
+ * словаре», а свойство Rec — ссылка на RECORD, поля которого приходят
+ * оттуда же. Список полей плагину неизвестен, значит отсутствие члена в
+ * описании класса ничего не доказывает: `mmro.ActionDate = OperDate`
+ * рядом с `mmro.rec.DealID = …` — обычная запись в корпусе.
+ */
+test("состав TBFile открыт: поля записи тоже его члены", () => {
+    const source = [
+        "Macro Test()",
+        "  Var bf: TBFile;",
+        "  bf.Rec.DealID = 1;",
+        "  bf.ActionDate = {curdate};",
+        "  Return bf.Item(\"t_sum\");",
+        "End;",
+        ""
+    ].join(String.fromCharCode(10));
+
+    assert.deepStrictEqual(
+        codes(diagnose(source).diagnostics, "unknown-member"),
+        [],
+        "поля таблицы приходят из словаря, а не из описания класса"
+    );
+});
+
+/*
+ * Руководство перечисляет у ToolsDataAdapter только переопределяемые
+ * RecordInsert, RecordUpdate и RecordDelete, а зовут в коде AddNew,
+ * Update и Delete. Своих объявлений у них нет ни в одном из 26 файлов
+ * корпуса, наследующих этот класс, — значит они базовые.
+ */
+test("у ToolsDataAdapter есть AddNew, Update и Delete", () => {
+    const source = [
+        "Class (ToolsDataAdapter) CDataSet",
+        "  Macro Fill()",
+        "    AddNew();",
+        "    Update();",
+        "    Delete();",
+        "  End;",
+        "End;",
+        "Macro Test()",
+        "  Var rSet: CDataSet;",
+        "  rSet.AddNew();",
+        "  rSet.Update();",
+        "  rSet.Delete();",
+        "  Return rSet.НетТакого;",
+        "End;",
+        ""
+    ].join(String.fromCharCode(10));
+
+    assert.deepStrictEqual(
+        codes(diagnose(source).diagnostics, "unknown-member"),
+        ["У CDataSet нет члена НетТакого"],
+        "три операции есть, а выдуманный член по-прежнему находится"
+    );
+});
+
 test("объект без известного типа не проверяется", () => {
     /* Variant — это «тип неизвестен»: состав определится при исполнении. */
     const source = [
