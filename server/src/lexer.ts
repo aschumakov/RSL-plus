@@ -793,8 +793,16 @@ function isConditionKeyword(word: string): boolean {
         CONDITION_KEYWORDS.has(word.toLowerCase());
 }
 
+/*
+ * Ветвь пишется ELIF, а не ELSEIF: см. BRANCH_KEYWORDS.
+ *
+ * Без него `elif (bal == "1202") [O.Cells(#####).Value = #](irow, 9, …)`
+ * читался как индексирование: скобка условия закрылась, слово условием не
+ * считалось, и `[` за ней принималась за индекс массива. Форма вывода
+ * разбиралась как код — «Идентификатор O не определён» сто раз на файл.
+ */
 const CONDITION_KEYWORDS = new Set([
-    "if", "elseif", "while", "for", "with", "until"
+    "if", "elif", "elseif", "while", "for", "with", "until"
 ]);
 
 

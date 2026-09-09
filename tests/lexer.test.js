@@ -28,6 +28,38 @@ function test(name, action) {
     }
 }
 
+/*
+ * `[` после закрытой скобки условия — не индекс массива.
+ *
+ * Ветвь в RSL пишется ELIF, а списка условных слов это слово не знало:
+ * `elif (bal == "1202") [O.Cells(#####).Value = #](irow, 9, …)` в
+ * loans/crd/conndebgr.mac читался как индексирование, форма вывода
+ * разбиралась как код, и один этот файл давал сто находок
+ * «Идентификатор O не определён».
+ */
+test("форма вывода после условия ELIF — текст, а не индекс", () => {
+    const isSquare = token => token.kind === "square";
+    const branch = lexRsl(
+        "elif (bal == 1) [O.Cells(#####).Value = #](irow, 9);"
+    ).tokens.filter(isSquare);
+    const opened = lexRsl(
+        "if (bal == 1) [O.Cells(#####).Value = #](irow, 9);"
+    ).tokens.filter(isSquare);
+
+    assert.strictEqual(branch.length, 1, "форма обязана остаться целой");
+    assert.strictEqual(branch[0].squareKind, "output");
+    assert.strictEqual(
+        branch[0].raw,
+        opened[0].raw,
+        "ELIF и IF читаются одинаково"
+    );
+
+    /* Настоящее индексирование от этого не пострадало. */
+    const index = lexRsl("x = accounts[i];").tokens.filter(isSquare);
+
+    assert.strictEqual(index.length, 0);
+});
+
 test("CRLF является одним newline token", () => {
     const result = lexRsl("a\r\nb");
     const newline = result.tokens.find(token => token.kind === "newline");
