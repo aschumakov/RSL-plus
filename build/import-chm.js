@@ -435,9 +435,54 @@ const PROCEDURE_DECLARATION =
 const PROCEDURE_WITHOUT_PARAMETERS =
     /^([A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*)\s*:\s*([A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*)\s*;?$/u;
 
+/*
+ * Заголовок страницы — одно имя, без слова «Процедура».
+ *
+ * Так набраны шесть страниц справки: CheckBinaryDataSign,
+ * SignBinaryData, CompressBinaryData, UncompressBinaryData у BankInter
+ * и MFR_GetAccountActive/Passive у InsCarryDoc. Разбор останавливался
+ * на первой же строке, и в каталог они не попадали вовсе.
+ *
+ * Имя принимается только при двойном подтверждении: тем же именем
+ * названо объявление со скобками, а следующая за ним строка начинается
+ * с «Процедура». Без этой пары заголовком-именем оказалась бы любая
+ * страница, названная одним словом, — а таких в справке много.
+ */
+const BARE_PAGE_TITLE =
+    /^([A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*)$/u;
+const PROCEDURE_KIND =
+    /^(?:Процедура|Функция|Метод|Макропроцедура)[ ,.]/iu;
+
+/* Сколько строк смотреть: до объявления идут обвязка и двойной заголовок. */
+const BARE_TITLE_WINDOW = 12;
+
+function bareProcedureTitle(lines) {
+    const title = BARE_PAGE_TITLE.exec(lines[0] || "");
+
+    if (!title) {
+        return undefined;
+    }
+
+    const to = Math.min(lines.length, BARE_TITLE_WINDOW);
+
+    for (let at = 1; at < to; at++) {
+        const declaration = PROCEDURE_DECLARATION.exec(lines[at]);
+
+        if (declaration &&
+            declaration[1].toLowerCase() === title[1].toLowerCase() &&
+            PROCEDURE_KIND.test(lines[at + 1] || "")
+        ) {
+            return title;
+        }
+    }
+
+    return undefined;
+}
+
 function parseProcedure(text) {
     const lines = text.split("\n").map(line => line.trim()).filter(Boolean);
-    const title = PROCEDURE_TITLE.exec(lines[0] || "");
+    const bare = bareProcedureTitle(lines);
+    const title = PROCEDURE_TITLE.exec(lines[0] || "") || bare;
 
     if (!title) {
         return undefined;
@@ -450,7 +495,16 @@ function parseProcedure(text) {
      * наоборот — в заголовке страницы. Берётся то написание, которое
      * подтверждено дважды.
      */
-    const heading = PROCEDURE_TITLE.exec(lines[1] || "");
+    const repeated = bare && BARE_PAGE_TITLE.exec(lines[1] || "");
+    /*
+     * Повтор заголовка строкой ниже. У страницы с голым именем он
+     * такой же голый, и не признать его значит принять этот повтор за
+     * объявление без скобок — с подписью без единого параметра.
+     */
+    const heading = PROCEDURE_TITLE.exec(lines[1] || "") ||
+        (repeated && repeated[1].toLowerCase() === title[1].toLowerCase()
+            ? repeated
+            : null);
     const named = value => [title[1], heading && heading[1]].some(candidate =>
         String(candidate || "").toLowerCase() === value.toLowerCase()
     );

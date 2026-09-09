@@ -2055,6 +2055,9 @@
   "checkactionrestriction": [
    "BankInter"
   ],
+  "checkbinarydatasign": [
+   "BankInter"
+  ],
   "checkcashlink": [
    "DeskInter"
   ],
@@ -2422,6 +2425,9 @@
    "BankInter"
   ],
   "comparestrwithmasks": [
+   "BankInter"
+  ],
+  "compressbinarydata": [
    "BankInter"
   ],
   "confdlg": [
@@ -9293,6 +9299,12 @@
   ],
   "mfr_bankincabs": [
    "PaymInter"
+  ],
+  "mfr_getaccountactive": [
+   "InsCarryDoc"
+  ],
+  "mfr_getaccountpassive": [
+   "InsCarryDoc"
   ],
   "mfr_getnextdepartment": [
    "InsCarryDoc",
@@ -17233,6 +17245,9 @@
   "sign": [
    "CommonInter"
   ],
+  "signbinarydata": [
+   "BankInter"
+  ],
   "simplecalcpcestim": [
    "DeposInter"
   ],
@@ -19911,6 +19926,9 @@
    "BankInter"
   ],
   "ufn_scrol": [
+   "BankInter"
+  ],
+  "uncompressbinarydata": [
    "BankInter"
   ],
   "unconfirmcashdoc": [

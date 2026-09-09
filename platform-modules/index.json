@@ -16,7 +16,7 @@
     "BankInter": {
       "file": "bankinter.json",
       "classes": 30,
-      "procedures": 250,
+      "procedures": 254,
       "constants": 379,
       "dependencies": [
         "AcquirerObjects",
@@ -151,7 +151,7 @@
     "InsCarryDoc": {
       "file": "inscarrydoc.json",
       "classes": 1,
-      "procedures": 68,
+      "procedures": 70,
       "constants": 9
     },
     "LCInter": {

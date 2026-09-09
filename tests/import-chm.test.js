@@ -223,6 +223,60 @@ test("опечатка в заголовке страницы уступает �
     assert.strictEqual(parsed.name, "IsHoliday");
 });
 
+/*
+ * Шесть страниц справки названы просто именем процедуры, без слова
+ * «Процедура»: CheckBinaryDataSign, SignBinaryData, CompressBinaryData,
+ * UncompressBinaryData у BankInter и MFR_GetAccountActive/Passive у
+ * InsCarryDoc. Разбор останавливался на первой строке, и в каталог они
+ * не попадали вовсе.
+ */
+test("заголовок-имя без слова «Процедура»", () => {
+    const parsed = parseProcedure(page([
+        "CheckBinaryDataSign",
+        "CheckBinaryDataSign",
+        "CheckBinaryDataSign(contextID:String, data:Object):Integer",
+        "Процедура позволяет проверить ЭЦП.",
+        "Параметры:"
+    ]));
+
+    assert.strictEqual(parsed.name, "CheckBinaryDataSign");
+    assert.strictEqual(
+        parsed.signature,
+        "CheckBinaryDataSign(contextID:String, data:Object):Integer",
+        "повтор заголовка не должен вытеснить список параметров"
+    );
+    assert.strictEqual(parsed.description, "Процедура позволяет проверить ЭЦП.");
+});
+
+/*
+ * Цена послабления названа прямо: одного голого имени мало. Без пары
+ * «объявление тем же именем + строка про процедуру» заголовком-именем
+ * оказалась бы любая страница, названная одним словом, — а таких в
+ * справке сотни.
+ */
+test("одного голого заголовка для процедуры мало", () => {
+    assert.strictEqual(
+        parseProcedure(page([
+            "RslBinaryData",
+            "RslBinaryData",
+            "Класс предназначен для работы с двоичными данными.",
+            "Свойства:"
+        ])),
+        undefined
+    );
+
+    /* Объявление есть, а строки про процедуру за ним нет. */
+    assert.strictEqual(
+        parseProcedure(page([
+            "Пример",
+            "Пример",
+            "Пример(a, b)",
+            "Здесь показано, как это делается."
+        ])),
+        undefined
+    );
+});
+
 test("имя из фразы-заголовка", () => {
     const parsed = parseProcedure(page([
         "Процедура выполнения операции из макроса MakeOperation",
