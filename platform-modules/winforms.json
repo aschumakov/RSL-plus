@@ -1,0 +1,692 @@
+{
+  "version": 3,
+  "classes": [
+    {
+      "name": "TWinForm",
+      "summary": "Отчётная форма: страницы, колонтитулы, текст и таблицы.",
+      "members": [
+        {
+          "name": "ReportName",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Название формы: заголовок окна и имя задания печати."
+        },
+        {
+          "name": "Orientation",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Ориентация страницы: ORIENT_PORTRAIT или ORIENT_LANDSCAPE. Смена ориентации создаёт новую страницу."
+        },
+        {
+          "name": "LeftField",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Левое поле страницы в миллиметрах; по умолчанию 30."
+        },
+        {
+          "name": "TopField",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Верхнее поле страницы в миллиметрах; по умолчанию 20."
+        },
+        {
+          "name": "RightField",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Правое поле страницы в миллиметрах; по умолчанию 15."
+        },
+        {
+          "name": "BottomField",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Нижнее поле страницы в миллиметрах; по умолчанию 20."
+        },
+        {
+          "name": "TextAlign",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Выравнивание текста метода Print: DT_LEFT, DT_RIGHT или DT_CENTER; по умолчанию DT_LEFT."
+        },
+        {
+          "name": "CurrentFont",
+          "isMethod": false,
+          "typeName": "TFont",
+          "description": "Текущий шрифт вывода методом Print."
+        },
+        {
+          "name": "TopHeader",
+          "isMethod": false,
+          "typeName": "TReportHeader",
+          "description": "Верхний колонтитул."
+        },
+        {
+          "name": "BottomHeader",
+          "isMethod": false,
+          "typeName": "TReportHeader",
+          "description": "Нижний колонтитул."
+        },
+        {
+          "name": "TextColor",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Цвет текста, выводимого методом Print."
+        },
+        {
+          "name": "BkColor",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Цвет фона текста, выводимого методом Print; цвет даёт Rgb или константа cl*."
+        },
+        {
+          "name": "PrevInterval",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Интервал перед текстом метода Print, в пунктах."
+        },
+        {
+          "name": "PostInterval",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Интервал после текста метода Print, в пунктах."
+        },
+        {
+          "name": "Tables",
+          "isMethod": false,
+          "typeName": "Array",
+          "description": "Список таблиц, добавленных методом AddTable."
+        },
+        {
+          "name": "Table",
+          "isMethod": false,
+          "typeName": "TTable",
+          "description": "Последняя таблица, добавленная методом AddTable."
+        },
+        {
+          "name": "Print",
+          "isMethod": true,
+          "signature": "Print(str: String)",
+          "description": "Выводит текст шрифтом CurrentFont цветами TextColor и BkColor."
+        },
+        {
+          "name": "PrintRect",
+          "isMethod": true,
+          "signature": "PrintRect(rect: TTextRect, No_Scroll: Bool)",
+          "description": "Рисует прямоугольник; при No_Scroll = true текущая позиция по вертикали не пересчитывается."
+        },
+        {
+          "name": "AddTable",
+          "isMethod": true,
+          "signature": "AddTable(table: TTable)",
+          "description": "Добавляет таблицу в текущую позицию формы."
+        },
+        {
+          "name": "NewPage",
+          "isMethod": true,
+          "signature": "NewPage([ResetNumerator: Bool], [Orientation: Integer])",
+          "description": "Создаёт новую страницу; ResetNumerator сбрасывает счётчик номеров."
+        },
+        {
+          "name": "ResetPageNumerator",
+          "isMethod": true,
+          "signature": "ResetPageNumerator()",
+          "description": "Сбрасывает счётчик страниц: следующая созданная будет первой."
+        },
+        {
+          "name": "View",
+          "isMethod": true,
+          "signature": "View([scale: Integer])",
+          "description": "Показывает форму на экране; scale задаёт масштаб, по умолчанию 100%."
+        }
+      ]
+    },
+    {
+      "name": "TFont",
+      "summary": "Параметры шрифта.",
+      "members": [
+        {
+          "name": "FontName",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Название шрифта."
+        },
+        {
+          "name": "Size",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Размер шрифта."
+        },
+        {
+          "name": "Bold",
+          "isMethod": false,
+          "typeName": "Bool",
+          "description": "Полужирное начертание."
+        },
+        {
+          "name": "Italic",
+          "isMethod": false,
+          "typeName": "Bool",
+          "description": "Курсивное начертание."
+        },
+        {
+          "name": "Underline",
+          "isMethod": false,
+          "typeName": "Bool",
+          "description": "Подчёркнутое начертание."
+        }
+      ]
+    },
+    {
+      "name": "TLine",
+      "summary": "Параметры линии.",
+      "members": [
+        {
+          "name": "Style",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Стиль линии: PS_SOLID, PS_DASH, PS_DOT, PS_DASHDOT, PS_DASHDOTDOT или PS_NULL."
+        },
+        {
+          "name": "Width",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Толщина линии."
+        },
+        {
+          "name": "Color",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Цвет линии; цвет даёт функция Rgb."
+        }
+      ]
+    },
+    {
+      "name": "TReportHeader",
+      "summary": "Колонтитул отчётной формы.",
+      "members": [
+        {
+          "name": "Font",
+          "isMethod": false,
+          "typeName": "TFont",
+          "description": "Шрифт текста колонтитула."
+        },
+        {
+          "name": "Spliter",
+          "isMethod": false,
+          "typeName": "TLine",
+          "description": "Разделитель между колонтитулом и основным текстом."
+        },
+        {
+          "name": "TextColor",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Цвет текста колонтитула."
+        },
+        {
+          "name": "LeftText",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Текст слева; допускает шаблоны {NumPage} и {CntPages}."
+        },
+        {
+          "name": "RightText",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Текст справа; допускает шаблоны {NumPage} и {CntPages}."
+        },
+        {
+          "name": "CenterText",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Текст по центру; допускает шаблоны {NumPage} и {CntPages}."
+        }
+      ]
+    },
+    {
+      "name": "TTextRect",
+      "summary": "Прямоугольник с текстом для метода PrintRect.",
+      "members": [
+        {
+          "name": "Font",
+          "isMethod": false,
+          "typeName": "TFont",
+          "description": "Шрифт текста в прямоугольнике."
+        },
+        {
+          "name": "String",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Текст, печатаемый в прямоугольнике."
+        },
+        {
+          "name": "TextColor",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Цвет текста."
+        },
+        {
+          "name": "BkColor",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Цвет внутренней области прямоугольника."
+        },
+        {
+          "name": "xAlign",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Горизонтальное выравнивание: DT_LEFT, DT_RIGHT или DT_CENTER."
+        },
+        {
+          "name": "yAlign",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Вертикальное выравнивание: DT_TOP, DT_BOTTOM или DT_VCENTER."
+        },
+        {
+          "name": "Left",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Позиция левой стороны от левого края страницы, в миллиметрах."
+        },
+        {
+          "name": "Top",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Позиция верхней стороны от верхнего края страницы, в миллиметрах; значение не больше 0 отсчитывается от текущей позиции."
+        },
+        {
+          "name": "Width",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Ширина прямоугольника в миллиметрах."
+        },
+        {
+          "name": "Height",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Высота прямоугольника в миллиметрах."
+        },
+        {
+          "name": "LeftLine",
+          "isMethod": false,
+          "typeName": "TLine",
+          "description": "Левая граница прямоугольника."
+        },
+        {
+          "name": "RightLine",
+          "isMethod": false,
+          "typeName": "TLine",
+          "description": "Правая граница прямоугольника."
+        },
+        {
+          "name": "TopLine",
+          "isMethod": false,
+          "typeName": "TLine",
+          "description": "Верхняя граница прямоугольника."
+        },
+        {
+          "name": "BottomLine",
+          "isMethod": false,
+          "typeName": "TLine",
+          "description": "Нижняя граница прямоугольника."
+        },
+        {
+          "name": "iLeft",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Отступ текста от левой границы, в миллиметрах; по умолчанию 2."
+        },
+        {
+          "name": "iRight",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Отступ текста от правой границы, в миллиметрах; по умолчанию 2."
+        },
+        {
+          "name": "iTop",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Отступ текста от верхней границы, в миллиметрах; по умолчанию 2."
+        },
+        {
+          "name": "iBottom",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Отступ текста от нижней границы, в миллиметрах; по умолчанию 2."
+        }
+      ]
+    },
+    {
+      "name": "TTable",
+      "summary": "Таблица отчётной формы; ширины колонок задаёт конструктор.",
+      "members": [
+        {
+          "name": "Font",
+          "isMethod": false,
+          "typeName": "TFont",
+          "description": "Шрифт текста в ячейках."
+        },
+        {
+          "name": "OutsideLine",
+          "isMethod": false,
+          "typeName": "TLine",
+          "description": "Внешние границы таблицы."
+        },
+        {
+          "name": "InsideHLine",
+          "isMethod": false,
+          "typeName": "TLine",
+          "description": "Горизонтальные разделители между строками."
+        },
+        {
+          "name": "InsideVLine",
+          "isMethod": false,
+          "typeName": "TLine",
+          "description": "Вертикальные разделители между столбцами."
+        },
+        {
+          "name": "LeftInterval",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Отступ от левого поля страницы до таблицы, в миллиметрах."
+        },
+        {
+          "name": "TextColor",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Цвет текста в ячейках."
+        },
+        {
+          "name": "BkColor",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Цвет фона ячеек."
+        },
+        {
+          "name": "RepeatHeader",
+          "isMethod": false,
+          "typeName": "Bool",
+          "description": "Печатать заголовок таблицы на каждой странице."
+        },
+        {
+          "name": "PrintEmpty",
+          "isMethod": false,
+          "typeName": "Bool",
+          "description": "Печатать таблицу, даже если строк в ней нет."
+        },
+        {
+          "name": "NotBreakLine",
+          "isMethod": false,
+          "typeName": "Bool",
+          "description": "Запретить разрыв строки таблицы между страницами."
+        },
+        {
+          "name": "Aligns",
+          "isMethod": false,
+          "typeName": "Array",
+          "description": "Выравнивание текста по колонкам: элемент на колонку."
+        },
+        {
+          "name": "Header",
+          "isMethod": false,
+          "typeName": "THeader",
+          "description": "Заголовок таблицы."
+        },
+        {
+          "name": "AddLine",
+          "isMethod": true,
+          "signature": "AddLine(Parm1, ...)",
+          "description": "Добавляет строку; параметров столько же, сколько столбцов, а NULL продолжает предыдущую колонку."
+        },
+        {
+          "name": "Split",
+          "isMethod": true,
+          "signature": "Split(line: TLine)",
+          "description": "Разделяет текущую и следующую строки горизонтальной линией."
+        }
+      ]
+    },
+    {
+      "name": "THeader",
+      "summary": "Заголовок таблицы.",
+      "members": [
+        {
+          "name": "Font",
+          "isMethod": false,
+          "typeName": "TFont",
+          "description": "Шрифт текста в заголовке."
+        },
+        {
+          "name": "Lines",
+          "isMethod": false,
+          "typeName": "TLine",
+          "description": "Линии, разделяющие ячейки заголовка."
+        },
+        {
+          "name": "SlitLine",
+          "isMethod": false,
+          "typeName": "TLine",
+          "description": "Линия между заголовком и строками таблицы."
+        },
+        {
+          "name": "xAlign",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Горизонтальное выравнивание текста в ячейках заголовка."
+        },
+        {
+          "name": "yAlign",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Вертикальное выравнивание текста в ячейках заголовка."
+        },
+        {
+          "name": "TextColor",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Цвет текста в заголовке."
+        },
+        {
+          "name": "BkColor",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Цвет фона заголовка."
+        },
+        {
+          "name": "AddLine",
+          "isMethod": true,
+          "signature": "AddLine(Parm1, ...)",
+          "description": "Добавляет строку заголовка; Undefined объединяет ячейку с предыдущей."
+        }
+      ]
+    }
+  ],
+  "procedures": [
+    {
+      "name": "Rgb",
+      "signature": "Rgb([red: Integer], [green: Integer], [blue: Integer]): Integer",
+      "description": "Возвращает цвет по красной, зелёной и синей составляющим; каждая от 0 до 255."
+    }
+  ],
+  "constants": [
+    {
+      "name": "ORIENT_PORTRAIT",
+      "value": "",
+      "description": "Книжная ориентация страницы."
+    },
+    {
+      "name": "ORIENT_LANDSCAPE",
+      "value": "",
+      "description": "Альбомная ориентация страницы."
+    },
+    {
+      "name": "DT_LEFT",
+      "value": "",
+      "description": "Выравнивание текста влево."
+    },
+    {
+      "name": "DT_RIGHT",
+      "value": "",
+      "description": "Выравнивание текста вправо."
+    },
+    {
+      "name": "DT_CENTER",
+      "value": "",
+      "description": "Выравнивание текста по центру."
+    },
+    {
+      "name": "DT_TOP",
+      "value": "",
+      "description": "Вертикальное выравнивание по верхнему краю."
+    },
+    {
+      "name": "DT_BOTTOM",
+      "value": "",
+      "description": "Вертикальное выравнивание по нижнему краю."
+    },
+    {
+      "name": "DT_VCENTER",
+      "value": "",
+      "description": "Вертикальное выравнивание по центру."
+    },
+    {
+      "name": "PS_SOLID",
+      "value": "",
+      "description": "Сплошная линия."
+    },
+    {
+      "name": "PS_DASH",
+      "value": "",
+      "description": "Штриховая линия."
+    },
+    {
+      "name": "PS_DOT",
+      "value": "",
+      "description": "Пунктирная линия."
+    },
+    {
+      "name": "PS_DASHDOT",
+      "value": "",
+      "description": "Штрихпунктирная линия."
+    },
+    {
+      "name": "PS_DASHDOTDOT",
+      "value": "",
+      "description": "Штрихпунктирная линия с двумя точками."
+    },
+    {
+      "name": "PS_NULL",
+      "value": "",
+      "description": "Линия не рисуется."
+    },
+    {
+      "name": "clBlack",
+      "value": "",
+      "description": "Цвет Black."
+    },
+    {
+      "name": "clMaroon",
+      "value": "",
+      "description": "Цвет Maroon."
+    },
+    {
+      "name": "clGreen",
+      "value": "",
+      "description": "Цвет Green."
+    },
+    {
+      "name": "clOlive",
+      "value": "",
+      "description": "Цвет Olive."
+    },
+    {
+      "name": "clNavy",
+      "value": "",
+      "description": "Цвет Navy."
+    },
+    {
+      "name": "clPurple",
+      "value": "",
+      "description": "Цвет Purple."
+    },
+    {
+      "name": "clTeal",
+      "value": "",
+      "description": "Цвет Teal."
+    },
+    {
+      "name": "clGray",
+      "value": "",
+      "description": "Цвет Gray."
+    },
+    {
+      "name": "clSilver",
+      "value": "",
+      "description": "Цвет Silver."
+    },
+    {
+      "name": "clRed",
+      "value": "",
+      "description": "Цвет Red."
+    },
+    {
+      "name": "clLime",
+      "value": "",
+      "description": "Цвет Lime."
+    },
+    {
+      "name": "clYellow",
+      "value": "",
+      "description": "Цвет Yellow."
+    },
+    {
+      "name": "clBlue",
+      "value": "",
+      "description": "Цвет Blue."
+    },
+    {
+      "name": "clFuchsia",
+      "value": "",
+      "description": "Цвет Fuchsia."
+    },
+    {
+      "name": "clAqua",
+      "value": "",
+      "description": "Цвет Aqua."
+    },
+    {
+      "name": "clLtGray",
+      "value": "",
+      "description": "Цвет LtGray."
+    },
+    {
+      "name": "clDkGray",
+      "value": "",
+      "description": "Цвет DkGray."
+    },
+    {
+      "name": "clWhite",
+      "value": "",
+      "description": "Цвет White."
+    },
+    {
+      "name": "clMoneyGreen",
+      "value": "",
+      "description": "Цвет MoneyGreen."
+    },
+    {
+      "name": "clSkyBlue",
+      "value": "",
+      "description": "Цвет SkyBlue."
+    },
+    {
+      "name": "clCream",
+      "value": "",
+      "description": "Цвет Cream."
+    },
+    {
+      "name": "clMedGray",
+      "value": "",
+      "description": "Цвет MedGray."
+    }
+  ]
+}

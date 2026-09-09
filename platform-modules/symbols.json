@@ -2289,6 +2289,21 @@
   "claim": [
    "SbCrdInter"
   ],
+  "claqua": [
+   "winforms"
+  ],
+  "clblack": [
+   "winforms"
+  ],
+  "clblue": [
+   "winforms"
+  ],
+  "clcream": [
+   "winforms"
+  ],
+  "cldkgray": [
+   "winforms"
+  ],
   "clearaccountrecord": [
    "BankInter"
   ],
@@ -2298,14 +2313,44 @@
   "clearorasessionaction": [
    "BankInter"
   ],
+  "clfuchsia": [
+   "winforms"
+  ],
+  "clgray": [
+   "winforms"
+  ],
+  "clgreen": [
+   "winforms"
+  ],
   "client_address": [
    "CommonInter"
   ],
   "clienthassalaryaccount": [
    "BankInter"
   ],
+  "cllime": [
+   "winforms"
+  ],
+  "clltgray": [
+   "winforms"
+  ],
+  "clmaroon": [
+   "winforms"
+  ],
+  "clmedgray": [
+   "winforms"
+  ],
+  "clmoneygreen": [
+   "winforms"
+  ],
+  "clnavy": [
+   "winforms"
+  ],
   "clntcarry": [
    "BankInter"
+  ],
+  "clolive": [
+   "winforms"
   ],
   "closedepfiles": [
    "CommonInter"
@@ -2322,8 +2367,29 @@
   "closeunioncontr": [
    "InsCarryDoc"
   ],
+  "clpurple": [
+   "winforms"
+  ],
+  "clred": [
+   "winforms"
+  ],
   "clrrmtstubs": [
    "RCW"
+  ],
+  "clsilver": [
+   "winforms"
+  ],
+  "clskyblue": [
+   "winforms"
+  ],
+  "clteal": [
+   "winforms"
+  ],
+  "clwhite": [
+   "winforms"
+  ],
+  "clyellow": [
+   "winforms"
   ],
   "cng_choosemethodforselect": [
    "MonTransInter"
@@ -5199,6 +5265,24 @@
   ],
   "ds_writeoffperc": [
    "SbCrdInter"
+  ],
+  "dt_bottom": [
+   "winforms"
+  ],
+  "dt_center": [
+   "winforms"
+  ],
+  "dt_left": [
+   "winforms"
+  ],
+  "dt_right": [
+   "winforms"
+  ],
+  "dt_top": [
+   "winforms"
+  ],
+  "dt_vcenter": [
+   "winforms"
   ],
   "dtfl_clientdate": [
    "PaymInter"
@@ -11674,6 +11758,12 @@
   "order_contract_status_prep": [
    "DealsInter"
   ],
+  "orient_landscape": [
+   "winforms"
+  ],
+  "orient_portrait": [
+   "winforms"
+  ],
   "ov_definelimitaccount": [
    "BankInter"
   ],
@@ -13867,8 +13957,23 @@
   "ps_cporder": [
    "OprInter"
   ],
+  "ps_dash": [
+   "winforms"
+  ],
+  "ps_dashdot": [
+   "winforms"
+  ],
+  "ps_dashdotdot": [
+   "winforms"
+  ],
+  "ps_dot": [
+   "winforms"
+  ],
   "ps_duinrq": [
    "OprInter"
+  ],
+  "ps_null": [
+   "winforms"
   ],
   "ps_outplaceiwp_action_exeandpermit": [
    "PsInter"
@@ -13908,6 +14013,9 @@
   ],
   "ps_showrequestpayorder": [
    "PsInter"
+  ],
+  "ps_solid": [
+   "winforms"
   ],
   "psacclnklistregdecprocess": [
    "PsInter"
@@ -15865,6 +15973,9 @@
   ],
   "rg_updateobject": [
    "BankInter"
+  ],
+  "rgb": [
+   "winforms"
   ],
   "rjcnclcarryoper_grnd_no_documents": [
    "FMInter"
@@ -19003,6 +19114,9 @@
   "texchangeoperation": [
    "ExchangeInter"
   ],
+  "tfont": [
+   "winforms"
+  ],
   "tgtlog": [
    "Шлюз"
   ],
@@ -19012,8 +19126,14 @@
   "tgtuserlog": [
    "Шлюз"
   ],
+  "theader": [
+   "winforms"
+  ],
   "tjuridicalperson": [
    "CommonInter"
+  ],
+  "tline": [
+   "winforms"
   ],
   "tlist": [
    "AcquirerObjects",
@@ -19144,6 +19264,9 @@
   ],
   "treg_written_off_perc": [
    "SbCrdInter"
+  ],
+  "treportheader": [
+   "winforms"
   ],
   "trn_state_del_fact": [
    "BankInter"
@@ -19732,6 +19855,15 @@
   ],
   "tsrest_dr_dr": [
    "SPInter"
+  ],
+  "ttable": [
+   "winforms"
+  ],
+  "ttextrect": [
+   "winforms"
+  ],
+  "twinform": [
+   "winforms"
   ],
   "txlnk_clsloan": [
    "SPInter"

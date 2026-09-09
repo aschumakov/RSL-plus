@@ -456,6 +456,13 @@
       "procedures": 82,
       "constants": 87
     },
+    "winforms": {
+      "file": "winforms.json",
+      "classes": 7,
+      "procedures": 1,
+      "constants": 36,
+      "membersComplete": true
+    },
     "Календарь": {
       "file": "calendar.json",
       "classes": 0,
