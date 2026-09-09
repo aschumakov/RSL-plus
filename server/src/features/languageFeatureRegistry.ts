@@ -23,7 +23,7 @@ import {
 } from "./requestHelpers";
 import { RslCompletionProvider } from "./completionProvider";
 import {
-    splitRslDocumentUnits
+    rslDocumentUnitsOf
 } from "../analysis/documentUnits";
 import { positionAtOffset } from "../core/documentPosition";
 import {
@@ -915,11 +915,7 @@ export class RslLanguageFeatureRegistry {
         const lineStarts = module.lex.lineStarts;
         const lines = new Set<number>();
 
-        for (const unit of splitRslDocumentUnits(
-            module.source,
-            module.lex.tokens,
-            module.symbolTree
-        )) {
+        for (const unit of rslDocumentUnitsOf(module)) {
             if (unit.kind !== "macro" && unit.kind !== "class") {
                 continue;
             }

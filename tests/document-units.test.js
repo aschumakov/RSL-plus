@@ -16,8 +16,22 @@ const assert = require("assert");
 const { lexRsl } = require("../server/out/lexer");
 const {
     splitRslDocumentUnits,
-    diffRslDocumentUnits
+    diffRslDocumentUnits,
+    rslDocumentUnitsOf
 } = require("../server/out/analysis/documentUnits");
+const serverModulePath = require.resolve("../server/out/server");
+
+require.cache[serverModulePath] = {
+    id: serverModulePath,
+    filename: serverModulePath,
+    loaded: true,
+    exports: {
+        getTree: () => [],
+        GetFileByNameRequest: () => undefined
+    }
+};
+
+const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 
 let passed = 0;
 let failed = 0;
@@ -305,6 +319,53 @@ test("файл без Macro и Class — это один верхний уров
     const units = split("Import utils;\nVar x = 1;\nmsgbox(x);");
 
     assert.deepStrictEqual(units.map(unit => unit.id), ["topLevel:module"]);
+});
+
+/*
+ * Разбивку спрашивают по ленте кэша на каждую фазу Problems и ещё раз
+ * навигация по блокам — трижды на одну и ту же модель. Ответ зависит
+ * только от неё, и считать его заново значит платить за один и тот же
+ * обход трижды: на файле 705 КБ это 9% всего расчёта.
+ */
+test("разбивка считается один раз на модель", () => {
+    const source = [
+        "Macro One()",
+        "  Var a = 1;",
+        "End;",
+        "Macro Two()",
+        "  Var b = 2;",
+        "End;",
+        ""
+    ].join(String.fromCharCode(10));
+    const uri = "file:///d:/units/memo.mac";
+    const index = new WorkspaceIndex();
+
+    index.registerWorkspaceFiles([uri]);
+
+    const opened = index.updateOpenModule(uri, source, 1);
+    const first = rslDocumentUnitsOf(opened);
+
+    assert.strictEqual(
+        rslDocumentUnitsOf(opened),
+        first,
+        "второй раз обязан вернуться тот же список, а не считаться заново"
+    );
+    assert.ok(first.length >= 2);
+
+    /* Правка — новая модель, и разбивка считается заново. */
+    const changed = index.updateOpenModule(
+        uri,
+        source + "Macro Three()" + String.fromCharCode(10) + "End;" +
+            String.fromCharCode(10),
+        2
+    );
+
+    assert.notStrictEqual(
+        rslDocumentUnitsOf(changed),
+        first,
+        "после правки список обязан быть новым"
+    );
+    assert.strictEqual(rslDocumentUnitsOf(changed).length, first.length + 1);
 });
 
 if (failed > 0) {

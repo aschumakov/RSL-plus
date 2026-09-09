@@ -2,7 +2,7 @@ import type { Diagnostic } from "vscode-languageserver";
 
 import {
     diffRslDocumentUnits,
-    splitRslDocumentUnits,
+    rslDocumentUnitsOf,
     type IRslDocumentUnit
 } from "../analysis/documentUnits";
 import { positionAtOffset } from "../core/documentPosition";
@@ -162,11 +162,7 @@ export class RslUnitDiagnosticsCache {
         lane: RslUnitCacheLane,
         fingerprint: string
     ): IRslUnitDiagnosticsRun {
-        const units = splitRslDocumentUnits(
-            module.source,
-            module.lex.tokens,
-            module.symbolTree
-        );
+        const units = rslDocumentUnitsOf(module);
         const key = entryKey(module.uri, lane);
         const previous = this.entries.get(key);
         const usable = previous &&

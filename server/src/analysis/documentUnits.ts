@@ -444,6 +444,49 @@ export function splitRslDocumentUnits(
     return units.sort((left, right) => left.start - right.start);
 }
 
+/*
+ * Разбивка модели: считается один раз на модель.
+ *
+ * Спрашивают её трижды за один расчёт Problems — по ленте кэша на
+ * каждую фазу — и ещё раз навигация по блокам. Ответ зависит только
+ * от модели, а модель на каждую правку новая, поэтому ключом служит
+ * она сама: устаревший ответ отдать невозможно, а память освобождает
+ * сборщик вместе с моделью. На файле 705 КБ повторный обход стоил
+ * 7 мс, то есть 9% всего расчёта уходило на пересчёт того же самого.
+ */
+const unitsByModule = new WeakMap<
+    IRslUnitSource,
+    readonly IRslDocumentUnit[]
+>();
+
+/** То немногое, что разбивке нужно от модели. */
+export interface IRslUnitSource {
+    source: string;
+    lex: { tokens: readonly IRslToken[] };
+    symbolTree: RslSymbol;
+}
+
+/** Разбивка модели на единицы, посчитанная однажды. */
+export function rslDocumentUnitsOf(
+    module: IRslUnitSource
+): readonly IRslDocumentUnit[] {
+    const known = unitsByModule.get(module);
+
+    if (known) {
+        return known;
+    }
+
+    const computed = splitRslDocumentUnits(
+        module.source,
+        module.lex.tokens,
+        module.symbolTree
+    );
+
+    unitsByModule.set(module, computed);
+
+    return computed;
+}
+
 export interface IRslUnitDiff {
     /** Текст единицы изменился: её нужно переанализировать. */
     changed: IRslDocumentUnit[];
