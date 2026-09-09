@@ -315,7 +315,10 @@
       "file": "rsbdataset.json",
       "classes": 1,
       "procedures": 0,
-      "constants": 0
+      "constants": 0,
+      "imports": [
+        "rsd"
+      ]
     },
     "RsbFormsInter": {
       "file": "rsbformsinter.json",

@@ -692,6 +692,10 @@ const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
         "Показывает асинхронный индикатор занятости."
     ),
     procedure(
+        "changeAction (text:String)",
+        "Изменяет текст, выводимый на асинхронном индикаторе."
+    ),
+    procedure(
         "EndAction (tm:Integer)",
         "Убирает асинхронный индикатор занятости."
     ),

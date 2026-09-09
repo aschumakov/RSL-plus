@@ -424,6 +424,39 @@ async function main() {
      * 24 ложных находки одного файла cb/or_exl_h.mac: CAddressDiapazon
      * читает m_bCol и m_bRow своей базы CAddress.
      */
+    /*
+     * `private var ,rs15,rs150,rez = "0";` — настоящая строка из
+     * Dlng/depo/pmonit_mt.mac. Запятая лишняя, и об опечатке сказать
+     * надо, но разбор обрывался на ней вместе с тремя объявлениями:
+     * rs15 оказывался неизвестным именем в собственной процедуре, и
+     * один этот файл давал 16 находок.
+     */
+    await test("лишняя запятая в VAR не отменяет остальные имена", () => {
+        const source = [
+            "Macro MT_ES(par1)",
+            "  Private Var ,rs15,rs150,rez = \"0\";",
+            "  rs15 = par1;",
+            "  rs150 = rs15;",
+            "  Println(rez);",
+            "End;"
+        ].join(String.fromCharCode(10));
+        const context = open(source);
+
+        assert.deepStrictEqual(
+            names(buildUnknownVariableDiagnostics(
+                context.module,
+                context.resolver,
+                { mode: "strict" }
+            )),
+            []
+        );
+        assert.ok(
+            context.module.syntax.diagnostics.some(item =>
+                item.code === "expected-variable-name"),
+            "об опечатке всё равно сообщается"
+        );
+    });
+
     await test("приватное поле базы наследнику видно", () => {
         const source = [
             "Class CAddress",
