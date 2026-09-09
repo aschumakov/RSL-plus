@@ -94,14 +94,6 @@ export interface IRslMemberSetOptions extends IRslClassChainOptions {
     classAmbiguous?(className: string): boolean;
     /** Файл библиотеки, а не проекта: см. RslTypeSource. */
     isLibraryUri?(uri: string): boolean;
-    /**
-     * Объявлен ли наследник этого класса рядом с ним.
-     *
-     * Если да, объявленный тип не говорит, какой объект пришёл: в RSL
-     * параметр `FD: SPFirst` получает наследника, и `FD.Group` —
-     * обращение к члену наследника, а не ошибка.
-     */
-    classHasDerived?(className: string, moduleUri: string): boolean;
 }
 
 /**
@@ -147,19 +139,6 @@ export function getRslMemberSet(
             }
         }
 
-        /*
-         * Наследники важны только у САМОГО класса получателя: объект
-         * тут ровно он или его наследник. То, что наследник есть у
-         * базы, к делу не относится — этот наследник и есть наш
-         * класс.
-         */
-        const derived = levels.length === 1
-            ? derivedOfLevel(level, options)
-            : undefined;
-
-        if (derived) {
-            weaken("dynamic", derived);
-        }
         visited.add(rslClassLevelKey(level));
 
         if (levels.length === 1) {
@@ -170,6 +149,12 @@ export function getRslMemberSet(
 
         if (own) {
             weaken(own.completeness, own.reason);
+        }
+
+        const hidden = hiddenPrivateMembers(level, options);
+
+        if (hidden) {
+            weaken("partial", hidden);
         }
     }
 
@@ -210,6 +195,16 @@ export function rslMemberSetCompletions(
     const taken = new Set<string>();
 
     for (const level of set.levels) {
+        /*
+         * Приватный член базы виден наследнику — справка называет
+         * этот модификатор protected. Признак дружбы считает общий
+         * обход (см. walkRslClassChain), и подсказка обязана брать
+         * его оттуда же, откуда поиск члена: иначе список после
+         * точки и ответ «есть ли такой член» разойдутся на одном и
+         * том же приватном поле.
+         */
+        const friend = level.friend === true;
+
         if (level.kind === "own") {
             addUnique(
                 items,
@@ -217,14 +212,19 @@ export function rslMemberSetCompletions(
                 (options.fastIndex && buildRslFastOwnClassMembers(
                     options.fastIndex,
                     level.className,
-                    options.offset ?? 0
+                    options.offset ?? 0,
+                    friend
                 )) || []
             );
 
             continue;
         }
 
-        addUnique(items, taken, publicMembers(level.value.symbol));
+        addUnique(
+            items,
+            taken,
+            publicMembers(level.value.symbol, friend)
+        );
     }
 
     return items;
@@ -331,32 +331,31 @@ function sourceOfLevel(
 }
 
 /**
- * Есть ли у класса этого уровня наследник; текст причины или пусто.
+ * Приватные члены уровня, которых в модели нет; причина или пусто.
  *
- * Спрашивается файл объявления класса: наследника объявляют рядом с
- * базой — так написана и библиотека поставки, и прикладной код.
+ * Сводка закрытого файла хранит только экспорт, приватных членов
+ * класса в ней нет вовсе. Снаружи класса это ничему не мешает —
+ * приватный член там и так недоступен. А вот внутри наследника он
+ * доступен (справка называет модификатор protected), и состав такой
+ * базы известен не целиком: утверждать «нет такого члена» по ней
+ * нельзя. В корпусе таких наследований 2517, и без этой оговорки
+ * каждое из них рисковало получить ложное «нет члена».
+ *
+ * Свой файл сюда не попадает: его модель полная, приватные на месте.
  */
-function derivedOfLevel(
+function hiddenPrivateMembers(
     level: IRslClassLevel,
     options: IRslMemberSetOptions
 ): string | undefined {
-    if (!options.classHasDerived) {
+    if (level.kind === "own" || level.friend !== true) {
         return undefined;
     }
 
-    const className = level.kind === "own"
-        ? level.className
-        : level.value.symbol.name;
-    const moduleUri = level.kind === "own"
-        ? options.uri
-        : level.value.moduleUri || "";
+    const moduleUri = level.value.moduleUri;
 
-    if (!moduleUri || !className) {
-        return undefined;
-    }
-
-    return options.classHasDerived(className, moduleUri)
-        ? "у класса «" + className + "» есть наследник"
+    return moduleUri && moduleUri !== options.uri
+        ? "приватные члены класса «" + level.value.symbol.name +
+            "» лежат в другом файле и в его сводке не хранятся"
         : undefined;
 }
 
@@ -417,9 +416,13 @@ function baseNameOf(level: IRslClassLevel): string {
     return baseNamesOf(level)[0] || "";
 }
 
-function publicMembers(symbol: RslSymbol): CompletionItem[] {
+/** Открытые члены символа класса; наследнику видны и приватные. */
+function publicMembers(
+    symbol: RslSymbol,
+    friend: boolean
+): CompletionItem[] {
     return symbol.children
-        .filter(child => child.visibility !== "private")
+        .filter(child => friend || child.visibility !== "private")
         .map(child => child.completionItem);
 }
 

@@ -14,6 +14,20 @@ const { isFullTestRun } = require("./test-mode");
 
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { buildRslDiagnostics } = require("../server/out/diagnostics");
+const { RslScopeResolver } = require("../server/out/scopeResolver");
+const { lexRsl } = require("../server/out/lexer");
+const {
+    findRslMemberSetMember,
+    getRslMemberSet,
+    isProvenRslMemberSet,
+    rslMemberSetCompletions
+} = require("../server/out/analysis/memberSet");
+const {
+    chainOptions
+} = require("../server/out/features/interactiveReferenceResolver");
+const {
+    getFastCompletionIndex
+} = require("../server/out/features/fastCompletionIndex");
 const {
     buildEnhancedRslCodeActions
 } = require("../server/out/features/enhancedCodeActions");
@@ -52,6 +66,40 @@ function diagnose(source, settings) {
     return {
         module,
         diagnostics: buildRslDiagnostics(module, index, settings)
+    };
+}
+
+/**
+ * Стенд набора членов в точке запроса.
+ *
+ * Опции строит общий chainOptions — тот же, каким пользуются подсказка,
+ * Hover и переход. Свой набор опций проверял бы не то, что работает.
+ */
+function memberStand(source, offset) {
+    const index = new WorkspaceIndex();
+
+    index.registerWorkspaceFiles([MAIN, LIB]);
+    index.updateExternalModule(LIB, LIB_SOURCE, 1);
+
+    const module = index.updateOpenModule(MAIN, source, 1);
+    const resolver = new RslScopeResolver(index);
+    const fastIndex = getFastCompletionIndex({
+        uri: MAIN,
+        version: 1,
+        createdAtMs: Date.now(),
+        text: source,
+        lex: lexRsl(source)
+    });
+
+    return {
+        module,
+        options: chainOptions({
+            uri: MAIN,
+            module,
+            imports: module.imports,
+            fastIndex,
+            offset
+        }, resolver)
     };
 }
 
@@ -95,6 +143,201 @@ test("существующий, унаследованный и метод не 
             name + " у класса есть: " + messages.join("; ")
         );
     }
+});
+
+/*
+ * Наследник и способ, которым получен тип получателя, — разные вопросы.
+ *
+ * Само существование наследника состав класса не меняет: у TBase он
+ * известен целиком и тогда, когда рядом объявлен TChild. Меняет оно
+ * другое — что лежит в переменной. Поэтому решает не набор членов, а
+ * происхождение типа: у параметра `value: TBase` объект действительно
+ * может оказаться наследником, а у результата `Make(): TBase` контрактом
+ * служит объявленный возвращаемый тип — тот же, по которому работает
+ * подсказка. Пока наследник обнулял полноту набора, второй случай молчал
+ * вместе с первым и обычные опечатки не находились.
+ */
+const WITH_DERIVED = [
+    "Class TBase",
+    "  Var BaseValue;",
+    "End;",
+    "Class (TBase) TChild",
+    "  Var ChildValue;",
+    "End;",
+    ""
+].join(String.fromCharCode(10));
+
+test("объявленный базовый тип: член наследника ошибкой не считается", () => {
+    const found = codes(
+        diagnose(WITH_DERIVED + [
+            "Macro Test(value: TBase)",
+            "  return value.ChildValue;",
+            "End;",
+            ""
+        ].join(String.fromCharCode(10))).diagnostics,
+        "unknown-member"
+    );
+
+    assert.deepStrictEqual(
+        found,
+        [],
+        "в параметре базового типа может лежать наследник"
+    );
+});
+
+test("тип из результата функции: опечатка в члене находится", () => {
+    const found = codes(
+        diagnose(WITH_DERIVED + [
+            "Macro Make(): TBase",
+            "  return TBase();",
+            "End;",
+            "Macro Test()",
+            "  value = Make();",
+            "  return value.Typpo;",
+            "End;",
+            ""
+        ].join(String.fromCharCode(10))).diagnostics,
+        "unknown-member"
+    );
+
+    assert.deepStrictEqual(found, ["У TBase нет члена Typpo"]);
+});
+
+/*
+ * Приватный член базы виден наследнику: справка называет этот модификатор
+ * protected. Признак дружбы считает общий обход иерархии, и спросить его
+ * обязаны все трое — подсказка, поиск члена и проверка. Пока подсказка
+ * строила список сама, она теряла ровно эти члены: список после точки и
+ * ответ «есть ли такой член» расходились на одном и том же поле.
+ */
+test("приватное поле базы: подсказка, член и Problems отвечают одно", () => {
+    const source = [
+        "Class TBase",
+        "  Private Var InternalValue;",
+        "  Var OpenValue;",
+        "End;",
+        "Class (TBase) TChild",
+        "  Macro GetSelf(): TChild",
+        "    return this;",
+        "  End;",
+        "  Macro Test()",
+        "    return GetSelf().InternalValue;",
+        "  End;",
+        "End;",
+        ""
+    ].join(String.fromCharCode(10));
+    const inside = memberStand(source, source.indexOf("InternalValue;"));
+    const set = getRslMemberSet("TChild", inside.options);
+
+    assert.strictEqual(
+        set.completeness,
+        "complete",
+        "наследник рядом с базой полноту состава не отменяет"
+    );
+
+    const names = rslMemberSetCompletions(set, inside.options)
+        .map(item => String(item.label));
+
+    assert.ok(
+        names.includes("InternalValue"),
+        "подсказка внутри наследника обязана видеть приватное поле базы: " +
+            names.join(", ")
+    );
+    assert.ok(
+        findRslMemberSetMember(set, "InternalValue", inside.options),
+        "и поиск члена обязан отвечать так же"
+    );
+    assert.deepStrictEqual(
+        codes(diagnose(source).diagnostics, "unknown-member"),
+        [],
+        "и Problems не должны считать это ошибкой"
+    );
+
+    /* Снаружи класса приватное поле по-прежнему закрыто. */
+    const outer = [
+        "Class TBase",
+        "  Private Var InternalValue;",
+        "  Var OpenValue;",
+        "End;",
+        "Macro Test()",
+        "  Var a: TBase;",
+        "  return a.InternalValue;",
+        "End;",
+        ""
+    ].join(String.fromCharCode(10));
+    const outside = memberStand(outer, outer.indexOf("a.InternalValue") + 2);
+    const outsideSet = getRslMemberSet("TBase", outside.options);
+
+    assert.deepStrictEqual(
+        rslMemberSetCompletions(outsideSet, outside.options)
+            .map(item => String(item.label)),
+        ["OpenValue"]
+    );
+    assert.ok(
+        !findRslMemberSetMember(outsideSet, "InternalValue", outside.options)
+    );
+    assert.deepStrictEqual(
+        codes(diagnose(outer).diagnostics, "unknown-member"),
+        ["У TBase нет члена InternalValue"]
+    );
+});
+
+/*
+ * Сводка закрытого файла хранит только экспорт — приватных членов класса
+ * в ней нет вовсе. Снаружи класса это ничему не мешает, а вот внутри
+ * наследника приватный член базы доступен, и его отсутствие в модели
+ * означает «состав известен не целиком», а не «члена нет». В корпусе
+ * 2517 наследований от базы с приватными членами из другого файла —
+ * без этой оговорки каждое рисковало получить ложное «нет члена».
+ */
+test("приватное базы из чужого файла ложной ошибки не даёт", () => {
+    const index = new WorkspaceIndex();
+    const source = [
+        "Import lib;",
+        "Class (TLibHidden) TChild",
+        "  Macro Test()",
+        "    return Secret;",
+        "  End;",
+        "End;",
+        ""
+    ].join(String.fromCharCode(10));
+
+    index.registerWorkspaceFiles([MAIN, LIB]);
+    index.updateExternalModule(LIB, [
+        "Class TLibHidden",
+        "  Private Var Secret;",
+        "  Var Open;",
+        "End;",
+        ""
+    ].join(String.fromCharCode(10)), 1);
+
+    const module = index.updateOpenModule(MAIN, source, 1);
+    const resolver = new RslScopeResolver(index);
+    const fastIndex = getFastCompletionIndex({
+        uri: MAIN,
+        version: 1,
+        createdAtMs: Date.now(),
+        text: source,
+        lex: lexRsl(source)
+    });
+    const options = chainOptions({
+        uri: MAIN,
+        module,
+        imports: module.imports,
+        fastIndex,
+        offset: source.indexOf("Secret;")
+    }, resolver);
+    const set = getRslMemberSet("TChild", options);
+
+    assert.strictEqual(
+        set.completeness,
+        "partial",
+        "приватные члены чужой базы в её сводке не хранятся"
+    );
+    assert.ok(
+        !isProvenRslMemberSet(set),
+        "по такому составу утверждать «члена нет» нельзя"
+    );
 });
 
 test("объект без известного типа не проверяется", () => {

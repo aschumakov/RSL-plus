@@ -1,7 +1,4 @@
-import {
-    countRslOwnClasses,
-    hasRslDerivedClass
-} from "../analysis/ownClasses";
+import { countRslOwnClasses } from "../analysis/ownClasses";
 import { normalizeIdentifier, type IRslToken } from "../lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule } from "../workspaceIndex";
@@ -168,17 +165,7 @@ export function createRslMemberChecker(
          */
         classAmbiguous: className =>
             countRslOwnClasses(module, className) > 1,
-        /*
-         * Наследник ищется в файле ОБЪЯВЛЕНИЯ класса: база лежит в
-         * модуле библиотеки, а наследник объявлен рядом с ней.
-         */
-        classHasDerived: (className, moduleUri) =>
-            hasRslDerivedClass(
-                moduleUri === module.uri
-                    ? module
-                    : options.moduleAt?.(moduleUri),
-                className
-            ),
+
         ownClass: className => {
             const found = resolver.resolveTypeName(
                 module.uri,
