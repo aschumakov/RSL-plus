@@ -283,6 +283,56 @@ test("приватное поле базы: подсказка, член и Prob
 });
 
 /*
+ * Оба обращения в одном файле.
+ *
+ * Состав класса проход запоминает — иначе на каждое имя после точки шёл бы
+ * заново весь обход иерархии. Но приватное поле базы видно внутри
+ * наследника и не видно снаружи, поэтому запоминать один состав на имя
+ * класса нельзя: первое встреченное обращение начинало отвечать за все
+ * остальные, и ответ зависел от порядка строк в файле.
+ *
+ * Прежние проверки этого не ловили: внутреннее и наружное обращение стояли
+ * в разных файлах, и запомненное между ними не переиспользовалось.
+ */
+test("приватное базы: место обращения решает, а не порядок в файле", () => {
+    const inside = [
+        "  Macro Inside()",
+        "    Var a: TChild;",
+        "    return a.Secret;",
+        "  End;"
+    ];
+    const outside = [
+        "Macro Outside()",
+        "  Var b: TChild;",
+        "  return b.Secret;",
+        "End;"
+    ];
+    const base = ["Class TBase", "  Private Var Secret;", "End;"];
+    const child = ["Class (TBase) TChild", ...inside, "End;"];
+
+    /** Находки как «строка: сообщение»: важно, на какое обращение. */
+    const found = source => diagnose(source).diagnostics
+        .filter(item => item.code === "unknown-member")
+        .map(item => (item.range.start.line + 1) + ": " + item.message);
+
+    const insideFirst = [...base, ...child, ...outside, ""]
+        .join(String.fromCharCode(10));
+    const outsideFirst = [...base, ...outside, ...child, ""]
+        .join(String.fromCharCode(10));
+
+    assert.deepStrictEqual(
+        found(insideFirst),
+        ["12: У TChild нет члена Secret"],
+        "внутри наследника поле доступно, снаружи — нет"
+    );
+    assert.deepStrictEqual(
+        found(outsideFirst),
+        ["6: У TChild нет члена Secret"],
+        "от перестановки обращений ответ не меняется"
+    );
+});
+
+/*
  * Сводка закрытого файла хранит только экспорт — приватных членов класса
  * в ней нет вовсе. Снаружи класса это ничему не мешает, а вот внутри
  * наследника приватный член базы доступен, и его отсутствие в модели

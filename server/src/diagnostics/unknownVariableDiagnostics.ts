@@ -215,11 +215,6 @@ function* unknownVariableSteps(
             platformMembersComplete: key =>
                 resolver.platformModuleCatalog?.membersComplete(key) === true,
             /*
-             * Модель чужого файла: в ней ищется наследник класса. Наследника
-             * объявляют рядом с базой, а база лежит в модуле библиотеки.
-             */
-            moduleAt: uri => resolver.workspaceIndex.getModule(uri),
-            /*
              * Тип получателя-цепочки — общим слоем. Своего разбора звеньев
              * у проверки нет и быть не должно: он один на всех.
              */

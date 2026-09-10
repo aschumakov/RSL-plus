@@ -1,4 +1,7 @@
-import { countRslOwnClasses } from "../analysis/ownClasses";
+import {
+    countRslOwnClasses,
+    rslEnclosingClassKey
+} from "../analysis/ownClasses";
 import { normalizeIdentifier, type IRslToken } from "../lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule } from "../workspaceIndex";
@@ -55,8 +58,6 @@ export interface IRslMemberCheckerOptions {
     platformMembersComplete?(moduleKey: string): boolean;
     /** Файл библиотеки, а не проекта: нужен для источника класса. */
     isLibraryUri?(uri: string): boolean;
-    /** Модель другого файла: в ней ищется наследник чужого класса. */
-    moduleAt?(uri: string): IIndexedModule | undefined;
     /**
      * Тип получателя цепочки — общим разбором.
      *
@@ -81,7 +82,20 @@ export function createRslMemberChecker(
     options: IRslMemberCheckerOptions
 ): IRslMemberChecker {
     const { module, resolver } = options;
-    /* Состав класса считается один раз на файл: имён после точки много. */
+    /*
+     * Состав класса считается один раз на файл: имён после точки много.
+     *
+     * Но один раз на класс И место обращения, а не просто на класс.
+     * Приватный член базы виден внутри наследника и не виден снаружи,
+     * поэтому состав у одного и того же имени в двух местах файла разный.
+     * Пока ключом было одно имя, первое встреченное обращение отвечало за
+     * оба, и `a.Secret` внутри наследника разрешал такое же `b.Secret`
+     * снаружи — или наоборот, смотря что в файле выше.
+     *
+     * Местом служит объемлющий класс, а не само смещение: все обращения
+     * внутри одного класса делят набор, и лишнего расчёта на каждое
+     * `obj.member` не появляется.
+     */
     const setByClass = new Map<string, IRslMemberSet>();
     /*
      * Тип имени, уже разобранного этим проходом.
@@ -180,7 +194,8 @@ export function createRslMemberChecker(
     });
 
     const setOf = (className: string, offset: number): IRslMemberSet => {
-        const key = normalizeIdentifier(className);
+        const key = normalizeIdentifier(className) + "\u0000" +
+            rslEnclosingClassKey(module, offset);
         const known = setByClass.get(key);
 
         if (known) {

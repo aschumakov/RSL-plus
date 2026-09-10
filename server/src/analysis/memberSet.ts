@@ -1,7 +1,6 @@
 import type { CompletionItem } from "vscode-languageserver";
 
 import {
-    rslClassLevelKey,
     walkRslClassChain,
     type IRslClassChainOptions,
     type IRslClassLevel,
@@ -108,7 +107,6 @@ export function getRslMemberSet(
     options: IRslMemberSetOptions
 ): IRslMemberSet {
     const levels: IRslClassLevel[] = [];
-    const visited = new Set<string>();
     let source: RslTypeSource = "unknown";
     let completeness: RslMemberSetCompleteness = "complete";
     let reason: string | undefined;
@@ -138,8 +136,6 @@ export function getRslMemberSet(
                 );
             }
         }
-
-        visited.add(rslClassLevelKey(level));
 
         if (levels.length === 1) {
             source = sourceOfLevel(level, options);
