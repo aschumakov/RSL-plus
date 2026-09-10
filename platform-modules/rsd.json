@@ -397,6 +397,12 @@
           "isMethod": true,
           "signature": "Delete(): Bool",
           "description": "Удаляет запись из набора."
+        },
+        {
+          "name": "Refresh",
+          "isMethod": true,
+          "signature": "Refresh(): Bool",
+          "description": "Обновление набора данных."
         }
       ]
     },

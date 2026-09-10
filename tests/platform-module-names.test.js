@@ -415,7 +415,14 @@ test("состав RsdCommand и RsdRecordset — по коду, а не по м
         "и у набора данных его быть не должно"
     );
 
-    for (const name of ["RefreshCommand", "NullConversion", "BlobLimitSize"]) {
+    /*
+     * Refresh справка не описывает вовсе, а код зовёт: `rs.refresh(...)`
+     * встречается в корпусе 27 раз, `rs_p.refresh(...)` — 61. Основанием
+     * здесь служит употребление, и это отмечено сознательно.
+     */
+    for (const name of [
+        "RefreshCommand", "NullConversion", "BlobLimitSize", "Refresh"
+    ]) {
         assert.ok(
             has(recordset, name),
             name + " — свойство RsdRecordset"
