@@ -27,8 +27,6 @@ import type { RslSymbol } from "../symbols/rslSymbol";
 interface IRslOwnClasses {
     /** Сколько классов с таким именем объявлено. */
     own: Map<string, number>;
-    /** Имена, использованные как база: у них есть наследник. */
-    bases: Set<string>;
 }
 
 const countsByModule = new WeakMap<IIndexedModule, IRslOwnClasses>();
@@ -40,24 +38,6 @@ export function countRslOwnClasses(
     return module
         ? classesOf(module).own.get(normalizeIdentifier(className)) || 0
         : 0;
-}
-
-/**
- * Объявлен ли в файле класс, наследующий этот.
- *
- * Ответ решает, доказуемо ли отсутствие члена. RSL динамический:
- * параметр, объявленный базовым классом, получает объект наследника,
- * и обращение к члену наследника — обычное дело, а не ошибка. Вся
- * библиотека поставки так и написана: базу и наследников объявляют
- * рядом, в одном файле.
- */
-export function hasRslDerivedClass(
-    module: IIndexedModule | undefined,
-    className: string
-): boolean {
-    return module
-        ? classesOf(module).bases.has(normalizeIdentifier(className))
-        : false;
 }
 
 function classesOf(module: IIndexedModule): IRslOwnClasses {
@@ -73,17 +53,12 @@ function classesOf(module: IIndexedModule): IRslOwnClasses {
 
 function collectOwnClasses(tree: RslSymbol): IRslOwnClasses {
     const own = new Map<string, number>();
-    const bases = new Set<string>();
 
     const visit = (symbol: RslSymbol): void => {
         if (symbol.kind === CompletionItemKind.Class) {
             const key = normalizeIdentifier(symbol.name);
 
             own.set(key, (own.get(key) || 0) + 1);
-
-            if (symbol.baseClassName) {
-                bases.add(normalizeIdentifier(symbol.baseClassName));
-            }
         }
 
         for (const child of symbol.children) {
@@ -93,5 +68,5 @@ function collectOwnClasses(tree: RslSymbol): IRslOwnClasses {
 
     visit(tree);
 
-    return { own, bases };
+    return { own };
 }
