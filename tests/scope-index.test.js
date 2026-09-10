@@ -239,7 +239,7 @@ test("Completion работает по переменной без объявл�
         "End;",
         "Macro Test()",
         "    rs = openForm(name);",
-        "    while ( rs.newline () )",
+        "    while ( rs.Write () )",
         "    End;",
         "End;"
     ].join("\n");
@@ -251,12 +251,12 @@ test("Completion работает по переменной без объявл�
         .getCompletions(
             "file:///main.mac",
             tree,
-            source.indexOf("rs.newline") + 3
+            source.indexOf("rs.Write") + 3
         )
         .map(item => item.label);
 
     assert.ok(
-        names.some(name => /^newline$/i.test(name)),
+        names.some(name => /^write$/i.test(name)),
         "Члены TRepForm обязаны предлагаться и без Var; " +
             `предложено: ${names.slice(0, 10).join(", ")}`
     );
