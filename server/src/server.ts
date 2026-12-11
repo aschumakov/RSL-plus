@@ -31,7 +31,11 @@ import {
     RslStructuralReplaceSession,
     type IRslStructuralReplaceRequest
 } from "./features/structuralReplace";
-import { decodeRslSourceText } from "./core/textDecoding";
+import { decodeRslSource, decodeRslSourceText } from "./core/textDecoding";
+import {
+    readRslProjectSettings,
+    RSL_PROJECT_SETTINGS_FILE
+} from "./core/projectSettingsFile";
 import { RslCompactFactsSink } from "./analysis/compactFactsSink";
 import { buildRslModuleStub } from "./features/stubGenerator";
 import { RslTypeEngine } from "./analysis/typeEngine";
@@ -190,6 +194,19 @@ let hasWorkspaceFolderCapability = false;
 let hasSemanticTokensRefreshCapability = false;
 let workFolderOpened = false;
 let clientReady = false;
+/*
+ * Клиент — расширение RSL-plus для VS Code.
+ *
+ * Только оно шлёт clientReady и activeDocumentChanged и передаёт настройки
+ * в initializationOptions. Любой другой клиент LSP (Claude Code, другой
+ * редактор) этого не делает, и прежде сервер с ним не начинал обход
+ * проекта и не грузил Import открытого файла: переход и поиск символов
+ * отвечали пусто. Для такого клиента сервер ведёт себя сам — см.
+ * startWithoutEditorClient.
+ */
+let editorClient = false;
+/* То же значение шлёт client/src/extension.ts в initializationOptions.client. */
+const RSL_EDITOR_CLIENT = "vscode-rsl-plus";
 let activeDocumentUri: string | undefined;
 let lastReportedModuleCount = -1;
 let moduleCountTimer: NodeJS.Timeout | undefined;
@@ -571,6 +588,13 @@ connection.onNotification(
         } else {
             state = value;
         }
+        activateDocument(state);
+    }
+);
+
+/** Активный документ сменился: см. activeDocumentChanged и didOpen. */
+function activateDocument(state: IActiveDocumentState): void {
+    {
         const uri = state.uri || undefined;
         activeDocumentUri = uri;
 
@@ -606,7 +630,81 @@ connection.onNotification(
                 : undefined
         });
     }
-);
+}
+
+/**
+ * Клиент не расширение VS Code: сервер сам делает то, о чём расширение
+ * сообщает уведомлениями.
+ *
+ * - обход проекта начинается сразу после initialized — как по clientReady;
+ * - активным считается последний открытый документ — см. didOpen;
+ * - настройки читаются из rsl-plus.json в корне проекта, как у командной
+ *   строки: настроек редактора у такого клиента нет.
+ *
+ * Свои уведомления (счётчик модулей, состояние сервера) такому клиенту не
+ * шлются: он о них не знает.
+ */
+function startWithoutEditorClient(): void {
+    workspaceDiscovery.schedule();
+}
+
+function applyProjectSettingsFile(): void {
+    const root = workspaceDiscovery.rootPaths()[0];
+
+    if (!root) {
+        return;
+    }
+
+    const file = readRslProjectSettings(
+        nodePath.join(root, RSL_PROJECT_SETTINGS_FILE),
+        root
+    );
+
+    if (!file) {
+        return;
+    }
+
+    for (const problem of file.problems) {
+        logMessage(problem);
+    }
+
+    settingsService.updateFromConfiguration({
+        rslPlus: {
+            diagnostics: file.diagnostics,
+            imports: { libraryPaths: file.libraryPaths }
+        }
+    });
+    logMessage("Настройки проекта: " + file.file);
+}
+
+/**
+ * Текст пришёл не в той кодировке.
+ *
+ * Клиент, не знающий о CP866, читает файл как UTF-8, и кириллица
+ * приходит знаками замены U+FFFD. Подменить текст сервер не может: позиции
+ * клиента считаются в его строке, а она короче — тройка байт CP866 бывает
+ * корректной последовательностью UTF-8 и становится одним символом. Поэтому
+ * об этом говорится в журнале: имена с кириллицей такой клиент не найдёт.
+ */
+function reportClientEncoding(uri: string, text: string): void {
+    if (!text.includes("\uFFFD")) {
+        return;
+    }
+
+    try {
+        const decoded = decodeRslSource(fs.readFileSync(fileURLToPath(uri)));
+
+        if (decoded.encoding !== "utf8") {
+            logMessage(
+                "Клиент прислал " + uri + " с символами замены: файл в " +
+                decoded.encoding.toUpperCase() + ", а прочитан как UTF-8. " +
+                "Имена с кириллицей в нём не найдутся"
+            );
+        }
+    } catch (_error) {
+        /* Файла на диске нет — сравнивать не с чем. */
+    }
+}
 
 connection.onNotification(
     "clientPerformance",
@@ -746,7 +844,10 @@ connection.onInitialize((params: InitializeParams) => {
             performanceLogFile?: string;
             initialSettings?: IRslSettings;
             activeDocumentUri?: string | null;
+            /** "vscode-rsl-plus" — см. editorClient. */
+            client?: string;
         } | undefined;
+    editorClient = initializationOptions?.client === RSL_EDITOR_CLIENT;
     referenceIndex.configurePersistence(
         initializationOptions?.referenceIndexCachePath
     );
@@ -783,6 +884,11 @@ connection.onInitialize((params: InitializeParams) => {
     settingsService.updateFromConfiguration({
         rslPlus: initializationOptions?.initialSettings
     });
+
+    if (!editorClient) {
+        applyProjectSettingsFile();
+    }
+
     const initialSettings = settingsService.getWorkspaceSnapshot();
     workspaceIndex.setImportsEnabled(initialSettings.imports.enabled);
     /* Прогрев указателей уступает тому же окну тишины, что и обход. */
@@ -884,7 +990,9 @@ connection.onInitialize((params: InitializeParams) => {
 });
 
 connection.onInitialized(() => {
-    if (!workFolderOpened) {
+    if (!editorClient) {
+        startWithoutEditorClient();
+    } else if (!workFolderOpened) {
         sendClientNotification("noRootFolder");
     }
 
@@ -1174,6 +1282,12 @@ connection.onInitialized(() => {
 documents.onDidOpen(event => {
     workspaceIndex.markOpen(event.document.uri);
     documentAnalysis.open(event.document);
+
+    if (!editorClient) {
+        /* Активным считается последний открытый: см. editorClient. */
+        reportClientEncoding(event.document.uri, event.document.getText());
+        activateDocument({ uri: event.document.uri });
+    }
 });
 
 documents.onDidClose(event => {

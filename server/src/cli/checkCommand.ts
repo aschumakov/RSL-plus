@@ -10,9 +10,7 @@ import {
     RslUnreadableFileError,
     type IRslAnalyzedFile
 } from "../analysis/projectAnalysis";
-import {
-    normalizeRslRuleSeverity
-} from "../diagnostics/ruleSeverity";
+import { readRslProjectSettings } from "../core/projectSettingsFile";
 import type { IRslDiagnosticSettings } from "../interfaces";
 
 /**
@@ -189,7 +187,10 @@ export function loadRslCheckSettings(
         ? path.resolve(args.contextRoot, args.configPath as string)
         : path.join(args.contextRoot, "rsl-plus.json");
 
-    if (!fs.existsSync(candidate)) {
+    /* Разбор общий с сервером: см. core/projectSettingsFile. */
+    const read = readRslProjectSettings(candidate, args.contextRoot);
+
+    if (!read) {
         if (explicit) {
             output.stderr("Файл настроек не найден: " + candidate);
 
@@ -199,84 +200,17 @@ export function loadRslCheckSettings(
         return { ok: true };
     }
 
-    let parsed: unknown;
-
-    try {
-        parsed = JSON.parse(fs.readFileSync(candidate, "utf8"));
-    } catch (error) {
-        output.stderr(
-            "Файл настроек не прочитан: " + candidate + ": " + String(error)
-        );
-
-        return { ok: false };
+    for (const problem of read.problems) {
+        output.stderr(problem);
     }
 
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        output.stderr(
-            "Файл настроек " + candidate + ": ожидается объект"
-        );
-
-        return { ok: false };
-    }
-
-    const diagnostics = (parsed as { diagnostics?: unknown }).diagnostics;
-
-    if (
-        diagnostics !== undefined &&
-        (!diagnostics ||
-            typeof diagnostics !== "object" ||
-            Array.isArray(diagnostics))
-    ) {
-        output.stderr(
-            "Файл настроек " + candidate + ": diagnostics обязан быть объектом"
-        );
-
-        return { ok: false };
-    }
-
-    const settings = diagnostics as IRslDiagnosticSettings | undefined;
-    let broken = false;
-    /*
-     * imports.libraryPaths — те же библиотеки, что в настройке редактора
-     * rslPlus.imports.libraryPaths. Без них CLI не находил модули поставки
-     * и отвечал не то, что показывает редактор.
-     */
-    const imports = (parsed as { imports?: unknown }).imports;
-    let libraryPaths: string[] | undefined;
-
-    if (imports !== undefined) {
-        const list = imports && typeof imports === "object" &&
-            !Array.isArray(imports)
-            ? (imports as { libraryPaths?: unknown }).libraryPaths
-            : null;
-
-        if (
-            list !== undefined &&
-            (!Array.isArray(list) || list.some(item => typeof item !== "string"))
-        ) {
-            output.stderr(
-                "Файл настроек " + candidate +
-                ": imports.libraryPaths обязан быть списком путей"
-            );
-
-            return { ok: false };
-        }
-
-        libraryPaths = (list as string[] | undefined)
-            ?.map(item => path.resolve(args.contextRoot, item));
-    }
-
-    /*
-     * Настройка с опечаткой называется вслух и останавливает работу. Молча
-     * пропущенная, она выглядит как «уровень правила не работает», и
-     * разобраться в этом по поведению нельзя.
-     */
-    normalizeRslRuleSeverity(settings?.rules, message => {
-        output.stderr("Настройки: " + message);
-        broken = true;
-    });
-
-    return broken ? { ok: false } : { ok: true, settings, libraryPaths };
+    return read.problems.length > 0
+        ? { ok: false }
+        : {
+            ok: true,
+            settings: read.diagnostics,
+            libraryPaths: read.libraryPaths
+        };
 }
 
 export function runRslCheck(

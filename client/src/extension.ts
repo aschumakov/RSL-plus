@@ -422,7 +422,14 @@ export function activate(context: ExtensionContext): void {
                 : undefined,
             performanceLogFile: performanceLogFile || undefined,
             initialSettings,
-            activeDocumentUri: activeRslDocumentUri()
+            activeDocumentUri: activeRslDocumentUri(),
+            /*
+             * Признак клиента: только он шлёт clientReady и
+             * activeDocumentChanged. Без признака сервер считает клиента
+             * сторонним (Claude Code, другой редактор) и ведёт себя сам —
+             * см. editorClient в server.ts.
+             */
+            client: "vscode-rsl-plus"
         }
     };
 
