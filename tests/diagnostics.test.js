@@ -689,8 +689,38 @@ test("пустой элемент в списке VAR — предупрежде
         assert.strictEqual(items[0].severity, 2, source);
     }
 
-    assert.ok(codes(engineDiagnosticsFor("const k1 = 1, ;"))
-        .includes("trailing-comma"));
+    /*
+     * ARRAY и CONST — так же (проверено на интерпретаторе:
+     * `ARRAY a1, a2, ;`, `ARRAY b1,, b2;`, `ARRAY , c1;`,
+     * `const k1 = 1, k2 = 2, ;`).
+     */
+    for (const source of [
+        "array a1, a2, ;\na1(0) = a2(0);",
+        "array b1,, b2;\nb1(0) = b2(0);",
+        "array , c1;\nc1(0) = 1;",
+        "const k1 = 1, k2 = 2, ;\nprintln(k1, k2);"
+    ]) {
+        /* ARRAY устарел сам по себе: это другое правило. */
+        const items = engineDiagnosticsFor(source)
+            .filter(item => item.code !== "deprecated-declaration");
+        assert.deepStrictEqual(codes(items), ["empty-declarator"], source);
+        assert.strictEqual(items[0].severity, 2, source);
+    }
+});
+
+test("var; — предупреждение, const; — ошибка", () => {
+    /* `var;` в макросе интерпретатор принимает: проверено. */
+    const empty = engineDiagnosticsFor(
+        "macro M(x)\nvar;\n    return x + 1;\nend;\nM(1);"
+    );
+
+    assert.deepStrictEqual(codes(empty), ["empty-declaration"]);
+    assert.strictEqual(empty[0].severity, 2);
+    /* Исправление «удалить ','» к нему не предлагается. */
+    assert.ok(!codes(engineDiagnosticsFor("const;"))
+        .includes("empty-declaration"));
+    assert.ok(codes(engineDiagnosticsFor("const;"))
+        .includes("expected-variable-name"));
 });
 
 test("Стандартные типы RSL не считаются неоднозначными ссылками", () => {

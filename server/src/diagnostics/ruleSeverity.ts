@@ -52,6 +52,7 @@ export const RSL_KNOWN_DIAGNOSTIC_CODES: readonly string[] = [
     "duplicate-onerror",
     "elif-after-else",
     "empty-declarator",
+    "empty-declaration",
     "extra-closing-bracket",
     "extra-end",
     "identifier-too-long",

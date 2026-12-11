@@ -1153,12 +1153,12 @@ class Parser {
             const name = this.current();
 
             /*
-             * Пустой элемент в списке VAR: `var , b;`, `var a,, b;`.
-             * Интерпретатор такое принимает и работает (проверено), поэтому
-             * это предупреждение с исправлением, а не ошибка разбора. Списки
-             * констант на интерпретаторе не проверялись и остаются ошибкой.
+             * Пустой элемент в списке VAR и CONST: `var , b;`, `var a,, b;`.
+             * Интерпретатор такое принимает и работает (проверено для var и
+             * для `const k1 = 1, k2 = 2, ;`), поэтому это предупреждение с
+             * исправлением, а не ошибка разбора.
              */
-            if (!isConst && this.isSymbol(",")) {
+            if (this.isSymbol(",")) {
                 this.warning(
                     "empty-declarator",
                     "Пустой элемент в списке объявлений: лишняя ','",
@@ -1272,20 +1272,12 @@ class Parser {
                     BLOCK_BOUNDARIES.has(this.word()) ||
                     this.atEnd()
                 ) {
-                    if (isConst) {
-                        this.error(
-                            "trailing-comma",
-                            "После ',' ожидается имя константы",
-                            comma
-                        );
-                    } else {
-                        /* `var a, b, ;` работает: см. пустой элемент выше. */
-                        this.warning(
-                            "empty-declarator",
-                            "Пустой элемент в списке объявлений: лишняя ','",
-                            comma
-                        );
-                    }
+                    /* `var a, b, ;` и `const k = 1, ;` работают: см. выше. */
+                    this.warning(
+                        "empty-declarator",
+                        "Пустой элемент в списке объявлений: лишняя ','",
+                        comma
+                    );
                     break;
                 }
                 continue;
@@ -1304,13 +1296,25 @@ class Parser {
         }
 
         if (children.length === 0 && !reportedNameError) {
-            this.error(
-                "expected-variable-name",
-                isConst
-                    ? "Ожидается имя константы"
-                    : "Ожидается имя переменной",
-                declarationKeyword
-            );
+            /*
+             * `var;` интерпретатор принимает: объявление ничего не объявляет
+             * (проверено, встречается в рабочем проекте). `const;` не
+             * проверялся и остаётся ошибкой.
+             */
+            if (isConst) {
+                this.error(
+                    "expected-variable-name",
+                    "Ожидается имя константы",
+                    declarationKeyword
+                );
+            } else {
+                /* Свой код: исправление «удалить ','» здесь неуместно. */
+                this.warning(
+                    "empty-declaration",
+                    "Пустое объявление: VAR без имён ничего не объявляет",
+                    declarationKeyword
+                );
+            }
         }
 
         const node = this.node(
@@ -1339,6 +1343,20 @@ class Parser {
             !BLOCK_BOUNDARIES.has(this.word())
         ) {
             const name = this.current();
+
+            /*
+             * Пустой элемент в списке ARRAY: `ARRAY , a;`, `ARRAY a,, b;`.
+             * Интерпретатор принимает (проверено), как и у VAR.
+             */
+            if (this.isSymbol(",")) {
+                this.warning(
+                    "empty-declarator",
+                    "Пустой элемент в списке объявлений: лишняя ','",
+                    name
+                );
+                used.push(this.take());
+                continue;
+            }
 
             if (
                 name.kind !== "identifier" ||
@@ -1417,9 +1435,10 @@ class Parser {
                     BLOCK_BOUNDARIES.has(this.word()) ||
                     this.atEnd()
                 ) {
-                    this.error(
-                        "trailing-comma",
-                        "После ',' ожидается имя массива",
+                    /* `ARRAY a, b, ;` работает: см. пустой элемент выше. */
+                    this.warning(
+                        "empty-declarator",
+                        "Пустой элемент в списке объявлений: лишняя ','",
                         comma
                     );
                     break;

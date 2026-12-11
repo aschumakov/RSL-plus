@@ -60,7 +60,16 @@ assert.ok(parseRslSyntax("var Broken =;").diagnostics.some(item =>
     item.code === "expected-initializer-expression"
 ));
 
-for (const source of ["Var;", "Const;", "Array;", "Import;"]) {
+/* `Var;` интерпретатор принимает (проверено): предупреждение, не ошибка. */
+assert.ok(
+    parseRslSyntax("Var;").diagnostics.some(item =>
+        item.code === "empty-declaration" && item.severity === "warning"
+    ),
+    "Var; должен предупреждать о пустом объявлении"
+);
+
+/* Const; и Array; на интерпретаторе не проверялись. */
+for (const source of ["Const;", "Array;", "Import;"]) {
     assert.ok(
         parseRslSyntax(source).diagnostics.some(item =>
             item.code.startsWith("expected-")
@@ -80,9 +89,17 @@ assert.ok(
     "Var value,; должен предупреждать о лишней запятой"
 );
 
+/* Const и Array с лишней запятой интерпретатор принимает: см. Var выше. */
+for (const source of ["Const value = 1,;", "Array values,;"]) {
+    assert.ok(
+        parseRslSyntax(source).diagnostics.some(item =>
+            item.code === "empty-declarator" && item.severity === "warning"
+        ),
+        `${source} должен предупреждать о лишней запятой`
+    );
+}
+
 for (const source of [
-    "Const value = 1,;",
-    "Array values,;",
     "Import globals,;",
     "Macro Test(value,)\nEnd;"
 ]) {
