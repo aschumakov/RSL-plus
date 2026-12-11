@@ -1,4 +1,5 @@
 import * as fs from "fs";
+import { isRslIndexWritable } from "../core/indexDirectory";
 import * as path from "path";
 import { fileURLToPath } from "url";
 
@@ -529,6 +530,11 @@ export class RslCatalogStore {
         bucket: number,
         changes: Map<string, IRslCatalogRecord | null>
     ): Promise<boolean> {
+        if (!isRslIndexWritable()) {
+            /* Каталог занят другим процессом: см. RslIndexWriterLock. */
+            return true;
+        }
+
         const target = this.bucketPath(bucket);
         const files = await this.mergeBucket(bucket, changes);
 

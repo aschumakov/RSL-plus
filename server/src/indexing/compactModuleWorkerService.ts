@@ -1,4 +1,5 @@
 import { Worker } from "worker_threads";
+import { isRslIndexWritable } from "../core/indexDirectory";
 
 import { resolveServerOutFile } from "../paths";
 import type {
@@ -448,7 +449,12 @@ export class CompactModuleWorkerService {
         try {
             const worker = new Worker(
                 resolveServerOutFile("indexing/compactModuleWorker.js"),
-                { workerData: { cachePath: this.options.cachePath } }
+                {
+                    workerData: {
+                        cachePath: this.options.cachePath,
+                        readOnly: !isRslIndexWritable()
+                    }
+                }
             );
             worker.on("message", (response: ICompactModuleResponse) =>
                 this.settle(response)

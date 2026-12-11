@@ -140,6 +140,10 @@
             "title": "RSL: Новая строка с завершением блока (Shift+Enter)"
          },
          {
+            "command": "rsl.clearIndex",
+            "title": "RSL: Очистить индекс"
+         },
+         {
             "command": "rsl.showServerStatus",
             "title": "RSL: Show Language Server Status"
          },
@@ -275,6 +279,12 @@
                "type": "boolean",
                "default": true,
                "description": "Анализировать символы и ошибки в модулях из Import. Отключение ускоряет работу, но ограничивает навигацию текущим файлом."
+            },
+            "rslPlus.index.directory": {
+               "scope": "machine-overridable",
+               "type": "string",
+               "default": "",
+               "description": "Каталог индекса проекта. Пусто — %LOCALAPPDATA%\\rsl-plus\\index\\<папка>-<хэш>; этот же каталог находят Claude Code и rsl-plus check. Относительный путь считается от корня проекта, например .rsl-plus (добавьте его в .git/info/exclude). Переопределяется переменной RSL_PLUS_INDEX_DIR. Меняется после перезапуска сервера."
             },
             "rslPlus.imports.libraryPaths": {
                "scope": "resource",

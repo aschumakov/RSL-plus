@@ -127,6 +127,11 @@ const SEPARATE = new Map([
     [
         "rslPlus.editor.completeBlocksOnEnter",
         "поведение клавиши Enter: живёт в клиенте, серверу не нужно"
+    ],
+    [
+        "rslPlus.index.directory",
+        "каталог индекса передаётся отдельным полем initializationOptions: " +
+            "он нужен до чтения хранилищ и меняется только перезапуском"
     ]
 ]);
 

@@ -1,4 +1,5 @@
 import { parentPort, workerData } from "worker_threads";
+import { setRslIndexWritable } from "../core/indexDirectory";
 
 import {
     compactModuleCache,
@@ -25,7 +26,11 @@ if (!port) {
  * сообщение с настройкой могло бы прийти после него. Владелец файла — worker:
  * он выполняет все обычные запросы, и запись из двух процессов сразу не нужна.
  */
-const cachePath = (workerData as { cachePath?: string } | null)?.cachePath;
+const options = workerData as
+    { cachePath?: string; readOnly?: boolean } | null;
+/* Разрешение записи у потока своё: модульная переменная не общая. */
+setRslIndexWritable(options?.readOnly !== true);
+const cachePath = options?.cachePath;
 configureCompactModuleCache(cachePath);
 
 port.on("message", (request: ICompactModuleRequest) => {

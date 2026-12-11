@@ -48,9 +48,11 @@ function createProject() {
     return { root, library };
 }
 
-function startServer() {
+function startServer(indexDirectory) {
+    /* Индекс — во временном каталоге, а не в кэше пользователя. */
     const proc = spawn(process.execPath, [SERVER, "--stdio"], {
-        stdio: ["pipe", "pipe", "pipe"]
+        stdio: ["pipe", "pipe", "pipe"],
+        env: { ...process.env, RSL_PLUS_INDEX_DIR: indexDirectory }
     });
     let buffer = Buffer.alloc(0);
     let nextId = 1;
@@ -137,7 +139,8 @@ async function poll(action, accept) {
 
 (async () => {
     const { root, library } = createProject();
-    const server = startServer();
+    const indexDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-generic-index-"));
+    const server = startServer(indexDirectory);
     let failed = false;
 
     try {
@@ -230,6 +233,7 @@ async function poll(action, accept) {
         server.proc.kill();
         fs.rmSync(root, { recursive: true, force: true });
         fs.rmSync(library, { recursive: true, force: true });
+        fs.rmSync(indexDirectory, { recursive: true, force: true });
     }
 
     if (failed) {

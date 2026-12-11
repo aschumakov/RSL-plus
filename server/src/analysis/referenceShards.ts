@@ -1,4 +1,5 @@
 import * as fs from "fs";
+import { isRslIndexWritable } from "../core/indexDirectory";
 import * as path from "path";
 import { fileURLToPath } from "url";
 
@@ -541,6 +542,11 @@ export class RslReferenceShardStore {
 
     /** Записана ли корзина: false обязывает вернуть её в очередь. */
     private async saveBucket(bucket: number): Promise<boolean> {
+        if (!isRslIndexWritable()) {
+            /* Каталог занят другим процессом: см. RslIndexWriterLock. */
+            return true;
+        }
+
         const entries = this.loaded.get(bucket);
 
         if (!entries || !this.directory) {

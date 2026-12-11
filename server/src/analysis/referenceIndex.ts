@@ -1,4 +1,5 @@
 import * as fs from "fs";
+import { isRslIndexWritable } from "../core/indexDirectory";
 import * as path from "path";
 import { fileURLToPath } from "url";
 
@@ -590,7 +591,8 @@ export class ReferenceIndex {
     }
 
     private async saveToDisk(): Promise<void> {
-        if (!this.cacheFilePath) {
+        /* Каталог занят другим процессом: см. RslIndexWriterLock. */
+        if (!this.cacheFilePath || !isRslIndexWritable()) {
             return;
         }
 

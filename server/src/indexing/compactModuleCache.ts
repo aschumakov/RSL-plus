@@ -1,4 +1,5 @@
 import * as fs from "fs";
+import { isRslIndexWritable } from "../core/indexDirectory";
 import * as path from "path";
 
 import type {
@@ -352,7 +353,8 @@ export class CompactModuleCache {
     private async saveToDisk(): Promise<void> {
         const cacheFilePath = this.cacheFilePath;
 
-        if (!cacheFilePath) {
+        /* Каталог занят другим процессом: см. RslIndexWriterLock. */
+        if (!cacheFilePath || !isRslIndexWritable()) {
             return;
         }
 

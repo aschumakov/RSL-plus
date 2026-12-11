@@ -32,10 +32,21 @@ import {
     type IRslStructuralReplaceRequest
 } from "./features/structuralReplace";
 import { decodeRslSource, decodeRslSourceText } from "./core/textDecoding";
+import { resolveExtensionFile } from "./paths";
 import {
     readRslProjectSettings,
     RSL_PROJECT_SETTINGS_FILE
 } from "./core/projectSettingsFile";
+import {
+    normalizeRslProjectRoot,
+    readRslGitHead,
+    readRslIndexManifest,
+    resolveRslIndexDirectory,
+    RSL_INDEX_FILES,
+    RslIndexWriterLock,
+    setRslIndexWritable,
+    writeRslIndexManifest
+} from "./core/indexDirectory";
 import { RslCompactFactsSink } from "./analysis/compactFactsSink";
 import { buildRslModuleStub } from "./features/stubGenerator";
 import { RslTypeEngine } from "./analysis/typeEngine";
@@ -376,6 +387,7 @@ const catalogWarmup = new RslCatalogWarmupService({
                 "Каталог проекта достроен: файлов " + progress.done +
                 ", пропущено " + progress.skipped
             );
+            updateIndexManifest(true);
         }
     }
 });
@@ -632,6 +644,139 @@ function activateDocument(state: IActiveDocumentState): void {
     }
 }
 
+/* Версия расширения: для manifest.json индекса. */
+const RSL_PLUS_VERSION = readPluginVersion();
+
+function readPluginVersion(): string {
+    try {
+        return String(JSON.parse(fs.readFileSync(
+            resolveExtensionFile("package.json"),
+            "utf8"
+        )).version || "");
+    } catch (_error) {
+        return "";
+    }
+}
+
+/** Каталог индекса этого запуска: см. configureIndexStorage. */
+let indexStorage: {
+    directory: string;
+    root: string;
+    lock: RslIndexWriterLock;
+    writable: boolean;
+} | undefined;
+
+/**
+ * Где хранить индекс проекта и можно ли туда писать.
+ *
+ * Каталог вычисляет сервер, одинаково для любого клиента: см.
+ * core/indexDirectory. Явные пути отдельных хранилищ из прежних версий
+ * клиента ещё принимаются — если каталог не задан, а они заданы.
+ *
+ * Пишет один процесс: второй сервер над тем же проектом (VS Code и
+ * Claude Code одновременно) читает сохранённое, но не пишет.
+ */
+function configureIndexStorage(
+    params: InitializeParams,
+    options: {
+        referenceIndexCachePath?: string;
+        referenceShardsPath?: string;
+        catalogStorePath?: string;
+        compactModuleCachePath?: string;
+        indexDirectory?: string;
+    } | undefined
+): {
+    referenceIndex?: string;
+    referenceShards?: string;
+    catalogStore?: string;
+    compactModules?: string;
+} {
+    const root = firstWorkspaceRoot(params);
+    const legacy = !options?.indexDirectory && (
+        options?.catalogStorePath || options?.compactModuleCachePath
+    );
+
+    if (legacy || !root) {
+        return {
+            referenceIndex: options?.referenceIndexCachePath,
+            referenceShards: options?.referenceShardsPath,
+            catalogStore: options?.catalogStorePath,
+            compactModules: options?.compactModuleCachePath
+        };
+    }
+
+    const directory = resolveRslIndexDirectory(root, options?.indexDirectory);
+    const lock = new RslIndexWriterLock(directory);
+    let writable = false;
+
+    try {
+        writable = lock.acquire();
+    } catch (error) {
+        logMessage("Каталог индекса недоступен: " + directory + "; " +
+            errorToString(error));
+
+        return {};
+    }
+
+    setRslIndexWritable(writable);
+    indexStorage = { directory, root, lock, writable };
+    logMessage(
+        "Каталог индекса: " + directory +
+        (writable
+            ? ""
+            : " (только чтение: пишет процесс " + lock.owner().pid + ")")
+    );
+
+    if (writable) {
+        updateIndexManifest(false);
+        process.once("exit", () => lock.release());
+    }
+
+    return {
+        referenceIndex: nodePath.join(directory, RSL_INDEX_FILES.referenceIndex),
+        referenceShards: nodePath.join(directory, RSL_INDEX_FILES.referenceShards),
+        catalogStore: nodePath.join(directory, RSL_INDEX_FILES.catalogStore),
+        compactModules: nodePath.join(directory, RSL_INDEX_FILES.compactModules)
+    };
+}
+
+/** Первый корень проекта как путь на диске. */
+function firstWorkspaceRoot(params: InitializeParams): string | undefined {
+    const uri = params.workspaceFolders?.[0]?.uri || params.rootUri;
+
+    if (uri) {
+        try {
+            return fileURLToPath(uri);
+        } catch (_error) {
+            return undefined;
+        }
+    }
+
+    return params.rootPath || undefined;
+}
+
+/** manifest.json: см. IRslIndexManifest. verified — состав сверен с диском. */
+function updateIndexManifest(verified: boolean): void {
+    if (!indexStorage?.writable) {
+        return;
+    }
+
+    const previous = readRslIndexManifest(indexStorage.directory);
+
+    try {
+        writeRslIndexManifest(indexStorage.directory, {
+            root: normalizeRslProjectRoot(indexStorage.root),
+            pluginVersion: RSL_PLUS_VERSION,
+            gitHead: readRslGitHead(indexStorage.root),
+            verifiedAt: verified
+                ? new Date().toISOString()
+                : previous?.verifiedAt
+        });
+    } catch (error) {
+        logMessage("manifest.json не записан: " + errorToString(error));
+    }
+}
+
 /**
  * Клиент не расширение VS Code: сервер сам делает то, о чём расширение
  * сообщает уведомлениями.
@@ -846,20 +991,18 @@ connection.onInitialize((params: InitializeParams) => {
             activeDocumentUri?: string | null;
             /** "vscode-rsl-plus" — см. editorClient. */
             client?: string;
+            /**
+             * Каталог индекса: настройка rslPlus.index.directory. Пусто —
+             * каталог по умолчанию, см. core/indexDirectory.
+             */
+            indexDirectory?: string;
         } | undefined;
     editorClient = initializationOptions?.client === RSL_EDITOR_CLIENT;
-    referenceIndex.configurePersistence(
-        initializationOptions?.referenceIndexCachePath
-    );
-    referenceShards.configurePersistence(
-        initializationOptions?.referenceShardsPath
-    );
-    catalogStore.configurePersistence(
-        initializationOptions?.catalogStorePath
-    );
-    compactModules.configureCache(
-        initializationOptions?.compactModuleCachePath
-    );
+    const storage = configureIndexStorage(params, initializationOptions);
+    referenceIndex.configurePersistence(storage.referenceIndex);
+    referenceShards.configurePersistence(storage.referenceShards);
+    catalogStore.configurePersistence(storage.catalogStore);
+    compactModules.configureCache(storage.compactModules);
     performanceLogger.configure(
         initializationOptions?.performanceLogFile
     );
@@ -1016,6 +1159,15 @@ connection.onInitialized(() => {
     connection.onRequest("getMacros", () =>
         workspaceIndex.getWorkspaceFileUris()
     );
+
+    /* Каталог индекса: для команды «RSL: Очистить индекс». */
+    connection.onRequest("rsl/indexDirectory", () => ({
+        directory: indexStorage?.directory,
+        writable: indexStorage?.writable === true,
+        owner: indexStorage && !indexStorage.writable
+            ? indexStorage.lock.owner().pid
+            : undefined
+    }));
 
     /*
      * Что сервер держит в памяти.
@@ -1527,7 +1679,9 @@ connection.onShutdown(async () => {
     }
 
     /* Кэш compact-модулей пишет сам worker: файлом владеет он. */
-    return compactModules.dispose();
+    await compactModules.dispose();
+    /* Всё записано — каталог свободен для следующего процесса. */
+    indexStorage?.lock.release();
 });
 
 documents.listen(connectionWithChangeLog(

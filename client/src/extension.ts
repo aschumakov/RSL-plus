@@ -1,3 +1,4 @@
+import * as fs from "fs";
 import * as path from "path";
 
 import {
@@ -388,38 +389,15 @@ export function activate(context: ExtensionContext): void {
             }
         },
         initializationOptions: {
-            referenceIndexCachePath: context.storageUri
-                ? Uri.joinPath(
-                    context.storageUri,
-                    "reference-index-v2.json"
-                ).fsPath
-                : undefined,
             /*
-             * Каталог постоянных записей о ссылках. Версия в имени: при смене
-             * формата прежние записи не читаются, а не толкуются наугад.
+             * Каталог индекса вычисляет сервер — одинаково для VS Code,
+             * Claude Code и командной строки: %LOCALAPPDATA%\rsl-plus\index.
+             * Прежде здесь передавались пути в workspaceStorage: каталог в
+             * Roaming, свой у каждого клиента. Настройка только
+             * переопределяет место.
              */
-            referenceShardsPath: context.storageUri
-                ? Uri.joinPath(context.storageUri, "reference-shards-v1").fsPath
-                : undefined,
-            /*
-             * Сохранённый состав проекта. Благодаря ему Ctrl+T отвечает по
-             * всему проекту сразу после запуска, а обход правит только то,
-             * что изменилось.
-             */
-            catalogStorePath: context.storageUri
-                ? Uri.joinPath(context.storageUri, "catalog-store-v1").fsPath
-                : undefined,
-            /*
-             * Кэш компактных сводок внешних модулей. Версия в имени файла: при
-             * смене формата старый файл просто перестаёт читаться, и его не
-             * нужно ни переносить, ни удалять вручную.
-             */
-            compactModuleCachePath: context.storageUri
-                ? Uri.joinPath(
-                    context.storageUri,
-                    "compact-modules-v1.json"
-                ).fsPath
-                : undefined,
+            indexDirectory: readSetting<string>("index.directory", "") ||
+                undefined,
             performanceLogFile: performanceLogFile || undefined,
             initialSettings,
             activeDocumentUri: activeRslDocumentUri(),
@@ -509,6 +487,46 @@ export function activate(context: ExtensionContext): void {
      * «почему выросло»: постоянных структур много, и каждая молча добавляет к
      * сумме. Отчёт показывает их по отдельности.
      */
+    /*
+     * Очистить индекс: сервер останавливается (и дописывает свои файлы),
+     * каталог удаляется, сервер запускается и строит индекс заново.
+     *
+     * Удаляется и прежний каталог в workspaceStorage: туда писали версии до
+     * 1.4, и сам он не исчезнет.
+     */
+    context.subscriptions.push(
+        commands.registerCommand("rsl.clearIndex", async () => {
+            const answer = await client.sendRequest("rsl/indexDirectory")
+                .catch(() => undefined) as
+                { directory?: string; writable?: boolean; owner?: number } |
+                undefined;
+            const targets: string[] = [];
+
+            if (answer?.directory && answer.writable) {
+                targets.push(answer.directory);
+            }
+
+            if (context.storageUri) {
+                targets.push(context.storageUri.fsPath);
+            }
+
+            await client.stop();
+
+            for (const target of targets) {
+                await fs.promises.rm(target, { recursive: true, force: true })
+                    .catch(() => undefined);
+            }
+
+            await client.start();
+            void window.showInformationMessage(
+                answer?.directory && !answer.writable
+                    ? "RSL: индекс проекта занят другим процессом (pid " +
+                        answer.owner + ") и не очищен; прежний кэш удалён"
+                    : "RSL: индекс очищен, проект индексируется заново"
+            );
+        })
+    );
+
     context.subscriptions.push(
         commands.registerCommand("rsl.showServerStatus", () => {
             const channel = window.createOutputChannel("RSL-plus: память");
