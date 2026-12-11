@@ -633,6 +633,18 @@ async function main() {
 
                 const run = await runClaude(claude, argv, args.repo, mode, args.timeoutMinutes * 60_000, env);
                 const metrics = measure(run);
+
+                /* Сбой окружения, а не ответ: дальше прогонять бессмысленно. */
+                if (metrics.isError && metrics.turns <= 1 && metrics.toolCalls === 0) {
+                    restore(args.repo);
+                    fail(
+                        "claude -p не ответил (" + testCase.id + ", " + mode + "): " +
+                        (metrics.answer || run.stderr.trim() || "код " + run.code) +
+                        (/log ?in/iu.test(metrics.answer)
+                            ? "\nВойдите в Claude Code в терминале: claude auth login (или /login в claude)"
+                            : "")
+                    );
+                }
                 const grade = testCase.edit
                     ? gradeEdit(testCase, args.repo)
                     : gradeAnswer(testCase, metrics.answer);
