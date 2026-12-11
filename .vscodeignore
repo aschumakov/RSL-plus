@@ -42,3 +42,9 @@ server/out/**
 !server/out/server.js
 !server/out/indexing/compactModuleWorker.js
 !server/out/indexing/gitSnapshotWorker.js
+
+# Результаты стендов (build/bench-*.js) и копии сборок для сравнения.
+bench-out/**
+server/out-*/**
+# Планы разработки — внутренние, в пакете не нужны.
+docs/plans/**
