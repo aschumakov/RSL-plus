@@ -71,7 +71,7 @@ test("каталог по умолчанию — в кэше пользоват�
         }
 
         assert.ok(!normalizeRslProjectRoot(root).includes("\\"));
-        fs.rmSync(root, { recursive: true, force: true });
+        fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     } finally {
         if (saved !== undefined) {
             process.env.RSL_PLUS_INDEX_DIR = saved;
@@ -106,7 +106,7 @@ test("настройка и переменная окружения переоп
         } else {
             process.env.RSL_PLUS_INDEX_DIR = saved;
         }
-        fs.rmSync(root, { recursive: true, force: true });
+        fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     }
 });
 
@@ -130,7 +130,7 @@ test("блокировка: второй не пишет, устаревшая �
     assert.strictEqual(second.acquire(), true, "устаревшая блокировка снимается");
     second.release();
     assert.ok(!fs.existsSync(second.path), "освобождённая блокировка удалена");
-    fs.rmSync(directory, { recursive: true, force: true });
+    fs.rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test("HEAD из .git без запуска git", () => {
@@ -148,7 +148,7 @@ test("HEAD из .git без запуска git", () => {
     );
     assert.strictEqual(readRslGitHead(root), sha, "из packed-refs");
     assert.strictEqual(readRslGitHead(temporary("rsl-no-git-")), undefined);
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 /** Сервер по stdio; возвращает журнал и функцию остановки. */
@@ -279,8 +279,8 @@ test("два сервера на одном проекте: пишет перв�
         !fs.existsSync(path.join(indexDirectory, "writer.lock")),
         "после остановки каталог свободен"
     );
-    fs.rmSync(root, { recursive: true, force: true });
-    fs.rmSync(indexDirectory, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(indexDirectory, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 (async () => {

@@ -4,6 +4,7 @@ import * as path from "path";
 import { fileURLToPath } from "url";
 
 import type { IRslDeclarationDescriptor } from "../analysis/declarationExtractor";
+import type { IRslGitSnapshot } from "./gitSnapshot";
 
 /**
  * Постоянный каталог проекта: состав файлов между запусками.
@@ -45,6 +46,13 @@ export interface IRslCatalogStamp {
 export interface IRslCatalogRecord {
     uri: string;
     stamp: IRslCatalogStamp;
+    /**
+     * Хэш объекта git, если при чтении файл был неизменённым в git.
+     *
+     * Совпал в следующей сессии с хэшем, который git даёт сейчас, — файл
+     * тот же и не перечитывается: см. gitSnapshot.
+     */
+    blob?: string;
     declarations: IRslDeclarationDescriptor[];
     imports: string[];
     fileReferences: string[];
@@ -80,8 +88,9 @@ export interface IRslCatalogStoreStats {
 
 /*
  * 1: состав файла и признак неизменности по дате и размеру.
+ * 2: хэш объекта git — сверка без чтения файла.
  */
-const STORE_VERSION = 1;
+const STORE_VERSION = 2;
 const DEFAULT_BUCKETS = 32;
 const SAVE_DEBOUNCE_MS = 5000;
 
@@ -99,8 +108,9 @@ function bucketOf(uri: string, buckets: number): number {
 /** Что известно о файле между сохранениями: без состава. */
 interface IRslCatalogEntry {
     stamp: IRslCatalogStamp;
-    /** Запись сделана в этой сессии по прочитанному файлу. */
+    /** Запись сделана в этой сессии по прочитанному файлу или сверена git. */
     confirmed: boolean;
+    blob?: string;
 }
 
 export class RslCatalogStore {
@@ -126,6 +136,12 @@ export class RslCatalogStore {
     private dirty = new Set<number>();
     private saveTimer: NodeJS.Timeout | undefined;
     private loadedFromDisk = false;
+    /** Что git знает о файлах проекта: см. useGitSnapshot. */
+    private gitSnapshot: Promise<IRslGitSnapshot | undefined> | undefined;
+    /** Файлы, изменённые в этой сессии: хэшу из снимка git они не равны. */
+    private changedSinceSnapshot = new Set<string>();
+    /** Записей, сверенных через git без чтения, при последней загрузке. */
+    private trustedByGit = 0;
     /** Незаконченные записи: их обязан дождаться flush. */
     private inFlight = new Set<Promise<void>>();
     /**
@@ -166,10 +182,13 @@ export class RslCatalogStore {
         this.entries.clear();
         this.pending.clear();
         this.loadedFromDisk = true;
+        this.trustedByGit = 0;
 
         if (!this.directory) {
             return 0;
         }
+
+        const git = await this.gitSnapshot?.catch(() => undefined);
 
         const known = new Set(workspaceUris);
         let restored = 0;
@@ -208,10 +227,11 @@ export class RslCatalogStore {
                     continue;
                 }
 
-                this.entries.set(record.uri, {
-                    stamp: record.stamp,
-                    confirmed: false
-                });
+                const trusted = await this.trustByGit(record, git);
+
+                this.entries.set(record.uri, trusted
+                    ? { stamp: trusted, confirmed: true, blob: record.blob }
+                    : { stamp: record.stamp, confirmed: false });
                 restored++;
 
                 /*
@@ -238,6 +258,63 @@ export class RslCatalogStore {
      * случая. Поэтому дата и размер сверяются только у записи, которую эта
      * сессия уже подтвердила чтением, — см. IRslCatalogRecord.confirmed.
      */
+    /**
+     * Снимок git этой сессии: им сверяются записи при загрузке и им же
+     * помечаются новые записи. Задаётся до load.
+     */
+    useGitSnapshot(
+        snapshot: Promise<IRslGitSnapshot | undefined> | undefined
+    ): void {
+        this.gitSnapshot = snapshot;
+        this.changedSinceSnapshot.clear();
+    }
+
+    /** Сколько записей при последней загрузке сверено через git. */
+    get gitTrustedFiles(): number {
+        return this.trustedByGit;
+    }
+
+    /**
+     * Сверить запись через git, не читая файл.
+     *
+     * Хэш записи должен совпасть с хэшем, который git даёт сейчас, а файл не
+     * должен числиться изменённым. Размер сверяется сверх того: он отсекает
+     * запись, помеченную хэшем, когда файл уже правили (правка между снимком
+     * git и чтением). Дату не сверяет — checkout и pull её меняют, не меняя
+     * содержимого.
+     *
+     * Возвращает текущий признак файла — с ним сверяются следующие обходы.
+     */
+    private async trustByGit(
+        record: IRslCatalogRecord,
+        git: IRslGitSnapshot | undefined
+    ): Promise<IRslCatalogStamp | undefined> {
+        if (!git || !record.blob || git.cleanBlob(record.uri) !== record.blob) {
+            return undefined;
+        }
+
+        const stamp = await stampOf(record.uri);
+
+        if (!stamp || stamp.size !== record.stamp.size) {
+            return undefined;
+        }
+
+        this.trustedByGit++;
+
+        return stamp;
+    }
+
+    /** Хэш git для новой записи: только если файл не менялся в сессии. */
+    private async blobOf(uri: string): Promise<string | undefined> {
+        if (!this.gitSnapshot || this.changedSinceSnapshot.has(uri)) {
+            return undefined;
+        }
+
+        const git = await this.gitSnapshot.catch(() => undefined);
+
+        return git?.cleanBlob(uri);
+    }
+
     async isUnchanged(uri: string): Promise<boolean> {
         const record = this.entries.get(uri);
 
@@ -285,17 +362,37 @@ export class RslCatalogStore {
         imports: readonly string[],
         fileReferences: readonly string[]
     ): Promise<void> {
-        const stamp = await stampOf(uri);
+        const [stamp, blob] = await Promise.all([
+            stampOf(uri),
+            this.blobOf(uri)
+        ]);
 
         if (!stamp) {
             return;
         }
 
+        /*
+         * Состав не изменился — переписывать корзину незачем.
+         *
+         * Запись, сверенная через git, приходит сюда, когда файл всё же
+         * прочитали (открыли в редакторе): состав тот же, и корзина на диске
+         * верна.
+         */
+        const previous = this.entries.get(uri);
+        if (
+            previous?.confirmed && previous.blob && previous.blob === blob &&
+            previous.stamp.size === stamp.size &&
+            previous.stamp.mtimeMs === stamp.mtimeMs
+        ) {
+            return;
+        }
+
         /* Запись этой сессии: файл только что прочитали. */
-        this.entries.set(uri, { stamp, confirmed: true });
+        this.entries.set(uri, { stamp, confirmed: true, blob });
         this.pending.set(uri, {
             uri,
             stamp,
+            blob,
             declarations: [...declarations],
             imports: [...imports],
             fileReferences: [...fileReferences]
@@ -306,6 +403,9 @@ export class RslCatalogStore {
 
     /** Файл изменился или удалён: запись о нём больше не годится. */
     invalidate(uri: string): void {
+        /* Содержимое уже не то, что в снимке git: хэш к нему не приложить. */
+        this.changedSinceSnapshot.add(uri);
+
         if (!this.entries.delete(uri) && !this.pending.has(uri)) {
             return;
         }

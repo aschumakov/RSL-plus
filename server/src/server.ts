@@ -47,6 +47,10 @@ import {
     setRslIndexWritable,
     writeRslIndexManifest
 } from "./core/indexDirectory";
+import {
+    cancelRslGitSnapshots,
+    readRslGitSnapshot
+} from "./indexing/gitSnapshot";
 import { RslCompactFactsSink } from "./analysis/compactFactsSink";
 import { buildRslModuleStub } from "./features/stubGenerator";
 import { RslTypeEngine } from "./analysis/typeEngine";
@@ -450,7 +454,8 @@ async function restoreCatalog(uris: readonly string[]): Promise<void> {
 
     if (restored > 0) {
         logMessage(
-            "Каталог проекта восстановлен из сохранённого: файлов " + restored
+            "Каталог проекта восстановлен из сохранённого: файлов " + restored +
+            ", сверено через git без чтения " + catalogStore.gitTrustedFiles
         );
         scheduleWorkspaceRefreshForOpenDocuments();
     }
@@ -731,6 +736,22 @@ function configureIndexStorage(
         updateIndexManifest(false);
         process.once("exit", () => lock.release());
     }
+
+    /*
+     * Снимок git — сразу, параллельно с обходом каталогов: к моменту, когда
+     * сохранённый состав начнут читать, он обычно готов.
+     */
+    catalogStore.useGitSnapshot(readRslGitSnapshot(root, { log: logMessage })
+        .then(snapshot => {
+            if (snapshot) {
+                logMessage(
+                    "git: неизменённых файлов " + snapshot.cleanCount +
+                    " за " + snapshot.elapsedMs + " мс"
+                );
+            }
+
+            return snapshot;
+        }));
 
     return {
         referenceIndex: nodePath.join(directory, RSL_INDEX_FILES.referenceIndex),
@@ -1655,6 +1676,7 @@ async function preparePlatformModules(uris: readonly string[]): Promise<void> {
 
 connection.onShutdown(async () => {
     languageFeatures?.dispose();
+    cancelRslGitSnapshots();
 
     /*
      * Постоянные кэши записываются до остановки worker'а.

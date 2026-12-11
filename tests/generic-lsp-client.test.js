@@ -231,9 +231,9 @@ async function poll(action, accept) {
         console.error(error);
     } finally {
         server.proc.kill();
-        fs.rmSync(root, { recursive: true, force: true });
-        fs.rmSync(library, { recursive: true, force: true });
-        fs.rmSync(indexDirectory, { recursive: true, force: true });
+        fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+        fs.rmSync(library, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+        fs.rmSync(indexDirectory, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     }
 
     if (failed) {

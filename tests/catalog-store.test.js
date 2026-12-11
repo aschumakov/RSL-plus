@@ -33,6 +33,7 @@ require.cache[serverModulePath] = {
 
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { RslCatalogStore } = require("../server/out/indexing/catalogStore");
+const { readRslGitSnapshot } = require("../server/out/indexing/gitSnapshot");
 const {
     RslCatalogWarmupService
 } = require("../server/out/indexing/catalogWarmupService");
@@ -615,6 +616,121 @@ test("повреждённая запись пропускается, а не р
             force: true,
             maxRetries: 10,
             retryDelay: 50
+        });
+    }
+});
+
+/** git в каталоге проекта; без git проверка пропускается. */
+function git(directory, ...args) {
+    return require("child_process").execFileSync(
+        "git",
+        ["-c", "user.name=test", "-c", "user.email=test@example.invalid",
+            "-c", "core.autocrlf=false",
+            /* Фоновое обслуживание после commit держало бы каталог занятым. */
+            "-c", "maintenance.auto=false", "-c", "gc.auto=0", ...args],
+        { cwd: directory, stdio: ["ignore", "pipe", "pipe"] }
+    ).toString();
+}
+
+test("неизменённые в git файлы после перезапуска не перечитываются", async () => {
+    const project = await createProject();
+    const storeDirectory = path.join(os.tmpdir(), "rsl-catalog-git-store-" +
+        process.pid);
+
+    try {
+        try {
+            git(project.directory, "init", "-q");
+        } catch (_error) {
+            console.log("[SKIP] git недоступен");
+
+            return;
+        }
+
+        /* Хранилище вне проекта: иначе оно само станет «изменением». */
+        await fs.promises.writeFile(
+            path.join(project.directory, "lib with space.mac"),
+            "Macro Spaced()\nEnd;\n",
+            "utf8"
+        );
+        project.files.push({
+            file: path.join(project.directory, "lib with space.mac"),
+            uri: pathToFileURL(path.join(project.directory, "lib with space.mac"))
+                .toString()
+        });
+        git(project.directory, "add", "-A");
+        git(project.directory, "commit", "-q", "-m", "init");
+
+        const session = async reads => {
+            const store = new RslCatalogStore({
+                buckets: 4,
+                saveDebounceMs: 600_000
+            });
+
+            store.configurePersistence(storeDirectory);
+            /* Срок с запасом: под нагрузкой полного прогона git медленнее. */
+            store.useGitSnapshot(readRslGitSnapshot(project.directory, {
+                timeoutMs: 60000
+            }));
+
+            const walk = createWarmup(project, store, reads);
+            await store.load(project.files.map(item => item.uri));
+            walk.start();
+            await walk.service.runToCompletion();
+            await store.flush();
+
+            return store;
+        };
+
+        const first = [];
+        await session(first);
+        assert.strictEqual(first.length, project.files.length, "первый — всё");
+
+        /* Без изменений — ни одного чтения. */
+        const second = [];
+        const secondStore = await session(second);
+        assert.deepStrictEqual(second, [], "без изменений: " + second.join());
+        assert.strictEqual(secondStore.gitTrustedFiles, project.files.length);
+
+        /*
+         * Незакоммиченная правка той же длины: дата и размер её не выдают,
+         * git — выдаёт. Закоммиченная правка меняет хэш.
+         */
+        await fs.promises.writeFile(
+            project.files[1].file,
+            "Macro Symbol9(value)\n  return value;\nEnd;\n",
+            "utf8"
+        );
+        await fs.promises.writeFile(
+            project.files[4].file,
+            "Macro Pulled4()\nEnd;\n",
+            "utf8"
+        );
+        git(project.directory, "add", path.basename(project.files[4].file));
+        git(project.directory, "commit", "-q", "-m", "pull");
+
+        const third = [];
+        await session(third);
+        assert.deepStrictEqual(
+            [...third].sort(),
+            [project.files[1].uri, project.files[4].uri].sort(),
+            "читаются только изменённые: " + third.join(", ")
+        );
+
+        /*
+         * Правка в незакоммиченном файле записана без хэша; возврат файла к
+         * закоммиченному виду снова требует чтения.
+         */
+        git(project.directory, "checkout", "--", path.basename(project.files[1].file));
+
+        const fourth = [];
+        await session(fourth);
+        assert.deepStrictEqual(fourth, [project.files[1].uri], fourth.join());
+    } finally {
+        await fs.promises.rm(project.directory, {
+            recursive: true, force: true, maxRetries: 10, retryDelay: 50
+        });
+        await fs.promises.rm(storeDirectory, {
+            recursive: true, force: true, maxRetries: 10, retryDelay: 50
         });
     }
 });
