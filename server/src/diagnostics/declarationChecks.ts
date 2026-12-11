@@ -260,6 +260,7 @@ export function createLocalVisibilityStage(
     const ownerOf = new Map<RslSymbol, RslSymbol>();
     const localDeclarations = new Set<RslSymbol>();
     const declarationStarts = new Set<number>();
+    const classParameters = new Map<string, RslSymbol[]>();
 
     return createResolverScanStage(
         () => cachedSignificantTokens(module.lex.tokens),
@@ -281,7 +282,7 @@ export function createLocalVisibilityStage(
         (tokens, index) => addLocalVisibilityDiagnostic(
             module,
             getResolver(),
-            { ownerOf, localDeclarations },
+            { ownerOf, localDeclarations, classParameters },
             tokens[index],
             result
         ),
@@ -290,7 +291,8 @@ export function createLocalVisibilityStage(
                 module,
                 ownerOf,
                 localDeclarations,
-                declarationStarts
+                declarationStarts,
+                classParameters
             );
 
             /* Нет local-объявлений — нет и проверки: обходить нечего. */
@@ -304,11 +306,28 @@ export function prepareLocalVisibility(
     module: IIndexedModule,
     ownerOf: Map<RslSymbol, RslSymbol>,
     localDeclarations: Set<RslSymbol>,
-    declarationStarts: Set<number>
+    declarationStarts: Set<number>,
+    /* Параметры конструкторов классов по имени: см. addClassParameterDiagnostic. */
+    classParameters?: Map<string, RslSymbol[]>
 ): void {
     walkScopes(module.symbolTree, scope => {
         for (const child of scope.children) {
             ownerOf.set(child, scope);
+
+            if (
+                classParameters &&
+                scope.kind === CompletionItemKind.Class &&
+                child.isParameter
+            ) {
+                const name = normalizeIdentifier(child.name);
+                const list = classParameters.get(name);
+
+                if (list) {
+                    list.push(child);
+                } else {
+                    classParameters.set(name, [child]);
+                }
+            }
         }
     });
 
@@ -357,10 +376,15 @@ export function addLocalVisibilityDiagnostic(
     facts: {
         ownerOf: Map<RslSymbol, RslSymbol>;
         localDeclarations: Set<RslSymbol>;
+        classParameters?: Map<string, RslSymbol[]>;
     },
     token: IRslToken,
     result: Diagnostic[]
 ): void {
+    if (addClassParameterDiagnostic(module, resolver, facts, token, result)) {
+        return;
+    }
+
     {
         const resolved = resolver.resolveAt(
             module.uri,
@@ -403,6 +427,101 @@ export function addLocalVisibilityDiagnostic(
             "local-visibility-violation"
         ));
     }
+}
+
+/**
+ * Имя параметра конструктора класса в его методе.
+ *
+ * Параметр класса виден в теле класса, но не в методах — проверено на
+ * интерпретаторе. В методе такое имя означает поле класса, переменную
+ * метода, модуля или импорта. Поле и переменная метода — ничего
+ * подозрительного. Переменная модуля или импорта — скорее всего, автор
+ * думал, что читает параметр: в рабочем проекте так было в пяти файлах
+ * (custom/aggregator_tariff.mac и др.), и метод на деле читал одноимённую
+ * переменную модуля. Не нашлось ничего — та же ошибка, что выдаст
+ * интерпретатор.
+ *
+ * true — ссылка разобрана здесь и в общей проверке не нуждается.
+ */
+function addClassParameterDiagnostic(
+    module: IIndexedModule,
+    resolver: RslScopeResolver,
+    facts: {
+        ownerOf: Map<RslSymbol, RslSymbol>;
+        classParameters?: Map<string, RslSymbol[]>;
+    },
+    token: IRslToken,
+    result: Diagnostic[]
+): boolean {
+    const parameters = facts.classParameters?.get(
+        normalizeIdentifier(token.value)
+    );
+
+    if (!parameters) {
+        return false;
+    }
+
+    const chain = getScopeChain(module.symbolTree, token.start);
+    let classIndex = -1;
+    let parameter: RslSymbol | undefined;
+
+    for (const candidate of parameters) {
+        const owner = facts.ownerOf.get(candidate);
+        const index = owner ? chain.indexOf(owner) : -1;
+
+        /* Только из вложенной области: в теле класса параметр виден. */
+        if (index !== -1 && index < chain.length - 1 && index > classIndex) {
+            classIndex = index;
+            parameter = candidate;
+        }
+    }
+
+    if (!parameter) {
+        return false;
+    }
+
+    const className = chain[classIndex].name;
+    const resolved = resolver.resolveAt(
+        module.uri,
+        module.symbolTree,
+        token.start
+    );
+
+    if (!resolved) {
+        result.push(createTokenDiagnostic(
+            token,
+            DiagnosticSeverity.Error,
+            `Неопределённый идентификатор ${token.value}: параметр класса ` +
+                `${className} в его методах не виден. Сохраните его в поле ` +
+                `класса: var поле = ${parameter.name};`,
+            "class-parameter-in-method"
+        ));
+
+        return true;
+    }
+
+    const owner = resolved.uri === module.uri
+        ? facts.ownerOf.get(resolved.symbol)
+        : undefined;
+    const ownerIndex = owner ? chain.indexOf(owner) : -1;
+    const member = resolved.symbol.kind === CompletionItemKind.Property ||
+        resolved.symbol.kind === CompletionItemKind.Method;
+
+    if (member || ownerIndex >= classIndex) {
+        return true;
+    }
+
+    result.push(createTokenDiagnostic(
+        token,
+        DiagnosticSeverity.Warning,
+        `${token.value} в методе — переменная ${
+            resolved.uri === module.uri ? "модуля" : "из импорта"
+        }, а не параметр класса ${className}: параметр класса в методах ` +
+            "не виден",
+        "class-parameter-in-method"
+    ));
+
+    return true;
 }
 
 export function addUnusedDeclarationDiagnostics(

@@ -47,6 +47,8 @@ export interface IRslDeclarationDescriptor {
     isMethod?: boolean;
     isProperty?: boolean;
     isConstant?: boolean;
+    /** Параметр Macro или Class, а не переменная его тела. */
+    isParameter?: boolean;
     parameterText?: string;
     returnType?: string;
     baseClassName?: string;
@@ -1057,6 +1059,7 @@ function buildChildren(
             ) || !(descriptor.typeIsDeclared || descriptor.returnType),
             value: descriptor.value,
             parameterText: descriptor.parameterText,
+            parameter: descriptor.isParameter,
             baseClassName: descriptor.baseClassName,
             children: buildChildren(descriptor.children, id, definitionRanges)
         });
@@ -1250,14 +1253,15 @@ class SyntaxDeclarationExtractor {
 
         node.children
             .filter(child => child.kind === "Parameter")
-            .forEach(parameter => descriptor.children.push(
-                this.variableDescriptor(
+            .forEach(parameter => descriptor.children.push({
+                ...this.variableDescriptor(
                     parameter,
                     false,
                     "local",
                     false
-                )
-            ));
+                ),
+                isParameter: true
+            }));
 
         node.children
             .filter(child => child.kind !== "Parameter")

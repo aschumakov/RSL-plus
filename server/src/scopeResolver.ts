@@ -741,11 +741,17 @@ export class RslScopeResolver {
         accept: (symbol: RslSymbol) => boolean,
         chain: RslSymbol[]
     ): IIndexedSymbol | undefined {
-        const pick = (scope: RslSymbol): RslSymbol | undefined => {
+        const pick = (
+            scope: RslSymbol,
+            nested = false
+        ): RslSymbol | undefined => {
             const candidates = getChildrenByName(scope).get(referenceName);
             return candidates
                 ? selectBestVisibleCandidate(
-                    candidates.filter(accept),
+                    candidates.filter(candidate =>
+                        accept(candidate) &&
+                        !(nested && isHiddenFromNestedScope(scope, candidate))
+                    ),
                     offset
                 )
                 : undefined;
@@ -753,7 +759,10 @@ export class RslScopeResolver {
 
         /* 1–2: от внутренней области к внешней, кроме самого модуля. */
         for (let position = chain.length - 1; position >= 1; position--) {
-            const selected = pick(chain[position]);
+            const selected = pick(
+                chain[position],
+                position < chain.length - 1
+            );
 
             if (selected) {
                 return {
@@ -1189,7 +1198,10 @@ export class RslScopeResolver {
                     ? "2"
                     : "1";
             for (const child of scope.children) {
-                if (!isVisibleAt(child, offset)) {
+                if (
+                    !isVisibleAt(child, offset) ||
+                    (scopeIndex > 0 && isHiddenFromNestedScope(scope, child))
+                ) {
                     continue;
                 }
 
@@ -1240,8 +1252,14 @@ export class RslScopeResolver {
         const normalized = normalizeIdentifier(name);
         const scopes = getScopeChain(tree, offset).reverse();
 
-        for (const scope of scopes) {
-            const candidates = getChildrenByName(scope).get(normalized);
+        for (let position = 0; position < scopes.length; position++) {
+            const scope = scopes[position];
+            const found = getChildrenByName(scope).get(normalized);
+            const candidates = found && position > 0
+                ? found.filter(candidate =>
+                    !isHiddenFromNestedScope(scope, candidate)
+                )
+                : found;
 
             if (!candidates || candidates.length === 0) {
                 continue;
@@ -3194,6 +3212,21 @@ function withCompletionPriority(
  * последний класс в ней, а не первый. Раньше это выражалось тремя способами в
  * трёх местах, причём один из них брал внешний класс.
  */
+/**
+ * Не виден ли символ области из вложенной в неё области.
+ *
+ * Параметр конструктора класса виден в теле класса, но не в методах:
+ * интерпретатор на `class C(p) macro M() return p; end; end;` отвечает
+ * «Неопределённый идентификатор p». В методе такое имя — поле класса,
+ * переменная модуля или импорта, если они есть.
+ */
+export function isHiddenFromNestedScope(
+    scope: RslSymbol,
+    symbol: RslSymbol
+): boolean {
+    return scope.kind === CompletionItemKind.Class && symbol.isParameter;
+}
+
 function innermostClass(chain: readonly RslSymbol[]): RslSymbol | undefined {
     for (let position = chain.length - 1; position >= 0; position--) {
         if (chain[position].kind === CompletionItemKind.Class) {

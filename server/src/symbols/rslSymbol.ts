@@ -42,6 +42,8 @@ export interface IRslSymbolInit {
     documentation?: string;
     builtin?: boolean;
     parameterText?: string;
+    /** Параметр Macro или Class: см. RslSymbol.isParameter. */
+    parameter?: boolean;
     baseClassName?: string;
     /**
      * Базы класса, если их несколько.
@@ -76,6 +78,15 @@ export class RslSymbol {
     readonly documentation: string;
     readonly isBuiltin: boolean;
     readonly parameterText: string;
+    /**
+     * Параметр Macro или Class.
+     *
+     * Параметр конструктора класса виден в теле класса, но не в его
+     * методах — проверено на интерпретаторе: `class C(p) macro M() return
+     * p; end; end;` даёт «Неопределённый идентификатор p». Отличить его от
+     * `local var` тела класса, видимого local-методам, можно только так.
+     */
+    readonly isParameter: boolean;
     readonly baseClassName: string;
     /** Все базы: см. IRslSymbolInit.baseClassNames. */
     readonly baseClassNames: readonly string[];
@@ -97,6 +108,7 @@ export class RslSymbol {
         this.documentation = init.documentation || "";
         this.isBuiltin = init.builtin === true;
         this.parameterText = init.parameterText || "";
+        this.isParameter = init.parameter === true;
         const bases = (init.baseClassNames && init.baseClassNames.length
             ? init.baseClassNames
             : [init.baseClassName || ""]).filter(Boolean);
