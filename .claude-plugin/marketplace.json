@@ -1,0 +1,14 @@
+{
+  "name": "rsl-plus",
+  "owner": {
+    "name": "AChumakov"
+  },
+  "description": "Плагин RSL-plus для Claude Code: языковой сервер RSL и навык работы с макросами RS-Bank",
+  "plugins": [
+    {
+      "name": "rsl-plus",
+      "source": "./claude-plugin",
+      "description": "Языковой сервер RSL-plus и навык rsl-code для макросов RS-Bank"
+    }
+  ]
+}

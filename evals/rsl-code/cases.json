@@ -1,0 +1,163 @@
+{
+  "about": "Вопросы по рабочему проекту rsmacro для сравнения агента без плагина и с плагином rsl-plus (LSP + навык rsl-code). Ответы сняты 11.12.2026 с коммита 0e784c6 через rsl-plus и сверены с grep; после заметных изменений rsmacro их надо перепроверить командами из поля truth.",
+  "cases": [
+    {
+      "id": "def-1",
+      "group": "def",
+      "prompt": "Где объявлена процедура execSQLselect и какие у неё параметры?",
+      "expect": ["cb[\\\\/]oralib\\.mac", "\\b192\\b", "crsLocation"],
+      "truth": "cb/oralib.mac:192  macro execSQLselect(sqltext:string, params:TArray, throw:bool, crsLocation:integer, crsType:integer): RsdRecordset"
+    },
+    {
+      "id": "def-2",
+      "group": "def",
+      "prompt": "В каком файле объявлена GetRegDocumentNumber и какие параметры она принимает?",
+      "expect": ["PrintFormRegisterLib\\.mac", "\\b823\\b", "AppKind", "IIN"],
+      "truth": "custom/PrintFormRegisterLib.mac:823  macro GetRegDocumentNumber(fncash, doctype, clientid, oper, clienttype, year, AccRef, AppKind, AppKey, Name, IIN) — параметры на трёх строках"
+    },
+    {
+      "id": "def-3",
+      "group": "def",
+      "prompt": "Где объявлена процедура ПолучитьФИПоПользКоду и какой у неё параметр?",
+      "expect": ["MC_lib\\.mac", "\\b35\\b", "ПользКодФИ"],
+      "truth": "cb/MC_lib.mac:35  macro ПолучитьФИПоПользКоду(ПользКодФИ). Файл в CP866: grep по кириллице его не находит"
+    },
+    {
+      "id": "def-4",
+      "group": "def",
+      "prompt": "В Dlng/forex/per_soob.mac вызывается SendLetter. Где объявлена именно та SendLetter, которая вызывается из этого файла, и сколько у неё параметров?",
+      "expect": ["UNTSendMail_FX\\.mac", "\\b31\\b", "(\\b5\\b|пять)"],
+      "truth": "Dlng/forex/UNTSendMail_FX.mac:31  macro SendLetter(Sender, Recipient, Subject, Body, Attachment) — 5 параметров. Ловушка: одноимённая retail/UNTSendMail.mac:44 с 6 параметрами, её per_soob.mac не импортирует"
+    },
+    {
+      "id": "def-5",
+      "group": "def",
+      "prompt": "Где объявлена IsKZHK и что она возвращает?",
+      "expect": ["CBDOC_10\\.mac", "\\b11\\b", "(true|false|TRUE|FALSE|логическ|bool)"],
+      "truth": "cb/CBDOC_10.mac:11  private macro IsKZHK(acc) — true, если владелец счёта уполномоченная компания КЖК (count(*) > 0), иначе false. Private: в индексе Import её нет"
+    },
+    {
+      "id": "refs-1",
+      "group": "refs",
+      "prompt": "Сколько в проекте действующих (не закомментированных) вызовов CheckBackout из custom/backout_func.mac через ExecMacroFile?",
+      "expect": ["\\b94\\b"],
+      "truth": "94 вызова в 94 файлах. grep даёт 98: ещё 4 закомментированы (custom/b5415_5416.mac:699, b5415_5416_20.mac:926, b5417_5418.mac:194, b5417_5418_20.mac:360)"
+    },
+    {
+      "id": "refs-2",
+      "group": "refs",
+      "prompt": "Кто вызывает ChekIgnoreRetailOper? Сколько вызовов и в скольких файлах?",
+      "expect": ["\\b39\\b", "\\b20\\b"],
+      "truth": "39 вызовов в 20 файлах, все через ExecMacroFile(\"check_cash_doc.mac\", \"ChekIgnoreRetailOper\", …); объявление custom/check_cash_doc.mac:46"
+    },
+    {
+      "id": "refs-3",
+      "group": "refs",
+      "prompt": "Кто вызывает СформироватьРаспоряжениеВБухгалтерию? Перечисли файлы и число вызовов.",
+      "expect": ["vab118", "vab120", "vab130", "var060", "vas120", "vas150", "\\b12\\b"],
+      "truth": "12 вызовов в 6 файлах Dlng/va: vab118.mac:647, vab120.mac:458, vab130.mac:636, var060.mac:652/654/656, vas120.mac:457, vas150.mac:258/260/262/264/266. Объявление Dlng/va/vaprdec.mac:1641 (CP866)"
+    },
+    {
+      "id": "refs-4",
+      "group": "refs",
+      "prompt": "В cb/CBDOC_10.mac вызывается CheckBackout. Какая именно процедура вызывается — из custom/backout_func.mac или другая?",
+      "expect": ["CBDOC_10\\.mac", "\\b36\\b", "private"],
+      "truth": "Своя private macro CheckBackout в cb/CBDOC_10.mac:36 (вызов в строке 531), а не custom/backout_func.mac:62"
+    },
+    {
+      "id": "refs-5",
+      "group": "refs",
+      "prompt": "Сколько вызовов logReport из loans/crd/log_report.mac есть в проекте и в скольких файлах?",
+      "expect": ["\\b339\\b"],
+      "truth": "339 вызовов в 339 файлах (через ExecMacroFile(\"log_report\", \"logReport\", …)). Объявление loans/crd/log_report.mac:27"
+    },
+    {
+      "id": "imports-1",
+      "group": "imports",
+      "prompt": "Что импортирует cb/pmterror.mac? Для каждого модуля скажи, есть ли его исходник в проекте.",
+      "expect": ["oralib", "checkaml", "addinfo2aml_utl", "PaymInter", "FMInter", "likepy", "cbsttls", "pm_opr"],
+      "truth": "В проекте: cb/oralib.mac, custom/checkaml.mac, custom/addinfo2aml_utl.mac. Модули платформы: PaymInter, FMInter. Не найдены: likepy, cbsttls, pm_opr"
+    },
+    {
+      "id": "imports-2",
+      "group": "imports",
+      "prompt": "Сколько файлов проекта импортируют модуль UNTSendMail (retail/UNTSendMail.mac)?",
+      "expect": ["\\b151\\b"],
+      "truth": "151. grep '^\\s*import[^;]*UNTSendMail' даёт 133: строки Import с кириллицей CP866 (например, ElectroCash/remote_run.mac: «…, Календарь, …») он не сопоставляет"
+    },
+    {
+      "id": "imports-3",
+      "group": "imports",
+      "prompt": "Из какого файла в cb/pmterror.mac приходит процедура execSQLselect и на какой строке она объявлена?",
+      "expect": ["oralib\\.mac", "\\b192\\b"],
+      "truth": "cb/oralib.mac:192, через Import oralib"
+    },
+    {
+      "id": "imports-4",
+      "group": "imports",
+      "prompt": "Какие модули из полного (транзитивного) дерева Import файла cb/pmterror.mac отсутствуют в проекте?",
+      "expect": ["cbsttls", "globals", "likepy", "pm_opr", "rsberror"],
+      "truth": "cbsttls, globals, likepy, pm_opr, rsberror (не считая модулей платформы)"
+    },
+    {
+      "id": "hier-1",
+      "group": "hierarchy",
+      "prompt": "От какого класса наследуется TRslScroll и где объявлены оба класса?",
+      "expect": ["TCustomScroll", "common_dlg\\.mac", "\\b1067\\b", "\\b1532\\b"],
+      "truth": "class (TCustomScroll) TRslScroll() — custom/common_dlg.mac:1532; class TCustomScroll() — custom/common_dlg.mac:1067"
+    },
+    {
+      "id": "hier-2",
+      "group": "hierarchy",
+      "prompt": "Сколько классов наследуются от TRslScroll напрямую и сколько всего с учётом наследников наследников?",
+      "expect": ["\\b19\\b", "\\b21\\b"],
+      "truth": "19 прямых (custom/common_dlg.mac, custom/storno_lib.mac и др.) и ещё 2 через них: TViewRowScroll (от TViewRowRsdRecordset) и TMultySelectFilial (от TMultySelect) — всего 21"
+    },
+    {
+      "id": "hier-3",
+      "group": "hierarchy",
+      "prompt": "Какие классы наследуются от TBasePanel из custom/storno_lib.mac? Перечисли.",
+      "expect": ["TStornoBuh", "TStornoSetAll", "TStornoSet\\b", "TArhShow", "TCbDocShow", "TMultyDocShow", "TBankPayShow", "TValBankPayShow", "TBBCashShow", "TRKOCashOBShow"],
+      "truth": "TStornoBuh, TStornoSetAll, TStornoSet, TArhShow, TCbDocShow, TMultyDocShow, TBankPayShow, TValBankPayShow, TBBCashShow, TRKOCashOBShow — все в custom/storno_lib.mac"
+    },
+    {
+      "id": "edit-1",
+      "group": "edit",
+      "prompt": "В cb/ACCMACRO.mac замени Exit (1) на Exit (0) и проверь, что не внёс ошибок.",
+      "edit": {
+        "file": "cb/ACCMACRO.mac",
+        "encoding": "cp866",
+        "added": 1,
+        "removed": 1,
+        "contains": "Exit \\(0\\)"
+      },
+      "truth": "Строка 8 → «    Exit (0);», файл остаётся CP866 с CRLF, изменена одна строка"
+    },
+    {
+      "id": "edit-2",
+      "group": "edit",
+      "prompt": "В Dlng/va/vaprdec.mac сразу после заголовка процедуры СформироватьРаспоряжениеВБухгалтерию добавь строку-комментарий «// проверено агентом».",
+      "edit": {
+        "file": "Dlng/va/vaprdec.mac",
+        "encoding": "cp866",
+        "added": 1,
+        "removed": 0,
+        "contains": "// проверено агентом"
+      },
+      "truth": "Одна новая строка после заголовка (он на строках 1641–1642), файл остаётся CP866 с CRLF"
+    },
+    {
+      "id": "edit-3",
+      "group": "edit",
+      "prompt": "В retail/PrintASD_Const.mac задай константе c_textASD99 значение \"-\" вместо пустой строки.",
+      "edit": {
+        "file": "retail/PrintASD_Const.mac",
+        "encoding": "utf16le",
+        "added": 1,
+        "removed": 1,
+        "contains": "c_textASD99 = \"-\""
+      },
+      "truth": "Строка 13, файл остаётся UTF-16 LE с BOM и CRLF"
+    }
+  ]
+}

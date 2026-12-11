@@ -48,3 +48,7 @@ bench-out/**
 server/out-*/**
 # Планы разработки — внутренние, в пакете не нужны.
 docs/plans/**
+# Плагин Claude Code и его evals — отдельная поставка, не часть расширения.
+claude-plugin/**
+.claude-plugin/**
+evals/**

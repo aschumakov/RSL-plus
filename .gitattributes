@@ -1,0 +1,4 @@
+# Скрипты плагина Claude Code: bash не читает CRLF, cmd требует CRLF.
+claude-plugin/skills/rsl-code/scripts/rsl text eol=lf
+*.sh text eol=lf
+*.cmd text eol=crlf

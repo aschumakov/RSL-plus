@@ -39,3 +39,6 @@ Thumbs.db
 
 # Bundle командной строки: собирается npm run bundle
 bin/rsl-plus-cli.js
+
+# Результаты evals (evals/*/run.js)
+evals/*/out/
