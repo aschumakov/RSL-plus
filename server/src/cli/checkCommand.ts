@@ -26,19 +26,9 @@ import type { IRslDiagnosticSettings } from "../interfaces";
  */
 
 /** Код завершения: см. заголовок. */
-export const RSL_CHECK_EXIT = {
-    ok: 0,
-    badArguments: 2,
-    unreadableFile: 3,
-    internalFailure: 4
-} as const;
+import { RSL_CHECK_EXIT, type IRslCheckOutput } from "./cliOutput";
 
-export interface IRslCheckOutput {
-    /** Результат выбранного формата: только он и ничего больше. */
-    stdout(line: string): void;
-    /** Прогресс, предупреждения и описания сбоев. */
-    stderr(line: string): void;
-}
+export { RSL_CHECK_EXIT, type IRslCheckOutput };
 
 export interface IRslCheckArguments {
     contextRoot: string;

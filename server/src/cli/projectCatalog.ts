@@ -1,0 +1,339 @@
+import * as fs from "fs";
+import * as path from "path";
+import { pathToFileURL } from "url";
+
+import {
+    extractCompactDeclarations,
+    type IRslDeclarationDescriptor
+} from "../analysis/declarationExtractor";
+import { collectRslMacFiles, relativeRslPath } from "../core/rslFiles";
+import {
+    readRslIndexManifest,
+    RSL_INDEX_FILES,
+    type IRslIndexManifest
+} from "../core/indexDirectory";
+import { decodeRslSourceText } from "../core/textDecoding";
+import { GetMacroFileReferenceNamesFromTokens } from "../execMacroDefinition";
+import {
+    RSL_CATALOG_STORE_VERSION,
+    type IRslCatalogRecord
+} from "../indexing/catalogStore";
+import { lexRsl, normalizeIdentifier } from "../lexer";
+
+/**
+ * Состав проекта для команд запросов: из индекса сервера, со сверкой.
+ *
+ * Индекс пишет сервер (редактор или Claude Code) в каталог из
+ * core/indexDirectory. Командная строка его читает: ответ на `def` по
+ * готовому индексу — доля секунды, а не обход всех файлов проекта.
+ *
+ * Индекс может отставать от диска: файл правили, пока сервер не работал.
+ * Поэтому каждый файл, попавший в ответ, сверяется по дате и размеру, и
+ * при несовпадении его состав считается заново. Отдавать устаревшее нельзя:
+ * агент пойдёт по ответу править код.
+ *
+ * Файлы, которых в индексе нет (новые или индекса нет вовсе), читаются
+ * здесь же; сколько их — видно в `missing`.
+ */
+export interface IRslCatalogOpenOptions {
+    contextRoot: string;
+    indexDirectory: string;
+    libraryPaths?: readonly string[];
+}
+
+export class RslCliCatalog {
+    /** Файлы проекта: абсолютные пути. */
+    readonly files: string[];
+    /** uri -> запись о составе. */
+    private readonly records = new Map<string, IRslCatalogRecord>();
+    /** Записи, уже сверенные с диском в этом запуске. */
+    private readonly verified = new Set<string>();
+    /** Имя модуля (без .mac, нижний регистр) -> файлы проекта. */
+    private readonly byModule = new Map<string, string[]>();
+    /** Прочитан ли индекс: см. ensureIndex. */
+    private indexLoaded = false;
+    private loadedCount = 0;
+    /** Сколько файлов прочитано, потому что в индексе их не было. */
+    missing = 0;
+    /** Сколько записей индекса оказались устаревшими и пересчитаны. */
+    refreshed = 0;
+    readonly manifest: IRslIndexManifest | undefined;
+
+    constructor(private readonly options: IRslCatalogOpenOptions) {
+        this.files = collectRslMacFiles(options.contextRoot)
+            .sort((left, right) => left.localeCompare(right));
+
+        for (const file of this.files) {
+            const key = moduleKey(file);
+            const list = this.byModule.get(key) || [];
+
+            list.push(file);
+            this.byModule.set(key, list);
+        }
+
+        this.manifest = readRslIndexManifest(options.indexDirectory);
+    }
+
+    /** Сколько записей взято из индекса. */
+    get fromIndex(): number {
+        this.ensureIndex();
+
+        return this.loadedCount;
+    }
+
+    /**
+     * Индекс читается, только когда нужен весь проект.
+     *
+     * Его разбор — около 0,3 с на 28 МБ. Outline, прямые Import и def по
+     * Import одного файла обходятся без него: им нужны несколько файлов, и
+     * прочитать их дешевле, чем весь индекс.
+     */
+    private ensureIndex(): void {
+        if (!this.indexLoaded) {
+            this.indexLoaded = true;
+            this.loadedCount = this.loadIndex();
+        }
+    }
+
+    get contextRoot(): string {
+        return this.options.contextRoot;
+    }
+
+    /** Есть ли сохранённый индекс вообще. */
+    get indexed(): boolean {
+        return this.fromIndex > 0;
+    }
+
+    /** Сколько файлов в индексе нет: столько придётся прочитать. */
+    get unindexedCount(): number {
+        this.ensureIndex();
+
+        return this.files.filter(file =>
+            !this.records.has(pathToFileURL(file).toString())
+        ).length;
+    }
+
+    relative(file: string): string {
+        return relativeRslPath(this.options.contextRoot, file);
+    }
+
+    /**
+     * Состав файла: из индекса, а если его там нет — прочитанный сейчас.
+     *
+     * verify — сверить запись с диском (для файлов, попадающих в ответ).
+     */
+    record(file: string, verify = false): IRslCatalogRecord | undefined {
+        const uri = pathToFileURL(file).toString();
+
+        /* Свежий файл без индекса: см. ensureIndex. */
+        if (!this.indexLoaded && verify && !this.records.has(uri)) {
+            const fresh = readCatalogRecord(file);
+
+            if (fresh) {
+                this.records.set(uri, fresh);
+                this.verified.add(uri);
+            }
+
+            return fresh;
+        }
+
+        if (!this.records.has(uri)) {
+            this.ensureIndex();
+        }
+
+        let record = this.records.get(uri);
+
+        if (!record) {
+            record = readCatalogRecord(file);
+
+            if (record) {
+                if (this.indexLoaded) {
+                    this.missing++;
+                }
+
+                this.records.set(uri, record);
+                this.verified.add(uri);
+            }
+
+            return record;
+        }
+
+        if (verify && !this.verified.has(uri)) {
+            this.verified.add(uri);
+
+            if (!isSameStamp(file, record)) {
+                const fresh = readCatalogRecord(file);
+
+                this.refreshed++;
+
+                if (!fresh) {
+                    this.records.delete(uri);
+
+                    return undefined;
+                }
+
+                this.records.set(uri, fresh);
+                record = fresh;
+            }
+        }
+
+        return record;
+    }
+
+    /** Все записи: для поиска по всему проекту. */
+    *allRecords(): Iterable<{ file: string; record: IRslCatalogRecord }> {
+        this.ensureIndex();
+
+        for (const file of this.files) {
+            const record = this.record(file);
+
+            if (record) {
+                yield { file, record };
+            }
+        }
+    }
+
+    /**
+     * Файл модуля по имени из Import: проект, затем библиотеки.
+     *
+     * Неоднозначное имя (два файла проекта с одним именем) отдаёт все
+     * варианты: какой имел в виду автор, неизвестно.
+     */
+    resolveModule(name: string): string[] {
+        const key = normalizeIdentifier(name.replace(/\.mac$/iu, ""));
+        const own = this.byModule.get(key);
+
+        if (own && own.length > 0) {
+            return own;
+        }
+
+        for (const library of this.options.libraryPaths || []) {
+            const candidate = path.join(library, key + ".mac");
+
+            if (fs.existsSync(candidate)) {
+                return [candidate];
+            }
+        }
+
+        return [];
+    }
+
+    /** Имя, под которым файл импортируют. */
+    moduleName(file: string): string {
+        return moduleKey(file);
+    }
+
+    private loadIndex(): number {
+        const directory = path.join(
+            this.options.indexDirectory,
+            RSL_INDEX_FILES.catalogStore
+        );
+        const known = new Set(this.files.map(file =>
+            pathToFileURL(file).toString()
+        ));
+        let names: string[];
+        let count = 0;
+
+        try {
+            names = fs.readdirSync(directory)
+                .filter(name => name.endsWith(".json"));
+        } catch (_error) {
+            return 0;
+        }
+
+        for (const name of names) {
+            let parsed: { version?: number; files?: IRslCatalogRecord[] };
+
+            try {
+                parsed = JSON.parse(
+                    fs.readFileSync(path.join(directory, name), "utf8")
+                );
+            } catch (_error) {
+                /* Порченая корзина: её файлы прочитаются заново. */
+                continue;
+            }
+
+            if (parsed?.version !== RSL_CATALOG_STORE_VERSION) {
+                continue;
+            }
+
+            for (const record of parsed.files || []) {
+                /* Уже прочитанный сейчас файл свежее индекса. */
+                if (known.has(record.uri) && !this.records.has(record.uri)) {
+                    this.records.set(record.uri, record);
+                    count++;
+                }
+            }
+        }
+
+        return count;
+    }
+}
+
+/** Ключ модуля: имя файла без .mac, без учёта регистра — как в Import. */
+function moduleKey(file: string): string {
+    return normalizeIdentifier(path.basename(file).replace(/\.mac$/iu, ""));
+}
+
+function isSameStamp(file: string, record: IRslCatalogRecord): boolean {
+    try {
+        const stat = fs.statSync(file);
+
+        return stat.size === record.stamp.size &&
+            stat.mtimeMs === record.stamp.mtimeMs;
+    } catch (_error) {
+        return false;
+    }
+}
+
+/**
+ * Состав файла, прочитанного сейчас: так же, как его читает сервер.
+ *
+ * Тот же разбор, что в compactModuleReader: объявления без параметров,
+ * Import и строковые ссылки на файлы.
+ */
+export function readCatalogRecord(file: string): IRslCatalogRecord | undefined {
+    let content: Buffer;
+    let stat: fs.Stats;
+
+    try {
+        stat = fs.statSync(file);
+        content = fs.readFileSync(file);
+    } catch (_error) {
+        return undefined;
+    }
+
+    const source = decodeRslSourceText(content);
+    const tokens = lexRsl(source, { includeTrivia: false }).tokens;
+    const snapshot = extractCompactDeclarations(source, {
+        includeCallableParameters: false,
+        tokens
+    });
+
+    return {
+        uri: pathToFileURL(file).toString(),
+        stamp: { mtimeMs: stat.mtimeMs, size: stat.size },
+        declarations: snapshot.declarations,
+        imports: snapshot.imports,
+        fileReferences: GetMacroFileReferenceNamesFromTokens(tokens)
+    };
+}
+
+/** Подробный состав одного файла: с параметрами, для outline. */
+export function readFullDeclarations(file: string): {
+    declarations: IRslDeclarationDescriptor[];
+    imports: string[];
+} | undefined {
+    try {
+        const source = decodeRslSourceText(fs.readFileSync(file));
+        const snapshot = extractCompactDeclarations(source);
+
+        return {
+            declarations: snapshot.declarations,
+            imports: snapshot.imports
+        };
+    } catch (_error) {
+        return undefined;
+    }
+}
+

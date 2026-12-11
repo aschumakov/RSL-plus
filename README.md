@@ -174,6 +174,26 @@ rsmacro/retail/payment.mac (3, не разрешён Import: globals)
 
 Пути в `imports.libraryPaths` считаются от корня контекста. Библиотеки из `--library` ищутся после них.
 
+## Запросы к проекту: `rsl-plus def`, `refs`, `imports`…
+
+Команды отвечают по индексу, который строит сервер, — одной строкой на результат: `путь:строка  сигнатура`. С `--format jsonl` — JSON Lines.
+
+```
+rsl-plus def Helper                  где объявлено (макрос, класс, переменная, член класса)
+rsl-plus def Helper --in main.mac    только то, что видно из файла через Import
+rsl-plus symbols Invo --limit 20     поиск по части имени
+rsl-plus outline lib/base.mac        объявления файла деревом
+rsl-plus imports main.mac --closure  что импортирует файл (и дальше по цепочке)
+rsl-plus imports base --reverse      кто импортирует модуль
+rsl-plus hierarchy Invoice           предки и потомки класса
+rsl-plus refs Helper                 объявление и все вызовы — как Find References
+rsl-plus index status|build|clean    состояние, построение и удаление индекса
+```
+
+- Корень проекта — `--context`, по умолчанию ближайший каталог с `rsl-plus.json`, иначе корень git. Имена — без учёта регистра.
+- Индекса нет — команды читают файлы сами и предупреждают об этом в stderr; `rsl-plus index build` строит индекс заранее. Пока открыт VS Code, индекс пишет его сервер, и `index build` откажется.
+- Файлы, попавшие в ответ, сверяются с диском: если индекс отстал, ответ всё равно по текущему тексту.
+
 ## Где хранится индекс проекта
 
 Состав проекта, ссылки и сводки модулей сервер сохраняет между запусками в `%LOCALAPPDATA%\rsl-plus\index\<папка>-<хэш>\` (на Linux — `~/.cache/rsl-plus/index/`). Каталог один для VS Code, Claude Code и других клиентов.

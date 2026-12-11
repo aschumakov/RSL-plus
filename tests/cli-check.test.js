@@ -842,7 +842,18 @@ test("в исходниках командной строки нет обращ�
             .replace(/\/\*[\s\S]*?\*\//gu, " ")
             .replace(/\/\/[^\n]*/gu, " ");
 
-        for (const forbidden of ["git", "child_process", "execSync", "spawn"]) {
+        /*
+         * Проверка не зависит от репозитория. Команды запросов (queryCommands
+         * и их каталог) git знают: корень проекта по умолчанию — корень git,
+         * а индекс сверяется через общий indexing/gitSnapshot, без которого
+         * они просто читают файлы. Процессы же не запускает никто из CLI.
+         */
+        const queries = /^(queryCommands|projectCatalog)\.ts$/u.test(name);
+        const forbiddenWords = queries
+            ? ["child_process", "execSync", "spawn"]
+            : ["git", "child_process", "execSync", "spawn"];
+
+        for (const forbidden of forbiddenWords) {
             assert.ok(
                 !new RegExp("\\b" + forbidden + "\\b", "iu").test(source),
                 name + ": в командной строке не имеет права быть «" +

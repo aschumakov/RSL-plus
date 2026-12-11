@@ -1,4 +1,13 @@
+import type { Location } from "vscode-languageserver";
+import type { IRslCatalogRecord } from "../indexing/catalogStore";
+import { findRslReferencesInWorkspace } from "./references";
+import type { ReferenceIndex } from "./referenceIndex";
+import type { RslReferenceShardStore } from "./referenceShards";
 import * as fs from "fs";
+import {
+    collectRslMacFiles,
+    relativeRslPath
+} from "../core/rslFiles";
 import * as path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 
@@ -65,13 +74,6 @@ export class RslUnreadableFileError extends Error {
     }
 }
 
-/** Путь в виде, в каком его печатают: относительный, через прямую черту. */
-export function relativeRslPath(contextRoot: string, target: string): string {
-    return path
-        .relative(path.resolve(contextRoot), path.resolve(target))
-        .split(path.sep)
-        .join("/");
-}
 
 /** Лежит ли файл внутри корня контекста. */
 export function isInsideContext(contextRoot: string, target: string): boolean {
@@ -130,7 +132,7 @@ export class RslProjectAnalysis {
      * попросили проверить, и у их зависимостей.
      */
     prepare(): void {
-        this.projectFiles = collectMacFiles(this.contextRoot);
+        this.projectFiles = collectRslMacFiles(this.contextRoot);
         this.index.registerWorkspaceFiles(
             this.projectFiles.map(file => pathToFileURL(file).toString())
         );
@@ -184,6 +186,69 @@ export class RslProjectAnalysis {
         }
 
         return result;
+    }
+
+    /**
+     * Состав всего проекта из каталога: для поиска ссылок.
+     *
+     * Проверке хватает зависимостей проверяемых файлов, а поиску ссылок —
+     * нет: имя в файле-кандидате разрешается через его собственные Import,
+     * и без них ссылка через цепочку модулей не нашлась бы. Состав берётся
+     * из индекса, файлы не читаются.
+     */
+    loadCatalog(records: Iterable<IRslCatalogRecord>): void {
+        for (const record of records) {
+            if (this.loaded.has(record.uri)) {
+                continue;
+            }
+
+            this.loaded.add(record.uri);
+            this.index.updateExternalModuleFromDeclarations(
+                record.uri,
+                record.stamp.size,
+                {
+                    declarations: record.declarations,
+                    imports: record.imports,
+                    fileReferences: record.fileReferences
+                },
+                1
+            );
+        }
+    }
+
+    /**
+     * Ссылки на символ, объявленный в файле в точке offset.
+     *
+     * Тот же путь, что Find References в редакторе: индекс идентификаторов
+     * отсекает файлы без имени, оставшиеся разбираются и имена в них
+     * разрешаются. Записи о найденном пишутся в хранилище ссылок, если оно
+     * передано, — следующий запрос того же имени файлы уже не разбирает.
+     */
+    async findReferences(
+        absolute: string,
+        offset: number,
+        referenceIndex: ReferenceIndex,
+        shards?: RslReferenceShardStore
+    ): Promise<Location[]> {
+        const uri = pathToFileURL(absolute).toString();
+
+        this.loaded.delete(uri);
+        this.openRequested(absolute);
+        this.loadDependencies(uri);
+        this.platformModules.ensureModulesSync(
+            this.resolver.visiblePlatformModules(uri)
+        );
+
+        return findRslReferencesInWorkspace(
+            this.index,
+            this.resolver,
+            referenceIndex,
+            uri,
+            offset,
+            true,
+            () => this.options.isCancelled?.() === true,
+            shards
+        );
     }
 
     /** Читает и разбирает запрошенный файл. */
@@ -398,36 +463,5 @@ function sortDiagnostics(diagnostics: Diagnostic[]): Diagnostic[] {
 }
 
 /** Все .mac в контексте: только имена, без чтения содержимого. */
-function collectMacFiles(root: string): string[] {
-    const result: string[] = [];
-    const stack = [root];
 
-    while (stack.length > 0) {
-        const current = stack.pop() as string;
-        let entries: fs.Dirent[];
-
-        try {
-            entries = fs.readdirSync(current, { withFileTypes: true });
-        } catch {
-            continue;
-        }
-
-        for (const entry of entries) {
-            const full = path.join(current, entry.name);
-
-            if (entry.isDirectory()) {
-                if (entry.name !== ".git" && entry.name !== "node_modules") {
-                    stack.push(full);
-                }
-
-                continue;
-            }
-
-            if (/\.mac$/iu.test(entry.name)) {
-                result.push(full);
-            }
-        }
-    }
-
-    return result.sort();
-}
+export { collectRslMacFiles, relativeRslPath };
