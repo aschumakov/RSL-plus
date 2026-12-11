@@ -41,3 +41,4 @@ client/out/**
 server/out/**
 !server/out/server.js
 !server/out/indexing/compactModuleWorker.js
+!server/out/indexing/gitSnapshotWorker.js

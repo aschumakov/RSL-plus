@@ -1,7 +1,10 @@
 import { ChildProcess, spawn } from "child_process";
 import * as fs from "fs";
+import { Worker } from "worker_threads";
 import * as path from "path";
 import { fileURLToPath } from "url";
+
+import { resolveServerOutFile } from "../paths";
 
 /**
  * Что git знает о файлах проекта: хэш объекта у каждого неизменённого файла.
@@ -37,83 +40,43 @@ export interface IRslGitSnapshotOptions {
     /** Больше этого git не ждут: см. заголовок. */
     timeoutMs?: number;
     log?(message: string): void;
-    /** Какие файлы нужны: по умолчанию .mac. */
-    accept?(relativePath: string): boolean;
+    /**
+     * Запускать git в отдельном потоке.
+     *
+     * Сам запуск процесса на Windows синхронен: CreateProcess под
+     * антивирусом занимает поток на полторы секунды. Сервер в это время не
+     * отвечает ни на что — замер показал initialize за 4,9 с вместо 0,35 с.
+     * Командной строке поток не нужен: ей отвечать больше некому.
+     */
+    inWorker?: boolean;
 }
 
-const DEFAULT_TIMEOUT_MS = 5000;
+/** Что передаётся из потока: Map в сообщении не переживает копирования. */
+export interface IRslGitSnapshotData {
+    topLevel: string;
+    clean: Array<[string, string]>;
+    elapsedMs: number;
+}
+
+/*
+ * 15 с, а не 5: сверка через git больше ничего не задерживает — ни
+ * initialize, ни восстановленный Ctrl+T. Ждёт её только фоновый обход, и
+ * дождаться дешевле, чем перечитать проект.
+ */
+const DEFAULT_TIMEOUT_MS = 15000;
 
 export async function readRslGitSnapshot(
     root: string,
     options: IRslGitSnapshotOptions = {}
 ): Promise<IRslGitSnapshot | undefined> {
-    const started = Date.now();
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    const accept = options.accept ?? (file => /\.mac$/iu.test(file));
 
     try {
-        /*
-         * Корень репозитория — по .git на диске, без запуска git.
-         *
-         * Запуск процесса git на Windows с антивирусом стоит больше секунды.
-         * Вне репозитория git не запускается вовсе, а оставшиеся два запуска
-         * идут одновременно. `ls-files --full-name` и `status` дают пути от
-         * корня репозитория, откуда бы ни спрашивали.
-         */
-        const topLevel = findRepositoryRoot(root);
+        const data = options.inWorker
+            ? await readInWorker(root, timeoutMs)
+            : await readRslGitSnapshotData(root, timeoutMs);
 
-        if (!topLevel) {
-            return undefined;
-        }
-
-        const [listed, status] = await Promise.all([
-            runGit(root, ["ls-files", "-s", "-z", "--full-name"], timeoutMs),
-            runGit(
-                root,
-                ["status", "--porcelain=v2", "-z", "--untracked-files=no"],
-                timeoutMs
-            )
-        ]);
-
-        const changed = parseChangedPaths(status);
-        const clean = new Map<string, string>();
-
-        for (const entry of listed.split("\0")) {
-            /* <режим> <хэш> <стадия>\t<путь> */
-            const tab = entry.indexOf("\t");
-
-            if (tab < 0) {
-                continue;
-            }
-
-            const [, blob, stage] = entry.slice(0, tab).split(" ");
-            const file = entry.slice(tab + 1);
-
-            if (stage !== "0" || !accept(file) || changed.has(file)) {
-                continue;
-            }
-
-            clean.set(pathKey(path.join(topLevel, file)), blob);
-        }
-
-        const elapsedMs = Date.now() - started;
-
-        return {
-            topLevel,
-            cleanCount: clean.size,
-            elapsedMs,
-            cleanBlob(uri: string): string | undefined {
-                let filePath: string;
-
-                try {
-                    filePath = fileURLToPath(uri);
-                } catch (_error) {
-                    return undefined;
-                }
-
-                return clean.get(pathKey(filePath));
-            }
-        };
+        return data && snapshotFromData(data);
     } catch (error) {
         options.log?.(
             "Сверка через git невозможна, состав проекта сверяется чтением: " +
@@ -122,6 +85,122 @@ export async function readRslGitSnapshot(
 
         return undefined;
     }
+}
+
+function snapshotFromData(data: IRslGitSnapshotData): IRslGitSnapshot {
+    const clean = new Map(data.clean);
+
+    return {
+        topLevel: data.topLevel,
+        cleanCount: clean.size,
+        elapsedMs: data.elapsedMs,
+        cleanBlob(uri: string): string | undefined {
+            let filePath: string;
+
+            try {
+                filePath = fileURLToPath(uri);
+            } catch (_error) {
+                return undefined;
+            }
+
+            return clean.get(pathKey(filePath));
+        }
+    };
+}
+
+/** Потоки со снимком git: см. cancelRslGitSnapshots. */
+const workers = new Set<Worker>();
+
+function readInWorker(
+    root: string,
+    timeoutMs: number
+): Promise<IRslGitSnapshotData | undefined> {
+    return new Promise((resolve, reject) => {
+        const worker = new Worker(
+            resolveServerOutFile("indexing/gitSnapshotWorker.js"),
+            { workerData: { root, timeoutMs } }
+        );
+        let settled = false;
+        const finish = (action: () => void): void => {
+            if (!settled) {
+                settled = true;
+                workers.delete(worker);
+                action();
+            }
+        };
+
+        workers.add(worker);
+        worker.once("message", (message: {
+            data?: IRslGitSnapshotData;
+            error?: string;
+        }) => finish(() => message.error
+            ? reject(new Error(message.error))
+            : resolve(message.data)));
+        worker.once("error", error => finish(() => reject(error)));
+        worker.once("exit", code => finish(() =>
+            reject(new Error("поток git завершился: " + code))));
+    });
+}
+
+/**
+ * Снимок git в этом потоке. Зовёт его поток gitSnapshotWorker и
+ * командная строка.
+ */
+export async function readRslGitSnapshotData(
+    root: string,
+    timeoutMs: number = DEFAULT_TIMEOUT_MS
+): Promise<IRslGitSnapshotData | undefined> {
+    const started = Date.now();
+    const accept = (file: string): boolean => /\.mac$/iu.test(file);
+    /*
+     * Корень репозитория — по .git на диске, без запуска git.
+     *
+     * Запуск процесса git на Windows с антивирусом стоит больше секунды.
+     * Вне репозитория git не запускается вовсе, а оставшиеся два запуска
+     * идут одновременно. `ls-files --full-name` и `status` дают пути от
+     * корня репозитория, откуда бы ни спрашивали.
+     */
+    const topLevel = findRepositoryRoot(root);
+
+    if (!topLevel) {
+        return undefined;
+    }
+
+    const [listed, status] = await Promise.all([
+        runGit(root, ["ls-files", "-s", "-z", "--full-name"], timeoutMs),
+        runGit(
+            root,
+            ["status", "--porcelain=v2", "-z", "--untracked-files=no"],
+            timeoutMs
+        )
+    ]);
+
+    const changed = parseChangedPaths(status);
+    const clean = new Map<string, string>();
+
+    for (const entry of listed.split("\0")) {
+        /* <режим> <хэш> <стадия>\t<путь> */
+        const tab = entry.indexOf("\t");
+
+        if (tab < 0) {
+            continue;
+        }
+
+        const [, blob, stage] = entry.slice(0, tab).split(" ");
+        const file = entry.slice(tab + 1);
+
+        if (stage !== "0" || !accept(file) || changed.has(file)) {
+            continue;
+        }
+
+        clean.set(pathKey(path.join(topLevel, file)), blob);
+    }
+
+    return {
+        topLevel,
+        clean: [...clean.entries()],
+        elapsedMs: Date.now() - started
+    };
 }
 
 /** Ближайший каталог с .git (каталог или файл-ссылка worktree). */
@@ -200,6 +279,12 @@ const running = new Set<ChildProcess>();
  * а его рабочий каталог — каталог проекта — до конца остаётся занятым.
  */
 export function cancelRslGitSnapshots(): void {
+    for (const worker of workers) {
+        void worker.terminate();
+    }
+
+    workers.clear();
+
     for (const child of running) {
         child.kill();
     }

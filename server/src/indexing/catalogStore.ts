@@ -91,6 +91,8 @@ export interface IRslCatalogStoreStats {
  * 2: хэш объекта git — сверка без чтения файла.
  */
 const STORE_VERSION = 2;
+/** Версия корзин: командная строка читает их сама, см. cli/projectCatalog. */
+export const RSL_CATALOG_STORE_VERSION = STORE_VERSION;
 const DEFAULT_BUCKETS = 32;
 const SAVE_DEBOUNCE_MS = 5000;
 
@@ -188,8 +190,6 @@ export class RslCatalogStore {
             return 0;
         }
 
-        const git = await this.gitSnapshot?.catch(() => undefined);
-
         const known = new Set(workspaceUris);
         let restored = 0;
 
@@ -227,11 +227,12 @@ export class RslCatalogStore {
                     continue;
                 }
 
-                const trusted = await this.trustByGit(record, git);
-
-                this.entries.set(record.uri, trusted
-                    ? { stamp: trusted, confirmed: true, blob: record.blob }
-                    : { stamp: record.stamp, confirmed: false });
+                /* Сверит её confirmByGit, когда git ответит. */
+                this.entries.set(record.uri, {
+                    stamp: record.stamp,
+                    confirmed: false,
+                    blob: record.blob
+                });
                 restored++;
 
                 /*
@@ -275,33 +276,54 @@ export class RslCatalogStore {
     }
 
     /**
-     * Сверить запись через git, не читая файл.
+     * Сверить восстановленные записи через git, не читая файлы.
+     *
+     * Отдельным шагом после load, а не внутри: восстановленный Ctrl+T не
+     * должен ждать git, а git на Windows отвечает секунды. Ждёт сверку только
+     * фоновый обход — ему дождаться дешевле, чем перечитать проект.
      *
      * Хэш записи должен совпасть с хэшем, который git даёт сейчас, а файл не
      * должен числиться изменённым. Размер сверяется сверх того: он отсекает
      * запись, помеченную хэшем, когда файл уже правили (правка между снимком
      * git и чтением). Дату не сверяет — checkout и pull её меняют, не меняя
-     * содержимого.
+     * содержимого. Сверенная запись получает текущий признак файла: с ним
+     * сверяются следующие обходы.
      *
-     * Возвращает текущий признак файла — с ним сверяются следующие обходы.
+     * Возвращает, сколько записей сверено.
      */
-    private async trustByGit(
-        record: IRslCatalogRecord,
-        git: IRslGitSnapshot | undefined
-    ): Promise<IRslCatalogStamp | undefined> {
-        if (!git || !record.blob || git.cleanBlob(record.uri) !== record.blob) {
-            return undefined;
+    async confirmByGit(): Promise<number> {
+        const git = await this.gitSnapshot?.catch(() => undefined);
+
+        if (!git) {
+            return 0;
         }
 
-        const stamp = await stampOf(record.uri);
+        const candidates = [...this.entries].filter(([uri, entry]) =>
+            !entry.confirmed && !!entry.blob &&
+            git.cleanBlob(uri) === entry.blob
+        );
 
-        if (!stamp || stamp.size !== record.stamp.size) {
-            return undefined;
+        for (let at = 0; at < candidates.length; at += 64) {
+            await Promise.all(candidates.slice(at, at + 64).map(
+                async ([uri, entry]) => {
+                    const stamp = await stampOf(uri);
+
+                    /* Запись могли сменить, пока шёл stat. */
+                    if (
+                        !stamp || stamp.size !== entry.stamp.size ||
+                        this.entries.get(uri) !== entry
+                    ) {
+                        return;
+                    }
+
+                    entry.stamp = stamp;
+                    entry.confirmed = true;
+                    this.trustedByGit++;
+                }
+            ));
         }
 
-        this.trustedByGit++;
-
-        return stamp;
+        return this.trustedByGit;
     }
 
     /** Хэш git для новой записи: только если файл не менялся в сессии. */

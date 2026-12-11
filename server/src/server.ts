@@ -454,10 +454,25 @@ async function restoreCatalog(uris: readonly string[]): Promise<void> {
 
     if (restored > 0) {
         logMessage(
-            "Каталог проекта восстановлен из сохранённого: файлов " + restored +
-            ", сверено через git без чтения " + catalogStore.gitTrustedFiles
+            "Каталог проекта восстановлен из сохранённого: файлов " + restored
         );
         scheduleWorkspaceRefreshForOpenDocuments();
+    }
+}
+
+/**
+ * Сверка восстановленного состава через git: см. catalogStore.confirmByGit.
+ * Обход начинается после неё и читает только то, что git не подтвердил.
+ */
+async function confirmCatalogByGit(): Promise<void> {
+    try {
+        const confirmed = await catalogStore.confirmByGit();
+
+        if (confirmed > 0) {
+            logMessage("Сверено через git без чтения: файлов " + confirmed);
+        }
+    } catch (error) {
+        logMessage("Сверка через git не удалась: " + errorToString(error));
     }
 }
 
@@ -476,7 +491,9 @@ const workspaceDiscovery = new WorkspaceFileDiscoveryService({
          * Сначала сохранённый состав, потом обход. Порядок важен: иначе обход
          * начнёт читать файлы, состав которых уже известен.
          */
-        void restoreCatalog(uris).finally(() => catalogWarmup.add(uris));
+        void restoreCatalog(uris)
+            .then(confirmCatalogByGit)
+            .finally(() => catalogWarmup.add(uris));
         definitionProvider?.clearCaches();
     }
 });
@@ -741,7 +758,10 @@ function configureIndexStorage(
      * Снимок git — сразу, параллельно с обходом каталогов: к моменту, когда
      * сохранённый состав начнут читать, он обычно готов.
      */
-    catalogStore.useGitSnapshot(readRslGitSnapshot(root, { log: logMessage })
+    catalogStore.useGitSnapshot(readRslGitSnapshot(root, {
+        log: logMessage,
+        inWorker: true
+    })
         .then(snapshot => {
             if (snapshot) {
                 logMessage(

@@ -669,11 +669,15 @@ test("неизменённые в git файлы после перезапуск
             store.configurePersistence(storeDirectory);
             /* Срок с запасом: под нагрузкой полного прогона git медленнее. */
             store.useGitSnapshot(readRslGitSnapshot(project.directory, {
-                timeoutMs: 60000
+                timeoutMs: 60000,
+                /* Как на сервере: git в своём потоке. */
+                inWorker: true
             }));
 
             const walk = createWarmup(project, store, reads);
             await store.load(project.files.map(item => item.uri));
+            /* Как на сервере: сверка git — после восстановления, до обхода. */
+            await store.confirmByGit();
             walk.start();
             await walk.service.runToCompletion();
             await store.flush();

@@ -48,6 +48,13 @@ const TARGETS = [
         outfile: "server/out/indexing/compactModuleWorker.js",
         external: []
     },
+    /* Снимок git — тоже в своём потоке: см. indexing/gitSnapshot.ts. */
+    {
+        name: "git-worker",
+        entry: "server/src/indexing/gitSnapshotWorker.ts",
+        outfile: "server/out/indexing/gitSnapshotWorker.js",
+        external: []
+    },
     /*
      * Командная строка — единственный bundle, который пишется НЕ поверх
      * tsc-сборки, а рядом с тонким файлом в bin.
