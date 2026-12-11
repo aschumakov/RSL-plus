@@ -119,7 +119,46 @@ import {
 } from "./performanceLogger";
 
 const connection = createConnection(ProposedFeatures.all);
-const documents = new TextDocuments<TextDocument>(TextDocument);
+/*
+ * Документы клиента — с поправкой на кодировку для клиентов, кроме VS Code.
+ *
+ * VS Code открывает файлы CP866 и UTF-16 правильно: расширение задаёт ему
+ * кодировку. Другой клиент (Claude Code) читает файл как UTF-8, и вся
+ * кириллица CP866 приходит символами замены: имена с ней не находятся ни
+ * переходом, ни ссылками. Такой текст заменяется прочитанным с диска.
+ *
+ * Позиции клиента при этом остаются верными: в CP866 буква — один байт, а
+ * одиночный байт старше 0x7F в UTF-8 недопустим и даёт ровно один символ
+ * замены. Строки и столбцы совпадают.
+ */
+const documents = new TextDocuments<TextDocument>({
+    create(uri, languageId, version, content) {
+        return TextDocument.create(
+            uri,
+            languageId,
+            version,
+            editorClient ? content : textFromDiskIfMangled(uri, content)
+        );
+    },
+    update(document, changes, version) {
+        /*
+         * Полная замена текста (так шлёт изменения Claude Code после правки
+         * файла на диске) проходит ту же поправку, что и открытие.
+         */
+        const last = changes[changes.length - 1];
+
+        if (!editorClient && last && !("range" in last)) {
+            return TextDocument.create(
+                document.uri,
+                document.languageId,
+                version,
+                textFromDiskIfMangled(document.uri, last.text)
+            );
+        }
+
+        return TextDocument.update(document, changes, version);
+    }
+});
 const workspaceIndex = new WorkspaceIndex();
 /*
  * Каталог прикладных модулей читается лениво: см. ensureLoaded ниже, он
@@ -237,10 +276,24 @@ interface IClientPerformanceEvent extends IPerformanceFields {
     clientAtMs?: number;
 }
 
+/*
+ * Журнал в файл — для клиентов, у которых журнал сервера не увидеть
+ * (Claude Code): RSL_PLUS_LOG_FILE=<путь>.
+ */
+const RSL_PLUS_LOG_FILE = (process.env.RSL_PLUS_LOG_FILE || "").trim();
+
 function logMessage(message: string): void {
-    connection.console.log(
-        `[${new Date().toISOString()}] PID=${process.pid} ${message}`
-    );
+    const line = `[${new Date().toISOString()}] PID=${process.pid} ${message}`;
+
+    connection.console.log(line);
+
+    if (RSL_PLUS_LOG_FILE) {
+        try {
+            fs.appendFileSync(RSL_PLUS_LOG_FILE, line + "\n", "utf8");
+        } catch (_error) {
+            /* Журнал — вспомогательный: его сбой работе не мешает. */
+        }
+    }
 }
 
 function errorToString(error: unknown): string {
@@ -872,23 +925,42 @@ function applyProjectSettingsFile(): void {
  * корректной последовательностью UTF-8 и становится одним символом. Поэтому
  * об этом говорится в журнале: имена с кириллицей такой клиент не найдёт.
  */
-function reportClientEncoding(uri: string, text: string): void {
+/**
+ * Текст с диска вместо присланного клиентом с символами замены.
+ *
+ * Только если файл на диске не в UTF-8 и в нём столько же строк: иначе
+ * клиент прислал правку, которой на диске ещё нет, и она важнее.
+ */
+function textFromDiskIfMangled(uri: string, text: string): string {
     if (!text.includes("\uFFFD")) {
-        return;
+        return text;
     }
 
     try {
         const decoded = decodeRslSource(fs.readFileSync(fileURLToPath(uri)));
+        const lines = (value: string): number => value.split(/\r\n|\r|\n/u).length;
 
-        if (decoded.encoding !== "utf8") {
+        if (decoded.encoding !== "utf8" && lines(decoded.text) === lines(text)) {
             logMessage(
-                "Клиент прислал " + uri + " с символами замены: файл в " +
-                decoded.encoding.toUpperCase() + ", а прочитан как UTF-8. " +
-                "Имена с кириллицей в нём не найдутся"
+                "Клиент прислал " + uri + " как UTF-8, файл в " +
+                decoded.encoding.toUpperCase() + ": текст взят с диска"
             );
+
+            return decoded.text;
         }
     } catch (_error) {
         /* Файла на диске нет — сравнивать не с чем. */
+    }
+
+    return text;
+}
+
+function reportClientEncoding(uri: string, text: string): void {
+    if (text.includes("\uFFFD")) {
+        logMessage(
+            "Клиент прислал " + uri + " с символами замены, текст с диска " +
+            "не подошёл. Имена с кириллицей в нём не найдутся"
+        );
     }
 }
 

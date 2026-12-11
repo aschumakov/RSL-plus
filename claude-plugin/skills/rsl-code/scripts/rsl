@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Вход навыка rsl-code. Запросы к индексу, проверка и файлы .mac в их кодировке:
+#   rsl def|symbols|outline|imports|hierarchy|refs|index|check ...   командная строка RSL-plus
+#   rsl mac info|read|replace <файл> ...                             чтение и правка в CP866/UTF-16
+#   rsl changed [--all]                                               проверка изменённых .mac
+# Среда выполнения: RSL_PLUS_NODE, иначе node из PATH, иначе сам VS Code
+# (Code.exe как node — так же он запускает сервер расширения).
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+
+runtime=${RSL_PLUS_NODE:-}
+if [ -z "$runtime" ]; then runtime=$(command -v node 2>/dev/null || true); fi
+if [ -z "$runtime" ]; then
+    for code in "${LOCALAPPDATA:-}/Programs/Microsoft VS Code/Code.exe" \
+                "${PROGRAMFILES:-C:/Program Files}/Microsoft VS Code/Code.exe" \
+                "/usr/share/code/code" "/Applications/Visual Studio Code.app/Contents/MacOS/Electron"; do
+        if [ -f "$code" ]; then runtime=$code; export ELECTRON_RUN_AS_NODE=1; break; fi
+    done
+fi
+if [ -z "$runtime" ]; then
+    echo "rsl: нет node и VS Code. Задайте RSL_PLUS_NODE — путь к node.exe" >&2
+    exit 2
+fi
+
+case "${1:-}" in
+    mac) shift; exec "$runtime" "$here/mac.js" "$@" ;;
+    changed)
+        shift
+        # Изменённые относительно HEAD и новые .mac; --all — и закоммиченные
+        # на ветке относительно merge-base с master.
+        if [ "${1:-}" = "--all" ]; then
+            base=$(git merge-base HEAD origin/master 2>/dev/null || git merge-base HEAD master 2>/dev/null || echo HEAD)
+        else
+            base=HEAD
+        fi
+        mapfile -t files < <( { git diff --name-only --diff-filter=ACMR "$base" -- '*.mac' '*.MAC' '*.Mac'; \
+                                git ls-files --others --exclude-standard -- '*.mac' '*.MAC' '*.Mac'; } | sort -u )
+        if [ ${#files[@]} -eq 0 ]; then echo "изменённых .mac нет"; exit 0; fi
+        exec "$runtime" "$here/rsl-cli.js" check --context "$(git rev-parse --show-toplevel)" "${files[@]}"
+        ;;
+    check)
+        shift
+        # Корень по умолчанию — как у запросов: rsl-plus.json, иначе git, иначе текущий.
+        case " $* " in
+            *" --context "*) exec "$runtime" "$here/rsl-cli.js" check "$@" ;;
+        esac
+        root=$PWD
+        dir=$PWD
+        while :; do
+            if [ -f "$dir/rsl-plus.json" ]; then root=$dir; break; fi
+            parent=$(dirname "$dir")
+            [ "$parent" = "$dir" ] && { root=$(git rev-parse --show-toplevel 2>/dev/null || echo "$PWD"); break; }
+            dir=$parent
+        done
+        exec "$runtime" "$here/rsl-cli.js" check --context "$root" "$@"
+        ;;
+    ""|-h|--help) exec "$runtime" "$here/rsl-cli.js" --help ;;
+    *) exec "$runtime" "$here/rsl-cli.js" "$@" ;;
+esac

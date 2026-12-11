@@ -12,6 +12,7 @@ import {
 import * as fs from "fs";
 import * as path from "path";
 import { filePathKey } from "../core/identity/uriKey";
+import { canonicalRslRoot } from "../core/rslFiles";
 import { fileURLToPath, pathToFileURL } from "url";
 
 import type { InitializeParams, WorkspaceFolder } from "vscode-languageserver/node";
@@ -157,7 +158,7 @@ export class WorkspaceFileDiscoveryService {
         }
         for (const folder of added) {
             const root = uriToPath(folder.uri);
-            if (root) this.roots.set(rootKey(root), path.resolve(root));
+            if (root) this.roots.set(rootKey(root), canonicalRslRoot(root));
         }
 
         /*

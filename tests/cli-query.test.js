@@ -116,6 +116,43 @@ withProject("def: путь, строка и сигнатура — и без и�
     assert.strictEqual(parsed.container, "BaseDoc");
     assert.strictEqual(parsed.kind, "method");
     assert.strictEqual(parsed.text, "macro BaseDoc.Print()");
+
+    /* Параметры на нескольких строках и с комментарием — одна строка. */
+    fs.writeFileSync(
+        path.join(project.root, "wide.mac"),
+        "Macro Wide(a, // первый\r\n    b, /* второй */\r\n    c)\r\nEnd;\r\n",
+        "utf8"
+    );
+
+    const wide = await run(project, "def", "Wide");
+
+    assert.deepStrictEqual(wide.stdout, ["wide.mac:1  macro Wide(a, b, c)"]);
+
+    /*
+     * Private в индексе нет (он о видимом через Import), но в самом файле
+     * def --in и outline его находят.
+     */
+    fs.writeFileSync(
+        path.join(project.root, "own.mac"),
+        "Private Macro Hidden(x)\r\nEnd;\r\nMacro Open()\r\n  Hidden(1);\r\nEnd;\r\n",
+        "utf8"
+    );
+
+    const hidden = await run(project, "def", "Hidden");
+
+    assert.deepStrictEqual(hidden.stdout, []);
+    assert.ok(hidden.stderr.some(line => line.includes("--in")), hidden.stderr.join("\n"));
+
+    const own = await run(project, "def", "Hidden", "--in", "own.mac");
+
+    assert.deepStrictEqual(own.stdout, ["own.mac:1  private macro Hidden(x)"]);
+
+    const tree = await run(project, "outline", "own.mac");
+
+    assert.deepStrictEqual(tree.stdout, [
+        "own.mac:1  private macro Hidden(x)",
+        "own.mac:3  macro Open()"
+    ]);
 });
 
 withProject("index build, status; def --in ищет по Import", async project => {
@@ -137,6 +174,32 @@ withProject("index build, status; def --in ищет по Import", async project 
     const kind = await run(project, "def", "Helper", "--kind", "class");
 
     assert.deepStrictEqual(kind.stdout, []);
+});
+
+withProject("регистр буквы диска не делит индекс (d: у VS Code, D: у агента)", async project => {
+    if (process.platform !== "win32") {
+        return;
+    }
+
+    const flip = root => root.replace(/^[a-z](?=:)/iu, letter =>
+        letter === letter.toUpperCase() ? letter.toLowerCase() : letter.toUpperCase()
+    );
+    const upper = { ...project, root: project.root.replace(/^[a-z](?=:)/u, l => l.toUpperCase()) };
+    const lower = { ...project, root: flip(upper.root) };
+
+    await run(lower, "index", "build");
+
+    const result = await run(upper, "def", "Helper", "--format", "jsonl");
+
+    assert.strictEqual(result.code, 0, result.stderr.join("\n"));
+    assert.ok(
+        !result.stderr.some(line => /индекса нет|в индексе нет/u.test(line)),
+        "индекс, построенный для d:, читается из D: — " + result.stderr.join("\n")
+    );
+
+    const status = await run(upper, "index", "status", "--format", "jsonl");
+
+    assert.strictEqual(JSON.parse(status.stdout[0]).indexedFiles, 3);
 });
 
 withProject("индекс отстал от диска: ответ по свежему файлу", async project => {

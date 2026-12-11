@@ -41,6 +41,22 @@ function createProject() {
         "End;",
         ""
     ].join("\n"));
+    /*
+     * Файл в CP866, как большинство файлов рабочего проекта: «Macro
+     * ПроверкаСчета()» байтами 866-й кодовой страницы.
+     */
+    const name = "ПроверкаСчета";
+    const nameBytes = Buffer.from([...name].map(char => {
+        const code = char.charCodeAt(0);
+
+        /* А–п: 0x80–0xAF, р–я: 0xE0–0xEF. */
+        return code >= 0x0440 ? code - 0x0440 + 0xE0 : code - 0x0410 + 0x80;
+    }));
+    fs.writeFileSync(path.join(root, "cp866.mac"), Buffer.concat([
+        Buffer.from("Macro "),
+        nameBytes,
+        Buffer.from("(value)\r\n  return value;\r\nEnd;\r\n")
+    ]));
     write(root, "rsl-plus.json", JSON.stringify({
         imports: { libraryPaths: [path.relative(root, library)] }
     }));
@@ -225,6 +241,70 @@ async function poll(action, accept) {
             "своих уведомлений расширения сторонний клиент не получает"
         );
         console.log("[OK] без уведомлений расширения");
+
+        /*
+         * Клиент читает CP866 как UTF-8 (так делает Claude Code): кириллица
+         * приходит символами замены. Сервер берёт текст с диска.
+         */
+        const cp866Uri = pathToFileURL(path.join(root, "cp866.mac")).href;
+
+        server.send({
+            method: "textDocument/didOpen",
+            params: {
+                textDocument: {
+                    uri: cp866Uri,
+                    languageId: "rsl",
+                    version: 1,
+                    text: fs.readFileSync(path.join(root, "cp866.mac"), "utf8")
+                }
+            }
+        });
+
+        const outline = await poll(
+            () => server.request("textDocument/documentSymbol", {
+                textDocument: { uri: cp866Uri }
+            }),
+            response => Array.isArray(response.result) && response.result.length > 0
+        );
+
+        assert.deepStrictEqual(
+            outline.result.map(item => item.name),
+            ["ПроверкаСчета"],
+            "CP866, присланный как UTF-8: " + JSON.stringify(outline.result)
+        );
+        console.log("[OK] CP866 от клиента, читающего UTF-8, — текст с диска");
+
+        /* Полная замена текста после правки на диске — та же поправка. */
+        const edited = fs.readFileSync(path.join(root, "cp866.mac"));
+        const renamed = Buffer.concat([
+            edited.subarray(0, edited.indexOf(Buffer.from("(value)"))),
+            Buffer.from([0x32]),
+            edited.subarray(edited.indexOf(Buffer.from("(value)")))
+        ]);
+
+        fs.writeFileSync(path.join(root, "cp866.mac"), renamed);
+        server.send({
+            method: "textDocument/didChange",
+            params: {
+                textDocument: { uri: cp866Uri, version: 2 },
+                contentChanges: [{ text: renamed.toString("utf8") }]
+            }
+        });
+
+        const changed = await poll(
+            () => server.request("textDocument/documentSymbol", {
+                textDocument: { uri: cp866Uri }
+            }),
+            response => Array.isArray(response.result) &&
+                response.result.some(item => item.name === "ПроверкаСчета2")
+        );
+
+        assert.deepStrictEqual(
+            changed.result.map(item => item.name),
+            ["ПроверкаСчета2"],
+            "didChange полным текстом: " + JSON.stringify(changed.result)
+        );
+        console.log("[OK] didChange полным текстом CP866 — текст с диска");
     } catch (error) {
         failed = true;
         console.error("[FAIL] сторонний клиент LSP");

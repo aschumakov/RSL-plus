@@ -319,14 +319,20 @@ export function readCatalogRecord(file: string): IRslCatalogRecord | undefined {
     };
 }
 
-/** Подробный состав одного файла: с параметрами, для outline. */
+/**
+ * Подробный состав одного файла: с параметрами и с private/local, для
+ * outline и для def --in по самому файлу. В индексе их нет: он хранит то,
+ * что видно через Import.
+ */
 export function readFullDeclarations(file: string): {
     declarations: IRslDeclarationDescriptor[];
     imports: string[];
 } | undefined {
     try {
         const source = decodeRslSourceText(fs.readFileSync(file));
-        const snapshot = extractCompactDeclarations(source);
+        const snapshot = extractCompactDeclarations(source, {
+            includePrivate: true
+        });
 
         return {
             declarations: snapshot.declarations,

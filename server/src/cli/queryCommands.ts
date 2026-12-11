@@ -14,6 +14,7 @@ import {
     normalizeRslProjectRoot
 } from "../core/indexDirectory";
 import { readRslProjectSettings } from "../core/projectSettingsFile";
+import { canonicalRslRoot } from "../core/rslFiles";
 import { RslCatalogStore } from "../indexing/catalogStore";
 import { readRslGitSnapshot } from "../indexing/gitSnapshot";
 import { normalizeIdentifier } from "../lexer";
@@ -177,6 +178,15 @@ export async function runRslQuery(
             output.stdout(format(line, args.format));
         }
 
+        /* Подсказка — в stderr: stdout остаётся чистым для разбора. */
+        if (command === "def" && lines.length === 0 && !args.inFile) {
+            output.stderr(
+                "rsl-plus def: среди объявлений, видимых через Import, нет. " +
+                "Private и local ищутся в файле вызова: def " +
+                args.positional[0] + " --in <файл>"
+            );
+        }
+
         if (catalog.refreshed > 0) {
             output.stderr(
                 "rsl-plus: устаревших записей индекса пересчитано: " +
@@ -272,6 +282,24 @@ function definitions(
         ? visibleFiles(catalog, resolveFile(args.inFile, args, catalog))
         : catalog.files;
     const found: IQueryLine[] = [];
+    const matchesName = (declaration: IRslDeclarationDescriptor): boolean =>
+        normalizeIdentifier(declaration.name) === wanted &&
+        (!args.kind || declaration.kind === args.kind);
+
+    /*
+     * Private и local самого файла: в индексе их нет, а из этого файла они
+     * видны первыми — раньше одноимённых из Import.
+     */
+    if (args.inFile) {
+        const own = scope[0];
+        const full = readFullDeclarations(own);
+
+        for (const item of publicDeclarations(own, full?.declarations || [])) {
+            if (item.declaration.visibility !== "public" && matchesName(item.declaration)) {
+                found.push(declarationLine(catalog, item));
+            }
+        }
+    }
 
     for (const file of scope) {
         /* Файлы по Import читаются свежими: индекс им не нужен. */
@@ -1079,9 +1107,9 @@ function parseArguments(
         }
     }
 
-    result.contextRoot = context
-        ? path.resolve(cwd, context)
-        : findContextRoot(cwd);
+    result.contextRoot = canonicalRslRoot(
+        context ? path.resolve(cwd, context) : findContextRoot(cwd)
+    );
 
     if (!fs.existsSync(result.contextRoot)) {
         throw new QueryError("каталог проекта не найден: " + result.contextRoot);
@@ -1205,8 +1233,23 @@ function signature(
     container?: IRslDeclarationDescriptor
 ): string {
     const owner = container ? container.name + "." : "";
+    /*
+     * Одна строка на результат: параметры, разнесённые по строкам и с
+     * комментариями, сводятся в одну строку без комментариев.
+     */
     const parameters = declaration.parameterText !== undefined
-        ? "(" + declaration.parameterText.trim().replace(/^\(|\)$/gu, "") + ")"
+        ? "(" + declaration.parameterText
+            .replace(/\/\*[\s\S]*?\*\//gu, " ")
+            .replace(/\/\/[^\r\n]*/gu, " ")
+            .replace(/\s+/gu, " ")
+            .trim()
+            .replace(/^\(\s*|\s*\)$/gu, "")
+            .replace(/\s*,\s*/gu, ", ") + ")"
+        : "";
+
+    const hidden = declaration.visibility === "private" ||
+        declaration.visibility === "local"
+        ? declaration.visibility + " "
         : "";
 
     if (declaration.kind === "macro") {
@@ -1216,11 +1259,11 @@ function signature(
             ? ": " + declaration.returnType
             : "";
 
-        return "macro " + owner + declaration.name + parameters + returnType;
+        return hidden + "macro " + owner + declaration.name + parameters + returnType;
     }
 
     if (declaration.kind === "class") {
-        return "class " +
+        return hidden + "class " +
             (declaration.baseClassName ? "(" + declaration.baseClassName + ") " : "") +
             declaration.name + parameters;
     }
@@ -1229,7 +1272,7 @@ function signature(
         ? " = " + declaration.value
         : "";
 
-    return (declaration.isConstant ? "const " : "var ") + owner +
+    return hidden + (declaration.isConstant ? "const " : "var ") + owner +
         declaration.name +
         /* Выведенный из значения тип виден по самому значению. */
         (declaration.typeName && declaration.typeIsDeclared
