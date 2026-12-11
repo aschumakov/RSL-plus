@@ -205,6 +205,7 @@ export function buildRslCodeActions(
                 break;
 
             case "trailing-comma":
+            case "empty-declarator":
                 action = createDeleteTokenAction(
                     module,
                     diagnostic,

@@ -85,6 +85,14 @@ function diagnosticsFor(source, setup, settings) {
     return buildRslDiagnostics(module, index, settings);
 }
 
+function engineDiagnosticsFor(source) {
+    const index = new WorkspaceIndex();
+    index.registerWorkspaceFiles(["file:///main.mac"]);
+    const module = createModule(index, "file:///main.mac", source);
+
+    return new RslDiagnosticEngine().build(module, index);
+}
+
 function codes(items) {
     return items.map(item => item.code);
 }
@@ -277,13 +285,30 @@ test("Денежная константа без цифр — ошибка", () 
     );
 });
 
-test("Слишком длинное имя macro-файла — ошибка, а не рекомендация", () => {
+/*
+ * Норма «имя макрофайла не длиннее 24 символов» современным RSL не
+ * проверяется: модули из 29 символов работают в проде. Правило выключено,
+ * пока его не включат настройкой.
+ */
+test("длинное имя macro-файла по умолчанию не проверяется", () => {
     const index = new WorkspaceIndex();
     const longName = "a".repeat(25);
     const uri = `file:///${longName}.mac`;
     index.registerWorkspaceFiles([uri]);
     const module = createModule(index, uri, "Macro Test()\nEnd;");
     const items = buildRslDiagnostics(module, index);
+    assert.ok(!items.some(value => value.code === "macro-file-name-too-long"));
+});
+
+test("длинное имя macro-файла проверяется, если правило включено", () => {
+    const index = new WorkspaceIndex();
+    const longName = "a".repeat(25);
+    const uri = `file:///${longName}.mac`;
+    index.registerWorkspaceFiles([uri]);
+    const module = createModule(index, uri, "Macro Test()\nEnd;");
+    const items = buildRslDiagnostics(module, index, {
+        rules: { "macro-file-name-too-long": "error" }
+    });
     const item = items.find(value => value.code === "macro-file-name-too-long");
     assert.ok(item);
     assert.strictEqual(item.severity, 1);
@@ -552,6 +577,120 @@ test("Текст после конструкции END, тут конец пом
     assert.ok(items.some(item =>
         item.code === "unreachable-after-unit-end"
     ));
+});
+
+/*
+ * Хвост после END единицы интерпретатор не читает: весь он одно серое
+ * сообщение, а ошибки лексера в нём не выдаются (custom/Pars_symbF3.mac,
+ * Mac/nbrkisoutl.mac).
+ */
+test("хвост после END единицы гасится целиком, ошибки в нём не выдаются", () => {
+    const source = [
+        "Println(\"start\");",
+        "End;",
+        "Println(\"не выполняется\");",
+        "x = \"незакрытая строка",
+        "/* незакрытый комментарий"
+    ].join("\n");
+    const items = engineDiagnosticsFor(source);
+    const tail = items.filter(item => item.code === "unreachable-after-unit-end");
+
+    assert.deepStrictEqual(codes(items), ["unreachable-after-unit-end"]);
+    assert.strictEqual(tail[0].severity, 2);
+    assert.deepStrictEqual(tail[0].tags, [1]);
+    assert.deepStrictEqual(tail[0].range.start, { line: 2, character: 0 });
+    assert.deepStrictEqual(tail[0].range.end, { line: 4, character: 25 });
+});
+
+test("одни комментарии после END единицы — подсказка, не предупреждение", () => {
+    const items = engineDiagnosticsFor([
+        "Println(\"start\");",
+        "End;",
+        "/* незакрытый комментарий",
+        "  после END"
+    ].join("\n"));
+
+    assert.deepStrictEqual(codes(items), ["unreachable-after-unit-end"]);
+    assert.strictEqual(items[0].severity, 4);
+    assert.deepStrictEqual(items[0].tags, [1]);
+});
+
+test("пробелы после END единицы сообщения не дают", () => {
+    const items = engineDiagnosticsFor("Println(\"start\");\nEnd;\n\n   \n");
+    assert.deepStrictEqual(codes(items), []);
+});
+
+test("тело процедуры и класса в одной строке с заголовком", () => {
+    const sources = [
+        "class C() macro M(x) return x; end; end;",
+        "class (B) C() macro M(x) return x; end; end;\nclass B() end;",
+        "macro M(a) if (a) return 1; end; end;\nM(1);"
+    ];
+
+    for (const source of sources) {
+        const found = codes(engineDiagnosticsFor(source)).filter(code =>
+            code === "extra-end" || code === "missing-end"
+        );
+        assert.deepStrictEqual(found, [], source);
+    }
+});
+
+/*
+ * По справке RSL у TXTFILE и DBFFILE физическое имя можно не указывать —
+ * тогда файл открывают явным Open (cb/bicdirin.mac). У файла словаря имя
+ * таблицы обязательно.
+ */
+test("пустое имя файла допустимо у TXT и DBF", () => {
+    assert.ok(!codes(engineDiagnosticsFor("file F(\"\") txt;"))
+        .includes("expected-file-name"));
+    assert.ok(!codes(engineDiagnosticsFor("file F(\"\") dbf;"))
+        .includes("expected-file-name"));
+    assert.ok(codes(engineDiagnosticsFor("file F(\"\");"))
+        .includes("expected-file-name"));
+});
+
+/*
+ * null — глобальная переменная со специальным значением, this вне класса —
+ * обычное имя: интерпретатор такие параметры принимает.
+ */
+test("параметры null и this — не ошибка разбора", () => {
+    const withNull = engineDiagnosticsFor("macro M(null) return null; end;\nM(1);");
+    assert.ok(!codes(withNull).includes("expected-parameter"));
+    assert.deepStrictEqual(
+        withNull
+            .filter(item => item.code === "special-name-parameter")
+            .map(item => item.severity),
+        [2]
+    );
+
+    const thisOutside = engineDiagnosticsFor("macro M(this) return this; end;\nM(1);");
+    assert.deepStrictEqual(codes(thisOutside), []);
+
+    const thisInClass = engineDiagnosticsFor(
+        "class C()\n  macro M(this) return 1; end;\nend;"
+    );
+    assert.ok(codes(thisInClass).includes("special-name-parameter"));
+    assert.ok(!codes(thisInClass).includes("expected-parameter"));
+});
+
+/*
+ * `var a1, a2, ;`, `var , b1;`, `var c1,, c2;` интерпретатор принимает и
+ * исполняет. Пустой элемент — предупреждение с исправлением; в списке
+ * констант (не проверено на интерпретаторе) — по-прежнему ошибка.
+ */
+test("пустой элемент в списке VAR — предупреждение", () => {
+    for (const source of [
+        "var a1, a2, ;\na1 = a2;",
+        "var , b1;\nb1 = 1;",
+        "var c1,, c2;\nc1 = c2;"
+    ]) {
+        const items = engineDiagnosticsFor(source);
+        assert.deepStrictEqual(codes(items), ["empty-declarator"], source);
+        assert.strictEqual(items[0].severity, 2, source);
+    }
+
+    assert.ok(codes(engineDiagnosticsFor("const k1 = 1, ;"))
+        .includes("trailing-comma"));
 });
 
 test("Стандартные типы RSL не считаются неоднозначными ссылками", () => {
@@ -1291,6 +1430,72 @@ test("объявления без приведения к скаляру оши�
             `Декларация ${declaration.trim()} обращение к члену допускает`
         );
     }
+});
+
+/*
+ * Тело блока начинается сразу за скобкой условия — и в той же строке.
+ * Внутренний IF прежде не считался, его END закрывал внешний блок, и на
+ * последнем END выходил «Лишний END» (Depositr/restbal_ext.mac).
+ */
+test("вложенный блок в одной строке с условием не даёт лишнего END", () => {
+    const sources = [
+        "Macro T(a, b)\n if (a) if (b) Foo(1); end; end;\nEnd;",
+        "Macro T(a, b)\n if (a) while (b) b = false; end; end;\nEnd;",
+        "Macro T(a, b)\n if (a) if (b)\n  Foo(1);\n end; end;\nEnd;",
+        "Macro T(a, b)\n if ((a) and (b)) if (b) Foo(1); end; end;\nEnd;",
+        "Macro T(a, b)\n if (a) Foo(1); elif (b) if (a) Foo(2); end; end;\nEnd;"
+    ];
+
+    for (const source of sources) {
+        const found = codes(diagnosticsFor(source)).filter(code =>
+            code === "extra-end" || code === "missing-end"
+        );
+        assert.deepStrictEqual(found, [], source);
+    }
+});
+
+test("IF в условии вызова не открывает блок", () => {
+    const found = codes(diagnosticsFor(
+        "Macro T(a)\n if (Check(a)) Foo(1); end;\nEnd;"
+    ));
+    assert.ok(!found.includes("extra-end"));
+    assert.ok(!found.includes("missing-end"));
+});
+
+/*
+ * В скобках RECORD — имя структуры словаря, а не переменная. Переменная
+ * того же имени, объявленная ниже, не делает его использованием до
+ * объявления (cb/pmlib.mac).
+ */
+test("имя структуры в RECORD не использование переменной до объявления", () => {
+    const found = codes(diagnosticsFor([
+        "Macro T()",
+        "  record AssigneeParty(party);",
+        "  var party = 1;",
+        "  return party;",
+        "End;"
+    ].join("\n")));
+    assert.ok(!found.includes("use-before-declaration"), found.join(","));
+});
+
+/*
+ * XLSX с расширением .mac давал 78 ошибок разбора. Двоичный файл получает
+ * одно предупреждение, а проверки его не разбирают.
+ */
+test("двоичный файл даёт одно предупреждение вместо ошибок разбора", () => {
+    const zip = "PK\u0003\u0004\u0014\u0000\u0006\u0000" + "\u0000(]){".repeat(50);
+    const items = engineDiagnosticsFor(zip);
+    assert.deepStrictEqual(codes(items), ["binary-file"]);
+    assert.strictEqual(items[0].severity, 2);
+
+    const withNulls = "Macro T()\n" + "\u0000\u0000x\u0000".repeat(40) + "\nEnd;";
+    assert.deepStrictEqual(codes(engineDiagnosticsFor(withNulls)), ["binary-file"]);
+});
+
+test("одиночный нулевой символ в макросе не делает его двоичным", () => {
+    const source = "Macro T()\n  var a = 1;\n  return a;\nEnd;\n// \u0000\n" +
+        "// комментарий\n".repeat(20);
+    assert.ok(!codes(engineDiagnosticsFor(source)).includes("binary-file"));
 });
 
 console.log("");

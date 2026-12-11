@@ -452,8 +452,8 @@ async function main() {
         );
         assert.ok(
             context.module.syntax.diagnostics.some(item =>
-                item.code === "expected-variable-name"),
-            "об опечатке всё равно сообщается"
+                item.code === "empty-declarator"),
+            "о лишней запятой всё равно сообщается"
         );
     });
 

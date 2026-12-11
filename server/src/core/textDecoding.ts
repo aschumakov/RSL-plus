@@ -143,3 +143,39 @@ export function decodeRslSource(buffer: Buffer): IRslDecodedSource {
 export function decodeRslSourceText(buffer: Buffer): string {
     return decodeRslSource(buffer).text;
 }
+
+/**
+ * Похож ли текст на двоичные данные, а не на исходник макроса.
+ *
+ * В рабочем проекте лежит XLSX с расширением `.mac`: разобранный как текст,
+ * он давал 78 ошибок разбора. Признак — сигнатура архива или документа в
+ * начале файла либо доля нулевых символов выше 1 %.
+ *
+ * Просто «есть нулевой символ» не годится: в трёх рабочих макросах проекта
+ * встречается по одному нулевому байту (0,01 % файла), у XLSX их 11 %.
+ * Файлы UTF-16 нулей после декодирования не содержат.
+ */
+export function isRslBinaryText(text: string): boolean {
+    if (
+        text.startsWith("PK\u0003\u0004") ||
+        text.startsWith("%PDF-")
+    ) {
+        return true;
+    }
+
+    const sample = Math.min(text.length, 65536);
+
+    if (sample === 0) {
+        return false;
+    }
+
+    let zeros = 0;
+
+    for (let at = 0; at < sample; at++) {
+        if (text.charCodeAt(at) === 0) {
+            zeros++;
+        }
+    }
+
+    return zeros / sample > 0.01;
+}

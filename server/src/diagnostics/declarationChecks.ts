@@ -27,7 +27,9 @@ import {
 } from "../workspaceIndex";
 import {
     createRslAssignmentCheckFacts,
-    type IRslAssignmentCheckFacts
+    type IRslAssignmentCheckFacts,
+    collectRslFileRecordRanges,
+    type IRslOffsetRange
 } from "./nameCheckScopes";
 import {
     checkRslUndeclaredAssignment,
@@ -589,6 +591,28 @@ export interface IUseBeforeDeclarationStep {
     nextOccurrence: number;
 }
 
+/**
+ * Объявления FILE и RECORD модуля: внутри них имён-выражений нет.
+ *
+ * `record AssigneeParty(party);` — в скобках имя структуры словаря, а не
+ * переменная. Когда ниже в той же процедуре объявлена переменная `party`,
+ * это вхождение принималось за её использование до объявления; так было в
+ * cb/pmlib.mac рабочего проекта. Список считается раз на разбор: ключ — его
+ * результат.
+ */
+const fileRecordRangesBySyntax = new WeakMap<object, readonly IRslOffsetRange[]>();
+
+function fileRecordRangesOf(module: IIndexedModule): readonly IRslOffsetRange[] {
+    let ranges = fileRecordRangesBySyntax.get(module.syntax);
+
+    if (!ranges) {
+        ranges = collectRslFileRecordRanges(module);
+        fileRecordRangesBySyntax.set(module.syntax, ranges);
+    }
+
+    return ranges;
+}
+
 export function addUseBeforeDeclarationDiagnostic(
     module: IIndexedModule,
     resolver: RslScopeResolver,
@@ -638,6 +662,7 @@ export function addUseBeforeDeclarationDiagnostic(
     }
 
     const occurrences = facts.identifierIndex.get(name) || [];
+    const fileRecordRanges = fileRecordRangesOf(module);
     const first = Math.max(
         fromOccurrence,
         lowerBoundTokenStart(occurrences, scope.range.start)
@@ -659,6 +684,9 @@ export function addUseBeforeDeclarationDiagnostic(
                 token.end
             )) ||
             memberNameStarts.has(token.start) ||
+            fileRecordRanges.some(range =>
+                range.start <= token.start && token.end <= range.end
+            ) ||
             nestedScopes.some(child =>
                 child !== scope &&
                 child.range.start <= token.start &&

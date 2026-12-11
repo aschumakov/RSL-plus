@@ -36,6 +36,7 @@ const BY_NAME = new Map<RslRuleSeverity, DiagnosticSeverity | undefined>([
 export const RSL_KNOWN_DIAGNOSTIC_CODES: readonly string[] = [
     "ambiguous-import",
     "argument-count",
+    "binary-file",
     "ambiguous-reference",
     "assignment-to-constant",
     "branch-without-if",
@@ -49,6 +50,7 @@ export const RSL_KNOWN_DIAGNOSTIC_CODES: readonly string[] = [
     "duplicate-import-basename",
     "duplicate-onerror",
     "elif-after-else",
+    "empty-declarator",
     "extra-closing-bracket",
     "extra-end",
     "identifier-too-long",
@@ -59,6 +61,7 @@ export const RSL_KNOWN_DIAGNOSTIC_CODES: readonly string[] = [
     "invalid-money-constant",
     "invalid-onerror-context",
     "local-visibility-violation",
+    "macro-file-name-too-long",
     "member-on-scalar-type",
     "missing-closing-bracket",
     "missing-end",
@@ -75,6 +78,7 @@ export const RSL_KNOWN_DIAGNOSTIC_CODES: readonly string[] = [
     "platform-module-not-imported",
     "condition-assignment",
     "single-quoted-string",
+    "special-name-parameter",
     "unclosed-square-block",
     "unclosed-string",
     "undeclared-variable",
@@ -82,6 +86,7 @@ export const RSL_KNOWN_DIAGNOSTIC_CODES: readonly string[] = [
     "unknown-special-variable",
     "unknown-variable",
     "unreachable-code",
+    "unreachable-after-unit-end",
     "unused-declaration",
     "unused-expression",
     "unused-import",
@@ -134,19 +139,32 @@ export function normalizeRslRuleSeverity(
 }
 
 /**
- * Применяет настроенные уровни.
+ * Уровни по умолчанию: правила, выключенные, пока их не включат явно.
+ *
+ * `macro-file-name-too-long` — норма «имя макрофайла не длиннее 24
+ * символов» из документации. Современный RSL её не проверяет: модули из 29
+ * символов работают в проде, и на рабочем проекте правило давало 52 ошибки
+ * на исправных файлах. Для старых версий RSL его включают настройкой
+ * `rslPlus.diagnostics.rules`.
+ */
+export const RSL_DEFAULT_RULE_SEVERITY: Readonly<RslRuleSeverityMap> =
+    Object.freeze({
+        "macro-file-name-too-long": "none"
+    });
+
+/**
+ * Применяет настроенные уровни поверх уровней по умолчанию.
  *
  * Правило со значением `none` не публикуется вовсе — и не попадает в
  * счётчики: «выключено» должно означать «нет», а не «есть, но тихо».
  */
 export function applyRslRuleSeverity(
     diagnostics: readonly Diagnostic[],
-    rules: RslRuleSeverityMap | undefined
+    configuredRules: RslRuleSeverityMap | undefined
 ): Diagnostic[] {
-    if (!rules) {
-        return [...diagnostics];
-    }
-
+    const rules: RslRuleSeverityMap = configuredRules
+        ? { ...RSL_DEFAULT_RULE_SEVERITY, ...configuredRules }
+        : RSL_DEFAULT_RULE_SEVERITY;
     const result: Diagnostic[] = [];
 
     for (const diagnostic of diagnostics) {

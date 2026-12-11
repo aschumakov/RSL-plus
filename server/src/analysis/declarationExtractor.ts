@@ -3,6 +3,10 @@ import {
     startsRslImportDirective
 } from "../core/language/importDirective";
 import { CompletionItemKind } from "vscode-languageserver";
+import {
+    RSL_HEADER_BLOCK_KEYWORDS,
+    RslBlockHeaderTracker
+} from "../core/language/blockHeader";
 
 import {
     BLOCK_START_KEYWORDS,
@@ -172,6 +176,8 @@ export function extractCompactDeclarations(
     /* Глубина скобок: ключевое слово внутри вызова предложения не начинает. */
     let groupDepth = 0;
     let afterDot = false;
+    /* Тело блока начинается за скобкой заголовка: см. blockHeader. */
+    const header = new RslBlockHeaderTracker();
 
     for (let index = 0; index < tokens.length; index++) {
         const token = tokens[index];
@@ -179,9 +185,12 @@ export function extractCompactDeclarations(
         if (token.line !== currentLine) {
             currentLine = token.line;
             canStartStatement = true;
+            header.newLine();
         }
 
         if (token.kind === "symbol") {
+            const headerClosed = header.symbol(token.raw);
+
             if (token.raw === "(" || token.raw === "[" || token.raw === "{") {
                 groupDepth++;
             } else if (
@@ -201,15 +210,27 @@ export function extractCompactDeclarations(
             } else if (token.raw !== ",") {
                 canStartStatement = false;
             }
+
+            if (headerClosed) {
+                canStartStatement = true;
+            }
             afterDot = token.raw === ".";
             continue;
         }
 
         if (token.kind !== "identifier") {
+            header.other();
             canStartStatement = false;
             afterDot = false;
             continue;
         }
+
+        if (header.inside) {
+            afterDot = false;
+            continue;
+        }
+
+        header.word();
 
         const word = normalizeIdentifier(token.value);
         const previousAfterDot = afterDot;
@@ -301,6 +322,10 @@ export function extractCompactDeclarations(
             if (BLOCK_START.has(keyword)) {
                 blocks.push({ keyword });
             }
+
+            if (RSL_HEADER_BLOCK_KEYWORDS.has(keyword)) {
+                header.open();
+            }
             /* За ветвью начинается предложение: см. BRANCH. */
             canStartStatement = BRANCH.has(keyword);
             continue;
@@ -359,6 +384,8 @@ export function extractCompactDeclarations(
             if (nameInfo) {
                 index = nameInfo.index;
             }
+            /* Тело может начаться в той же строке за скобками. */
+            header.openDeclaration();
             canStartStatement = false;
             continue;
         }

@@ -38,7 +38,9 @@ export interface IRslSyntaxDiagnostic {
     message: string;
     start: number;
     end: number;
-    severity?: "error" | "warning";
+    severity?: "error" | "warning" | "hint";
+    /** Код не выполняется: редактор гасит его подсветку. */
+    unnecessary?: boolean;
 }
 
 export interface IRslSyntaxNode {
@@ -78,6 +80,9 @@ export interface IRslParseOptions {
      */
     includeTrivia?: boolean;
 }
+
+/** Код сообщения о хвосте файла после END единицы. */
+export const RSL_UNIT_TAIL_CODE = "unreachable-after-unit-end";
 
 export interface IRslParseResult {
     root: IRslSyntaxNode;
@@ -780,6 +785,8 @@ function createExpressionNode(
 class Parser {
     private index = 0;
     private diagnostics: IRslSyntaxDiagnostic[] = [];
+    /* Внутри класса `this` — сам объект: см. parseParameterList. */
+    private classDepth = 0;
 
     constructor(
         private tokens: IRslToken[],
@@ -799,13 +806,7 @@ class Parser {
                 rootTokens.push(this.take());
             }
 
-            if (!this.atEnd()) {
-                this.warning(
-                    "unreachable-after-unit-end",
-                    "Код после завершающего END не выполняется",
-                    this.current()
-                );
-            }
+            this.addUnitTail(rootTokens[rootTokens.length - 1].end);
 
             /* Всё после верхнеуровневого END интерпретатор игнорирует. */
             this.index = this.tokens.length;
@@ -938,7 +939,13 @@ class Parser {
             case "macro":
                 return this.parseMacro(modifier);
             case "class":
-                return this.parseClass(modifier);
+                this.classDepth++;
+
+                try {
+                    return this.parseClass(modifier);
+                } finally {
+                    this.classDepth--;
+                }
             case "if":
                 return this.parseIf();
             case "while":
@@ -1145,6 +1152,22 @@ class Parser {
         ) {
             const name = this.current();
 
+            /*
+             * Пустой элемент в списке VAR: `var , b;`, `var a,, b;`.
+             * Интерпретатор такое принимает и работает (проверено), поэтому
+             * это предупреждение с исправлением, а не ошибка разбора. Списки
+             * констант на интерпретаторе не проверялись и остаются ошибкой.
+             */
+            if (!isConst && this.isSymbol(",")) {
+                this.warning(
+                    "empty-declarator",
+                    "Пустой элемент в списке объявлений: лишняя ','",
+                    name
+                );
+                used.push(this.take());
+                continue;
+            }
+
             if (
                 name.kind !== "identifier" ||
                 RESERVED.has(normalizeIdentifier(name.value))
@@ -1249,13 +1272,20 @@ class Parser {
                     BLOCK_BOUNDARIES.has(this.word()) ||
                     this.atEnd()
                 ) {
-                    this.error(
-                        "trailing-comma",
-                        `После ',' ожидается имя ${
-                            isConst ? "константы" : "переменной"
-                        }`,
-                        comma
-                    );
+                    if (isConst) {
+                        this.error(
+                            "trailing-comma",
+                            "После ',' ожидается имя константы",
+                            comma
+                        );
+                    } else {
+                        /* `var a, b, ;` работает: см. пустой элемент выше. */
+                        this.warning(
+                            "empty-declarator",
+                            "Пустой элемент в списке объявлений: лишняя ','",
+                            comma
+                        );
+                    }
                     break;
                 }
                 continue;
@@ -1447,6 +1477,11 @@ class Parser {
 
         let objectName: string | undefined;
         let dictionaryName: string | undefined;
+        /*
+         * Пустая строка вместо имени: допустимо ли, решают спецификаторы,
+         * а они идут после скобок. См. ниже.
+         */
+        let emptyNameToken: IRslToken | undefined;
 
         if (this.isSymbol("(")) {
             const clause = this.consumeBalanced("(", ")", used);
@@ -1465,7 +1500,13 @@ class Parser {
              * скобок действительно что-то есть.
              */
             if (parts.length > 0) {
-                if (!objectName) {
+                if (
+                    parts[0].length === 1 &&
+                    parts[0][0].kind === "string" &&
+                    !parts[0][0].value
+                ) {
+                    emptyNameToken = parts[0][0];
+                } else if (!objectName) {
                     this.error(
                         "expected-file-name",
                         `В ${isRecord ? "RECORD" : "FILE"} ожидается имя файла`,
@@ -1564,6 +1605,25 @@ class Parser {
         }
 
         const typeName = this.fileRecordType(isRecord, specifiers);
+
+        /*
+         * `file F("") txt;` — по справке RSL у TXTFILE и DBFFILE физическое
+         * имя можно не указывать, тогда файл открывают явным Open
+         * (cb/bicdirin.mac). У файла словаря имя — таблица, без неё
+         * объявление бессмысленно.
+         */
+        if (
+            emptyNameToken &&
+            typeName !== "txtfile" &&
+            typeName !== "dbffile"
+        ) {
+            this.error(
+                "expected-file-name",
+                `В ${isRecord ? "RECORD" : "FILE"} ожидается имя файла`,
+                emptyNameToken
+            );
+        }
+
         const node = this.node(
             isRecord ? "RecordDeclaration" : "FileDeclaration",
             start,
@@ -2093,10 +2153,29 @@ class Parser {
 
         while (!this.atEnd() && !this.isSymbol(")")) {
             const name = this.current();
+            const word = this.word();
+            /*
+             * `null` — глобальная переменная со специальным значением, а
+             * `this` вне класса — обычное имя: интерпретатор принимает
+             * параметры с такими именами (15 случаев в рабочем проекте).
+             * Скрывать их некрасиво, но это не ошибка разбора.
+             */
+            const specialName = name.kind === "identifier" &&
+                (word === "null" || word === "this");
+
+            if (specialName && (word === "null" || this.classDepth > 0)) {
+                this.warning(
+                    "special-name-parameter",
+                    word === "null"
+                        ? "Параметр null скрывает глобальное значение null"
+                        : "Параметр this скрывает сам объект класса",
+                    name
+                );
+            }
 
             if (
                 name.kind !== "identifier" ||
-                RESERVED.has(this.word())
+                (RESERVED.has(word) && !specialName)
             ) {
                 this.error(
                     "expected-parameter",
@@ -2744,6 +2823,49 @@ class Parser {
             tokens,
             name
         };
+    }
+
+    /**
+     * Хвост файла после END единицы — одно сообщение на весь хвост.
+     *
+     * END на верхнем уровне работает как return процедуры инициализации:
+     * дальше интерпретатор текст не читает вовсе. Поэтому хвост гасится
+     * целиком, а не одним первым токеном, и ошибки лексера внутри него
+     * (незакрытые строки и комментарии) не выдаются — см.
+     * dropDiagnosticsInUnitTail. Так было в custom/Pars_symbF3.mac:
+     * незакрытый комментарий после END давал ошибку на рабочем файле.
+     *
+     * Код в хвосте — предупреждение: возможно, автор ошибся. Одни
+     * комментарии — только серая подсветка.
+     */
+    private addUnitTail(unitEnd: number): void {
+        let start = unitEnd;
+        let end = this.source.length;
+
+        while (start < end && /\s/.test(this.source[start])) {
+            start++;
+        }
+
+        while (end > start && /\s/.test(this.source[end - 1])) {
+            end--;
+        }
+
+        if (start >= end) {
+            return;
+        }
+
+        const hasCode = !this.atEnd();
+
+        this.diagnostics.push({
+            code: RSL_UNIT_TAIL_CODE,
+            message: hasCode
+                ? "Код после завершающего END не выполняется"
+                : "Текст после завершающего END интерпретатор не читает",
+            start,
+            end,
+            severity: hasCode ? "warning" : "hint",
+            unnecessary: true
+        });
     }
 
     private warning(

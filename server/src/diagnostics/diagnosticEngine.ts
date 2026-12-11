@@ -26,7 +26,11 @@ import {
     type IRslUnknownVariableOptions
 } from "./unknownVariableDiagnostics";
 import { applyRslSuppression } from "./suppression";
-import { deduplicateDiagnostics } from "./diagnosticFactory";
+import {
+    createOffsetDiagnostic,
+    deduplicateDiagnostics,
+    positionAt
+} from "./diagnosticFactory";
 import {
     normalizeRslRuleSeverity
 } from "./ruleSeverity";
@@ -36,6 +40,9 @@ import {
 } from "../diagnostics";
 import type { IRslDiagnosticSettings } from "../interfaces";
 import { RslUnitDiagnosticsCache } from "./unitDiagnosticsCache";
+import { isRslBinaryText } from "../core/textDecoding";
+import { RSL_UNIT_TAIL_CODE } from "../syntaxParser";
+import { DiagnosticSeverity } from "vscode-languageserver";
 import { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 
@@ -428,6 +435,12 @@ export class RslDiagnosticEngine {
             return [];
         }
 
+        const binary = binaryFileDiagnostics(phase, module);
+
+        if (binary) {
+            return binary;
+        }
+
         const diagnostics: Diagnostic[] = [];
         /*
          * Правила считают до предела расчёта, а не до предела публикации.
@@ -490,6 +503,12 @@ export class RslDiagnosticEngine {
         const options = normalizeDiagnosticSettings(settings);
         if (!options.enabled || options.maxProblems === 0) {
             return [];
+        }
+
+        const binary = binaryFileDiagnostics(phase, module);
+
+        if (binary) {
+            return binary;
         }
 
         const slice = createWorkSlice();
@@ -558,7 +577,10 @@ export class RslDiagnosticEngine {
         /* Настроенные уровни правил: применяются перед сортировкой. */
         rules?: Record<string, string>
     ): Diagnostic[] {
-        const processed = applyProjectDiagnosticRules(module, diagnostics);
+        const processed = applyProjectDiagnosticRules(
+            module,
+            dropDiagnosticsInUnitTail(module, diagnostics)
+        );
         const filtered = filterClosedOutputFormDiagnostics(module, processed);
         /*
          * Подавление применяется до уровней и до предела публикации:
@@ -593,6 +615,63 @@ export class RslDiagnosticEngine {
  */
 function computedProblemsLimit(maxProblems: number): number {
     return Math.max(maxProblems, 20_000);
+}
+
+/**
+ * Двоичный файл вместо макроса: одно сообщение вместо проверок.
+ *
+ * Разбирать архив как исходник бессмысленно — каждая его «ошибка» ложная,
+ * а настоящая проблема одна: под расширением `.mac` лежит не макрос.
+ */
+function binaryFileDiagnostics(
+    phase: DiagnosticPhase,
+    module: IIndexedModule
+): Diagnostic[] | undefined {
+    if (!isRslBinaryText(module.source)) {
+        return undefined;
+    }
+
+    return phase === "local"
+        ? [createOffsetDiagnostic(
+            module,
+            0,
+            Math.min(module.source.length, 1),
+            DiagnosticSeverity.Warning,
+            "Файл содержит двоичные данные, а не текст макроса: " +
+                "разбор и проверки пропущены",
+            "binary-file"
+        )]
+        : [];
+}
+
+/**
+ * Сообщения внутри хвоста после END единицы отбрасываются.
+ *
+ * Интерпретатор этот текст не читает, и любая находка в нём — от лексера
+ * или от проверок — ложная. Остаётся одно сообщение о самом хвосте.
+ */
+export function dropDiagnosticsInUnitTail(
+    module: IIndexedModule,
+    diagnostics: Diagnostic[]
+): Diagnostic[] {
+    const tail = module.syntax.diagnostics.find(item =>
+        item.code === RSL_UNIT_TAIL_CODE
+    );
+
+    if (!tail) {
+        return diagnostics;
+    }
+
+    const from = positionAt(module, tail.start);
+
+    return diagnostics.filter(diagnostic =>
+        diagnostic.code === RSL_UNIT_TAIL_CODE ||
+        diagnostic.range.start.line < from.line ||
+        (
+            diagnostic.range.start.line === from.line &&
+            diagnostic.range.start.character < from.character
+        )
+    );
 }
 
 export function filterClosedOutputFormDiagnostics(

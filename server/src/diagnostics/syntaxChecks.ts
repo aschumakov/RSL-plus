@@ -23,6 +23,11 @@ import {
 } from "../workspaceIndex";
 import * as path from "path";
 import {
+    RSL_DECLARATION_HEADER_KEYWORDS,
+    RSL_HEADER_BLOCK_KEYWORDS,
+    RslBlockHeaderTracker
+} from "../core/language/blockHeader";
+import {
     CompletionItemKind,
     Diagnostic,
     DiagnosticSeverity
@@ -76,9 +81,12 @@ export function addSyntaxParserDiagnostics(
             item.end,
             item.severity === "warning"
                 ? DiagnosticSeverity.Warning
-                : DiagnosticSeverity.Error,
+                : item.severity === "hint"
+                    ? DiagnosticSeverity.Hint
+                    : DiagnosticSeverity.Error,
             item.message,
-            item.code
+            item.code,
+            item.unnecessary === true
         ));
     });
 }
@@ -700,6 +708,8 @@ export function createEndScanner(
     let currentLine = -1;
     /* END единицы документа заканчивает обход: дальше проверять нечего. */
     let stopped = false;
+    /* Тело блока начинается за скобкой заголовка: см. blockHeader. */
+    const header = new RslBlockHeaderTracker();
 
     const step = (token: IRslToken): void => {
         if (stopped) {
@@ -709,9 +719,19 @@ export function createEndScanner(
         if (token.line !== currentLine) {
             currentLine = token.line;
             canStartBlock = true;
+            header.newLine();
         }
 
         if (token.kind !== "identifier") {
+            if (token.kind === "symbol") {
+                if (header.symbol(token.raw)) {
+                    canStartBlock = true;
+                    return;
+                }
+            } else {
+                header.other();
+            }
+
             if (token.kind === "symbol" && token.raw === ";") {
                 canStartBlock = true;
             } else {
@@ -720,6 +740,13 @@ export function createEndScanner(
             return;
         }
 
+        if (header.inside) {
+            /* Слово внутри условия предложения не начинает. */
+            canStartBlock = false;
+            return;
+        }
+
+        header.word();
         const word = normalizeIdentifier(token.value);
 
         if (word === END_KEYWORD) {
@@ -783,6 +810,10 @@ export function createEndScanner(
                     "ELIF не может располагаться после ELSE",
                     "elif-after-else"
                 ));
+            }
+
+            if (word === "elif") {
+                header.open();
             }
 
             /*
@@ -855,6 +886,12 @@ export function createEndScanner(
         canStartBlock = false;
 
         if (BLOCK_START.has(word)) {
+            if (RSL_HEADER_BLOCK_KEYWORDS.has(word)) {
+                header.open();
+            } else if (RSL_DECLARATION_HEADER_KEYWORDS.has(word)) {
+                header.openDeclaration();
+            }
+
             stack.push({
                 keyword: word,
                 token,

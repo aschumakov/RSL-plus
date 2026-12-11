@@ -69,8 +69,18 @@ for (const source of ["Var;", "Const;", "Array;", "Import;"]) {
     );
 }
 
+/*
+ * Пустой элемент в списке VAR интерпретатор принимает: это предупреждение
+ * empty-declarator, а не ошибка разбора. См. diagnostics.test.js.
+ */
+assert.ok(
+    parseRslSyntax("Var value,;").diagnostics.some(item =>
+        item.code === "empty-declarator" && item.severity === "warning"
+    ),
+    "Var value,; должен предупреждать о лишней запятой"
+);
+
 for (const source of [
-    "Var value,;",
     "Const value = 1,;",
     "Array values,;",
     "Import globals,;",
