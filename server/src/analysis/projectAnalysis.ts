@@ -10,6 +10,7 @@ import { RslDiagnosticEngine } from "../diagnostics/diagnosticEngine";
 import type { IRslDiagnosticSettings } from "../interfaces";
 import { RslScopeResolver } from "../scopeResolver";
 import { WorkspaceIndex } from "../workspaceIndex";
+import { PlatformModuleCatalog } from "../builtins/platformModuleCatalog";
 
 /**
  * Анализ выбранных файлов в контексте проекта.
@@ -46,6 +47,12 @@ export interface IRslProjectAnalysisOptions {
     /** Корень проекта: по нему разрешаются Import и считаются пути. */
     contextRoot: string;
     settings?: IRslDiagnosticSettings;
+    /**
+     * Библиотеки модулей вне проекта, в порядке поиска: см.
+     * WorkspaceIndex.setLibraryPaths. Так же, как настройка
+     * rslPlus.imports.libraryPaths в редакторе.
+     */
+    libraryPaths?: readonly string[];
     log?(message: string): void;
     isCancelled?(): boolean;
 }
@@ -85,9 +92,24 @@ export class RslProjectAnalysis {
     /** Уже загруженные зависимости: общая для нескольких файлов грузится раз. */
     private readonly loaded = new Set<string>();
 
+    /*
+     * Каталог прикладных модулей платформы — тот же, что у редактора.
+     * Без него `Import CommonInter` был «неразрешённым Import», и почти
+     * каждый файл рабочего проекта проверялся с неполным контекстом.
+     */
+    private readonly platformModules: PlatformModuleCatalog;
+
     constructor(private readonly options: IRslProjectAnalysisOptions) {
         this.contextRoot = path.resolve(options.contextRoot);
-        this.resolver = new RslScopeResolver(this.index);
+        this.platformModules = new PlatformModuleCatalog({
+            log: message => options.log?.(message)
+        });
+        this.resolver = new RslScopeResolver(
+            this.index,
+            undefined,
+            this.platformModules
+        );
+        this.index.setLibraryPaths(options.libraryPaths || []);
     }
 
     /** Сколько зависимостей загружено: для отчёта о работе. */
@@ -112,6 +134,8 @@ export class RslProjectAnalysis {
         this.index.registerWorkspaceFiles(
             this.projectFiles.map(file => pathToFileURL(file).toString())
         );
+        /* Индекс каталога: по нему видно, какие Import — модули платформы. */
+        this.platformModules.ensureModulesSync([]);
     }
 
     /**
@@ -143,7 +167,12 @@ export class RslProjectAnalysis {
         }
 
         for (const [, absolute] of requested) {
-            this.loadDependencies(pathToFileURL(absolute).toString());
+            const uri = pathToFileURL(absolute).toString();
+
+            this.loadDependencies(uri);
+            this.platformModules.ensureModulesSync(
+                this.resolver.visiblePlatformModules(uri)
+            );
         }
 
         for (const [file, absolute] of requested) {

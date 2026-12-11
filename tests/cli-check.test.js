@@ -884,6 +884,67 @@ test("каталог без .git анализируется как обычны�
     }
 });
 
+/*
+ * Командная строка отвечает так же, как редактор: модули платформы из
+ * каталога расширения и библиотеки поставки из настроек и параметров —
+ * не «неразрешённый Import». Без них на рабочем проекте неполным был
+ * контекст 5627 файлов из 5830.
+ */
+test("модуль платформы — не неразрешённый Import", async () => {
+    const project = await createProject({
+        "main.mac": "Import RsbDataSet;\nMacro Run()\n  return 1;\nEnd;\n"
+    });
+    const result = run([
+        "check", "--context", project, "main.mac", "--format", "jsonl"
+    ]);
+    const file = result.stdout
+        .map(line => JSON.parse(line))
+        .find(record => record.record === "file");
+
+    assert.strictEqual(result.code, 0, result.stderr.join("\n"));
+    assert.strictEqual(file.status, "complete", JSON.stringify(file.issues));
+});
+
+test("библиотека из --library и из imports.libraryPaths", async () => {
+    const library = await createProject({
+        "libmod.mac": "Macro FromLibrary()\n  return 1;\nEnd;\n"
+    });
+    const project = await createProject({
+        "main.mac": "Import libmod;\nMacro Run()\n  return FromLibrary();\nEnd;\n"
+    });
+    const statusOf = result => result.stdout
+        .map(line => JSON.parse(line))
+        .find(record => record.record === "file").status;
+
+    assert.strictEqual(statusOf(run([
+        "check", "--context", project, "main.mac", "--format", "jsonl"
+    ])), "incomplete");
+    assert.strictEqual(statusOf(run([
+        "check", "--context", project, "--library", library,
+        "main.mac", "--format", "jsonl"
+    ])), "complete");
+
+    await fs.promises.writeFile(
+        path.join(project, "rsl-plus.json"),
+        JSON.stringify({ imports: { libraryPaths: [library] } }),
+        "utf8"
+    );
+    assert.strictEqual(statusOf(run([
+        "check", "--context", project, "main.mac", "--format", "jsonl"
+    ])), "complete");
+});
+
+test("неверная библиотека — ошибка аргументов", async () => {
+    const project = await createProject(BASIC);
+    const result = run([
+        "check", "--context", project, "--library",
+        path.join(project, "нет-такого"), "src/clean.mac"
+    ]);
+
+    assert.strictEqual(result.code, 2);
+    assert.ok(/библиотеки не найден/.test(result.stderr.join("\n")));
+});
+
 (async () => {
     for (const item of tests) {
         try {

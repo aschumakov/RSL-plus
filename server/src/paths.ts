@@ -18,9 +18,19 @@ import * as path from "path";
  * складывать server.js именно в server/out (см. build/bundle.js).
  */
 
+/*
+ * Третья раскладка — bundle командной строки bin/rsl-plus-cli.js. Там
+ * __dirname равен bin, и корень расширения на уровень выше, а не на два:
+ * с "../.." каталог модулей платформы искался рядом с расширением и в
+ * опубликованной команде не находился.
+ */
+const EXTENSION_ROOT = path.basename(__dirname) === "bin"
+    ? path.resolve(__dirname, "..")
+    : path.resolve(__dirname, "..", "..");
+
 /** Корень расширения: там лежат package.json и standard-handlers.json. */
 export function resolveExtensionFile(relativePath: string): string {
-    return path.resolve(__dirname, "..", "..", relativePath);
+    return path.resolve(EXTENSION_ROOT, relativePath);
 }
 
 /**

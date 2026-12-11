@@ -541,43 +541,108 @@ export class PlatformModuleCatalog {
         return this.symbolOwners.get(normalizeIdentifier(name)) || [];
     }
 
-    private async loadSymbolOwners(): Promise<void> {
-        const filePath = path.join(this.directory(), "symbols.json");
+    /**
+     * Синхронное чтение индекса и состава модулей — для командной строки.
+     *
+     * Сервер читает каталог асинхронно, чтобы не держать поток. Командной
+     * строке держать нечего: она разбирает файлы подряд, и без каталога
+     * `Import CommonInter` оставался «неразрешённым», а проверка файла —
+     * с неполным контекстом (5627 файлов из 5830 на рабочем проекте).
+     * Разбор у обоих путей общий, различается только чтение.
+     */
+    ensureModulesSync(moduleNames: readonly string[]): void {
+        if (!this.indexLoaded && !this.indexFailed) {
+            this.loadIndexWith(filePath => fs.readFileSync(filePath, "utf8"));
+        }
 
-        try {
-            const parsed = JSON.parse(
-                await fs.promises.readFile(filePath, "utf8")
-            ) as {
-                version?: number;
-                symbols?: Record<string, string[]>;
-            };
+        const queue = moduleNames.map(name => normalizeIdentifier(name));
+        const visited = new Set<string>();
 
-            if (parsed.version !== SYMBOL_OWNERS_VERSION) {
-                return;
+        while (queue.length > 0) {
+            const key = queue.shift() as string;
+
+            if (visited.has(key)) {
+                continue;
             }
 
-            for (const [name, owners] of Object.entries(
-                parsed.symbols || {}
-            )) {
-                if (Array.isArray(owners) && owners.length > 0) {
-                    this.symbolOwners.set(normalizeIdentifier(name), owners);
+            visited.add(key);
+            const entry = this.entries.get(key);
+
+            if (
+                entry &&
+                !this.loaded.has(key) &&
+                !this.failedModules.has(key)
+            ) {
+                const filePath = path.join(this.directory(), entry.file);
+
+                try {
+                    this.applyModule(key, fs.readFileSync(filePath, "utf8"));
+                } catch (error) {
+                    this.moduleFailed(key, filePath, error);
                 }
             }
-        } catch (_error) {
-            /*
-             * Указателя нет — это не поломка: он производный, и без него
-             * работает всё, кроме одной проверки.
-             */
+
+            queue.push(...this.dependenciesOf(key));
+        }
+    }
+
+    private applySymbolOwners(text: string): void {
+        const parsed = JSON.parse(text) as {
+            version?: number;
+            symbols?: Record<string, string[]>;
+        };
+
+        if (parsed.version !== SYMBOL_OWNERS_VERSION) {
+            return;
+        }
+
+        for (const [name, owners] of Object.entries(parsed.symbols || {})) {
+            if (Array.isArray(owners) && owners.length > 0) {
+                this.symbolOwners.set(normalizeIdentifier(name), owners);
+            }
         }
     }
 
     private async loadIndex(): Promise<void> {
+        const texts = new Map<string, string>();
+        const directory = this.directory();
+
+        /*
+         * Оба файла читаются заранее, разбор — общим синхронным кодом.
+         * Указателя имён может не быть: он производный, и без него работает
+         * всё, кроме одной проверки.
+         */
+        for (const name of ["index.json", "symbols.json"]) {
+            const filePath = path.join(directory, name);
+
+            try {
+                texts.set(filePath, await fs.promises.readFile(filePath, "utf8"));
+            } catch (error) {
+                if (name === "index.json") {
+                    this.indexReadFailed(filePath, error);
+
+                    return;
+                }
+            }
+        }
+
+        this.loadIndexWith(filePath => {
+            const text = texts.get(filePath);
+
+            if (text === undefined) {
+                throw new Error("файл не прочитан");
+            }
+
+            return text;
+        });
+    }
+
+    /** Индекс и указатель имён: чтение передаётся, разбор общий. */
+    private loadIndexWith(read: (filePath: string) => string): void {
         const filePath = path.join(this.directory(), "index.json");
 
         try {
-            const parsed = JSON.parse(
-                await fs.promises.readFile(filePath, "utf8")
-            ) as IPlatformModuleIndex;
+            const parsed = JSON.parse(read(filePath)) as IPlatformModuleIndex;
 
             if (parsed.version !== SUPPORTED_VERSION) {
                 this.indexFailed = true;
@@ -594,26 +659,40 @@ export class PlatformModuleCatalog {
                 this.displayNames.set(key, name);
             }
             this.indexLoaded = true;
-            await this.loadSymbolOwners();
-            this.revisionValue++;
         } catch (error) {
-            /*
-             * Отсутствующий или испорченный файл не должен ронять сервер: без
-             * него просто не будет подсказок по прикладным модулям, а весь
-             * остальной язык обязан продолжать работать.
-             */
-            this.indexFailed = true;
-            /*
-             * Ревизия растёт и при ошибке: состояние каталога изменилось, и
-             * кэши, посчитанные в надежде «сейчас догрузится», обязаны
-             * пересчитаться — иначе Import-контекст останется «загружающимся».
-             */
-            this.revisionValue++;
-            this.options.log(
-                `Индекс прикладных модулей не прочитан: ${filePath}; ` +
-                errorToString(error)
-            );
+            this.indexReadFailed(filePath, error);
+
+            return;
         }
+
+        try {
+            this.applySymbolOwners(
+                read(path.join(this.directory(), "symbols.json"))
+            );
+        } catch (_error) {
+            /* Указателя нет — это не поломка: см. loadIndex. */
+        }
+
+        this.revisionValue++;
+    }
+
+    private indexReadFailed(filePath: string, error: unknown): void {
+        /*
+         * Отсутствующий или испорченный файл не должен ронять сервер: без
+         * него просто не будет подсказок по прикладным модулям, а весь
+         * остальной язык обязан продолжать работать.
+         */
+        this.indexFailed = true;
+        /*
+         * Ревизия растёт и при ошибке: состояние каталога изменилось, и
+         * кэши, посчитанные в надежде «сейчас догрузится», обязаны
+         * пересчитаться — иначе Import-контекст останется «загружающимся».
+         */
+        this.revisionValue++;
+        this.options.log(
+            `Индекс прикладных модулей не прочитан: ${filePath}; ` +
+            errorToString(error)
+        );
     }
 
     private loadModule(key: string): Promise<void> {
@@ -647,28 +726,34 @@ export class PlatformModuleCatalog {
         const filePath = path.join(this.directory(), entry.file);
 
         try {
-            const parsed = JSON.parse(
-                await fs.promises.readFile(filePath, "utf8")
-            ) as IPlatformModuleBody;
-
-            if (parsed.version !== SUPPORTED_VERSION) {
-                throw new Error(`версия формата ${parsed.version}`);
-            }
-
-            this.loaded.set(
-                key,
-                build(this.displayNames.get(key) || key, parsed)
-            );
-            this.revisionValue++;
+            this.applyModule(key, await fs.promises.readFile(filePath, "utf8"));
         } catch (error) {
-            this.failedModules.add(key);
-            /* Ошибка — тоже изменение состояния: см. loadIndex. */
-            this.revisionValue++;
-            this.options.log(
-                `Состав прикладного модуля не прочитан: ${filePath}; ` +
-                errorToString(error)
-            );
+            this.moduleFailed(key, filePath, error);
         }
+    }
+
+    private applyModule(key: string, text: string): void {
+        const parsed = JSON.parse(text) as IPlatformModuleBody;
+
+        if (parsed.version !== SUPPORTED_VERSION) {
+            throw new Error(`версия формата ${parsed.version}`);
+        }
+
+        this.loaded.set(
+            key,
+            build(this.displayNames.get(key) || key, parsed)
+        );
+        this.revisionValue++;
+    }
+
+    private moduleFailed(key: string, filePath: string, error: unknown): void {
+        this.failedModules.add(key);
+        /* Ошибка — тоже изменение состояния: см. loadIndex. */
+        this.revisionValue++;
+        this.options.log(
+            `Состав прикладного модуля не прочитан: ${filePath}; ` +
+            errorToString(error)
+        );
     }
 }
 

@@ -48,6 +48,8 @@ export interface IRslCheckArguments {
     format: "text" | "jsonl";
     summary: boolean;
     configPath?: string;
+    /** --library: абсолютные пути, в порядке параметров. */
+    libraryPaths: string[];
 }
 
 /** Разбор аргументов; строка вместо результата — это отказ с причиной. */
@@ -60,6 +62,7 @@ export function parseRslCheckArguments(
     let summary = false;
     let configPath: string | undefined;
     const files: string[] = [];
+    const libraryPaths: string[] = [];
 
     for (let at = 0; at < argv.length; at++) {
         const argument = argv[at];
@@ -94,6 +97,16 @@ export function parseRslCheckArguments(
                 }
 
                 break;
+            case "--library": {
+                const value = argv[++at];
+
+                if (!value) {
+                    return "у --library нет значения";
+                }
+
+                libraryPaths.push(path.resolve(cwd, value));
+                break;
+            }
             default:
                 if (argument.startsWith("--")) {
                     return "неизвестный параметр: " + argument;
@@ -137,7 +150,13 @@ export function parseRslCheckArguments(
         }
     }
 
-    return { contextRoot: root, files, format, summary, configPath };
+    for (const library of libraryPaths) {
+        if (!isDirectory(library)) {
+            return "каталог библиотеки не найден: " + library;
+        }
+    }
+
+    return { contextRoot: root, files, format, summary, configPath, libraryPaths };
 }
 
 /**
@@ -153,7 +172,12 @@ export function parseRslCheckArguments(
  * правила в CI, и увидеть это будет негде.
  */
 export type RslCheckSettingsResult =
-    | { ok: true; settings?: IRslDiagnosticSettings }
+    | {
+        ok: true;
+        settings?: IRslDiagnosticSettings;
+        /** imports.libraryPaths, относительно корня контекста. */
+        libraryPaths?: string[];
+    }
     | { ok: false };
 
 export function loadRslCheckSettings(
@@ -212,6 +236,35 @@ export function loadRslCheckSettings(
 
     const settings = diagnostics as IRslDiagnosticSettings | undefined;
     let broken = false;
+    /*
+     * imports.libraryPaths — те же библиотеки, что в настройке редактора
+     * rslPlus.imports.libraryPaths. Без них CLI не находил модули поставки
+     * и отвечал не то, что показывает редактор.
+     */
+    const imports = (parsed as { imports?: unknown }).imports;
+    let libraryPaths: string[] | undefined;
+
+    if (imports !== undefined) {
+        const list = imports && typeof imports === "object" &&
+            !Array.isArray(imports)
+            ? (imports as { libraryPaths?: unknown }).libraryPaths
+            : null;
+
+        if (
+            list !== undefined &&
+            (!Array.isArray(list) || list.some(item => typeof item !== "string"))
+        ) {
+            output.stderr(
+                "Файл настроек " + candidate +
+                ": imports.libraryPaths обязан быть списком путей"
+            );
+
+            return { ok: false };
+        }
+
+        libraryPaths = (list as string[] | undefined)
+            ?.map(item => path.resolve(args.contextRoot, item));
+    }
 
     /*
      * Настройка с опечаткой называется вслух и останавливает работу. Молча
@@ -223,7 +276,7 @@ export function loadRslCheckSettings(
         broken = true;
     });
 
-    return broken ? { ok: false } : { ok: true, settings };
+    return broken ? { ok: false } : { ok: true, settings, libraryPaths };
 }
 
 export function runRslCheck(
@@ -256,6 +309,11 @@ export function runRslCheck(
         analysis = new RslProjectAnalysis({
             contextRoot: args.contextRoot,
             settings,
+            /* Сначала библиотеки проекта из настроек, затем из параметров. */
+            libraryPaths: [
+                ...(loaded.libraryPaths || []),
+                ...(args.libraryPaths || [])
+            ],
             log: message => output.stderr(message)
         });
         analysis.prepare();
@@ -300,7 +358,8 @@ const USAGE = [
     "  --context <путь>     корень проекта: по нему разрешаются Import",
     "  --format text|jsonl  формат вывода, по умолчанию text",
     "  --summary            только счётчики по файлам (несовместим с jsonl)",
-    "  --config <путь>      файл настроек диагностик"
+    "  --config <путь>      файл настроек диагностик",
+    "  --library <путь>     библиотека модулей вне проекта; можно несколько"
 ].join("\n");
 
 /* ─────────────────────────── человекочитаемый ──────────────────────────── */
