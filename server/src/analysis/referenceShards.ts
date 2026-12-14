@@ -5,6 +5,7 @@ import { fileURLToPath } from "url";
 
 import { decodeRslSourceText } from "../core/textDecoding";
 import { contentFingerprint } from "./contentFingerprint";
+import type { RslReferenceGraph } from "./referenceGraph";
 import { uriKey, type UriKey } from "../core/identity/uriKey";
 import {
     RslRequestSourceCache,
@@ -130,7 +131,7 @@ export interface IRslReferenceShardStats {
  * объявления, и восстановить по нему номер нечем. Они отбрасываются, а
  * новые появятся при первом же запросе.
  */
-const SHARD_VERSION = 2;
+const SHARD_VERSION = 3;
 const DEFAULT_BUCKETS = 64;
 const SAVE_DEBOUNCE_MS = 3000;
 
@@ -153,6 +154,14 @@ function bucketOf(key: UriKey, buckets: number): number {
 }
 
 export class RslReferenceShardStore {
+    /**
+     * Граф ссылок всего проекта, если его ведут.
+     *
+     * Записи по именам появляются после поиска, граф — заранее. Поиск сперва
+     * спрашивает граф, и до записей доходят только файлы, за которые он не
+     * отвечает.
+     */
+    graph: RslReferenceGraph | undefined;
     private readonly buckets: number;
     private directory: string | undefined;
     /** Прочитанные корзины: номер -> записи файлов. */

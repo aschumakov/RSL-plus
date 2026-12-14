@@ -464,6 +464,17 @@ export class RslCatalogStore {
         return this.entries.get(uri)?.confirmed === true;
     }
 
+    /** Содержимое, с которым сверена запись; несверенной — нет. */
+    confirmedIdentity(
+        uri: string
+    ): { blob?: string; mtimeMs: number; size: number } | undefined {
+        const entry = this.entries.get(uri);
+
+        return entry?.confirmed
+            ? { ...entry.stamp, blob: entry.blob }
+            : undefined;
+    }
+
     /** Есть ли о файле запись, хотя бы и несверенная. */
     has(uri: string): boolean {
         return this.entries.has(uri);

@@ -19,6 +19,13 @@ import { readRslProjectSettings } from "../core/projectSettingsFile";
 import { canonicalRslRoot } from "../core/rslFiles";
 import { RslCatalogStore } from "../indexing/catalogStore";
 import { readRslGitSnapshot } from "../indexing/gitSnapshot";
+import { contentFingerprint } from "../analysis/contentFingerprint";
+import type {
+    IRslGraphFile,
+    RslReferenceGraph
+} from "../analysis/referenceGraph";
+import { uriKey } from "../core/identity/uriKey";
+import { decodeRslSourceText } from "../core/textDecoding";
 import { normalizeIdentifier } from "../lexer";
 import { resolveExtensionFile } from "../paths";
 import { RSL_CHECK_EXIT, type IRslCheckOutput } from "./cliOutput";
@@ -35,6 +42,10 @@ const lazy = {
         typeof import("../analysis/projectAnalysis"),
     referenceIndex: () => require("../analysis/referenceIndex") as
         typeof import("../analysis/referenceIndex"),
+    referenceGraph: () => require("../analysis/referenceGraph") as
+        typeof import("../analysis/referenceGraph"),
+    graphBuilder: () => require("../analysis/referenceGraphBuilder") as
+        typeof import("../analysis/referenceGraphBuilder"),
     referenceShards: () => require("../analysis/referenceShards") as
         typeof import("../analysis/referenceShards"),
     platform: () => require("../builtins/platformModuleCatalog") as
@@ -148,11 +159,12 @@ class ReferenceSession {
     readonly shards = new (lazy.referenceShards().RslReferenceShardStore)();
     private analysis: import("../analysis/projectAnalysis").RslProjectAnalysis |
         undefined;
+    private graph: Promise<RslReferenceGraph | undefined> | undefined;
 
     constructor(
         private readonly catalog: RslCliCatalog,
         private readonly libraryPaths: readonly string[],
-        indexDirectory: string
+        private readonly indexDirectory: string
     ) {
         this.referenceIndex.configurePersistence(
             path.join(indexDirectory, RSL_INDEX_FILES.referenceIndex)
@@ -178,12 +190,92 @@ class ReferenceSession {
         return this.analysis;
     }
 
-    invalidate(files: readonly string[]): void {
+    /**
+     * Граф ссылок, сверенный с каталогом; нет на диске — undefined.
+     *
+     * Изменённые файлы граф узнаёт из каталога: их ссылки и ссылки тех, на
+     * кого они повлияли, поиск разберёт сам.
+     */
+    openGraph(): Promise<RslReferenceGraph | undefined> {
+        this.graph ??= this.loadGraph();
+
+        return this.graph;
+    }
+
+    private async loadGraph(): Promise<RslReferenceGraph | undefined> {
+        const graph = new (lazy.referenceGraph().RslReferenceGraph)({
+            mayContain: (uri, fingerprint, names) =>
+                this.referenceIndex.mayContain(uri, fingerprint, names),
+            onAffected: uri => this.shards.invalidate(uri)
+        });
+        const records = [...this.catalog.allRecords()];
+
+        graph.configurePersistence(
+            path.join(this.indexDirectory, RSL_INDEX_FILES.referenceGraph)
+        );
+        graph.libraries = this.libraryPaths;
+
+        if (!await graph.load(new Set(
+            records.map(item => uriKey(item.record.uri))
+        ))) {
+            return undefined;
+        }
+
+        const stale = records.filter(({ record }) =>
+            !graph.confirm(record.uri, { ...record.stamp, blob: record.blob })
+        );
+
+        await this.readIntoGraph(graph, stale.map(item => item.file));
+        this.shards.graph = graph;
+
+        return graph;
+    }
+
+    private async readIntoGraph(
+        graph: RslReferenceGraph,
+        files: readonly string[]
+    ): Promise<void> {
+        if (files.length === 0) {
+            return;
+        }
+
+        /* По нему граф решает, чьи ссылки задело изменение. */
+        await this.referenceIndex.whenLoaded();
+
+        for (const file of files) {
+            const uri = pathToFileURL(file).toString();
+            const record = this.catalog.record(file);
+            let source: string;
+
+            try {
+                source = decodeRslSourceText(fs.readFileSync(file));
+            } catch (_error) {
+                graph.remove(uri);
+                continue;
+            }
+
+            if (record) {
+                graph.read({
+                    ...lazy.graphBuilder().describeRslGraphFile(uri, record),
+                    ...record.stamp,
+                    fingerprint: contentFingerprint(source)
+                });
+            }
+        }
+    }
+
+    async invalidate(files: readonly string[]): Promise<void> {
         if (files.length === 0) {
             return;
         }
 
         this.analysis = undefined;
+
+        const graph = await this.graph;
+
+        if (graph) {
+            await this.readIntoGraph(graph, files);
+        }
 
         for (const file of files) {
             const uri = pathToFileURL(file).toString();
@@ -263,7 +355,7 @@ export class RslQuerySession {
 
     private async freshCatalog(): Promise<RslCliCatalog> {
         if (this.catalog && this.references) {
-            this.references.invalidate(await this.catalog.refresh());
+            await this.references.invalidate(await this.catalog.refresh());
 
             return this.catalog;
         }
@@ -276,7 +368,7 @@ export class RslQuerySession {
 
             await runRslQuery(
                 "index",
-                ["build", "--context", this.contextRoot],
+                ["catalog", "--context", this.contextRoot],
                 this.contextRoot,
                 silent
             );
@@ -1197,6 +1289,9 @@ async function references(
         const search = session ||
             new ReferenceSession(catalog, args.libraryPaths, indexDirectory);
         const { referenceIndex, shards } = search;
+
+        await search.openGraph();
+
         const locations = await search.project().findReferences(
             absolute,
             declaration.selectionStart,
@@ -1403,6 +1498,7 @@ async function runIndexCommand(
             projectFiles: catalog.files.length,
             indexedFiles: catalog.fromIndex,
             writerPid: owner.pid,
+            linkedFiles: await linkedFiles(indexDirectory),
             sizeMB: Math.round(directorySize(indexDirectory) / 104857.6) / 10
         };
 
@@ -1440,11 +1536,14 @@ async function runIndexCommand(
             return RSL_CHECK_EXIT.ok;
         }
 
-        if (action !== "build") {
+        /* catalog — без графа ссылок: когда ответа ждут сейчас. */
+        if (action !== "build" && action !== "catalog") {
             throw new QueryError("ожидается status, build или clean");
         }
 
-        return await buildIndex(args, indexDirectory, output);
+        return await buildIndex(
+            args, indexDirectory, output, action === "build"
+        );
     } catch (error) {
         output.stderr("rsl-plus index " + action + ": " + messageOf(error));
 
@@ -1452,6 +1551,17 @@ async function runIndexCommand(
     } finally {
         lock.release();
     }
+}
+
+/** Сколько файлов в сохранённом графе ссылок. */
+async function linkedFiles(indexDirectory: string): Promise<number> {
+    const graph = new (lazy.referenceGraph().RslReferenceGraph)();
+
+    graph.configurePersistence(
+        path.join(indexDirectory, RSL_INDEX_FILES.referenceGraph)
+    );
+
+    return graph.savedFiles();
 }
 
 /**
@@ -1463,7 +1573,8 @@ async function runIndexCommand(
 async function buildIndex(
     args: IRslQueryArguments,
     indexDirectory: string,
-    output: IRslCheckOutput
+    output: IRslCheckOutput,
+    withGraph: boolean
 ): Promise<number> {
     const started = Date.now();
     const store = new RslCatalogStore({ saveDebounceMs: 3_600_000 });
@@ -1505,6 +1616,9 @@ async function buildIndex(
 
     store.retainWorkspaceFiles(uris);
     await store.flush();
+
+    const linked = withGraph ? await buildGraph(args, indexDirectory) : 0;
+
     writeRslIndexManifest(indexDirectory, {
         root: normalizeRslProjectRoot(args.contextRoot),
         pluginVersion: readPluginVersion(),
@@ -1513,11 +1627,68 @@ async function buildIndex(
     });
     output.stderr(
         "rsl-plus: индекс готов: файлов " + files.length + ", прочитано " +
-        read + ", за " + ((Date.now() - started) / 1000).toFixed(1) + " с; " +
+        read + (withGraph ? ", ссылки посчитаны у " + linked : "") + ", за " + ((Date.now() - started) / 1000).toFixed(1) + " с; " +
         indexDirectory
     );
 
     return RSL_CHECK_EXIT.ok;
+}
+
+/**
+ * Досчитать граф ссылок: только у новых, изменённых и задетых ими файлов.
+ *
+ * Возвращает, сколько файлов пришлось посчитать.
+ */
+async function buildGraph(
+    args: IRslQueryArguments,
+    indexDirectory: string
+): Promise<number> {
+    const catalog = new RslCliCatalog({
+        contextRoot: args.contextRoot,
+        indexDirectory,
+        libraryPaths: args.libraryPaths
+    });
+
+    await catalog.verifyAll(Number.POSITIVE_INFINITY);
+
+    const session = new ReferenceSession(
+        catalog, args.libraryPaths, indexDirectory
+    );
+    const uris = [...catalog.allRecords()].map(item => item.record.uri);
+    let graph = await session.openGraph();
+
+    if (!graph) {
+        graph = new (lazy.referenceGraph().RslReferenceGraph)();
+        graph.configurePersistence(
+            path.join(indexDirectory, RSL_INDEX_FILES.referenceGraph)
+        );
+        graph.libraries = args.libraryPaths;
+    }
+
+    const missing = graph.missing(uris);
+
+    if (missing.length > 0) {
+        const built: IRslGraphFile[] = [];
+
+        for await (const { file, hashes, importNames } of lazy.graphBuilder()
+            .buildRslReferenceGraph({
+                contextRoot: args.contextRoot,
+                indexDirectory,
+                libraryPaths: args.libraryPaths,
+                uris: missing,
+                catalog
+            })) {
+            built.push(file);
+            session.referenceIndex.acceptScannedFacts(
+                file.uri, file.fingerprint, hashes, importNames
+            );
+        }
+
+        await graph.accept(built);
+        await Promise.all([graph.flush(), session.referenceIndex.flush()]);
+    }
+
+    return missing.length;
 }
 
 /* ─────────────────────────────── аргументы, вывод ─────────────────────── */

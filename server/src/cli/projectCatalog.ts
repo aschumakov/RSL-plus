@@ -6,7 +6,7 @@ import {
     extractCompactDeclarations,
     type IRslDeclarationDescriptor
 } from "../analysis/declarationExtractor";
-import { collectRslMacFiles, relativeRslPath } from "../core/rslFiles";
+import { canonicalRslRoot, collectRslMacFiles, relativeRslPath } from "../core/rslFiles";
 import {
     readRslIndexManifest,
     RSL_INDEX_FILES,
@@ -39,6 +39,8 @@ export interface IRslCatalogOpenOptions {
     contextRoot: string;
     indexDirectory: string;
     libraryPaths?: readonly string[];
+    /** Файлы проекта; без списка — все .mac под корнем. */
+    files?: readonly string[];
 }
 
 export class RslCliCatalog {
@@ -65,8 +67,10 @@ export class RslCliCatalog {
     }
 
     private collectFiles(): void {
-        this.files = collectRslMacFiles(this.options.contextRoot)
-            .sort((left, right) => left.localeCompare(right));
+        this.files = (this.options.files
+            ? [...this.options.files]
+            : collectRslMacFiles(this.options.contextRoot)
+        ).sort((left, right) => left.localeCompare(right));
         this.byModule.clear();
 
         for (const file of this.files) {
@@ -154,7 +158,9 @@ export class RslCliCatalog {
      *
      * verify — сверить запись с диском (для файлов, попадающих в ответ).
      */
-    record(file: string, verify = false): IRslCatalogRecord | undefined {
+    record(name: string, verify = false): IRslCatalogRecord | undefined {
+        /* Буква диска — как у остальных: иначе у файла две записи. */
+        const file = canonicalRslRoot(name);
         const uri = pathToFileURL(file).toString();
 
         /* Свежий файл без индекса: см. ensureIndex. */

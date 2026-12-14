@@ -51,6 +51,7 @@ export interface IRslStatusSources {
     catalog(): { modules: number; symbols: number; bytes: number };
     referenceIndex(): { files: number; identifiers: number; persisted: number };
     referenceShards(): { files: number; names: number; buckets: number };
+    referenceGraph?(): { linked: number; links: number; pending: number };
     catalogStore(): {
         files: number;
         pendingDeclarations: number;
@@ -75,6 +76,7 @@ export function collectRslServerStatus(
     const catalog = sources.catalog();
     const references = sources.referenceIndex();
     const shards = sources.referenceShards();
+    const graph = sources.referenceGraph?.();
     const store = sources.catalogStore();
     const diagnostics = sources.diagnosticCache();
 
@@ -151,6 +153,12 @@ export function collectRslServerStatus(
                 count: shards.names,
                 unit: "имён"
             },
+            ...(graph ? [{
+                name: "Граф ссылок",
+                count: graph.links,
+                unit: "ссылок из " + graph.linked + " файлов, не сверено " +
+                    graph.pending
+            }] : []),
             {
                 name: "Import-контексты",
                 count: sources.importContexts(),

@@ -50,6 +50,8 @@ export interface IRslCallSite {
      * как ссылку на конкретную процедуру значило бы соврать.
      */
     staticallyResolvable: boolean;
+    /** Сколько аргументов получит цель: только у ExecMacro и ExecMacroFile. */
+    argumentCount?: number;
 }
 
 /** Слово вызова -> вид места вызова. */
@@ -154,6 +156,16 @@ function opensCall(tokens: readonly IRslToken[], index: number): boolean {
     const next = tokens[index + 1];
 
     return next?.kind === "symbol" && next.raw === "(";
+}
+
+/** Сколько аргументов в скобках, открытых на openIndex. */
+export function countCallArguments(
+    tokens: readonly IRslToken[],
+    openIndex: number
+): number {
+    const args = readArguments(tokens, openIndex);
+
+    return args.length === 1 && args[0].length === 0 ? 0 : args.length;
 }
 
 /**
@@ -287,7 +299,8 @@ function appendDynamicCall(
         start: name.start + 1,
         end: name.end - 1,
         moduleName: moduleToken ? literalText(moduleToken) : undefined,
-        staticallyResolvable: true
+        staticallyResolvable: true,
+        argumentCount: args.length - nameIndex - 1
     });
 }
 

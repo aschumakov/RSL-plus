@@ -55,6 +55,13 @@ const TARGETS = [
         outfile: "server/out/indexing/gitSnapshotWorker.js",
         external: []
     },
+    /* Подсчёт графа ссылок: рядом с server.js, см. referenceGraphWorker.ts. */
+    {
+        name: "graph-worker",
+        entry: "server/src/referenceGraphWorker.ts",
+        outfile: "server/out/referenceGraphWorker.js",
+        external: []
+    },
     /*
      * Командная строка — единственный bundle, который пишется НЕ поверх
      * tsc-сборки, а рядом с тонким файлом в bin.

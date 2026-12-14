@@ -1,0 +1,340 @@
+"use strict";
+
+/**
+ * Граф ссылок: ответ обязан совпадать с прямым поиском при любых правках.
+ *
+ * Граф посчитан заранее, а ссылки файла зависят и от чужих модулей. Поэтому
+ * здесь проверяется не он сам, а равенство: после каждой правки проекта
+ * поиск с графом и поиск без него дают одно и то же.
+ */
+
+const assert = require("assert");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { pathToFileURL } = require("url");
+
+const out = name => require("../server/out/" + name);
+const { RslReferenceGraph } = out("analysis/referenceGraph");
+const { RslReferenceGraphService } = out("analysis/referenceGraphService");
+const { buildRslReferenceGraph } = out("analysis/referenceGraphBuilder");
+const { ReferenceIndex } = out("analysis/referenceIndex");
+const { RslReferenceShardStore } = out("analysis/referenceShards");
+const { RslCatalogStore } = out("indexing/catalogStore");
+const { RslQuerySession } = out("cli/queryCommands");
+const { uriKey } = out("core/identity/uriKey");
+
+const tests = [];
+const test = (name, action) => tests.push({ name, action });
+const ROOT = fs.realpathSync.native(
+    fs.mkdtempSync(path.join(os.tmpdir(), "rsl-graph-"))
+);
+
+process.env.RSL_PLUS_INDEX_DIR = path.join(ROOT, "index");
+
+const PROJECT = path.join(ROOT, "project");
+const at = name => path.join(PROJECT, name);
+const uriOf = name => pathToFileURL(at(name)).toString();
+const write = (name, ...lines) =>
+    fs.writeFileSync(at(name), lines.join("\r\n") + "\r\n");
+
+function reset() {
+    fs.rmSync(PROJECT, { recursive: true, force: true });
+    fs.mkdirSync(PROJECT);
+    write("base.mac", "Macro Helper(a, b)", "End;", "", "Macro Other()", "End;");
+    write("middle.mac", "Import base;", "Macro Middle()", "  Helper(1, 2);", "End;");
+    write("far.mac", "Import middle;", "Macro Far()", "  Helper(1);", "End;");
+    write("byname.mac", "Macro ByName()",
+        '  ExecMacroFile("base", "Helper", 1, 2, 3);', "End;");
+    write("alone.mac", "Macro Alone()", "  Other();", "End;");
+}
+
+/** Посчитать граф проекта и сохранить его, как это делает index build. */
+async function build(session) {
+    const graph = new RslReferenceGraph();
+    const files = [];
+
+    graph.configurePersistence(
+        path.join(session.indexDirectory, "reference-graph-v1")
+    );
+
+    for await (const { file } of buildRslReferenceGraph({
+        contextRoot: session.contextRoot,
+        indexDirectory: session.indexDirectory
+    })) {
+        files.push(file);
+    }
+
+    await graph.accept(files);
+    await graph.flush();
+
+    return graph;
+}
+
+/** Использования имени с графом; без него обязано выйти то же. */
+async function same(session, file, name) {
+    const catalog = await session.freshCatalog();
+    const graph = await session.references.openGraph();
+    const declaration = catalog.record(at(file)).declarations
+        .find(item => item.name === name);
+    const project = session.references.project();
+    const found = async shards => (await project.findReferences(
+        at(file), declaration.selectionStart, new ReferenceIndex(), shards
+    )).map(item => path.basename(item.uri) + ":" + (item.range.start.line + 1) +
+        ":" + item.range.start.character + "-" + item.range.end.character);
+
+    assert.ok(graph, "граф прочитан");
+
+    const withGraph = await found(session.references.shards);
+
+    assert.deepStrictEqual(withGraph, await found(new RslReferenceShardStore()));
+
+    return withGraph;
+}
+
+test("граф отвечает то же, что прямой поиск, и хранит аргументы", async () => {
+    reset();
+
+    const session = new RslQuerySession(PROJECT);
+    const graph = await build(session);
+
+    assert.deepStrictEqual(await same(session, "base.mac", "Helper"), [
+        "base.mac:1:6-12", "byname.mac:2:25-31", "far.mac:3:2-8",
+        "middle.mac:3:2-8"
+    ]);
+    assert.deepStrictEqual(
+        graph.linksTo(uriOf("base.mac"), "module/3:helper")
+            .map(link => [path.basename(link.uri), link.from, link.args])
+            .sort(),
+        [
+            ["byname.mac", "module/3:byname", 3],
+            ["far.mac", "module/3:far", 1],
+            ["middle.mac", "module/3:middle", 2]
+        ]
+    );
+    assert.deepStrictEqual(
+        graph.linksFrom(uriOf("middle.mac")).map(link => link.symbolId),
+        ["module/3:helper"]
+    );
+});
+
+test("правки чужих модулей не оставляют в графе старых ссылок", async () => {
+    reset();
+
+    const session = new RslQuerySession(PROJECT);
+
+    await build(session);
+    await same(session, "base.mac", "Helper");
+
+    /* Имя в среднем модуле заслонило дальнее. */
+    write("middle.mac", "Import base;", "Macro Helper(x)", "End;");
+    assert.deepStrictEqual(
+        await same(session, "middle.mac", "Helper"),
+        ["far.mac:3:2-8", "middle.mac:2:6-12"]
+    );
+    assert.deepStrictEqual(
+        await same(session, "base.mac", "Helper"),
+        ["base.mac:1:6-12", "byname.mac:2:25-31"]
+    );
+
+    /* Оборвалась цепочка Import. */
+    write("middle.mac", "Macro Middle()", "End;");
+    assert.strictEqual((await same(session, "base.mac", "Helper")).length, 2);
+
+    /* И восстановилась. */
+    write("middle.mac", "Import base;", "Macro Middle()", "End;");
+    assert.strictEqual((await same(session, "base.mac", "Helper")).length, 3);
+
+    /* Файл удалён, потом вернулся. */
+    fs.rmSync(at("middle.mac"));
+    assert.strictEqual((await same(session, "base.mac", "Helper")).length, 2);
+    write("middle.mac", "Import base;", "Macro Middle()", "  Helper(1);", "End;");
+    assert.strictEqual((await same(session, "base.mac", "Helper")).length, 4);
+
+    /* Новый модуль, который уже импортировали. */
+    write("alone.mac", "Import late;", "Macro Alone()", "  Late();", "End;");
+    write("late.mac", "Macro Late()", "End;");
+    assert.strictEqual((await same(session, "late.mac", "Late")).length, 2);
+});
+
+test("несохранённая правка открытого модуля видна сразу", async () => {
+    reset();
+
+    const { findRslReferencesInWorkspace } = out("analysis/references");
+    const session = new RslQuerySession(PROJECT);
+
+    await build(session);
+    await session.freshCatalog();
+    await session.references.openGraph();
+
+    const project = session.references.project();
+    const { index, resolver } = project;
+    const usages = async (name, text) => (await findRslReferencesInWorkspace(
+        index, resolver, new ReferenceIndex(), uriOf(name),
+        text.indexOf("Helper") + 1, false, () => false,
+        session.references.shards
+    )).map(item => path.basename(item.uri));
+    const base = fs.readFileSync(at("base.mac"), "utf8");
+    const middle = "Import base;\r\nMacro Helper(x)\r\nEnd;\r\n";
+
+    index.updateOpenModule(uriOf("base.mac"), base, 1);
+    assert.deepStrictEqual(
+        await usages("base.mac", base), ["byname.mac", "far.mac", "middle.mac"]
+    );
+    /* В редакторе у middle появился свой Helper: far зовёт уже его. */
+    index.updateOpenModule(uriOf("middle.mac"), middle, 1);
+    assert.deepStrictEqual(await usages("base.mac", base), ["byname.mac"]);
+    assert.deepStrictEqual(await usages("middle.mac", middle), ["far.mac"]);
+});
+
+test("забываются только файлы, где встречается изменившееся имя", async () => {
+    reset();
+
+    const graph = await build(new RslQuerySession(PROJECT));
+    const index = new ReferenceIndex();
+    const narrowed = new RslReferenceGraph({
+        mayContain: (uri, print, names) => index.mayContain(uri, print, names)
+    });
+    const files = [];
+
+    for await (const { file, hashes, importNames } of buildRslReferenceGraph({
+        contextRoot: PROJECT, indexDirectory: process.env.RSL_PLUS_INDEX_DIR
+    })) {
+        files.push(file);
+        index.acceptScannedFacts(file.uri, file.fingerprint, hashes, importNames);
+    }
+
+    await narrowed.accept(files);
+
+    const base = files.find(file => file.uri === uriOf("base.mac"));
+    /* Изменился смысл одного имени: Other нет ни в одном из видящих base. */
+    const { hashReferenceIdentifier } = out("analysis/referenceSourceFacts");
+    const surface = [...base.surface];
+
+    surface[surface.indexOf(hashReferenceIdentifier("other")) + 1]++;
+    assert.strictEqual(narrowed.affectedBy(base.uri, surface).size, 0);
+    assert.strictEqual(graph.affectedBy(base.uri, surface).size, 3);
+    surface[1]++;
+    assert.strictEqual(narrowed.affectedBy(base.uri, surface).size, 3);
+});
+
+test("имя модуля в Import — не использование одноимённого макроса", async () => {
+    reset();
+    write("late.mac", "Macro Late()", "End;");
+    write("alone.mac", "Import late, base;", "Macro Alone()", "  Late();", "End;");
+
+    const session = new RslQuerySession(PROJECT);
+
+    await build(session);
+    assert.deepStrictEqual(
+        await same(session, "late.mac", "Late"),
+        ["alone.mac:3:2-6", "late.mac:1:6-10"]
+    );
+    /* Буква диска в другом написании — та же запись. */
+    const catalog = await session.freshCatalog();
+
+    assert.strictEqual(
+        catalog.record(at("late.mac")[0].toLowerCase() + at("late.mac").slice(1)),
+        catalog.record(at("late.mac"))
+    );
+});
+
+test("недописанный граф не читается", async () => {
+    reset();
+
+    const session = new RslQuerySession(PROJECT);
+    const graph = await build(session);
+    const directory = path.join(session.indexDirectory, "reference-graph-v1");
+    const known = new Set(graph.knownUris().map(uriKey));
+    const read = async () => {
+        const next = new RslReferenceGraph();
+
+        next.configurePersistence(directory);
+
+        return [await next.load(known), next];
+    };
+    const [loaded, saved] = await read();
+
+    assert.strictEqual(loaded, true);
+    assert.strictEqual(saved.stats.links, graph.stats.links);
+    /* Прочитанный граф молчит, пока файлы не сверены. */
+    assert.strictEqual(saved.isSettled(), false);
+    fs.rmSync(path.join(directory, "graph.json"));
+    assert.strictEqual((await read())[0], false);
+});
+
+test("сервер считает граф в своём потоке и следит за правками", async () => {
+    reset();
+
+    const session = new RslQuerySession(PROJECT);
+
+    await session.freshCatalog();
+
+    const referenceIndex = new ReferenceIndex();
+    const catalogStore = new RslCatalogStore({ saveDebounceMs: 3_600_000 });
+    const logs = [];
+    let changed;
+    const service = new RslReferenceGraphService({
+        referenceIndex, catalogStore,
+        isOpen: () => false,
+        log: message => logs.push(message),
+        onChanged: () => changed?.()
+    });
+    const uris = fs.readdirSync(PROJECT).map(uriOf);
+
+    service.configure(
+        path.join(session.indexDirectory, "reference-graph-service"),
+        { contextRoot: session.contextRoot, indexDirectory: session.indexDirectory }
+    );
+    await service.start(uris);
+
+    const built = new Promise(resolve => { changed = resolve; });
+
+    service.settle();
+    /* Пришло во время подсчёта: применится после него. */
+    service.changed(uris.find(uri => uri.endsWith("far.mac")));
+    await built;
+
+    assert.match(logs.join("\n"), /посчитан: файлов 5 /u);
+    assert.strictEqual(service.graph.stats.linked, 5);
+    assert.strictEqual(service.graph.isSettled(), false, "far.mac ждёт чтения");
+
+    const { readCatalogRecord } = out("cli/projectCatalog");
+    const { contentFingerprint } = out("analysis/contentFingerprint");
+    const facts = name => ({
+        ...readCatalogRecord(at(name)), status: "indexed", mtimeMs: 1,
+        fingerprint: contentFingerprint(fs.readFileSync(at(name), "utf8"))
+    });
+
+    service.facts(facts("far.mac"));
+    assert.strictEqual(service.graph.isSettled(), true);
+    assert.strictEqual(service.graph.stats.linked, 5, "содержимое прежнее");
+
+    write("middle.mac", "Macro Middle()", "End;");
+    service.changed(uriOf("middle.mac"));
+    service.facts(facts("middle.mac"));
+    assert.deepStrictEqual(
+        service.graph.missing(uris).map(uri => path.basename(uri)).sort(),
+        ["far.mac", "middle.mac"]
+    );
+    await service.dispose();
+});
+
+(async () => {
+    let failed = 0;
+
+    for (const item of tests) {
+        try {
+            await item.action();
+            console.log("[OK] " + item.name);
+        } catch (error) {
+            failed++;
+            console.error("[FAIL] " + item.name);
+            console.error(error);
+        }
+    }
+
+    fs.rmSync(ROOT, { recursive: true, force: true, maxRetries: 20, retryDelay: 25 });
+    console.log("\nПройдено: " + (tests.length - failed) + ", провалено: " + failed);
+    process.exitCode = failed > 0 ? 1 : 0;
+})();

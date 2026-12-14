@@ -32,6 +32,7 @@ export const RSL_INDEX_LAYOUT_VERSION = 1;
 export const RSL_INDEX_FILES = {
     referenceIndex: "reference-index-v2.json",
     referenceShards: "reference-shards-v1",
+    referenceGraph: "reference-graph-v1",
     catalogStore: "catalog-store-v1",
     compactModules: "compact-modules-v1.json",
     manifest: "manifest.json",

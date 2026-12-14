@@ -109,6 +109,7 @@ import {
     RslReferenceShardStore
 } from "./analysis/referenceShards";
 import { RslCatalogStore } from "./indexing/catalogStore";
+import { RslReferenceGraphService } from "./analysis/referenceGraphService";
 import {
     collectRslServerStatus,
     formatRslServerStatus
@@ -417,6 +418,16 @@ const moduleLoader = new WorkspaceModuleLoader(
  * и читает только изменившиеся файлы.
  */
 const catalogStore = new RslCatalogStore({ log: logMessage });
+const referenceGraph = new RslReferenceGraphService({
+    referenceIndex,
+    catalogStore,
+    isOpen: uri => workspaceIndex.getModule(uri)?.isOpen === true,
+    log: logMessage,
+    onAffected: uri => referenceShards.invalidate(uri)
+});
+
+referenceShards.graph = referenceGraph.graph;
+
 const catalogWarmup = new RslCatalogWarmupService({
     index: workspaceIndex,
     log: logMessage,
@@ -426,7 +437,10 @@ const catalogWarmup = new RslCatalogWarmupService({
      * worker. Прежде хэши идентификаторов здесь выбрасывались, и индекс
      * ссылок добывал то же самое сам, читая файл второй раз.
      */
-    onCompactFacts: response => compactFacts.accept(response),
+    onCompactFacts: response => {
+        compactFacts.accept(response);
+        referenceGraph.facts(response);
+    },
     /*
      * Чтение и сканирование — в том же worker, что у фоновой индексации, с
      * фоновым приоритетом: навигация и Import активного файла его
@@ -445,6 +459,7 @@ const catalogWarmup = new RslCatalogWarmupService({
                 ", пропущено " + progress.skipped
             );
             updateIndexManifest(true);
+            referenceGraph.settle();
         }
     }
 });
@@ -544,6 +559,8 @@ const workspaceDiscovery = new WorkspaceFileDiscoveryService({
          * Сначала сохранённый состав, потом обход. Порядок важен: иначе обход
          * начнёт читать файлы, состав которых уже известен.
          */
+        const graphLoaded = referenceGraph.start(uris);
+
         void restoreCatalog(uris)
             .then(() => {
                 /*
@@ -555,7 +572,16 @@ const workspaceDiscovery = new WorkspaceFileDiscoveryService({
 
                 return confirmCatalogByGit();
             })
-            .finally(() => catalogWarmup.add(uris));
+            .then(() => graphLoaded)
+            .finally(() => {
+                referenceGraph.confirm();
+                catalogWarmup.add(uris);
+
+                /* Читать нечего — окончания обхода не будет. */
+                if (catalogWarmup.progress.complete) {
+                    referenceGraph.settle();
+                }
+            });
         definitionProvider?.clearCaches();
     }
 });
@@ -703,6 +729,9 @@ function activateDocument(state: IActiveDocumentState): void {
             : settingsService.getWorkspaceSnapshot();
         workspaceIndex.setImportsEnabled(settings.imports.enabled);
         workspaceIndex.setLibraryPaths(settings.imports.libraryPaths);
+        referenceGraph.setLibraryPaths(
+            settingsService.getWorkspaceSnapshot().imports.libraryPaths
+        );
         moduleLoader.setIndexingMode(settings.analysis.workspaceIndexing);
         moduleLoader.beginForegroundGeneration();
         moduleLoader.noteInteractiveActivity();
@@ -772,6 +801,7 @@ function configureIndexStorage(
 ): {
     referenceIndex?: string;
     referenceShards?: string;
+    referenceGraph?: string;
     catalogStore?: string;
     compactModules?: string;
 } {
@@ -838,6 +868,7 @@ function configureIndexStorage(
     return {
         referenceIndex: nodePath.join(directory, RSL_INDEX_FILES.referenceIndex),
         referenceShards: nodePath.join(directory, RSL_INDEX_FILES.referenceShards),
+        referenceGraph: nodePath.join(directory, RSL_INDEX_FILES.referenceGraph),
         catalogStore: nodePath.join(directory, RSL_INDEX_FILES.catalogStore),
         compactModules: nodePath.join(directory, RSL_INDEX_FILES.compactModules)
     };
@@ -1125,6 +1156,10 @@ connection.onInitialize((params: InitializeParams) => {
     referenceShards.configurePersistence(storage.referenceShards);
     catalogStore.configurePersistence(storage.catalogStore);
     compactModules.configureCache(storage.compactModules);
+    referenceGraph.configure(storage.referenceGraph, indexStorage && {
+        contextRoot: indexStorage.root,
+        indexDirectory: indexStorage.directory
+    });
     performanceLogger.configure(
         initializationOptions?.performanceLogFile
     );
@@ -1164,6 +1199,7 @@ connection.onInitialize((params: InitializeParams) => {
     workspaceIndex.setLibraryPaths(
         initialSettings.imports.libraryPaths
     );
+    referenceGraph.setLibraryPaths(initialSettings.imports.libraryPaths);
     moduleLoader.setIndexingMode(
         initialSettings.analysis.workspaceIndexing
     );
@@ -1517,6 +1553,7 @@ connection.onInitialized(() => {
                     buckets: stats.loadedBuckets
                 };
             },
+            referenceGraph: () => referenceGraph.graph.stats,
             catalogStore: () => ({
                 files: catalogStore.stats.files,
                 pendingDeclarations: catalogStore.stats.pendingDeclarations,
@@ -1572,6 +1609,7 @@ documents.onDidClose(event => {
     diagnosticsCoordinator.close(uri);
     languageFeatures?.forget(uri);
     workspaceIndex.markClosed(uri);
+    void recheckClosedFile(uri);
 });
 
 documents.onDidChangeContent(change => {
@@ -1584,6 +1622,19 @@ documents.onDidChangeContent(change => {
      */
     catalogWarmup.suspend();
 });
+
+/**
+ * Закрытый файл правили и сохраняли, пока он был открыт.
+ *
+ * Наблюдатель за файлами такие изменения пропускал: за открытый файл
+ * отвечал буфер редактора. Теперь за него отвечают записи, и их надо
+ * привести к тому, что на диске.
+ */
+async function recheckClosedFile(uri: string): Promise<void> {
+    if (catalogStore.has(uri) && !await catalogStore.isUnchanged(uri)) {
+        await handleWatchedFileChange(uri, FileChangeType.Changed);
+    }
+}
 
 async function ensureDocumentParsed(
     document: TextDocument,
@@ -1659,6 +1710,13 @@ async function handleWatchedFileChange(
     referenceIndex.invalidate(uri);
     referenceShards.invalidate(uri);
     catalogStore.invalidate(uri);
+
+    if (type === FileChangeType.Deleted) {
+        referenceGraph.removed(uri);
+    } else {
+        referenceGraph.changed(uri);
+    }
+
     definitionProvider.invalidateUri(uri);
     /* Транзитивно: см. refreshOpenDependents. */
     const dependents = workspaceIndex.getAffectedUris(uri)
@@ -1790,7 +1848,8 @@ connection.onShutdown(async () => {
     const saved = await Promise.allSettled([
         referenceIndex.flush(),
         referenceShards.flush(),
-        catalogStore.flush()
+        catalogStore.flush(),
+        referenceGraph.dispose()
     ]);
 
     for (const result of saved) {

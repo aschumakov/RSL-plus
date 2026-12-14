@@ -261,6 +261,9 @@ const childrenByNameCache = new WeakMap<RslSymbol, Map<string, RslSymbol[]>>();
  * перебирать все объявления scope при каждом вызове.
  */
 export class RslScopeResolver {
+    private readonly importRanges = new WeakMap<
+        object, readonly { start: number; end: number }[]
+    >();
     private tokensByModule = new WeakMap<IIndexedModule, IRslToken[]>();
     private resolutionByModule = new WeakMap<IIndexedModule, IResolutionCache>();
     private constructorAssignmentsByModule = new WeakMap<
@@ -371,6 +374,25 @@ export class RslScopeResolver {
         return this.state.isStale(stamp, { settings });
     }
 
+    /**
+     * Слово внутри Import — имя модуля, а не символ.
+     *
+     * Имена областей разные: `Import late;` не вызывает макрос late, а
+     * переименование макроса не должно менять имя подключаемого файла.
+     */
+    private isImportName(module: IIndexedModule, offset: number): boolean {
+        let ranges = this.importRanges.get(module.syntax);
+
+        if (!ranges) {
+            ranges = module.syntax.root.children
+                .filter(node => node.kind === "ImportDeclaration");
+            this.importRanges.set(module.syntax, ranges);
+        }
+
+        return ranges.length > 0 && offset < ranges[ranges.length - 1].end &&
+            ranges.some(item => item.start <= offset && offset < item.end);
+    }
+
     resolveAt(
         uri: string,
         tree: RslSymbol,
@@ -399,7 +421,10 @@ export class RslScopeResolver {
             }
         }
 
-        if (!token || token.kind !== "identifier") {
+        if (
+            !token || token.kind !== "identifier" ||
+            this.isImportName(module, token.start)
+        ) {
             return undefined;
         }
 

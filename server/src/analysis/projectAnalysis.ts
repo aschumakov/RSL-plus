@@ -13,7 +13,14 @@ import { fileURLToPath, pathToFileURL } from "url";
 
 import type { Diagnostic } from "vscode-languageserver";
 
-import { decodeRslSourceText } from "../core/textDecoding";
+import { rangeInModule } from "../core/documentPosition";
+import { uriKey } from "../core/identity/uriKey";
+import { decodeRslSourceText, isRslBinaryText } from "../core/textDecoding";
+import { cachedSignificantTokens } from "../lexer";
+import type { RslSymbol } from "../symbols/rslSymbol";
+import { collectRslCallSites, countCallArguments } from "./callSiteFacts";
+import { resolveRslStringCallSite } from "./callSiteResolution";
+import { packRslGraphPlace, type IRslGraphLinks } from "./referenceGraph";
 import { extractCompactDeclarations } from "./declarationExtractor";
 import { RslDiagnosticEngine } from "../diagnostics/diagnosticEngine";
 import type { IRslDiagnosticSettings } from "../interfaces";
@@ -62,6 +69,8 @@ export interface IRslProjectAnalysisOptions {
      * rslPlus.imports.libraryPaths в редакторе.
      */
     libraryPaths?: readonly string[];
+    /** Файлы проекта; без списка — все .mac под корнем. */
+    files?: readonly string[];
     log?(message: string): void;
     isCancelled?(): boolean;
 }
@@ -85,7 +94,16 @@ export function isInsideContext(contextRoot: string, target: string): boolean {
 }
 
 export class RslProjectAnalysis {
-    private readonly index = new WorkspaceIndex();
+    /*
+     * Без пределов на число модулей. В редакторе они берегут память на всю
+     * сессию, а здесь вытесненный модуль — это потерянные ссылки: в проекте
+     * на 5830 файлов пределу в 4000 доставалась треть, и имена из неё
+     * молча становились неизвестными.
+     */
+    private readonly index = new WorkspaceIndex({
+        maxExternalModules: Number.MAX_SAFE_INTEGER,
+        maxExternalBytes: Number.MAX_SAFE_INTEGER
+    });
     private readonly engine = new RslDiagnosticEngine();
     private readonly resolver: RslScopeResolver;
     private readonly contextRoot: string;
@@ -132,7 +150,9 @@ export class RslProjectAnalysis {
      * попросили проверить, и у их зависимостей.
      */
     prepare(): void {
-        this.projectFiles = collectRslMacFiles(this.contextRoot);
+        this.projectFiles = this.options.files
+            ? [...this.options.files]
+            : collectRslMacFiles(this.contextRoot);
         this.index.registerWorkspaceFiles(
             this.projectFiles.map(file => pathToFileURL(file).toString())
         );
@@ -249,6 +269,103 @@ export class RslProjectAnalysis {
             () => this.options.isCancelled?.() === true,
             shards
         );
+    }
+
+    /**
+     * Ссылки файла на объявления других файлов: запись для графа ссылок.
+     *
+     * Имена разрешает тот же resolver, что и поиск использований, — графу
+     * достаётся тот же ответ, только посчитанный заранее. Состав проекта к
+     * этому времени загружен: см. loadCatalog.
+     */
+    collectOutgoingLinks(uri: string, source: string): IRslGraphLinks {
+        const result: IRslGraphLinks = { uris: [], ids: [], data: [] };
+
+        if (isRslBinaryText(source)) {
+            return result;
+        }
+
+        const uris = new Map<string, number>();
+        const ids = new Map<string, number>();
+        const numberOf = (
+            known: Map<string, number>, values: string[], value: string
+        ): number => {
+            const number = known.get(value) ?? values.length;
+
+            if (number === values.length) {
+                known.set(value, number);
+                values.push(value);
+            }
+
+            return number;
+        };
+        const own = uriKey(uri);
+
+        this.platformModules.ensureModulesSync(
+            this.resolver.visiblePlatformModules(uri)
+        );
+        this.index.withTransientOpenModule(uri, source, module => {
+            const tokens = cachedSignificantTokens(module.syntax.tokens);
+            const add = (
+                target: { uri: string; symbol: RslSymbol } | undefined,
+                place: { line: number; character: number },
+                length: number,
+                start: number,
+                args: number
+            ): void => {
+                if (
+                    !target || !target.uri.startsWith("file:") ||
+                    uriKey(target.uri) === own
+                ) {
+                    return;
+                }
+
+                result.data.push(
+                    numberOf(uris, result.uris, target.uri),
+                    numberOf(ids, result.ids, target.symbol.id),
+                    numberOf(
+                        ids, result.ids, enclosingId(module.symbolTree, start)
+                    ),
+                    place.line,
+                    packRslGraphPlace(place.character, length),
+                    args
+                );
+            };
+
+            for (let at = 0; at < tokens.length; at++) {
+                const token = tokens[at];
+
+                if (token.kind !== "identifier") {
+                    continue;
+                }
+
+                const next = tokens[at + 1];
+
+                add(
+                    this.resolver.resolveAt(uri, module.symbolTree, token.start),
+                    token,
+                    token.endCharacter - token.character,
+                    token.start,
+                    next?.kind === "symbol" && next.raw === "("
+                        ? countCallArguments(tokens, at + 1)
+                        : -1
+                );
+            }
+
+            for (const site of collectRslCallSites(module.syntax.tokens)) {
+                if (site.kind !== "call" && site.kind !== "method") {
+                    add(
+                        resolveRslStringCallSite(this.index, module, site),
+                        rangeInModule(module, site.start, site.end).start,
+                        site.end - site.start,
+                        site.start,
+                        site.argumentCount ?? -1
+                    );
+                }
+            }
+        });
+
+        return result;
     }
 
     /** Читает и разбирает запрошенный файл. */
@@ -400,6 +517,24 @@ export class RslProjectAnalysis {
             issues,
             diagnostics: sortDiagnostics(dedupe([...local, ...workspace]))
         };
+    }
+}
+
+/** Номер самой вложенной процедуры или класса вокруг места. */
+function enclosingId(tree: RslSymbol, offset: number): string {
+    let current = tree;
+
+    for (;;) {
+        const inner = current.children.find(child =>
+            child.isContainer &&
+            child.range.start <= offset && offset < child.range.end
+        );
+
+        if (!inner) {
+            return current.id;
+        }
+
+        current = inner;
     }
 }
 

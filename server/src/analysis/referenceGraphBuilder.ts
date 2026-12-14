@@ -1,0 +1,115 @@
+import * as fs from "fs";
+import { pathToFileURL } from "url";
+
+import { RslCliCatalog } from "../cli/projectCatalog";
+import { uriKey } from "../core/identity/uriKey";
+import { decodeRslSourceText } from "../core/textDecoding";
+import type { IRslCatalogRecord } from "../indexing/catalogStore";
+import { contentFingerprint } from "./contentFingerprint";
+import { RslProjectAnalysis } from "./projectAnalysis";
+import { rslGraphModuleName, type IRslGraphFile } from "./referenceGraph";
+import { collectIdentifierHashes } from "./referenceSourceFacts";
+import { rslSurfaceOf } from "./referenceSurface";
+
+/**
+ * Подсчёт ссылок проекта для графа.
+ *
+ * Состав проекта берётся из сохранённого каталога и сверяется с диском, так
+ * что все файлы одного прохода посчитаны по одному состоянию проекта. Идёт
+ * в отдельном потоке (referenceGraphWorker) или в команде index build: на
+ * 5800 файлах это около 35 с работы процессора.
+ */
+export interface IRslGraphBuildOptions {
+    contextRoot: string;
+    indexDirectory: string;
+    libraryPaths?: readonly string[];
+    /** Только эти файлы; без списка — весь проект. */
+    uris?: readonly string[];
+    /**
+     * Файлы проекта, если их состав решает не один обход каталога: у сервера
+     * бывает несколько корней и исключения из .rslplus.json.
+     */
+    files?: readonly string[];
+    /** Уже прочитанный каталог: у командной строки он есть. */
+    catalog?: RslCliCatalog;
+}
+
+/** Файл графа и набор его имён: второй нужен индексу идентификаторов. */
+export interface IRslBuiltGraphFile {
+    file: IRslGraphFile;
+    hashes: Uint32Array;
+    /** Import как написаны: по ним сужаются кандидаты поиска. */
+    importNames: string[];
+}
+
+export async function* buildRslReferenceGraph(
+    options: IRslGraphBuildOptions
+): AsyncGenerator<IRslBuiltGraphFile> {
+    const catalog = options.catalog || new RslCliCatalog({
+        contextRoot: options.contextRoot,
+        indexDirectory: options.indexDirectory,
+        files: options.files
+    });
+
+    await catalog.verifyAll(Number.POSITIVE_INFINITY);
+
+    const analysis = new RslProjectAnalysis({
+        contextRoot: options.contextRoot,
+        libraryPaths: options.libraryPaths,
+        files: options.files
+    });
+    const wanted = options.uris && new Set(options.uris.map(uriKey));
+    const queue: Array<{ file: string; record: IRslCatalogRecord }> = [];
+    const records: IRslCatalogRecord[] = [];
+
+    for (const item of catalog.allRecords()) {
+        records.push(item.record);
+
+        if (!wanted || wanted.has(uriKey(item.record.uri))) {
+            queue.push(item);
+        }
+    }
+
+    analysis.prepare();
+    analysis.loadCatalog(records);
+
+    for (const { file, record } of queue) {
+        let source: string;
+
+        try {
+            source = decodeRslSourceText(await fs.promises.readFile(file));
+        } catch (_error) {
+            continue;
+        }
+
+        const uri = pathToFileURL(file).toString();
+
+        yield {
+            file: {
+                ...describeRslGraphFile(uri, record),
+                mtimeMs: record.stamp.mtimeMs,
+                size: record.stamp.size,
+                blob: record.blob,
+                fingerprint: contentFingerprint(source),
+                links: analysis.collectOutgoingLinks(uri, source)
+            },
+            hashes: collectIdentifierHashes(source),
+            importNames: record.imports
+        };
+    }
+}
+
+/** Часть записи графа, которую даёт состав файла. */
+export function describeRslGraphFile(
+    uri: string,
+    record: Pick<IRslCatalogRecord, "declarations" | "imports"> & {
+        fileReferences: readonly string[];
+    }
+): Pick<IRslGraphFile, "uri" | "imports" | "mentions" | "surface"> {
+    return {
+        uri,
+        imports: [...new Set(record.imports.map(rslGraphModuleName))],
+        mentions: [...new Set(record.fileReferences.map(rslGraphModuleName))],
+        surface: rslSurfaceOf(record.declarations, record.imports)
+    };
+}

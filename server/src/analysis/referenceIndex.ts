@@ -222,6 +222,30 @@ export class ReferenceIndex {
         this.scheduleSave();
     }
 
+    /** Прочитать сохранённое: до этого mayContain ничего не знает. */
+    whenLoaded(): Promise<void> {
+        return this.ensureLoaded();
+    }
+
+    /**
+     * Есть ли в файле хоть одно из имён; незнакомый файл — «может быть».
+     *
+     * Отпечаток говорит, о каком содержимом спрашивают: запись о другом
+     * ответа не даёт.
+     */
+    mayContain(
+        uri: string,
+        fingerprint: string,
+        nameHashes: readonly number[]
+    ): boolean {
+        const entry = this.entries.get(uriKey(uri));
+
+        return !entry || entry.fingerprint !== fingerprint ||
+            nameHashes.some(hash =>
+                containsSortedIdentifierHash(entry.hashes, hash)
+            );
+    }
+
     /** Сколько раз факты пришли готовыми; для проверок и лога. */
     get acceptedScannedFacts(): number {
         return this.acceptedFacts;

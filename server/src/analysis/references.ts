@@ -28,7 +28,10 @@ import type {
     IRslShardReference,
     RslReferenceShardStore
 } from "./referenceShards";
-import { sameUri, uriKey } from "../core/identity/uriKey";
+import { sameUri, uriKey, type UriKey } from "../core/identity/uriKey";
+import { extractCompactDeclarations } from "./declarationExtractor";
+import type { RslReferenceGraph } from "./referenceGraph";
+import { rslSurfaceOf } from "./referenceSurface";
 import { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 
 /*
@@ -202,6 +205,21 @@ export async function findRslReferencesForSymbol(
         return [];
     }
 
+    /* Файлы, за которые не ответил граф; без графа — все. */
+    const unanswered = shards?.graph && collectGraphReferences(
+        shards.graph, index, targetUri, targetObject, openUris, result, seen
+    );
+
+    if (unanswered?.size === 0) {
+        return result.sort(compareLocations);
+    }
+
+    /*
+     * Записи по именам помнят, куда имя вело, когда файл разбирали. Граф
+     * оставил без ответа как раз те файлы, у которых это могло измениться.
+     */
+    const records = unanswered ? undefined : shards;
+
     /*
      * Кандидаты спрашиваются у общего входа к сведениям проекта.
      *
@@ -223,7 +241,8 @@ export async function findRslReferencesForSymbol(
             )
     }).referenceCandidateUris(targetUri, isCancelled);
     const externalUris = candidateUniverse.filter(candidateUri =>
-        !openUris.has(uriKey(candidateUri))
+        !openUris.has(uriKey(candidateUri)) &&
+        (!unanswered || unanswered.has(uriKey(candidateUri)))
     );
     /*
      * Файлы, о которых уже есть запись, не читаются вовсе.
@@ -264,8 +283,8 @@ export async function findRslReferencesForSymbol(
                 return [];
             }
 
-            const recorded = shards
-                ? await shards.lookup(candidateUri, targetName, sources)
+            const recorded = records
+                ? await records.lookup(candidateUri, targetName, sources)
                 : undefined;
 
             if (!recorded) {
@@ -328,13 +347,13 @@ export async function findRslReferencesForSymbol(
                 );
             });
 
-            if (shards && !isCancelled()) {
+            if (records && !isCancelled()) {
                 /*
                  * Записывается и пустой ответ: «имя в файле есть, но никуда не
                  * ведёт» — тоже знание, без которого файл перечитывался бы каждый
                  * раз.
                  */
-                await shards.record(
+                await records.record(
                     candidate.uri,
                     targetName,
                     collected,
@@ -351,6 +370,79 @@ export async function findRslReferencesForSymbol(
     }
 
     return result.sort(compareLocations);
+}
+
+/**
+ * Ссылки из графа: без чтения и разбора файлов.
+ *
+ * Возвращает файлы, за которые граф не отвечает: их ссылки не посчитаны,
+ * или то, что они видят, изменено в открытом и ещё не сохранённом файле.
+ * Сам файл цели тоже среди них: граф хранит только ссылки между файлами.
+ * undefined — граф не сверен с диском и не отвечает ни за кого.
+ */
+function collectGraphReferences(
+    graph: RslReferenceGraph,
+    index: WorkspaceIndex,
+    targetUri: string,
+    target: RslSymbol,
+    openUris: ReadonlySet<string>,
+    result: Location[],
+    seen: Set<string>
+): Set<UriKey> | undefined {
+    if (!graph.isSettled(key => openUris.has(key))) {
+        return undefined;
+    }
+
+    const unanswered = new Set<UriKey>([uriKey(targetUri)]);
+
+    for (const module of index.getOpenModules()) {
+        for (const key of graph.affectedBy(module.uri, openSurface(module))) {
+            unanswered.add(key);
+        }
+    }
+
+    for (const uri of graph.missing(index.getWorkspaceFileUris())) {
+        unanswered.add(uriKey(uri));
+    }
+
+    for (const link of graph.linksTo(targetUri, target.id)) {
+        const key = uriKey(link.uri);
+
+        if (!openUris.has(key) && !unanswered.has(key)) {
+            addLocation(result, seen, link.uri, {
+                start: { line: link.line, character: link.character },
+                end: {
+                    line: link.line,
+                    character: link.character + link.length
+                }
+            });
+        }
+    }
+
+    for (const key of openUris) {
+        unanswered.delete(key as UriKey);
+    }
+
+    return unanswered;
+}
+
+/** Что открытый файл показывает другим: считается раз на его версию. */
+const openSurfaces = new WeakMap<RslSymbol, number[]>();
+
+export function openSurface(module: IIndexedModule): number[] {
+    let surface = openSurfaces.get(module.symbolTree);
+
+    if (!surface) {
+        const facts = extractCompactDeclarations(module.source, {
+            includeCallableParameters: false,
+            tokens: module.syntax.tokens
+        });
+
+        surface = rslSurfaceOf(facts.declarations, facts.imports);
+        openSurfaces.set(module.symbolTree, surface);
+    }
+
+    return surface;
 }
 
 function collectModuleReferences(
