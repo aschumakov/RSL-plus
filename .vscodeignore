@@ -52,3 +52,6 @@ docs/plans/**
 claude-plugin/**
 .claude-plugin/**
 evals/**
+# Рабочие заметки в корне; LICENSE.txt нужен пакету.
+*.txt
+!LICENSE.txt

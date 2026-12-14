@@ -613,6 +613,7 @@
       "bundle:cli": "node build/bundle.js cli",
       "vscode:prepublish": "npm test && npm run bundle",
       "bundle": "node build/bundle.js",
+      "vsix": "vsce package 1.4.0 --no-update-package-json --no-git-tag-version -o rsl-plus-1.4.0.vsix",
       "bench": "npm run compile && node build/benchmark-parse.js",
       "bench:responsiveness": "npm run compile && node --expose-gc build/bench.js",
       "grammar": "npm run compile && node build/generate-grammar.js --write",
