@@ -140,8 +140,8 @@ function writeModule(directory, name, source) {
             assert.deepStrictEqual(
                 Object.keys(response).sort(),
                 [
-                    "declarations", "exportsRequestedName", "fileReferences",
-                    "fingerprint", "generation", "id", "identifierHashes",
+                    "declarations", "details", "exportsRequestedName",
+                    "fileReferences", "fingerprint", "generation", "id", "identifierHashes",
                     "imports", "mtimeMs", "reused", "sourceLength", "status",
                     "uri"
                 ],
@@ -154,9 +154,24 @@ function writeModule(directory, name, source) {
                 !serialized.includes("localValue"),
                 "Локальные переменные Macro не должны попадать во внешний модуль"
             );
+            /*
+             * Private едет только в details: их читает командная строка из
+             * сохранённого индекса. В модель внешнего модуля они попасть не
+             * должны — стали бы ложной целью перехода и Ctrl+T.
+             */
             assert.ok(
-                !serialized.includes("Hidden"),
-                "Private-объявления не должны покидать worker"
+                !JSON.stringify(response.declarations).includes("Hidden"),
+                "Private не должен попадать в declarations"
+            );
+            assert.ok(
+                response.details.hidden.some(item =>
+                    item.name.startsWith("Hidden") && item.visibility === "private"
+                ),
+                "Private обязан быть в details"
+            );
+            assert.deepStrictEqual(
+                Object.keys(response.details).sort(),
+                ["hidden", "importLines"]
             );
             assert.ok(
                 !/"tokens"|"root"|"lex"/.test(serialized),
@@ -1297,14 +1312,15 @@ function writeModule(directory, name, source) {
              * файлы в сводке. Поднимать её нужно и тогда, когда изменился не
              * формат записи, а способ получения содержимого: отпечаток
              * считается по байтам файла и потому совпадал, и старые сводки без
-             * русских имён отдавались как актуальные.
+             * русских имён отдавались как актуальные. Версия 4 — details:
+             * строки Import и скрытые объявления.
              */
-            assert.strictEqual(parsed.version, 3);
+            assert.strictEqual(parsed.version, 4);
             assert.deepStrictEqual(
                 Object.keys(parsed.entries[0]).sort(),
                 [
-                    "declarations", "fileReferences", "fingerprint", "imports",
-                    "mtimeMs", "sourceLength", "uri"
+                    "declarations", "details", "fileReferences",
+                    "fingerprint", "imports", "mtimeMs", "sourceLength", "uri"
                 ],
                 "Состав записи расширился — проверьте, не попал ли в кэш " +
                     "текст, дерево или токены"
@@ -1314,8 +1330,8 @@ function writeModule(directory, name, source) {
                 "Локальные переменные Macro не должны попадать в кэш"
             );
             assert.ok(
-                !raw.includes("Hidden"),
-                "Private-объявления не должны попадать в кэш"
+                !JSON.stringify(parsed.entries[0].declarations).includes("Hidden"),
+                "Private в кэше живёт только в details"
             );
             assert.ok(
                 !/"tokens"|"root"|Macro Exported0\(/.test(raw),
