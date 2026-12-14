@@ -52,7 +52,8 @@ import type {
  * версии не годятся — без них переименование файла молча не нашло бы
  * ссылки в файлах, попавших в кэш до этой версии.
  */
-const CACHE_VERSION = 3;
+/* Версия 4: details — строки Import и скрытые объявления. */
+const CACHE_VERSION = 4;
 const SAVE_DEBOUNCE_MS = 3000;
 
 /**
@@ -99,6 +100,7 @@ interface ISerializedEntry {
      * файлах, попавших в кэш в прошлой сессии.
      */
     fileReferences: string[];
+    details?: IRslDeclarationSnapshot["details"];
 }
 
 interface ISerializedCache {
@@ -303,7 +305,8 @@ export class CompactModuleCache {
                         imports: item.imports,
                         fileReferences: Array.isArray(item.fileReferences)
                             ? item.fileReferences
-                            : []
+                            : [],
+                        details: item.details
                     }
                 });
             }
@@ -376,7 +379,8 @@ export class CompactModuleCache {
                 sourceLength: entry.sourceLength,
                 declarations: entry.snapshot.declarations,
                 imports: entry.snapshot.imports,
-                fileReferences: [...(entry.snapshot.fileReferences || [])]
+                fileReferences: [...(entry.snapshot.fileReferences || [])],
+                details: entry.snapshot.details
             });
         }
 

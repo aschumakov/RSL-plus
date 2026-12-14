@@ -84,7 +84,13 @@ async function run(project, ...argv) {
         }
     );
 
-    return { code, stdout, stderr };
+    /* Итог — первые строки с «#»; остальное — сами результаты. */
+    return {
+        code,
+        stdout: stdout.filter(line => !line.startsWith("# ")),
+        summary: stdout.filter(line => line.startsWith("# ")).join("\n"),
+        stderr
+    };
 }
 
 function withProject(name, action) {
@@ -128,10 +134,7 @@ withProject("def: путь, строка и сигнатура — и без и�
 
     assert.deepStrictEqual(wide.stdout, ["wide.mac:1  macro Wide(a, b, c)"]);
 
-    /*
-     * Private в индексе нет (он о видимом через Import), но в самом файле
-     * def --in и outline его находят.
-     */
+    /* Private находится по всему проекту: файл знать не нужно. */
     fs.writeFileSync(
         path.join(project.root, "own.mac"),
         "Private Macro Hidden(x)\r\nEnd;\r\nMacro Open()\r\n  Hidden(1);\r\nEnd;\r\n",
@@ -140,12 +143,34 @@ withProject("def: путь, строка и сигнатура — и без и�
 
     const hidden = await run(project, "def", "Hidden");
 
-    assert.deepStrictEqual(hidden.stdout, []);
-    assert.ok(hidden.stderr.some(line => line.includes("--in")), hidden.stderr.join("\n"));
+    assert.deepStrictEqual(hidden.stdout, ["own.mac:1  private macro Hidden(x)"]);
+    assert.ok(/объявлений 1, из них не видны через Import: 1/u.test(hidden.summary), hidden.summary);
+
+    const foreign = await run(project, "def", "Hidden", "--in", "main.mac");
+
+    assert.deepStrictEqual(foreign.stdout, [], "чужой private из файла не виден");
+    assert.ok(foreign.summary.includes("не найдено"), foreign.summary);
 
     const own = await run(project, "def", "Hidden", "--in", "own.mac");
 
     assert.deepStrictEqual(own.stdout, ["own.mac:1  private macro Hidden(x)"]);
+
+    const found = await run(project, "symbols", "hidd");
+
+    assert.deepStrictEqual(found.stdout, ["own.mac:1  private macro Hidden(x)"]);
+
+    const body = await run(project, "def", "Open", "--body");
+
+    assert.deepStrictEqual(body.stdout, [
+        "own.mac:3  macro Open()",
+        "3\tMacro Open()",
+        "4\t  Hidden(1);",
+        "5\tEnd;"
+    ]);
+
+    const used = await run(project, "refs", "Hidden");
+
+    assert.deepStrictEqual(used.stdout, ["own.mac:4  Hidden(1);  // в Open"]);
 
     const tree = await run(project, "outline", "own.mac");
 
@@ -224,8 +249,8 @@ withProject("индекс отстал от диска: ответ по свеж
 withProject("symbols: точное совпадение первым, --limit", async project => {
     const result = await run(project, "symbols", "e", "--limit", "2");
 
-    assert.strictEqual(result.stdout.length, 3, result.stdout.join("\n"));
-    assert.ok(result.stdout[2].startsWith("… ещё"), result.stdout[2]);
+    assert.strictEqual(result.stdout.length, 2, result.stdout.join("\n"));
+    assert.ok(/найдено \d+, показано 2/u.test(result.summary), result.summary);
 
     const exact = await run(project, "symbols", "Run");
 
@@ -246,21 +271,38 @@ withProject("outline: дерево файла с отступами", async proj
 withProject("imports: прямые, замыкание и обратные", async project => {
     const direct = await run(project, "imports", "main.mac");
 
-    assert.deepStrictEqual(direct.stdout, ["lib/derived.mac  derived"]);
+    assert.deepStrictEqual(direct.stdout, ["lib/derived.mac  derived  ← main.mac:1"]);
 
     const closure = await run(project, "imports", "main.mac", "--closure");
 
     assert.deepStrictEqual(closure.stdout, [
-        "lib/derived.mac  derived",
-        "  lib/base.mac  base"
+        "lib/derived.mac  derived  ← main.mac:1",
+        "  lib/base.mac  base  ← lib/derived.mac:1"
     ]);
 
     const reverse = await run(project, "imports", "base", "--reverse", "--closure");
 
     assert.deepStrictEqual(reverse.stdout, [
-        "lib/derived.mac  Import base",
-        "  main.mac  Import derived"
+        "lib/derived.mac:1  Import base",
+        "  main.mac:1  Import derived"
     ]);
+    assert.ok(/импортируют файлов 1, с учётом цепочек 2/u.test(reverse.summary), reverse.summary);
+
+    /* Строка — самого имени, а не слова Import; ненайденные — в итоге. */
+    fs.writeFileSync(
+        path.join(project.root, "many.mac"),
+        "// шапка\r\nImport derived,\r\n    nowhere,\r\n    base;\r\n",
+        "utf8"
+    );
+
+    const many = await run(project, "imports", "many.mac");
+
+    assert.deepStrictEqual(many.stdout, [
+        "lib/derived.mac  derived  ← many.mac:2",
+        "nowhere  (не найден в проекте и библиотеках)  ← many.mac:3",
+        "lib/base.mac  base  ← many.mac:4"
+    ]);
+    assert.ok(many.summary.includes("не найдены: nowhere (many.mac:3)"), many.summary);
 });
 
 withProject("hierarchy: предки и потомки", async project => {
@@ -270,6 +312,26 @@ withProject("hierarchy: предки и потомки", async project => {
         "lib/base.mac:1  class BaseDoc(id)",
         "  lib/derived.mac:3  class (BaseDoc) Invoice(id)"
     ]);
+
+    /* Класс внутри macro и private-класс — тоже наследники. */
+    fs.writeFileSync(
+        path.join(project.root, "local.mac"),
+        "Import base;\r\nMacro Dialog()\r\n  class (BaseDoc) TLocal\r\n    var res = 0;\r\n" +
+            "    macro Show()\r\n    end;\r\n  end;\r\n  var inner = 1;\r\nEnd;\r\n",
+        "utf8"
+    );
+
+    const nested = await run(project, "hierarchy", "BaseDoc", "--down");
+
+    assert.ok(
+        nested.stdout.includes("  local.mac:3  class (BaseDoc) TLocal()  (внутри macro Dialog)"),
+        nested.stdout.join("\n")
+    );
+    assert.ok(/прямых наследников 2, всего 2/u.test(nested.summary), nested.summary);
+
+    /* Локальные переменные macro объявлениями для поиска не становятся. */
+    assert.deepStrictEqual((await run(project, "def", "inner")).stdout, []);
+    fs.rmSync(path.join(project.root, "local.mac"));
 
     const down = await run(project, "hierarchy", "BaseDoc", "--down");
 
@@ -286,10 +348,86 @@ withProject("refs: объявление и вызовы через цепочк�
 
     assert.strictEqual(result.code, 0, result.stderr.join("\n"));
     assert.deepStrictEqual(result.stdout, [
-        "lib/base.mac:7  Macro Helper(a, b)",
-        "lib/derived.mac:5  return Helper(1, 2);",
-        "main.mac:5  Helper(3, 4);"
+        "lib/derived.mac:5  return Helper(1, 2);  // в Invoice.Total",
+        "main.mac:5  Helper(3, 4);  // в Run"
     ]);
+    assert.ok(
+        result.summary.startsWith("# lib/base.mac:7  macro Helper(a, b)\n# использований 2 в файлах: 2"),
+        result.summary
+    );
+
+    const counted = await run(project, "refs", "Helper", "--count");
+
+    assert.deepStrictEqual(counted.stdout, []);
+    assert.strictEqual(counted.summary, result.summary);
+});
+
+withProject("refs: одинаковые вызовы сводятся в одну строку", async project => {
+    for (let at = 1; at <= 6; at++) {
+        fs.writeFileSync(
+            path.join(project.root, "job" + at + ".mac"),
+            "Import base;\r\nHelper(0,  " + (at === 6 ? "9" : "0") + ");\r\n",
+            "utf8"
+        );
+    }
+
+    const result = await run(project, "refs", "Helper");
+
+    assert.ok(result.summary.includes("использований 8 в файлах: 8"), result.summary);
+    assert.strictEqual(result.stdout[0], "[5] Helper(0, 0);");
+    assert.strictEqual(
+        result.stdout[1],
+        "  job1.mac:2, job2.mac:2, job3.mac:2, job4.mac:2, job5.mac:2"
+    );
+    assert.strictEqual(result.stdout.length, 5, result.stdout.join("\n"));
+
+    const raw = await run(project, "refs", "Helper", "--format", "jsonl");
+
+    assert.strictEqual(raw.stdout.length, 8, "jsonl — без сводки строк");
+    assert.ok(raw.stdout.every(line => JSON.parse(line).file));
+});
+
+withProject("новое имя в изменённом файле находится и при старом индексе", async project => {
+    await run(project, "index", "build");
+    fs.writeFileSync(
+        path.join(project.root, "main.mac"),
+        "Macro Run()\r\nEnd;\r\nMacro Brand()\r\nEnd;\r\n",
+        "utf8"
+    );
+
+    const result = await run(project, "def", "Brand");
+
+    assert.deepStrictEqual(result.stdout, ["main.mac:3  macro Brand()"]);
+});
+
+withProject("сервер и командная строка пишут одинаковую запись индекса", async project => {
+    const { readCompactModule } = require("../server/out/indexing/compactModuleReader");
+    const { readCatalogRecord } = require("../server/out/cli/projectCatalog");
+    const { pathToFileURL } = require("url");
+    const file = path.join(project.root, "own.mac");
+
+    fs.writeFileSync(
+        file,
+        "Import base;\r\nPrivate Macro Hidden(x)\r\n  class TIn\r\n  end;\r\nEnd;\r\n",
+        "utf8"
+    );
+
+    const server = await readCompactModule({
+        id: 1,
+        uri: pathToFileURL(file).toString(),
+        generation: 0
+    });
+    const own = readCatalogRecord(file);
+
+    assert.strictEqual(server.status, "indexed");
+    assert.deepStrictEqual(server.details, own.details);
+    assert.deepStrictEqual(own.details.importLines, [0]);
+    assert.deepStrictEqual(
+        own.details.hidden.map(item => [item.name, item.inside]),
+        [["Hidden", undefined], ["TIn", "Hidden"]]
+    );
+    /* Для редактора скрытое остаётся скрытым. */
+    assert.deepStrictEqual(server.declarations, []);
 });
 
 withProject("неизвестное имя и неизвестный параметр", async project => {

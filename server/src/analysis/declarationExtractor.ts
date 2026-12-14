@@ -72,9 +72,46 @@ export interface IRslDeclarationDescriptor {
     children: IRslDeclarationDescriptor[];
 }
 
+/**
+ * Объявление, которого снаружи файла не видно: private, local или вложенное
+ * в Macro.
+ *
+ * Через Import до него не дойти, поэтому среди declarations его нет: там оно
+ * стало бы ложной целью перехода и Ctrl+T. Но человек и агент спрашивают
+ * «где этот макрос» и про такие имена, и без списка приходилось искать
+ * их по всем файлам. Список плоский: место задают container и inside.
+ */
+export interface IRslHiddenDeclaration {
+    kind: IRslDeclarationDescriptor["kind"];
+    name: string;
+    visibility: RslSymbolVisibility;
+    isMethod?: boolean;
+    isConstant?: boolean;
+    /** Класс, членом которого объявлено имя. */
+    container?: string;
+    /** Macro, внутри которого стоит объявление. */
+    inside?: string;
+    parameterText?: string;
+    returnType?: string;
+    baseClassName?: string;
+    /** Смещение имени и его место: строка и столбец с нуля. */
+    selectionStart: number;
+    startLine: number;
+    startCharacter: number;
+}
+
+/** Подробности файла для ответов по индексу; модели редактора не нужны. */
+export interface IRslFileDetails {
+    /** Строка (с нуля) каждого имени из imports, в том же порядке. */
+    importLines: number[];
+    hidden: IRslHiddenDeclaration[];
+}
+
 export interface IRslDeclarationSnapshot {
     imports: string[];
     declarations: IRslDeclarationDescriptor[];
+    /** Заполняется с ключом includeDetails. */
+    details?: IRslFileDetails;
     /**
      * Имена файлов, на которые файл ссылается строкой в ExecMacroFile.
      *
@@ -94,6 +131,8 @@ export interface IRslDeclarationSnapshot {
 
 interface IBlockFrame {
     keyword: string;
+    /** Имя Macro или Class: нужно и у пропущенных объявлений. */
+    name?: string;
     descriptor?: IRslDeclarationDescriptor;
 }
 
@@ -128,6 +167,11 @@ export interface ICompactDeclarationOptions {
      * одно без другого, существует.
      */
     includeNestedCallables?: boolean;
+    /**
+     * Собрать details: строки Import и объявления, не вошедшие в
+     * declarations (см. IRslHiddenDeclaration).
+     */
+    includeDetails?: boolean;
 }
 
 /*
@@ -171,6 +215,8 @@ export function extractCompactDeclarations(
         token.kind !== "newline"
     );
     const imports: string[] = [];
+    const importLines: number[] = [];
+    const hidden: IRslHiddenDeclaration[] = [];
     const rootSymbols: IRslDeclarationDescriptor[] = [];
     const blocks: IBlockFrame[] = [];
     let canStartStatement = true;
@@ -310,9 +356,10 @@ export function extractCompactDeclarations(
 
         if (keyword === "import" && importHere) {
             const parsed = scanImportNames(tokens, index + 1, keywordToken.line);
-            parsed.names.forEach(name => {
+            parsed.names.forEach((name, at) => {
                 if (name && !imports.some(item => moduleReferenceKey(item) === moduleReferenceKey(name))) {
                     imports.push(name);
+                    importLines.push(parsed.lines[at]);
                 }
             });
             index = Math.max(index, parsed.lastIndex);
@@ -380,9 +427,35 @@ export function extractCompactDeclarations(
 
             if (descriptor) {
                 addDescriptor(rootSymbols, container?.descriptor, descriptor);
+            } else if (nameInfo && options.includeDetails) {
+                const parameterRange = findParameterRange(tokens, nameInfo.index);
+
+                hidden.push({
+                    kind: keyword,
+                    name: nameInfo.token.value,
+                    visibility: privateModifier
+                        ? modifier as RslSymbolVisibility
+                        : "public",
+                    isMethod: (keyword === "macro" && !!currentClass) || undefined,
+                    container: currentClass?.name,
+                    inside: enclosingMacroName(blocks),
+                    parameterText: parameterRange
+                        ? text.substring(parameterRange.start, parameterRange.end)
+                        : "",
+                    returnType: keyword === "macro"
+                        ? scanCallableReturnType(
+                            tokens,
+                            parameterRange?.endIndex ?? nameInfo.index
+                        )
+                        : undefined,
+                    baseClassName: classHeader?.baseClassToken?.value,
+                    selectionStart: nameInfo.token.start,
+                    startLine: nameInfo.token.line,
+                    startCharacter: nameInfo.token.character
+                });
             }
 
-            blocks.push({ keyword, descriptor });
+            blocks.push({ keyword, name: nameInfo?.token.value, descriptor });
             if (nameInfo) {
                 index = nameInfo.index;
             }
@@ -398,6 +471,23 @@ export function extractCompactDeclarations(
             !isExternal ||
             (currentClass !== undefined && currentClass.descriptor === undefined)
         ) {
+            /* Переменные самих Macro не нужны и здесь: см. IRslHiddenDeclaration. */
+            if (options.includeDetails && !insideMacro) {
+                scanVariableNames(tokens, index + 1, keywordToken.line).names
+                    .forEach(({ token: nameToken }) => hidden.push({
+                        kind: "variable",
+                        name: nameToken.value,
+                        visibility: privateModifier
+                            ? modifier as RslSymbolVisibility
+                            : "public",
+                        isConstant: keyword === "const" || undefined,
+                        container: currentClass?.name,
+                        selectionStart: nameToken.start,
+                        startLine: nameToken.line,
+                        startCharacter: nameToken.character
+                    }));
+            }
+
             canStartStatement = false;
             continue;
         }
@@ -451,8 +541,20 @@ export function extractCompactDeclarations(
 
     return {
         imports,
-        declarations: rootSymbols
+        declarations: rootSymbols,
+        details: options.includeDetails ? { importLines, hidden } : undefined
     };
+}
+
+/** Имя ближайшего объемлющего Macro. */
+function enclosingMacroName(blocks: readonly IBlockFrame[]): string | undefined {
+    for (let at = blocks.length - 1; at >= 0; at--) {
+        if (blocks[at].keyword === "macro") {
+            return blocks[at].name;
+        }
+    }
+
+    return undefined;
 }
 
 function createCallableDescriptor(
@@ -621,15 +723,18 @@ function scanImportNames(
     tokens: IRslToken[],
     startIndex: number,
     startLine: number
-): { names: string[]; lastIndex: number } {
+): { names: string[]; lines: number[]; lastIndex: number } {
     const names: string[] = [];
+    const lines: number[] = [];
     let current = "";
+    let currentNameLine = startLine;
     let lastIndex = startIndex - 1;
 
     const flush = (): void => {
         const value = stripQuotes(current.trim());
         if (value) {
             names.push(value);
+            lines.push(currentNameLine);
         }
         current = "";
     };
@@ -657,6 +762,10 @@ function scanImportNames(
         ) {
             current += token.raw;
         } else if (token.kind === "identifier" || token.kind === "string") {
+            if (!current) {
+                currentNameLine = token.line;
+            }
+
             current += token.kind === "string"
                 ? decodeRslModulePath(token.raw)
                 : token.value;
@@ -665,7 +774,7 @@ function scanImportNames(
     }
 
     flush();
-    return { names, lastIndex };
+    return { names, lines, lastIndex };
 }
 
 function scanVariableNames(

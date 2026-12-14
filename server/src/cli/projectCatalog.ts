@@ -180,6 +180,55 @@ export class RslCliCatalog {
         return record;
     }
 
+    /**
+     * Сверить с диском дату и размер всех файлов, устаревшие перечитать.
+     *
+     * Без этого ответ «не найдено» и число найденного недоказуемы: имя могло
+     * появиться в файле, правленном после построения индекса, и агент шёл
+     * перепроверять через grep. Сверка — доли секунды на 5800 файлов.
+     *
+     * Возвращает, сколько устаревших осталось непрочитанными: после смены
+     * ветки их тысячи, и читать их в каждом запросе дороже, чем один раз
+     * построить индекс.
+     */
+    async verifyAll(limit = 500): Promise<number> {
+        this.ensureIndex();
+
+        const stale: string[] = [];
+        const pending = this.files.filter(file => {
+            const uri = pathToFileURL(file).toString();
+
+            return this.records.has(uri) && !this.verified.has(uri);
+        });
+
+        for (let at = 0; at < pending.length; at += 256) {
+            await Promise.all(pending.slice(at, at + 256).map(async file => {
+                const uri = pathToFileURL(file).toString();
+                const stamp = this.records.get(uri)?.stamp;
+                const stat = await fs.promises.stat(file).catch(() => undefined);
+
+                if (
+                    stat && stamp && stat.size === stamp.size &&
+                    stat.mtimeMs === stamp.mtimeMs
+                ) {
+                    this.verified.add(uri);
+                } else {
+                    stale.push(file);
+                }
+            }));
+        }
+
+        if (stale.length > limit) {
+            return stale.length;
+        }
+
+        for (const file of stale) {
+            this.record(file, true);
+        }
+
+        return 0;
+    }
+
     /** Все записи: для поиска по всему проекту. */
     *allRecords(): Iterable<{ file: string; record: IRslCatalogRecord }> {
         this.ensureIndex();
@@ -307,6 +356,7 @@ export function readCatalogRecord(file: string): IRslCatalogRecord | undefined {
     const tokens = lexRsl(source, { includeTrivia: false }).tokens;
     const snapshot = extractCompactDeclarations(source, {
         includeCallableParameters: false,
+        includeDetails: true,
         tokens
     });
 
@@ -315,26 +365,30 @@ export function readCatalogRecord(file: string): IRslCatalogRecord | undefined {
         stamp: { mtimeMs: stat.mtimeMs, size: stat.size },
         declarations: snapshot.declarations,
         imports: snapshot.imports,
-        fileReferences: GetMacroFileReferenceNamesFromTokens(tokens)
+        fileReferences: GetMacroFileReferenceNamesFromTokens(tokens),
+        details: snapshot.details
     };
 }
 
 /**
- * Подробный состав одного файла: с параметрами и с private/local, для
- * outline и для def --in по самому файлу. В индексе их нет: он хранит то,
- * что видно через Import.
+ * Подробный состав одного файла деревом: с private, local и объявленным
+ * внутри Macro — для outline, тела процедуры и вызывающего макроса.
  */
 export function readFullDeclarations(file: string): {
+    source: string;
     declarations: IRslDeclarationDescriptor[];
     imports: string[];
 } | undefined {
     try {
         const source = decodeRslSourceText(fs.readFileSync(file));
         const snapshot = extractCompactDeclarations(source, {
-            includePrivate: true
+            includePrivate: true,
+            includeNestedCallables: true,
+            includeCallableParameters: false
         });
 
         return {
+            source,
             declarations: snapshot.declarations,
             imports: snapshot.imports
         };

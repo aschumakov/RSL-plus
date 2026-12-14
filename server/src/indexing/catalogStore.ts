@@ -3,7 +3,10 @@ import { isRslIndexWritable } from "../core/indexDirectory";
 import * as path from "path";
 import { fileURLToPath } from "url";
 
-import type { IRslDeclarationDescriptor } from "../analysis/declarationExtractor";
+import type {
+    IRslDeclarationDescriptor,
+    IRslFileDetails
+} from "../analysis/declarationExtractor";
 import type { IRslGitSnapshot } from "./gitSnapshot";
 
 /**
@@ -56,6 +59,13 @@ export interface IRslCatalogRecord {
     declarations: IRslDeclarationDescriptor[];
     imports: string[];
     fileReferences: string[];
+    /**
+     * Строки Import и объявления, не видимые снаружи файла.
+     *
+     * Сервер их не читает: они для запросов командной строки, которая
+     * отвечает «где объявлен private-макрос» и «в какой строке Import».
+     */
+    details?: IRslFileDetails;
 }
 
 interface ISerializedCatalogBucket {
@@ -89,8 +99,9 @@ export interface IRslCatalogStoreStats {
 /*
  * 1: состав файла и признак неизменности по дате и размеру.
  * 2: хэш объекта git — сверка без чтения файла.
+ * 3: details — строки Import, private, local и вложенные объявления.
  */
-const STORE_VERSION = 2;
+const STORE_VERSION = 3;
 /** Версия корзин: командная строка читает их сама, см. cli/projectCatalog. */
 export const RSL_CATALOG_STORE_VERSION = STORE_VERSION;
 const DEFAULT_BUCKETS = 32;
@@ -368,9 +379,12 @@ export class RslCatalogStore {
         uri: string,
         declarations: readonly IRslDeclarationDescriptor[],
         imports: readonly string[],
-        fileReferences: readonly string[]
+        fileReferences: readonly string[],
+        details?: IRslFileDetails
     ): Promise<void> {
-        const running = this.write(uri, declarations, imports, fileReferences)
+        const running = this.write(
+            uri, declarations, imports, fileReferences, details
+        )
             .finally(() => this.inFlight.delete(running));
 
         this.inFlight.add(running);
@@ -382,7 +396,8 @@ export class RslCatalogStore {
         uri: string,
         declarations: readonly IRslDeclarationDescriptor[],
         imports: readonly string[],
-        fileReferences: readonly string[]
+        fileReferences: readonly string[],
+        details?: IRslFileDetails
     ): Promise<void> {
         const [stamp, blob] = await Promise.all([
             stampOf(uri),
@@ -417,7 +432,8 @@ export class RslCatalogStore {
             blob,
             declarations: [...declarations],
             imports: [...imports],
-            fileReferences: [...fileReferences]
+            fileReferences: [...fileReferences],
+            details
         });
         this.dirty.add(bucketOf(uri, this.buckets));
         this.scheduleSave();

@@ -1,5 +1,6 @@
 import type {
-    IRslDeclarationDescriptor
+    IRslDeclarationDescriptor,
+    IRslFileDetails
 } from "../analysis/declarationExtractor";
 
 /**
@@ -123,6 +124,8 @@ export interface ICompactModuleIndexed
      * тяжёлые поля в ответе не нарушает.
      */
     fileReferences: readonly string[];
+    /** Строки Import и скрытые объявления: только для сохранённого индекса. */
+    details?: IRslFileDetails;
     /**
      * Хэши уникальных идентификаторов файла — отсортированные.
      *

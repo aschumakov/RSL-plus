@@ -2,8 +2,10 @@ import * as fs from "fs";
 import * as path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 
-import type { IRslDeclarationDescriptor } from "../analysis/declarationExtractor";
-import { decodeRslSourceText } from "../core/textDecoding";
+import type {
+    IRslDeclarationDescriptor,
+    IRslHiddenDeclaration
+} from "../analysis/declarationExtractor";
 import {
     readRslGitHead,
     resolveRslIndexDirectory,
@@ -69,13 +71,16 @@ export const RSL_QUERY_COMMANDS = [
 ] as const;
 
 export const RSL_QUERY_USAGE = [
-    "  rsl-plus def <имя> [--kind macro|class|var] [--in <файл>]",
+    "  rsl-plus def <имя> [--kind macro|class|var] [--in <файл>] [--body]",
     "  rsl-plus symbols <подстрока> [--limit N]",
     "  rsl-plus outline <файл.mac>",
     "  rsl-plus imports <файл.mac> [--closure] [--reverse]",
     "  rsl-plus hierarchy <Класс> [--up|--down]",
-    "  rsl-plus refs <имя> [--in <файл>]",
+    "  rsl-plus refs <имя> [--in <файл>] [--count]",
     "  rsl-plus index status|build|clean",
+    "",
+    "  Первая строка ответа, с «#», — итог: сколько найдено и где искали",
+    "  (при --format jsonl она идёт в stderr).",
     "",
     "  Общие параметры: --context <корень проекта> (по умолчанию — ближайший",
     "  каталог с rsl-plus.json, иначе корень git, иначе текущий);",
@@ -84,6 +89,12 @@ export const RSL_QUERY_USAGE = [
 
 /** Сколько файлов без индекса читать молча: дальше — предупреждение. */
 const SILENT_UNINDEXED = 50;
+/** Столько одинаковых строк refs сводится в одну со списком мест. */
+const GROUP_FROM = 5;
+/** Сколько строк тела печатает def --body на одно объявление. */
+const BODY_LIMIT = 80;
+/** Длина строки кода в ответе refs. */
+const CODE_WIDTH = 160;
 
 interface IQueryArguments {
     command: string;
@@ -99,6 +110,8 @@ interface IQueryArguments {
     up: boolean;
     down: boolean;
     limit: number;
+    body: boolean;
+    count: boolean;
 }
 
 /** Строка ответа: путь, строка (с 1), что там. */
@@ -112,6 +125,19 @@ interface IQueryLine {
     text: string;
     depth?: number;
     note?: string;
+    /** Где стоит Import: файл и строка. */
+    importedIn?: string;
+    importLine?: number;
+    /** Макрос, в теле которого стоит ссылка. */
+    caller?: string;
+    /** Текст объявления: def --body. */
+    body?: string[];
+}
+
+/** Ответ: итог и строки. Итог первым — его видно и в обрезанном выводе. */
+interface IQueryAnswer {
+    summary: string[];
+    lines: IQueryLine[];
 }
 
 class QueryError extends Error {
@@ -172,19 +198,26 @@ export async function runRslQuery(
             );
         }
 
-        const lines = await answer(args, catalog);
+        const left = needsWholeProject(args) ? await catalog.verifyAll() : 0;
+        const { summary, lines: all } = await answer(args, catalog);
+        const lines = args.count ? [] : all;
 
-        for (const line of lines) {
-            output.stdout(format(line, args.format));
+        if (left > 0) {
+            summary.push(
+                "ВНИМАНИЕ: после построения индекса изменилось файлов: " + left +
+                "; ответ может быть неполным, выполните index build"
+            );
         }
 
-        /* Подсказка — в stderr: stdout остаётся чистым для разбора. */
-        if (command === "def" && lines.length === 0 && !args.inFile) {
-            output.stderr(
-                "rsl-plus def: среди объявлений, видимых через Import, нет. " +
-                "Private и local ищутся в файле вызова: def " +
-                args.positional[0] + " --in <файл>"
-            );
+        if (args.format === "jsonl") {
+            /* Итог — в stderr: stdout остаётся чистым для разбора. */
+            summary.forEach(line => output.stderr("# " + line));
+            lines.forEach(line => output.stdout(format(line, "jsonl")));
+        } else {
+            summary.forEach(line => output.stdout("# " + line));
+            (args.command === "refs" ? groupedReferences(lines) : lines.flatMap(
+                line => [format(line, "text"), ...(line.body || [])]
+            )).forEach(line => output.stdout(line));
         }
 
         if (catalog.refreshed > 0) {
@@ -220,7 +253,7 @@ function needsWholeProject(args: IQueryArguments): boolean {
 async function answer(
     args: IQueryArguments,
     catalog: RslCliCatalog
-): Promise<IQueryLine[]> {
+): Promise<IQueryAnswer> {
     switch (args.command) {
         case "def":
             return definitions(args, catalog, requireName(args, "имя"));
@@ -244,7 +277,43 @@ async function answer(
 interface IFoundDeclaration {
     file: string;
     declaration: IRslDeclarationDescriptor;
-    container?: IRslDeclarationDescriptor;
+    container?: { name: string };
+    /** Снаружи файла не видно: private, local или внутри Macro. */
+    hidden?: boolean;
+    /** Macro, внутри которого стоит объявление. */
+    inside?: string;
+}
+
+/** Объявления файла, не видимые снаружи: см. IRslHiddenDeclaration. */
+function* hiddenDeclarations(
+    file: string,
+    hidden: readonly IRslHiddenDeclaration[] | undefined
+): Iterable<IFoundDeclaration> {
+    for (const item of hidden || []) {
+        const end = item.selectionStart + item.name.length;
+
+        yield {
+            file,
+            hidden: true,
+            inside: item.inside,
+            container: item.container ? { name: item.container } : undefined,
+            declaration: {
+                ...item,
+                isProperty: item.kind === "variable" && !!item.container,
+                start: item.selectionStart,
+                end,
+                selectionEnd: end,
+                endLine: item.startLine,
+                endCharacter: item.startCharacter + item.name.length,
+                children: []
+            }
+        };
+    }
+}
+
+/** Сколько файлов просмотрено: довод, что ответ полон. */
+function searched(catalog: RslCliCatalog): string {
+    return "проверено файлов: " + catalog.files.length;
 }
 
 /**
@@ -276,79 +345,140 @@ function definitions(
     args: IQueryArguments,
     catalog: RslCliCatalog,
     name: string
-): IQueryLine[] {
+): IQueryAnswer {
+    const found = findDefinitions(args, catalog, name);
+    const hidden = found.filter(item => item.hidden).length;
+    const where = args.inFile
+        ? "видно из " + catalog.relative(resolveFile(args.inFile, args, catalog)) +
+            " (сам файл и его Import)"
+        : searched(catalog) + ", включая private и вложенные";
+
+    return {
+        summary: [
+            name + ": " + (found.length === 0
+                ? "не найдено"
+                : "объявлений " + found.length +
+                    (hidden > 0 ? ", из них не видны через Import: " + hidden : "")) +
+            "; " + where
+        ],
+        lines: found.map(item => ({
+            ...declarationLine(catalog, item),
+            body: args.body ? bodyOf(item) : undefined
+        }))
+    };
+}
+
+/**
+ * Объявления по имени: сперва видимые через Import, затем скрытые.
+ *
+ * С --in порядок обратный: private самого файла заслоняет одноимённое из
+ * Import, а чужие private из него не видны вовсе.
+ */
+function findDefinitions(
+    args: IQueryArguments,
+    catalog: RslCliCatalog,
+    name: string
+): IFoundDeclaration[] {
     const wanted = normalizeIdentifier(name);
-    const scope = args.inFile
-        ? visibleFiles(catalog, resolveFile(args.inFile, args, catalog))
-        : catalog.files;
-    const found: IQueryLine[] = [];
-    const matchesName = (declaration: IRslDeclarationDescriptor): boolean =>
-        normalizeIdentifier(declaration.name) === wanted &&
-        (!args.kind || declaration.kind === args.kind);
-
-    /*
-     * Private и local самого файла: в индексе их нет, а из этого файла они
-     * видны первыми — раньше одноимённых из Import.
-     */
-    if (args.inFile) {
-        const own = scope[0];
-        const full = readFullDeclarations(own);
-
-        for (const item of publicDeclarations(own, full?.declarations || [])) {
-            if (item.declaration.visibility !== "public" && matchesName(item.declaration)) {
-                found.push(declarationLine(catalog, item));
-            }
-        }
-    }
+    const own = args.inFile ? resolveFile(args.inFile, args, catalog) : undefined;
+    const scope = own ? visibleFiles(catalog, own) : catalog.files;
+    const matches = (item: IFoundDeclaration): boolean =>
+        normalizeIdentifier(item.declaration.name) === wanted &&
+        (!args.kind || item.declaration.kind === args.kind);
+    const visible: IFoundDeclaration[] = [];
+    const hidden: IFoundDeclaration[] = [];
 
     for (const file of scope) {
         /* Файлы по Import читаются свежими: индекс им не нужен. */
-        const record = catalog.record(file, !!args.inFile);
+        let record = catalog.record(file, !!own);
 
         if (!record) {
             continue;
         }
 
-        const matches = [...publicDeclarations(file, record.declarations)]
-            .filter(item =>
-                normalizeIdentifier(item.declaration.name) === wanted &&
-                (!args.kind || item.declaration.kind === args.kind)
-            );
+        const withHidden = !own || file === own;
+        const collect = (): IFoundDeclaration[] => [
+            ...publicDeclarations(file, record!.declarations),
+            ...(withHidden ? hiddenDeclarations(file, record!.details?.hidden) : [])
+        ].filter(matches);
 
-        if (matches.length === 0) {
+        if (collect().length === 0) {
             continue;
         }
 
         /* Файл в ответе: запись сверяется с диском, строки обязаны быть верны. */
-        const fresh = catalog.record(file, true);
+        record = catalog.record(file, true);
 
-        if (!fresh) {
-            continue;
-        }
-
-        for (const item of publicDeclarations(file, fresh.declarations)) {
-            if (
-                normalizeIdentifier(item.declaration.name) === wanted &&
-                (!args.kind || item.declaration.kind === args.kind)
-            ) {
-                found.push(declarationLine(catalog, item));
+        if (record) {
+            for (const item of collect()) {
+                (item.hidden ? hidden : visible).push(item);
             }
         }
     }
 
-    return found;
+    return own ? [...hidden, ...visible] : [...visible, ...hidden];
+}
+
+/** Текст объявления с номерами строк: чтобы не читать файл вторым шагом. */
+function bodyOf(item: IFoundDeclaration): string[] {
+    const full = readFullDeclarations(item.file);
+
+    if (!full) {
+        return [];
+    }
+
+    const all = flatten(full.declarations);
+    const own = all.find(entry =>
+        entry.declaration.selectionStart === item.declaration.selectionStart
+    )?.declaration;
+    const lines = full.source.split(/\r?\n/u);
+    const first = item.declaration.startLine;
+    const last = own
+        ? full.source.slice(0, own.end).split(/\r?\n/u).length - 1
+        : first;
+    const shown = Math.min(last, first + BODY_LIMIT - 1);
+    const result: string[] = [];
+
+    for (let at = first; at <= shown; at++) {
+        result.push((at + 1) + "\t" + lines[at]);
+    }
+
+    if (shown < last) {
+        result.push("… ещё строк: " + (last - shown) + ", до " + (last + 1));
+    }
+
+    return result;
+}
+
+interface INestedDeclaration {
+    declaration: IRslDeclarationDescriptor;
+    path: string;
+}
+
+/** Дерево объявлений списком; путь — `Класс.Метод`. */
+function flatten(
+    declarations: readonly IRslDeclarationDescriptor[],
+    prefix = ""
+): INestedDeclaration[] {
+    return declarations.flatMap(declaration => [
+        { declaration, path: prefix + declaration.name },
+        ...flatten(declaration.children, prefix + declaration.name + ".")
+    ]);
 }
 
 function symbols(
     args: IQueryArguments,
     catalog: RslCliCatalog,
     query: string
-): IQueryLine[] {
+): IQueryAnswer {
     const wanted = normalizeIdentifier(query);
     const matches: Array<{ rank: number; item: IFoundDeclaration }> = [];
 
     for (const { file, record } of catalog.allRecords()) {
-        for (const item of publicDeclarations(file, record.declarations)) {
+        for (const item of [
+            ...publicDeclarations(file, record.declarations),
+            ...hiddenDeclarations(file, record.details?.hidden)
+        ]) {
             const name = normalizeIdentifier(item.declaration.name);
             const at = name.indexOf(wanted);
 
@@ -357,7 +487,9 @@ function symbols(
             }
 
             matches.push({
-                rank: name === wanted ? 0 : at === 0 ? 1 : 2,
+                rank: (name === wanted ? 0 : at === 0 ? 1 : 2) +
+                    /* Скрытые — после видимых той же точности. */
+                    (item.hidden ? 0.5 : 0),
                 item
             });
         }
@@ -369,53 +501,23 @@ function symbols(
         left.item.file.localeCompare(right.item.file)
     );
 
-    const lines: IQueryLine[] = [];
-    const verified = new Map<string, IFoundDeclaration[]>();
+    const shown = matches.slice(0, args.limit);
 
-    for (const { item } of matches) {
-        if (lines.length >= args.limit) {
-            break;
-        }
-
-        /* Строки в ответе — по сверенной записи: см. definitions. */
-        let fresh = verified.get(item.file);
-
-        if (!fresh) {
-            const record = catalog.record(item.file, true);
-
-            fresh = record
-                ? [...publicDeclarations(item.file, record.declarations)]
-                : [];
-            verified.set(item.file, fresh);
-        }
-
-        const same = fresh.find(candidate =>
-            candidate.declaration.name === item.declaration.name &&
-            candidate.declaration.kind === item.declaration.kind &&
-            candidate.container?.name === item.container?.name
-        );
-
-        if (same) {
-            lines.push(declarationLine(catalog, same));
-        }
-    }
-
-    if (matches.length > lines.length && lines.length >= args.limit) {
-        lines.push({
-            file: "",
-            line: 0,
-            text: "… ещё " + (matches.length - lines.length) +
-                " (--limit N)",
-            note: "truncated"
-        });
-    }
-
-    return lines;
+    return {
+        summary: [
+            "«" + query + "»: найдено " + matches.length +
+            (shown.length < matches.length
+                ? ", показано " + shown.length + " (--limit N)"
+                : "") +
+            "; " + searched(catalog) + ", включая private"
+        ],
+        lines: shown.map(({ item }) => declarationLine(catalog, item))
+    };
 }
 
 /* ─────────────────────────────────── outline ──────────────────────────── */
 
-function outline(catalog: RslCliCatalog, file: string): IQueryLine[] {
+function outline(catalog: RslCliCatalog, file: string): IQueryAnswer {
     const full = readFullDeclarations(file);
 
     if (!full) {
@@ -429,12 +531,13 @@ function outline(catalog: RslCliCatalog, file: string): IQueryLine[] {
         container?: IRslDeclarationDescriptor
     ): void => {
         for (const declaration of declarations) {
-            if (declaration.isParameter) {
-                continue;
-            }
-
             lines.push({
-                ...declarationLine(catalog, { file, declaration, container }),
+                ...declarationLine(catalog, {
+                    file,
+                    declaration,
+                    /* Владелец — только класс: у вложенного в Macro своего имени мало. */
+                    container: container?.kind === "class" ? container : undefined
+                }),
                 depth
             });
             walk(declaration.children, depth + 1, declaration);
@@ -443,7 +546,13 @@ function outline(catalog: RslCliCatalog, file: string): IQueryLine[] {
 
     walk(full.declarations, 0);
 
-    return lines;
+    return {
+        summary: [
+            catalog.relative(file) + ": строк " +
+            full.source.split(/\r?\n/u).length + ", объявлений " + lines.length
+        ],
+        lines
+    };
 }
 
 /* ─────────────────────────────────── imports ──────────────────────────── */
@@ -452,7 +561,7 @@ function imports(
     args: IQueryArguments,
     catalog: RslCliCatalog,
     file: string
-): IQueryLine[] {
+): IQueryAnswer {
     return args.reverse
         ? importers(args, catalog, file)
         : importedBy(args, catalog, file);
@@ -463,7 +572,7 @@ function importedBy(
     args: IQueryArguments,
     catalog: RslCliCatalog,
     file: string
-): IQueryLine[] {
+): IQueryAnswer {
     const lines: IQueryLine[] = [];
     const visited = new Set<string>([key(file)]);
     const queue: Array<{ file: string; depth: number }> = [{ file, depth: 0 }];
@@ -472,11 +581,13 @@ function importedBy(
         const current = queue[at];
         const record = catalog.record(current.file, true);
 
-        for (const name of record?.imports || []) {
+        for (const [index, name] of (record?.imports || []).entries()) {
             const targets = catalog.resolveModule(name);
             const base = {
                 line: 0,
                 name,
+                importedIn: catalog.relative(current.file),
+                importLine: (record!.details?.importLines[index] ?? -1) + 1,
                 depth: current.depth,
                 container: current.depth > 0
                     ? catalog.relative(current.file)
@@ -531,7 +642,44 @@ function importedBy(
         }
     }
 
-    return lines;
+    return {
+        summary: importSummary(catalog.relative(file), lines, args.closure),
+        lines
+    };
+}
+
+/** Итог Import: сколько модулей каждого рода и кто зовёт ненайденные. */
+function importSummary(
+    file: string,
+    lines: readonly IQueryLine[],
+    closure: boolean
+): string[] {
+    const names = (note: string | undefined): string[] => [...new Set(lines
+        .filter(line => line.note === note)
+        .map(line => normalizeIdentifier(line.name || "")))];
+    const unresolved = names("unresolved");
+    const ambiguous = names("ambiguous");
+    const summary = [
+        file + ": " + (closure ? "всего дерева Import" : "прямых Import") +
+        " — в проекте " + names(undefined).length +
+        ", платформы " + names("platform").length +
+        ", не найдено " + unresolved.length +
+        (ambiguous.length > 0 ? ", неоднозначно " + ambiguous.length : "")
+    ];
+
+    if (unresolved.length > 0) {
+        summary.push("не найдены: " + unresolved.map(name => {
+            const from = lines.filter(line =>
+                line.note === "unresolved" &&
+                normalizeIdentifier(line.name || "") === name
+            );
+
+            return from[0].name + " (" + from.map(line =>
+                line.importedIn + ":" + line.importLine).join(", ") + ")";
+        }).join("; "));
+    }
+
+    return summary;
 }
 
 /** Кто импортирует файл; с --closure — и кто импортирует тех. */
@@ -539,7 +687,7 @@ function importers(
     args: IQueryArguments,
     catalog: RslCliCatalog,
     file: string
-): IQueryLine[] {
+): IQueryAnswer {
     const byModule = new Map<string, string[]>();
 
     for (const { file: source, record } of catalog.allRecords()) {
@@ -574,9 +722,17 @@ function importers(
             }
 
             visited.add(key(source));
+
+            /* Строка Import — по сверенной записи. */
+            const record = catalog.record(source, true);
+            const at = (record?.imports || []).findIndex(name =>
+                normalizeIdentifier(name.replace(/\.mac$/iu, "")) ===
+                    catalog.moduleName(current.file)
+            );
+
             lines.push({
                 file: catalog.relative(source),
-                line: 0,
+                line: (record?.details?.importLines[at] ?? -1) + 1,
                 depth: current.depth,
                 text: "Import " + path.basename(current.file, path.extname(current.file))
             });
@@ -591,10 +747,21 @@ function importers(
         }
     }
 
-    return lines.sort((left, right) =>
+    lines.sort((left, right) =>
         (left.depth || 0) - (right.depth || 0) ||
         left.file.localeCompare(right.file)
     );
+
+    const direct = lines.filter(line => !line.depth).length;
+
+    return {
+        summary: [
+            catalog.relative(file) + ": импортируют файлов " + direct +
+            (args.closure ? ", с учётом цепочек " + lines.length : "") +
+            "; закомментированные Import не считаются; " + searched(catalog)
+        ],
+        lines
+    };
 }
 
 let platformCatalog: import("../builtins/platformModuleCatalog").PlatformModuleCatalog |
@@ -639,13 +806,20 @@ function hierarchy(
     args: IQueryArguments,
     catalog: RslCliCatalog,
     name: string
-): IQueryLine[] {
+): IQueryAnswer {
     const classes: IFoundDeclaration[] = [];
 
     for (const { file, record } of catalog.allRecords()) {
         for (const declaration of record.declarations) {
             if (declaration.kind === "class") {
                 classes.push({ file, declaration });
+            }
+        }
+
+        /* Private-классы и классы внутри Macro — такие же наследники. */
+        for (const item of hiddenDeclarations(file, record.details?.hidden)) {
+            if (item.declaration.kind === "class") {
+                classes.push(item);
             }
         }
     }
@@ -745,7 +919,30 @@ function hierarchy(
         }
     }
 
-    return lines;
+    const place = (line: IQueryLine): string => line.file + ":" + line.line;
+    const own = lines.find(line => line.note === "self");
+    const descendants = lines.filter(line => line.note === "descendant");
+    const parts = [roots[0].declaration.name + ": объявлений " + roots.length];
+
+    if (args.up || both) {
+        parts.push("предков " + lines.filter(line => line.note === "ancestor").length);
+    }
+
+    if (args.down || both) {
+        const direct = descendants.filter(line =>
+            line.depth === (own?.depth || 0) + 1
+        );
+
+        parts.push(
+            "прямых наследников " + new Set(direct.map(place)).size,
+            "всего " + new Set(descendants.map(place)).size
+        );
+    }
+
+    return {
+        summary: [parts.join(", ") + "; " + searched(catalog)],
+        lines
+    };
 }
 
 /** Класс по имени: сперва среди видимых из файла, затем любой. */
@@ -775,36 +972,38 @@ async function references(
     args: IQueryArguments,
     catalog: RslCliCatalog,
     name: string
-): Promise<IQueryLine[]> {
-    const targets = definitions(args, catalog, name)
-        .filter(line => !!line.file);
+): Promise<IQueryAnswer> {
+    const found = findDefinitions(args, catalog, name);
+    const describe = (item: IFoundDeclaration): string => {
+        const line = declarationLine(catalog, item);
 
-    if (targets.length === 0) {
+        return line.file + ":" + line.line + "  " + line.text;
+    };
+
+    if (found.length === 0) {
         throw new QueryError("объявление не найдено: " + name, 1);
     }
+
+    /*
+     * Какое из одноимённых: с --in — первое видимое (своё заслоняет
+     * импортированное), без него — единственное видимое через Import.
+     */
+    const own = args.inFile && resolveFile(args.inFile, args, catalog);
+    const inOwn = found.filter(item => item.file === own);
+    const visible = found.filter(item => !item.hidden);
+    const targets = inOwn.length > 0
+        ? inOwn
+        : visible.length > 0 ? visible : found;
 
     if (targets.length > 1) {
         throw new QueryError(
             "имя объявлено в нескольких местах, уточните --in <файл>:\n" +
-            targets.map(line => "  " + line.file + ":" + line.line + "  " + line.text)
-                .join("\n")
+            targets.map(item => "  " + describe(item)).join("\n")
         );
     }
 
-    const target = targets[0];
-    const absolute = path.resolve(catalog.contextRoot, target.file);
-    const record = catalog.record(absolute, true);
-    const declaration = record &&
-        [...publicDeclarations(absolute, record.declarations)]
-            .map(item => item.declaration)
-            .find(item =>
-                item.startLine + 1 === target.line &&
-                normalizeIdentifier(item.name) === normalizeIdentifier(name)
-            );
-
-    if (!declaration) {
-        throw new QueryError("объявление не найдено: " + name, 1);
-    }
+    const { declaration, file: absolute } = targets[0];
+    const others = found.filter(item => item !== targets[0]);
 
     const indexDirectory = resolveRslIndexDirectory(
         catalog.contextRoot,
@@ -851,29 +1050,161 @@ async function references(
             await Promise.allSettled([referenceIndex.flush(), shards.flush()]);
         }
 
-        const texts = new Map<string, string[]>();
-
-        return locations.map(location => {
-            const file = fileURLToPath(location.uri);
-            let lines = texts.get(file);
-
-            if (!lines) {
-                lines = decodeRslSourceText(fs.readFileSync(file)).split(/\r?\n/u);
-                texts.set(file, lines);
-            }
-
-            return {
-                file: catalog.relative(file),
-                line: location.range.start.line + 1,
-                character: location.range.start.character + 1,
-                name: declaration.name,
-                text: (lines[location.range.start.line] || "").trim()
-            };
-        });
+        return referenceAnswer(catalog, targets[0], describe(targets[0]), others, locations);
     } finally {
         lock.release();
         setRslIndexWritable(true);
     }
+}
+
+/** Найденные места строками, без самого объявления и повторов. */
+function referenceAnswer(
+    catalog: RslCliCatalog,
+    target: IFoundDeclaration,
+    title: string,
+    others: readonly IFoundDeclaration[],
+    locations: readonly import("vscode-languageserver").Location[]
+): IQueryAnswer {
+    const files = new Map<string, {
+        lines: string[];
+        starts: number[];
+        callers: INestedDeclaration[];
+    }>();
+    const seen = new Set<string>();
+    const lines: IQueryLine[] = [];
+
+    for (const location of locations) {
+        const file = fileURLToPath(location.uri);
+        const { line, character } = location.range.start;
+        const place = key(file) + ":" + line + ":" + character;
+
+        if (
+            seen.has(place) ||
+            (key(file) === key(target.file) &&
+                line === target.declaration.startLine &&
+                character === target.declaration.startCharacter)
+        ) {
+            continue;
+        }
+
+        seen.add(place);
+
+        let facts = files.get(file);
+
+        if (!facts) {
+            const full = readFullDeclarations(file);
+            const text = full?.source || "";
+            const starts = [0];
+
+            for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1)) {
+                starts.push(at + 1);
+            }
+
+            facts = {
+                lines: text.split(/\r?\n/u),
+                starts,
+                callers: flatten(full?.declarations || [])
+                    .filter(item => item.declaration.kind === "macro")
+            };
+            files.set(file, facts);
+        }
+
+        const offset = (facts.starts[line] || 0) + character;
+        const text = (facts.lines[line] || "").trim().replace(/\s+/gu, " ");
+
+        lines.push({
+            file: catalog.relative(file),
+            line: line + 1,
+            character: character + 1,
+            name: target.declaration.name,
+            /* Последний объемлющий в порядке обхода — самый вложенный. */
+            caller: facts.callers.filter(({ declaration }) =>
+                declaration.start <= offset && offset < declaration.end
+            ).pop()?.path,
+            text: text.length > CODE_WIDTH ? text.slice(0, CODE_WIDTH) + "…" : text
+        });
+    }
+
+    const folders = new Map<string, number>();
+
+    for (const line of lines) {
+        const folder = line.file.includes("/") ? line.file.split("/")[0] : ".";
+
+        folders.set(folder, (folders.get(folder) || 0) + 1);
+    }
+
+    const summary = [
+        title,
+        "использований " + lines.length + " в файлах: " + files.size +
+        (folders.size > 1
+            ? " (" + [...folders].sort((left, right) => right[1] - left[1])
+                .map(([folder, count]) => folder + " " + count).join(", ") + ")"
+            : "") +
+        "; объявление, комментарии и строки не считаются, вызовы через " +
+        "ExecMacroFile считаются; " + searched(catalog)
+    ];
+
+    if (others.length > 0) {
+        summary.push(
+            "другие объявления с этим именем, их вызовы не учтены: " +
+            others.map(item => catalog.relative(item.file) + ":" +
+                (item.declaration.startLine + 1)).join(", ")
+        );
+    }
+
+    return { summary, lines };
+}
+
+/**
+ * Ссылки текстом: одинаковые строки кода — одна строка и список мест.
+ *
+ * Вызов журнала, вставленный в 339 файлов, иначе даёт 35 КБ повторов, и
+ * вывод у агента обрезается.
+ */
+function groupedReferences(lines: readonly IQueryLine[]): string[] {
+    /* Регистр и пробелы в RSL не значимы. */
+    const groupKey = (line: IQueryLine): string =>
+        line.text.toLowerCase().replace(/\s+/gu, "");
+    const groups = new Map<string, IQueryLine[]>();
+
+    for (const line of lines) {
+        const group = groups.get(groupKey(line)) || [];
+
+        group.push(line);
+        groups.set(groupKey(line), group);
+    }
+
+    const result: string[] = [];
+    const place = (line: IQueryLine): string => line.file + ":" + line.line +
+        (line.caller ? " (" + line.caller + ")" : "");
+
+    for (const group of groups.values()) {
+        if (group.length < GROUP_FROM) {
+            continue;
+        }
+
+        result.push("[" + group.length + "] " + group[0].text);
+
+        const folders = new Map<string, string[]>();
+
+        for (const line of group) {
+            const folder = path.posix.dirname(line.file);
+
+            folders.set(folder, [...(folders.get(folder) || []), place(line)]);
+        }
+
+        for (const places of folders.values()) {
+            result.push("  " + places.join(", "));
+        }
+    }
+
+    for (const line of lines) {
+        if ((groups.get(groupKey(line)) || []).length < GROUP_FROM) {
+            result.push(format(line, "text"));
+        }
+    }
+
+    return result;
 }
 
 /* ──────────────────────────────────── index ───────────────────────────── */
@@ -998,7 +1329,8 @@ async function buildIndex(
                 uri,
                 record.declarations,
                 record.imports,
-                record.fileReferences
+                record.fileReferences,
+                record.details
             );
         }
     }
@@ -1037,7 +1369,9 @@ function parseArguments(
         reverse: false,
         up: false,
         down: false,
-        limit: 50
+        limit: 50,
+        body: false,
+        count: false
     };
     let context: string | undefined;
 
@@ -1088,6 +1422,8 @@ function parseArguments(
             case "--reverse": result.reverse = true; break;
             case "--up": result.up = true; break;
             case "--down": result.down = true; break;
+            case "--body": result.body = true; break;
+            case "--count": result.count = true; break;
             case "--limit": {
                 const limit = Number(value());
 
@@ -1223,14 +1559,15 @@ function declarationLine(
                     : declaration.kind,
         name: declaration.name,
         container: container?.name,
-        text: signature(declaration, container)
+        text: signature(declaration, container) +
+            (item.inside ? "  (внутри macro " + item.inside + ")" : "")
     };
 }
 
 /** Сигнатура в виде, близком к RSL: по ней агенту понятен вызов. */
 function signature(
     declaration: IRslDeclarationDescriptor,
-    container?: IRslDeclarationDescriptor
+    container?: { name: string }
 ): string {
     const owner = container ? container.name + "." : "";
     /*
@@ -1294,14 +1631,17 @@ function format(line: IQueryLine, kind: "text" | "jsonl"): string {
     }
 
     const indent = "  ".repeat(line.depth || 0);
+    const tail = (line.importedIn
+        ? "  ← " + line.importedIn + ":" + line.importLine
+        : "") + (line.caller ? "  // в " + line.caller : "");
 
     if (!line.file) {
-        return indent + line.text;
+        return indent + line.text + tail;
     }
 
     const where = line.line > 0 ? line.file + ":" + line.line : line.file;
 
-    return indent + where + "  " + line.text;
+    return indent + where + "  " + line.text + tail;
 }
 
 function key(file: string): string {

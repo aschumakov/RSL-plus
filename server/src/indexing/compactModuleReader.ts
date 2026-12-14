@@ -229,6 +229,7 @@ export async function readCompactModule(
         const snapshot: IRslDeclarationSnapshot = {
             ...extractCompactDeclarations(source, {
                 includeCallableParameters: false,
+                includeDetails: true,
                 tokens
             }),
             fileReferences: GetMacroFileReferenceNamesFromTokens(tokens),
@@ -306,6 +307,7 @@ function indexed(
         declarations: snapshot.declarations,
         imports: snapshot.imports,
         fileReferences: snapshot.fileReferences || [],
+        details: snapshot.details,
         identifierHashes: snapshot.identifierHashes,
         reused,
         exportsRequestedName: expected === undefined

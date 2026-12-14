@@ -2,7 +2,8 @@ import { systemRslClock, type IRslClock } from "../core/clock";
 import type { WorkspaceIndex } from "../workspaceIndex";
 import type { ICompactModuleResponse } from "./compactModuleProtocol";
 import type {
-    IRslDeclarationDescriptor
+    IRslDeclarationDescriptor,
+    IRslFileDetails
 } from "../analysis/declarationExtractor";
 
 /**
@@ -80,7 +81,8 @@ export interface IRslCatalogWarmupStore {
         uri: string,
         declarations: readonly IRslDeclarationDescriptor[],
         imports: readonly string[],
-        fileReferences: readonly string[]
+        fileReferences: readonly string[],
+        details?: IRslFileDetails
     ): Promise<void>;
 }
 
@@ -398,7 +400,8 @@ export class RslCatalogWarmupService {
             response.uri,
             response.declarations,
             response.imports,
-            response.fileReferences
+            response.fileReferences,
+            response.details
         );
 
         return true;
