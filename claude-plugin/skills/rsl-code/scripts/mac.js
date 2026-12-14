@@ -276,6 +276,14 @@ function replace(args) {
         loaded.info.encoding + (loaded.info.bom ? " с BOM" : "") + ", " +
         (loaded.eol === "\r\n" ? "CRLF" : "LF") + "\n"
     );
+
+    /* Что получилось: чтобы не читать файл ещё раз. */
+    const after = text.split(/\r?\n/u);
+    const to = Math.min(after.length, line + newText.split(/\r?\n/u).length);
+
+    for (let at = Math.max(1, line - 1); at <= Math.min(to, line + 20); at++) {
+        process.stdout.write(at + "\t" + after[at - 1] + "\n");
+    }
 }
 
 const [command, ...rest] = process.argv.slice(2);

@@ -23,7 +23,13 @@ if [ -z "$runtime" ]; then
 fi
 
 case "${1:-}" in
-    mac) shift; exec "$runtime" "$here/mac.js" "$@" ;;
+    mac)
+        shift
+        if [ "${1:-}" != "replace" ]; then exec "$runtime" "$here/mac.js" "$@"; fi
+        "$runtime" "$here/mac.js" "$@" || exit $?
+        # Правка сразу проверяется: ошибки файла и итог, без предупреждений.
+        "$0" check "$2" 2>&1 | grep -E ' E |^Итого|^rsl' || true
+        ;;
     changed)
         shift
         # Изменённые относительно HEAD и новые .mac; --all — и закоммиченные

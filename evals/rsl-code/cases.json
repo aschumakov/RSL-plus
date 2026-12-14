@@ -41,7 +41,7 @@
       "group": "refs",
       "prompt": "Сколько в проекте действующих (не закомментированных) вызовов CheckBackout из custom/backout_func.mac через ExecMacroFile?",
       "expect": ["\\b94\\b"],
-      "truth": "94 вызова в 94 файлах. grep даёт 98: ещё 4 закомментированы (custom/b5415_5416.mac:699, b5415_5416_20.mac:926, b5417_5418.mac:194, b5417_5418_20.mac:360)"
+      "truth": "94 вызова в 93 файлах (в cb/bbio.mac два). grep даёт 98: ещё 4 закомментированы (custom/b5415_5416.mac:699, b5415_5416_20.mac:926, b5417_5418.mac:194, b5417_5418_20.mac:360)"
     },
     {
       "id": "refs-2",
@@ -117,8 +117,8 @@
       "id": "hier-3",
       "group": "hierarchy",
       "prompt": "Какие классы наследуются от TBasePanel из custom/storno_lib.mac? Перечисли.",
-      "expect": ["TStornoBuh", "TStornoSetAll", "TStornoSet\\b", "TArhShow", "TCbDocShow", "TMultyDocShow", "TBankPayShow", "TValBankPayShow", "TBBCashShow", "TRKOCashOBShow"],
-      "truth": "TStornoBuh, TStornoSetAll, TStornoSet, TArhShow, TCbDocShow, TMultyDocShow, TBankPayShow, TValBankPayShow, TBBCashShow, TRKOCashOBShow — все в custom/storno_lib.mac"
+      "expect": ["TStornoBuh", "TStornoSetAll", "TStornoSet\\b", "TArhShow", "TCbDocShow", "TMultyDocShow", "TBankPayShow", "TValBankPayShow", "TBBCashShow", "TRKOCashOBShow", "TTwoDate"],
+      "truth": "TStornoBuh, TStornoSetAll, TStornoSet, TArhShow, TCbDocShow, TMultyDocShow, TBankPayShow, TValBankPayShow, TBBCashShow, TRKOCashOBShow, TTwoDate (строка 2667, внутри macro GetPeriodDate) — 11, все в custom/storno_lib.mac"
     },
     {
       "id": "edit-1",
