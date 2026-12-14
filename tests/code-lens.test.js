@@ -3,15 +3,8 @@
 /**
  * Строка над Macro и Class.
  *
- * Счёт идёт по этому файлу, и это решено замером. Точный проектный счёт одного
- * объявления на проекте из 2826 файлов занял от 40 мс до 3,4 с — редактор же
- * спрашивает строку сразу для всех видимых объявлений. Дешёвая замена, «в
- * скольких файлах имя упоминается», тоже не подошла: вывод «не упоминается»
- * имеет право делать только сверенная с диском запись, а сверка стоит одного
- * чтения на файл, то есть первого же обхода всего проекта.
- *
- * Поэтому цифра честно про файл, а за проектным ответом строка ведёт в
- * References и Call Hierarchy.
+ * Счёт идёт по всему проекту из графа ссылок, а пока граф не готов — по
+ * этому файлу: обычный поиск одного объявления стоит от 40 мс до 3,4 с.
  */
 
 const assert = require("assert");
@@ -96,6 +89,49 @@ test("счёт использований и процедур", () => {
             "в этом файле не встречается",
             "в этом файле не встречается"
         ]
+    );
+});
+
+test("по всему проекту — из графа ссылок", () => {
+    const { RslReferenceGraph } = require("../server/out/analysis/referenceGraph");
+    const {
+        hashReferenceIdentifier
+    } = require("../server/out/analysis/referenceSourceFacts");
+    const { rslSurfaceOf } = require("../server/out/analysis/referenceSurface");
+    const graph = new RslReferenceGraph({
+        mayContain: (uri, _print, hashes) => uri.endsWith("named.mac") &&
+            hashes.includes(hashReferenceIdentifier("lonely")) ||
+            uri.endsWith("unknown.mac")
+    });
+    const file = (uri, links) => ({
+        uri, mtimeMs: 1, size: 1, fingerprint: "1", imports: [], mentions: [],
+        surface: rslSurfaceOf([], []), links
+    });
+
+    graph.put(file("file:///d:/lens/a.mac", {
+        uris: [MAIN], ids: ["module/3:helper", "module"],
+        data: [0, 0, 1, 3, 7, 1, 0, 0, 1, 4, 7, 1]
+    }));
+
+    const index = new WorkspaceIndex();
+
+    index.registerWorkspaceFiles([MAIN]);
+
+    const titles = () => buildRslCodeLenses(
+        index.updateOpenModule(MAIN, SOURCE.join("\n") + "\n", 1), graph
+    ).map(lens => lens.command.title).filter(title => title !== "кто вызывает");
+
+    assert.strictEqual(titles()[0], "использований в проекте: 5, файлов: 2");
+    assert.strictEqual(titles()[3], "из проекта не вызывается");
+
+    graph.put(file("file:///d:/lens/named.mac"));
+    assert.strictEqual(
+        titles()[3], "вызовов не найдено, имя есть ещё в файлах: 1"
+    );
+
+    graph.put(file("file:///d:/lens/unknown.mac"));
+    assert.strictEqual(
+        titles()[3], "вызовов не найдено", "имена файла ещё неизвестны"
     );
 });
 

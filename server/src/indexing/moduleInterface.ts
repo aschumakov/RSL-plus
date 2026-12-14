@@ -136,6 +136,7 @@ export function computeRslModuleInterface(
         mix(symbol.parameterText, FIELD_MARK);
         mix(symbol.typeName, FIELD_MARK);
         mixCode(symbol.isTypeVariant ? 1 : 0);
+        mixCode(symbol.readsArguments ? 1 : 0);
         mix(symbol.baseClassName, FIELD_MARK);
         /*
          * Записанное значение — внешне значимое свойство: соседний файл

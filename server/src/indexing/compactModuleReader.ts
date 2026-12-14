@@ -164,8 +164,18 @@ export async function readCompactModule(
          * дате изменения — свойству, которое не следует за содержимым, см.
          * ICompactModuleFingerprint.
          */
-        const content = await fs.promises.readFile(filePath);
-        const fingerprint = fingerprintOf(content);
+        /*
+         * Отпечаток — от раскодированного текста, как и во всех остальных
+         * индексах. От байтов он у файла в CP866 получался другим: запись
+         * этого чтения не совпадала с записью поиска ссылок о том же
+         * содержимом, и файл каждый раз считался изменённым.
+         *
+         * Макросы бывают в UTF-8 и в CP866; см. decodeRslSource.
+         */
+        const source = decodeRslSourceText(
+            await fs.promises.readFile(filePath)
+        );
+        const fingerprint = fingerprintOf(source);
 
         if (request.knownFingerprint === fingerprint) {
             return { ...base, status: "unchanged", mtimeMs, fingerprint };
@@ -199,8 +209,6 @@ export async function readCompactModule(
             );
         }
 
-        /* Макросы бывают в UTF-8 и в CP866; см. decodeRslSource. */
-        const source = decodeRslSourceText(content);
         const expected = request.expectedExport
             ? normalizeIdentifier(request.expectedExport)
             : undefined;

@@ -193,6 +193,34 @@ test("повторный ответ про тот же файл не счита�
         );
     }));
 
+test("отпечаток файла в CP866 общий у чтения и поиска ссылок", () =>
+    withWorkspace(async ({ directory, service }) => {
+        const {
+            contentFingerprint
+        } = require("../server/out/analysis/contentFingerprint");
+        const {
+            decodeRslSourceText
+        } = require("../server/out/core/textDecoding");
+        const file = path.join(directory, "cp866.mac");
+
+        /* «// Привет» байтами CP866. */
+        fs.writeFileSync(file, Buffer.concat([
+            Buffer.from([0x2f, 0x2f, 0x20, 0x8f, 0xe0, 0xa8, 0xa2, 0xa5, 0xe2]),
+            Buffer.from("\n" + WITH_TARGET)
+        ]));
+
+        const response = await service.index({
+            uri: pathToFileURL(file).toString(),
+            generation: 0,
+            priority: "background"
+        });
+
+        assert.strictEqual(
+            response.fingerprint,
+            contentFingerprint(decodeRslSourceText(fs.readFileSync(file)))
+        );
+    }));
+
 test("ответ без сканирования потерей не считается", () =>
     withWorkspace(async ({ directory, service }) => {
         const file = path.join(directory, "unchanged.mac");

@@ -1,3 +1,4 @@
+import { CompletionItemKind } from "vscode-languageserver";
 import type { Location } from "vscode-languageserver";
 import type { IRslCatalogRecord } from "../indexing/catalogStore";
 import { findRslReferencesInWorkspace } from "./references";
@@ -100,12 +101,12 @@ export class RslProjectAnalysis {
      * на 5830 файлов пределу в 4000 доставалась треть, и имена из неё
      * молча становились неизвестными.
      */
-    private readonly index = new WorkspaceIndex({
+    readonly index = new WorkspaceIndex({
         maxExternalModules: Number.MAX_SAFE_INTEGER,
         maxExternalBytes: Number.MAX_SAFE_INTEGER
     });
     private readonly engine = new RslDiagnosticEngine();
-    private readonly resolver: RslScopeResolver;
+    readonly resolver: RslScopeResolver;
     private readonly contextRoot: string;
     /** Файлы проекта: только имена, без содержимого. */
     private projectFiles: string[] = [];
@@ -313,11 +314,26 @@ export class RslProjectAnalysis {
                 start: number,
                 args: number
             ): void => {
-                if (
-                    !target || !target.uri.startsWith("file:") ||
-                    uriKey(target.uri) === own
-                ) {
+                if (!target || !target.uri.startsWith("file:")) {
                     return;
+                }
+
+                /*
+                 * Внутри файла важно одно: кто какую процедуру зовёт. Без
+                 * этих ссылок цепочка «кого заденет» обрывалась бы на каждой
+                 * процедуре, которую зовут из своего же файла.
+                 */
+                if (uriKey(target.uri) === own) {
+                    const { kind, selectionRange } = target.symbol;
+
+                    if (
+                        kind !== CompletionItemKind.Function &&
+                        kind !== CompletionItemKind.Method &&
+                        kind !== CompletionItemKind.Class ||
+                        selectionRange.start === start
+                    ) {
+                        return;
+                    }
                 }
 
                 result.data.push(

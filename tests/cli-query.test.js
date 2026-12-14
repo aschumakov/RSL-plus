@@ -430,6 +430,45 @@ withProject("сервер и командная строка пишут один
     assert.deepStrictEqual(server.declarations, []);
 });
 
+withProject("def --body: тексты только первых трёх одноимённых", async project => {
+    for (let at = 0; at < 5; at++) {
+        fs.writeFileSync(
+            path.join(project.root, "copy" + at + ".mac"),
+            (at === 4 ? "" : "Private ") + "Macro Copied()\n  return 1;\nEnd;\n"
+        );
+    }
+
+    const { stdout, summary } = await run(project, "def", "Copied", "--body");
+
+    assert.ok(summary.includes("тексты — у первых 3"), summary);
+    assert.strictEqual(
+        stdout.filter(line => line.includes("return 1;")).length, 3
+    );
+    assert.ok(stdout[0].startsWith("copy4.mac:1"), "видимое — первым");
+    assert.strictEqual(
+        stdout.filter(line => line.startsWith("copy")).length, 5
+    );
+});
+
+withProject("закрытый канал (| head) — не сбой", async project => {
+    fs.writeFileSync(path.join(project.root, "big.mac"), Array.from(
+        { length: 5000 }, (_item, at) => "Macro LongEnoughName" + at + "()\nEnd;\n"
+    ).join(""));
+
+    const child = require("child_process").spawn(process.execPath, [
+        path.join(__dirname, "..", "bin", "rsl-plus.js"),
+        "outline", "big.mac", "--context", project.root,
+        "--index-dir", project.indexDirectory
+    ], { cwd: project.root });
+    let errors = "";
+
+    child.stderr.on("data", part => { errors += part; });
+    child.stdout.once("data", () => child.stdout.destroy());
+    await new Promise(resolve => child.once("close", resolve));
+
+    assert.ok(!errors.includes("EPIPE"), errors.slice(0, 400));
+});
+
 withProject("неизвестное имя и неизвестный параметр", async project => {
     const missing = await run(project, "refs", "Nope");
 

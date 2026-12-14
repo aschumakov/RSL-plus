@@ -9,7 +9,7 @@ import {
     type IRslMacFile
 } from "../core/macFile";
 import { runRslCheck } from "./checkCommand";
-import { readFullDeclarations } from "./projectCatalog";
+import { readDeclarationsOf, readFullDeclarations } from "./projectCatalog";
 import { RslQuerySession } from "./queryCommands";
 
 /**
@@ -36,12 +36,17 @@ export const RSL_MCP_TOOLS = [
             "Где объявлен макрос, класс, метод, константа или переменная RSL " +
             "(файлы .mac): файл, строка, параметры. Ищет во всём проекте, " +
             "включая private; нет точного имени — покажет похожие. " +
-            "Ответ полон, grep не нужен.",
+            "Единственный макрос — сразу с текстом, с тем, что он зовёт, и с " +
+            "теми, кто зовёт его. Ответ полон, grep не нужен.",
         inputSchema: {
             type: "object",
             properties: {
                 name: { type: "string", description: "Имя, регистр не важен" },
-                body: { type: "boolean", description: "Вернуть и текст объявления" },
+                body: {
+                    type: "boolean",
+                    description: "Текст и связи: true — и когда объявлений " +
+                        "несколько, false — только место и параметры"
+                },
                 visible_from: {
                     type: "string",
                     description: "Файл: какое из одноимённых видно из него через Import"
@@ -61,7 +66,8 @@ export const RSL_MCP_TOOLS = [
             "Кто вызывает макрос или использует имя RSL (и через " +
             "ExecMacroFile); для имени файла «X.mac» — кто его импортирует. " +
             "Комментарии и строки не считаются, одноимённые не смешиваются. " +
-            "Первые строки — полный счёт.",
+            "Первые строки — полный счёт. impact — что сломает правка. " +
+            "changed_since вместо name — что изменено в git и кого задело.",
         inputSchema: {
             type: "object",
             properties: {
@@ -74,9 +80,17 @@ export const RSL_MCP_TOOLS = [
                     type: "string",
                     description: "Показать только этот каталог, например loans/crd"
                 },
-                count_only: { type: "boolean", description: "Только счёт" }
-            },
-            required: ["name"]
+                count_only: { type: "boolean", description: "Только счёт" },
+                impact: {
+                    type: "boolean",
+                    description: "Вызовы напрямую и через другие процедуры, " +
+                        "с числом аргументов"
+                },
+                changed_since: {
+                    type: "string",
+                    description: "Ревизия git: HEAD, origin/master"
+                }
+            }
         },
         annotations: { title: "RSL: кто использует", readOnlyHint: true }
     },
@@ -112,13 +126,18 @@ export const RSL_MCP_TOOLS = [
         description:
             "Заменить текст в файле .mac, сохранив кодировку и концы строк " +
             "(обычные инструменты правки портят CP866). old — точный текст " +
-            "без номеров строк, ровно одно место в файле. Возвращает новые " +
-            "строки и ошибки анализатора. Пустой old создаёт новый файл.",
+            "без номеров строк, ровно одно место в файле; или macro вместо " +
+            "old — заменить процедуру целиком. Возвращает новые строки и " +
+            "ошибки анализатора. Без old и macro создаёт новый файл.",
         inputSchema: {
             type: "object",
             properties: {
                 file: FILE,
                 old: { type: "string", description: "Прежний текст" },
+                macro: {
+                    type: "string",
+                    description: "Имя или Класс.Метод; new — от Macro до End"
+                },
                 new: { type: "string", description: "Новый текст" },
                 count: {
                     type: "integer",
@@ -126,7 +145,7 @@ export const RSL_MCP_TOOLS = [
                     description: "Сколько мест заменить, если больше одного"
                 }
             },
-            required: ["file", "old", "new"]
+            required: ["file", "new"]
         },
         annotations: {
             title: "RSL: править файл",
@@ -172,10 +191,24 @@ export class RslMcpTools {
             return this.session.query("hierarchy", name);
         }
 
-        const found = await this.session.query("def", name, {
-            body: args.body === true,
-            inFile: from && await this.session.resolveFile(from)
-        });
+        const inFile = from && await this.session.resolveFile(from);
+        const full = { inFile, body: true, links: true };
+        let found = await this.session.query(
+            "def", name, args.body === true ? full : { inFile }
+        );
+
+        /*
+         * Единственный макрос или единственный видимый среди чужих private:
+         * следующим вопросом всё равно был бы его текст.
+         */
+        if (
+            args.body === undefined &&
+            /^\S+:\d+ {2}(?:private |local )?macro /u.test(found[1] || "") &&
+            found.slice(2).every(line =>
+                /^\S+:\d+ {2}(?:private|local) /u.test(line))
+        ) {
+            found = await this.session.query("def", name, full);
+        }
 
         /* Одна строка — только итог «не найдено»: имя могли помнить неточно. */
         return found.length > 1 || from
@@ -184,6 +217,12 @@ export class RslMcpTools {
     }
 
     private async usages(args: ToolArguments): Promise<string[]> {
+        const revision = optionalText(args, "changed_since");
+
+        if (revision) {
+            return this.session.query("changes", revision);
+        }
+
         const name = text(args, "name");
 
         if (/\.mac$/iu.test(name)) {
@@ -199,7 +238,8 @@ export class RslMcpTools {
         return this.session.query("refs", name, {
             inFile: declared && await this.session.resolveFile(declared),
             folder: optionalText(args, "folder"),
-            count: args.count_only === true
+            count: args.count_only === true,
+            impact: args.impact === true
         });
     }
 
@@ -276,11 +316,14 @@ export class RslMcpTools {
 
     private async edit(args: ToolArguments): Promise<string[]> {
         const name = text(args, "file");
-        const old = text(args, "old", true);
+        const macro = optionalText(args, "macro");
+        const old = args.old === undefined && !macro
+            ? ""
+            : macro ? "" : text(args, "old", true);
         const next = text(args, "new", true);
         const target = path.resolve(this.session.contextRoot, name);
 
-        if (!old && !fs.existsSync(target)) {
+        if (!old && !macro && !fs.existsSync(target)) {
             this.requireProjectFile(target);
 
             const created = createRslMacFile(target, next);
@@ -292,7 +335,7 @@ export class RslMcpTools {
             ];
         }
 
-        if (!old) {
+        if (!old && !macro) {
             throw new Error("old пуст, а файл уже есть: укажите заменяемый текст");
         }
 
@@ -302,8 +345,11 @@ export class RslMcpTools {
 
         const result = editRslMacFile(file, {
             old,
-            new: next,
-            count: optionalNumber(args, "count")
+            new: macro ? wholeMacro(next) : next,
+            count: macro ? undefined : optionalNumber(args, "count"),
+            place: macro
+                ? source => macroPlace(source, macro, this.relative(file), next)
+                : undefined
         });
 
         return [
@@ -376,6 +422,59 @@ function describeEncoding(file: IRslMacFile): string {
     const name = { cp866: "CP866", utf8: "UTF-8 с BOM", utf16: "UTF-16" };
 
     return name[file.encoding] + " " + (file.eol === "\n" ? "LF" : "CRLF");
+}
+
+/** Новый текст процедуры: от её начала, без пустых краёв. */
+function wholeMacro(value: string): string {
+    const trimmed = value.trim();
+
+    /* Обрывок вместо процедуры молча стёр бы остальное её тело. */
+    if (
+        !/^(?:\s|\/\/[^\n]*|\/\*[^]*?\*\/)*(?:private\s+|local\s+)?macro\s/iu
+            .test(trimmed) ||
+        !/\bend\s*;?\s*(?:\/\/[^\n]*|\/\*[^]*?\*\/|\s)*$/iu.test(trimmed)
+    ) {
+        throw new Error(
+            "с macro параметр new — процедура целиком, от Macro до End. " +
+            "Файл не изменён"
+        );
+    }
+
+    return trimmed;
+}
+
+/** Где в файле стоит процедура: с private перед ней и «;» после End. */
+function macroPlace(
+    source: string,
+    name: string,
+    file: string,
+    next: string
+): { start: number; end: number } {
+    const found = findMacro(readDeclarationsOf(source)?.declarations || [], name);
+
+    if (!found) {
+        throw new Error("в " + file + " нет процедуры " + name + ". Файл не изменён");
+    }
+
+    const modifier = /(?:private|local)\s+$/iu
+        .exec(source.slice(0, found.start));
+    const semicolon = /^\s*;/u.exec(source.slice(found.end));
+    /* Забытое в новом тексте private остаётся, как и «;» в файле. */
+    const named = /^(?:\s|\/\/[^\n]*|\/\*[^]*?\*\/)*(?:private|local)\s/iu.test(next);
+    const closed = /;\s*(?:(?:\/\/[^\n]*|\/\*[^]*?\*\/)\s*)?$/u.test(next.trim());
+
+    /* Комментарий после End есть и в новом тексте: прежний заменяется. */
+    const tail = /;?[^\S\n]*(?:\/\/|\/\*)[^\n]*$/u.test(next.trim().split("\n").pop() || "")
+        ? /^[^\S\n]*(?:\/\/[^\r\n]*|\/\*[^\r\n]*\*\/)/u.exec(
+            source.slice(found.end + (semicolon ? semicolon[0].length : 0))
+        )
+        : null;
+
+    return {
+        start: found.start - (modifier && named ? modifier[0].length : 0),
+        end: found.end + (semicolon && closed ? semicolon[0].length : 0) +
+            (tail && closed ? tail[0].length : 0)
+    };
 }
 
 /** Процедура по имени или «Класс.Метод», на любой глубине. */

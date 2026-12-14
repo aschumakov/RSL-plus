@@ -1,24 +1,19 @@
-import { CompletionItemKind, type CodeLens } from "vscode-languageserver";
+import { CompletionItemKind, type CodeLens, type Command } from "vscode-languageserver";
 
 import { normalizeIdentifier } from "../lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";
+import type { RslReferenceGraph } from "../analysis/referenceGraph";
 import { positionAtOffset } from "../core/documentPosition";
+import { uriKey } from "../core/identity/uriKey";
 
 /**
- * Строка над объявлением: сколько раз имя встречается в этом файле.
+ * Строка над объявлением: сколько раз его используют.
  *
- * Счёт именно по файлу, и это решено замером, а не удобством. Точный
- * проектный счёт одного объявления на проекте из 2826 файлов занимает от 40 мс
- * до 3,4 с: поиск обязан обойти файлы-кандидаты и разрешить в них каждое
- * вхождение. Редактор же спрашивает CodeLens сразу для всех видимых
- * объявлений, а в крупном файле проекта их сотни. Дешёвая замена — «в скольких
- * файлах имя упоминается» — тоже не подходит: пока запись файла не сверена с
- * диском, вывод «не упоминается» делать нельзя, а сверка стоит одного чтения
- * на файл, то есть первого же обхода всего проекта.
- *
- * Поэтому цифра здесь честно про файл, а за проектным ответом строка ведёт в
- * References и Call Hierarchy — туда, где он и считается.
+ * По всему проекту — из графа ссылок, который сервер считает в фоне. Обычный
+ * поиск здесь не годится: одно объявление стоит ему от 40 мс до 3,4 с, а
+ * редактор спрашивает сразу все объявления файла. Пока граф не посчитан,
+ * счёт идёт по одному файлу, и строка так и говорит.
  *
  * Сама строка выключена по умолчанию: постоянный текст над каждым Macro мешает
  * читать код тем, кто его не просил.
@@ -181,7 +176,62 @@ function countInFile(
     return { uses, callers: owners.size };
 }
 
-export function buildRslCodeLenses(module: IIndexedModule): CodeLens[] {
+/**
+ * Использования по всему проекту; undefined — не найдено ни одного.
+ *
+ * Свой файл берётся из открытой модели: в нём могут быть несохранённые
+ * правки. Методы по имени в тексте не сосчитать, за них отвечает граф.
+ */
+function projectTitle(
+    module: IIndexedModule,
+    symbol: RslSymbol,
+    inFile: number,
+    graph: RslReferenceGraph
+): string | undefined {
+    const own = uriKey(module.uri);
+    const files = new Set<string>();
+    let outside = 0;
+    let inside = 0;
+
+    for (const link of graph.linksTo(module.uri, symbol.id)) {
+        const key = uriKey(link.uri);
+
+        if (key === own) {
+            inside++;
+        } else {
+            outside++;
+            files.add(key);
+        }
+    }
+
+    const ownUses = Math.max(inFile, inside);
+    const uses = outside + ownUses;
+
+    return uses > 0
+        ? "использований в проекте: " + uses + ", файлов: " +
+            (files.size + (ownUses > 0 ? 1 : 0))
+        : undefined;
+}
+
+/**
+ * Точку входа зовёт само ядро RS-Bank, и по проекту этого не видно.
+ * Имя может стоять и там, где вызов не распознать: в строке или в Exec.
+ */
+function unusedTitle(mentions: number | undefined): string {
+    if (mentions === undefined) {
+        return "вызовов не найдено";
+    }
+
+    return mentions === 0
+        ? "из проекта не вызывается"
+        : "вызовов не найдено, имя есть ещё в файлах: " + mentions;
+}
+
+export function buildRslCodeLenses(
+    module: IIndexedModule,
+    /** Сверенный граф ссылок, если он есть. */
+    graph?: RslReferenceGraph
+): CodeLens[] {
     const targets = lensTargets(module);
 
     if (targets.length === 0) {
@@ -194,6 +244,7 @@ export function buildRslCodeLenses(module: IIndexedModule): CodeLens[] {
         .sort((left, right) => left.range.start - right.range.start);
     const occurrences = occurrencesByName(module);
     const result: CodeLens[] = [];
+    const unused: { name: string; command: Command }[] = [];
 
     for (const symbol of targets) {
         const position = positionAtOffset(
@@ -204,19 +255,26 @@ export function buildRslCodeLenses(module: IIndexedModule): CodeLens[] {
         const counts = countInFile(symbol, occurrences, procedures);
         const argument = [module.uri, position];
 
-        result.push({
-            range,
-            command: {
-                title: counts.uses === 0
+        const inProject = graph &&
+            projectTitle(module, symbol, counts.uses, graph);
+        const command: Command = {
+            title: inProject ?? (graph
+                ? unusedTitle(0)
+                : counts.uses === 0
                     ? "в этом файле не встречается"
                     : "вхождений в файле: " + counts.uses +
                         (counts.callers > 0
                             ? ", процедур: " + counts.callers
-                            : ""),
-                command: RSL_SHOW_REFERENCES_COMMAND,
-                arguments: argument
-            }
-        });
+                            : "")),
+            command: RSL_SHOW_REFERENCES_COMMAND,
+            arguments: argument
+        };
+
+        if (graph && !inProject && !symbol.isPrivate) {
+            unused.push({ name: symbol.name, command });
+        }
+
+        result.push({ range, command });
         result.push({
             range,
             command: {
@@ -226,6 +284,14 @@ export function buildRslCodeLenses(module: IIndexedModule): CodeLens[] {
             }
         });
     }
+
+    const mentions = graph?.mentionsElsewhere(
+        module.uri, unused.map(item => normalizeIdentifier(item.name))
+    );
+
+    unused.forEach((item, at) => {
+        item.command.title = unusedTitle(mentions?.[at]);
+    });
 
     return result;
 }

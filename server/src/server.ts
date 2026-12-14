@@ -247,6 +247,7 @@ let hasWorkspaceFolderCapability = false;
  * бессмысленно.
  */
 let hasSemanticTokensRefreshCapability = false;
+let hasCodeLensRefreshCapability = false;
 let workFolderOpened = false;
 let clientReady = false;
 /*
@@ -423,7 +424,17 @@ const referenceGraph = new RslReferenceGraphService({
     catalogStore,
     isOpen: uri => workspaceIndex.getModule(uri)?.isOpen === true,
     log: logMessage,
-    onAffected: uri => referenceShards.invalidate(uri)
+    onAffected: uri => referenceShards.invalidate(uri),
+    /* Счёт использований над процедурами был неполным или устарел. */
+    onChanged: () => {
+        if (
+            hasCodeLensRefreshCapability &&
+            settingsService.getWorkspaceSnapshot().codeLens?.references
+        ) {
+            void connection.sendRequest("workspace/codeLens/refresh")
+                .catch(() => undefined);
+        }
+    }
 });
 
 referenceShards.graph = referenceGraph.graph;
@@ -1181,6 +1192,8 @@ connection.onInitialize((params: InitializeParams) => {
         capabilities.workspace.semanticTokens &&
         capabilities.workspace.semanticTokens.refreshSupport
     );
+    hasCodeLensRefreshCapability =
+        capabilities.workspace?.codeLens?.refreshSupport === true;
     settingsService.updateFromConfiguration({
         rslPlus: initializationOptions?.initialSettings
     });

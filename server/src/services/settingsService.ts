@@ -96,6 +96,7 @@ function mergeSettings(
         ? input.semanticHighlighting
         : {};
     const inlayHints = isRecord(input.inlayHints) ? input.inlayHints : {};
+    const codeLens = isRecord(input.codeLens) ? input.codeLens : {};
     const format = isRecord(input.format) ? input.format : {};
     const language = isRecord(input.language) ? input.language : {};
     const dialect = isLanguageDialect(language.dialect)
@@ -151,6 +152,11 @@ function mergeSettings(
                 ? inlayHints.parameterNames
                 : defaults.inlayHints?.parameterNames !== false
         },
+        codeLens: {
+            references: typeof codeLens.references === "boolean"
+                ? codeLens.references
+                : defaults.codeLens?.references === true
+        },
         format: {
             keywordCase: isKeywordCase(format.keywordCase)
                 ? format.keywordCase
@@ -205,6 +211,7 @@ function cloneSettings(value: IRslSettings): IRslSettings {
             variableTypes: value.inlayHints?.variableTypes === true,
             parameterNames: value.inlayHints?.parameterNames !== false
         },
+        codeLens: { references: value.codeLens?.references === true },
         format: { ...value.format },
         diagnostics: {
             ...(value.diagnostics || {})
@@ -230,6 +237,7 @@ function settingsEqual(
             right.inlayHints?.variableTypes &&
         left.inlayHints?.parameterNames ===
             right.inlayHints?.parameterNames &&
+        left.codeLens?.references === right.codeLens?.references &&
         JSON.stringify(left.format || {}) ===
             JSON.stringify(right.format || {}) &&
         JSON.stringify(left.diagnostics || {}) ===

@@ -3,6 +3,7 @@ import * as path from "path";
 
 import { isRslIndexWritable } from "../core/indexDirectory";
 import { uriKey, type UriKey } from "../core/identity/uriKey";
+import { hashReferenceIdentifier } from "./referenceSourceFacts";
 import {
     diffRslSurface,
     type IRslSurfaceChange
@@ -118,7 +119,7 @@ export interface IRslReferenceGraphStats {
 
 /** Цель: файл, объявление; откуда: процедура, строка, место, аргументы. */
 const LINK_FIELDS = 6;
-const GRAPH_VERSION = 1;
+const GRAPH_VERSION = 2;
 const DEFAULT_BUCKETS = 64;
 const MANIFEST = "graph.json";
 const LENGTH_LIMIT = 255;
@@ -359,7 +360,8 @@ export class RslReferenceGraph {
         return result;
     }
 
-    private dependentsOf(uri: string): Set<UriKey> {
+    /** Кто видит модуль: через Import, в том числе чужой, или назвав строкой. */
+    dependentsOf(uri: string): Set<UriKey> {
         const start = uriKey(uri);
         const result = new Set<UriKey>(
             this.mentioners.get(rslGraphModuleName(start))
@@ -411,6 +413,59 @@ export class RslReferenceGraph {
         return this.nodes.get(uriKey(uri))?.links !== undefined;
     }
 
+    /**
+     * В скольких других файлах встречается каждое имя.
+     *
+     * Все имена за один проход: сначала файл спрашивают сразу обо всех, и
+     * почти всегда ответ «нет» на этом кончается. undefined — имена
+     * какого-то файла неизвестны, и «нигде» сказать нельзя.
+     */
+    mentionsElsewhere(
+        uri: string,
+        names: readonly string[]
+    ): number[] | undefined {
+        const own = uriKey(uri);
+        const hashes = names.map(name => hashReferenceIdentifier(name));
+        const counts = names.map(() => 0);
+        const { mayContain } = this.options;
+
+        if (!mayContain) {
+            return undefined;
+        }
+
+        for (const [key, node] of this.nodes) {
+            if (
+                key === own || !mayContain(node.uri, node.fingerprint, hashes)
+            ) {
+                continue;
+            }
+
+            if (mayContain(node.uri, node.fingerprint, [])) {
+                return undefined;
+            }
+
+            hashes.forEach((hash, at) => {
+                if (mayContain(node.uri, node.fingerprint, [hash])) {
+                    counts[at]++;
+                }
+            });
+        }
+
+        return counts;
+    }
+
+    /**
+     * Забыть ссылки файлов, чьих имён индекс не знает: их пересчёт отдаст и
+     * имена. Без имён любая правка соседа заставляла бы считать их заново.
+     */
+    forgetUnnamed(): void {
+        for (const [key, node] of this.nodes) {
+            if (this.options.mayContain?.(node.uri, node.fingerprint, [])) {
+                this.forgetLinks(key);
+            }
+        }
+    }
+
     /** Есть ли о файле запись, хотя бы и без ссылок. */
     knows(uri: string): boolean {
         return this.nodes.has(uriKey(uri));
@@ -430,7 +485,7 @@ export class RslReferenceGraph {
         return [...this.pending.values()];
     }
 
-    /** Ссылки на объявление из других файлов. */
+    /** Ссылки на объявление; из своего файла — только на процедуры и классы. */
     linksTo(targetUri: string, symbolId: string): IRslGraphLink[] {
         const target = this.uris.find(uriKey(targetUri));
         const id = this.ids.find(symbolId);

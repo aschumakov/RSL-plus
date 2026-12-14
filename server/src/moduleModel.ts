@@ -208,6 +208,7 @@ function withoutCallableParameters(
         documentation: symbol.documentation,
         builtin: symbol.isBuiltin,
         parameterText: symbol.parameterText,
+        readsArguments: symbol.readsArguments,
         parameter: symbol.isParameter,
         baseClassName: symbol.baseClassName,
         children

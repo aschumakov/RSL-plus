@@ -133,7 +133,7 @@ test("процедура без параметров не проверяется
     );
 });
 
-test("чужая процедура не проверяется", () => {
+test("подключённая процедура проверяется", () => {
     const source = [
         "Import library;",
         "",
@@ -147,9 +147,26 @@ test("чужая процедура не проверяется", () => {
     assert.deepStrictEqual(
         findings(source, {
             library: "Macro FromLibrary(one, two)\n  return one;\nEnd;\n"
-        }),
-        [],
-        "сигнатура из другого файла не проверяется: см. заголовок"
+        }).map(item => item.message),
+        ["Аргументов больше, чем параметров: передано 5, объявлено 2"]
+    );
+});
+
+test("процедура, читающая аргументы через GetParm, берёт любое их число", () => {
+    const reader = [
+        "Macro Reader(first)",
+        "  Var value;",
+        "  If (Parmcount > 1) GetParm(1, value); End;",
+        "  return value;",
+        "End;",
+        ""
+    ].join("\n");
+    const call = "Macro Run()\n  Reader(1, 2, 3);\n  return 1;\nEnd;\n";
+
+    assert.deepStrictEqual(findings(reader + call), [], "в своём файле");
+    assert.deepStrictEqual(
+        findings("Import library;\n" + call, { library: reader }), [],
+        "в подключённом"
     );
 });
 

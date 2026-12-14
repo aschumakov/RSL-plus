@@ -49,6 +49,13 @@ export interface IRslDeclarationDescriptor {
     isConstant?: boolean;
     /** Параметр Macro или Class, а не переменная его тела. */
     isParameter?: boolean;
+    /**
+     * Макрос читает свои аргументы сам: GetParm, Parmcount.
+     *
+     * Такому передают сколько угодно: список параметров не говорит, сколько
+     * аргументов он ждёт.
+     */
+    readsArguments?: boolean;
     parameterText?: string;
     returnType?: string;
     baseClassName?: string;
@@ -539,11 +546,47 @@ export function extractCompactDeclarations(
         canStartStatement = false;
     }
 
+    markArgumentReaders(rootSymbols, tokens);
+
     return {
         imports,
         declarations: rootSymbols,
         details: options.includeDetails ? { importLines, hidden } : undefined
     };
+}
+
+/** Функции RSL, которыми макрос узнаёт свои аргументы по номеру. */
+const ARGUMENT_READERS = new Set([
+    "getparm", "setparm", "parmcount", "isoutparm"
+]);
+
+function isArgumentReader(token: IRslToken): boolean {
+    return token.kind === "identifier" &&
+        token.value.length >= 7 && token.value.length <= 9 &&
+        ARGUMENT_READERS.has(normalizeIdentifier(token.value));
+}
+
+function markArgumentReaders(
+    descriptors: readonly IRslDeclarationDescriptor[],
+    tokens: readonly IRslToken[]
+): void {
+    const places = tokens.filter(isArgumentReader).map(token => token.start);
+    const visit = (items: readonly IRslDeclarationDescriptor[]): void => {
+        for (const item of items) {
+            if (
+                item.kind === "macro" && places.some(place =>
+                    item.start <= place && place < item.end)
+            ) {
+                item.readsArguments = true;
+            }
+
+            visit(item.children);
+        }
+    };
+
+    if (places.length > 0) {
+        visit(descriptors);
+    }
 }
 
 /** Имя ближайшего объемлющего Macro. */
@@ -1170,6 +1213,7 @@ function buildChildren(
             ) || !(descriptor.typeIsDeclared || descriptor.returnType),
             value: descriptor.value,
             parameterText: descriptor.parameterText,
+            readsArguments: descriptor.readsArguments,
             parameter: descriptor.isParameter,
             baseClassName: descriptor.baseClassName,
             children: buildChildren(descriptor.children, id, definitionRanges)
@@ -1348,6 +1392,9 @@ class SyntaxDeclarationExtractor {
             isMethod: !isClass && container?.kind === "class" &&
                 visibility !== "local",
             parameterText: this.parameterText(node),
+            ...(!isClass && this.readsArguments(node)
+                ? { readsArguments: true }
+                : {}),
             returnType: node.typeName || "variant",
             baseClassName: node.baseClassName,
             start: node.start,
@@ -1443,6 +1490,20 @@ class SyntaxDeclarationExtractor {
         }
 
         return undefined;
+    }
+
+    private readsArguments(node: IRslSyntaxNode): boolean {
+        for (
+            let at = lowerBoundTokenStart(this.tokens, node.start);
+            at < this.tokens.length && this.tokens[at].start < node.end;
+            at++
+        ) {
+            if (isArgumentReader(this.tokens[at])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private parameterText(node: IRslSyntaxNode): string {

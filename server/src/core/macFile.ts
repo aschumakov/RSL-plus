@@ -28,6 +28,8 @@ export interface IRslMacEdit {
     new: string;
     /** Сколько раз old обязан встретиться; по умолчанию один. */
     count?: number;
+    /** Место вместо old: например, процедура целиком. */
+    place?: (text: string) => { start: number; end: number };
 }
 
 export interface IRslMacEditResult {
@@ -116,7 +118,10 @@ export function editRslMacFile(
         value.replace(/\r?\n/gu, () => file.eol);
     const oldText = fit(edit.old);
     const newText = fit(edit.new);
-    const parts = file.text.split(oldText);
+    const place = edit.place?.(file.text);
+    const parts = place
+        ? [file.text.slice(0, place.start), file.text.slice(place.end)]
+        : file.text.split(oldText);
     const replaced = parts.length - 1;
     const expected = edit.count ?? 1;
 

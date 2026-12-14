@@ -134,6 +134,7 @@ export class RslReferenceGraphService {
                     "Граф ссылок прочитан: файлов " + files +
                     ", ссылок " + links
                 );
+                this.graph.forgetUnnamed();
                 await this.confirmByStamp();
             }
         } finally {

@@ -1313,9 +1313,10 @@ function writeModule(directory, name, source) {
              * формат записи, а способ получения содержимого: отпечаток
              * считается по байтам файла и потому совпадал, и старые сводки без
              * русских имён отдавались как актуальные. Версия 4 — details:
-             * строки Import и скрытые объявления.
+             * строки Import и скрытые объявления. Версия 5 — признак «макрос
+             * читает аргументы через GetParm» и отпечаток от текста.
              */
-            assert.strictEqual(parsed.version, 4);
+            assert.strictEqual(parsed.version, 5);
             assert.deepStrictEqual(
                 Object.keys(parsed.entries[0]).sort(),
                 [

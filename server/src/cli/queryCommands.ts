@@ -1,3 +1,4 @@
+import { spawn } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
@@ -44,6 +45,7 @@ const lazy = {
         typeof import("../analysis/referenceIndex"),
     referenceGraph: () => require("../analysis/referenceGraph") as
         typeof import("../analysis/referenceGraph"),
+    relations: () => require("./relations") as typeof import("./relations"),
     graphBuilder: () => require("../analysis/referenceGraphBuilder") as
         typeof import("../analysis/referenceGraphBuilder"),
     referenceShards: () => require("../analysis/referenceShards") as
@@ -78,16 +80,18 @@ export const RSL_QUERY_COMMANDS = [
     "imports",
     "hierarchy",
     "refs",
+    "changes",
     "index"
 ] as const;
 
 export const RSL_QUERY_USAGE = [
-    "  rsl-plus def <имя> [--kind macro|class|var] [--in <файл>] [--body]",
+    "  rsl-plus def <имя> [--kind macro|class|var] [--in <файл>] [--body] [--links]",
     "  rsl-plus symbols <подстрока> [--limit N]",
     "  rsl-plus outline <файл.mac>",
     "  rsl-plus imports <файл.mac> [--closure] [--reverse]",
     "  rsl-plus hierarchy <Класс> [--up|--down]",
-    "  rsl-plus refs <имя> [--in <файл>] [--count]",
+    "  rsl-plus refs <имя> [--in <файл>] [--count] [--impact]",
+    "  rsl-plus changes [<ревизия git>]",
     "  rsl-plus index status|build|clean",
     "",
     "  Первая строка ответа, с «#», — итог: сколько найдено и где искали",
@@ -104,6 +108,11 @@ const SILENT_UNINDEXED = 50;
 const GROUP_FROM = 5;
 /** Сколько строк тела печатает def --body на одно объявление. */
 const BODY_LIMIT = 80;
+/**
+ * Скольким одноимённым объявлениям def показывает текст и связи: у
+ * CheckBackout рабочего проекта 17 private-копий, и их тексты заняли бы 34 КБ.
+ */
+const DETAILED_DECLARATIONS = 3;
 /** Длина строки кода в ответе refs. */
 const CODE_WIDTH = 160;
 
@@ -125,6 +134,10 @@ export interface IRslQueryArguments {
     count: boolean;
     /** Показать ссылки только из этого каталога. */
     folder?: string;
+    /** def: что объявление зовёт и кто зовёт его. */
+    links?: boolean;
+    /** refs: кого заденет правка, с вызовами через другие процедуры. */
+    impact?: boolean;
 }
 
 /** Строка ответа: путь, строка (с 1), что там. */
@@ -145,6 +158,8 @@ interface IQueryLine {
     caller?: string;
     /** Текст объявления: def --body. */
     body?: string[];
+    /** Место имени в файле: по нему находят связи. */
+    offset?: number;
 }
 
 /** Ответ: итог и строки. Итог первым — его видно и в обрезанном выводе. */
@@ -159,7 +174,7 @@ class ReferenceSession {
     readonly shards = new (lazy.referenceShards().RslReferenceShardStore)();
     private analysis: import("../analysis/projectAnalysis").RslProjectAnalysis |
         undefined;
-    private graph: Promise<RslReferenceGraph | undefined> | undefined;
+    private graph: Promise<RslReferenceGraph> | undefined;
 
     constructor(
         private readonly catalog: RslCliCatalog,
@@ -191,18 +206,23 @@ class ReferenceSession {
     }
 
     /**
-     * Граф ссылок, сверенный с каталогом; нет на диске — undefined.
+     * Граф ссылок, сверенный с каталогом; нет на диске — пустой.
      *
      * Изменённые файлы граф узнаёт из каталога: их ссылки и ссылки тех, на
      * кого они повлияли, поиск разберёт сам.
      */
-    openGraph(): Promise<RslReferenceGraph | undefined> {
+    openGraph(): Promise<RslReferenceGraph> {
         this.graph ??= this.loadGraph();
 
         return this.graph;
     }
 
-    private async loadGraph(): Promise<RslReferenceGraph | undefined> {
+    /** На диске появился новый граф: прочитать его при следующем запросе. */
+    reopenGraph(): void {
+        this.graph = undefined;
+    }
+
+    private async loadGraph(): Promise<RslReferenceGraph> {
         const graph = new (lazy.referenceGraph().RslReferenceGraph)({
             mayContain: (uri, fingerprint, names) =>
                 this.referenceIndex.mayContain(uri, fingerprint, names),
@@ -215,10 +235,12 @@ class ReferenceSession {
         );
         graph.libraries = this.libraryPaths;
 
+        this.shards.graph = graph;
+
         if (!await graph.load(new Set(
             records.map(item => uriKey(item.record.uri))
         ))) {
-            return undefined;
+            return graph;
         }
 
         const stale = records.filter(({ record }) =>
@@ -226,7 +248,6 @@ class ReferenceSession {
         );
 
         await this.readIntoGraph(graph, stale.map(item => item.file));
-        this.shards.graph = graph;
 
         return graph;
     }
@@ -299,6 +320,7 @@ export class RslQuerySession {
     readonly libraryPaths: string[];
     private catalog: RslCliCatalog | undefined;
     private references: ReferenceSession | undefined;
+    private building = false;
 
     constructor(root: string) {
         /* Индекс ключуется URI: буква диска обязана быть в одном виде. */
@@ -346,11 +368,57 @@ export class RslQuerySession {
             ...options
         };
 
-        return renderText(args, await answer(
-            args,
-            await this.freshCatalog(),
-            this.references
-        ));
+        const catalog = await this.freshCatalog();
+
+        try {
+            return renderText(args, await answer(args, catalog, this.references));
+        } catch (error) {
+            if (!(error instanceof GraphMissingError)) {
+                throw error;
+            }
+
+            this.buildGraph();
+
+            const note = "# граф ссылок строится, около минуты: " +
+                "кто зовёт и что заденет — повторите позже";
+
+            /* Само объявление и список использований графа не ждут. */
+            return command === "changes"
+                ? [note]
+                : [...renderText(args, await answer(
+                    { ...args, links: false, impact: false },
+                    catalog,
+                    this.references
+                )), note];
+        }
+    }
+
+    /**
+     * Построить граф ссылок отдельным процессом.
+     *
+     * Минуту агент ждать не станет, а без графа нет ответа «кто зовёт».
+     * Индекс пишет один процесс: если им занят редактор, граф строит он, и
+     * здешняя попытка сразу закончится.
+     */
+    private buildGraph(): void {
+        if (this.building) {
+            return;
+        }
+
+        this.building = true;
+
+        const child = spawn(process.execPath, [
+            resolveExtensionFile("bin/rsl-plus.js"),
+            "index", "build", "--context", this.contextRoot
+        ], { stdio: "ignore", windowsHide: true });
+        const finish = (): void => {
+            this.building = false;
+            this.references?.reopenGraph();
+        };
+
+        child.on("error", finish);
+        child.on("exit", finish);
+        child.unref();
     }
 
     private async freshCatalog(): Promise<RslCliCatalog> {
@@ -401,7 +469,7 @@ function renderText(
 
     return [
         ...summary.map(line => "# " + line),
-        ...(args.command === "refs" ? groupedReferences(shown) : shown.flatMap(
+        ...(args.command === "refs" && !args.impact ? groupedReferences(shown) : shown.flatMap(
             line => [format(line, "text"), ...(line.body || [])]
         ))
     ];
@@ -412,6 +480,9 @@ class QueryError extends Error {
         super(message);
     }
 }
+
+/** Связи процедур отвечает граф, а его нет: см. withRelations. */
+class GraphMissingError extends QueryError {}
 
 export async function runRslQuery(
     command: string,
@@ -521,8 +592,13 @@ async function answer(
     session?: ReferenceSession
 ): Promise<IQueryAnswer> {
     switch (args.command) {
-        case "def":
-            return definitions(args, catalog, requireName(args, "имя"));
+        case "def": {
+            const found = definitions(args, catalog, requireName(args, "имя"));
+
+            return args.links
+                ? withLinks(args, catalog, found, session)
+                : found;
+        }
         case "symbols":
             return symbols(args, catalog, requireName(args, "подстрока"));
         case "outline":
@@ -533,6 +609,14 @@ async function answer(
             return hierarchy(args, catalog, requireName(args, "имя класса"));
         case "refs":
             return references(args, catalog, requireName(args, "имя"), session);
+        case "changes":
+            return withRelations(args, catalog, session, async relations => {
+                const { summary, lines } = await relations.changes(
+                    args.positional[0] || "HEAD"
+                );
+
+                return { summary, lines: lines.map(textLine) };
+            });
         default:
             throw new QueryError("неизвестная команда");
     }
@@ -618,6 +702,10 @@ function definitions(
         ? "видно из " + catalog.relative(resolveFile(args.inFile, args, catalog)) +
             " (сам файл и его Import)"
         : searched(catalog) + ", включая private и вложенные";
+    /* Скрипту, который разбирает jsonl, нужны все. */
+    const detailed = args.format === "jsonl"
+        ? found.length
+        : DETAILED_DECLARATIONS;
 
     return {
         summary: [
@@ -625,11 +713,14 @@ function definitions(
                 ? "не найдено"
                 : "объявлений " + found.length +
                     (hidden > 0 ? ", из них не видны через Import: " + hidden : "")) +
-            "; " + where
+            "; " + where +
+            (args.body && found.length > detailed
+                ? "; тексты — у первых " + detailed
+                : "")
         ],
-        lines: found.map(item => ({
+        lines: found.map((item, at) => ({
             ...declarationLine(catalog, item),
-            body: args.body ? bodyOf(item) : undefined
+            body: args.body && at < detailed ? bodyOf(item) : undefined
         }))
     };
 }
@@ -1272,6 +1363,100 @@ async function references(
     const { declaration, file: absolute } = targets[0];
     const others = found.filter(item => item !== targets[0]);
 
+    if (args.impact) {
+        return withRelations(args, catalog, session, async relations => {
+            const { summary, lines } = relations.impact(
+                absolute, declaration, args.limit, args.folder
+            );
+
+            return {
+                summary: [describe(targets[0]), ...summary],
+                lines: lines.map(textLine)
+            };
+        });
+    }
+
+    return withReferences(args, catalog, session, async search =>
+        referenceAnswer(
+            catalog,
+            targets[0],
+            describe(targets[0]),
+            others,
+            await search.project().findReferences(
+                absolute,
+                declaration.selectionStart,
+                search.referenceIndex,
+                search.shards
+            ),
+            args.folder
+        ));
+}
+
+/** Готовая строка ответа. */
+const textLine = (text: string): IQueryLine => ({ file: "", line: 0, text });
+
+/** def --links: к каждому объявлению — его связи; первым трём, чтобы не шуметь. */
+async function withLinks(
+    args: IRslQueryArguments,
+    catalog: RslCliCatalog,
+    found: IQueryAnswer,
+    session?: ReferenceSession
+): Promise<IQueryAnswer> {
+    if (!found.lines.some(line => line.kind !== "variable")) {
+        return found;
+    }
+
+    return withRelations(args, catalog, session, async relations => {
+        for (const line of found.lines.slice(0, DETAILED_DECLARATIONS)) {
+            if (line.offset !== undefined && line.kind !== "variable") {
+                line.body = [
+                    ...(line.body || []),
+                    ...relations.around(
+                        path.join(catalog.contextRoot, line.file), line.offset
+                    )
+                ];
+            }
+        }
+
+        return found;
+    });
+}
+
+function withRelations(
+    args: IRslQueryArguments,
+    catalog: RslCliCatalog,
+    session: ReferenceSession | undefined,
+    action: (
+        relations: import("./relations").RslRelations
+    ) => Promise<IQueryAnswer>
+): Promise<IQueryAnswer> {
+    return withReferences(args, catalog, session, async search => {
+        const graph = await search.openGraph();
+        const relations = new (lazy.relations().RslRelations)({
+            catalog,
+            graph,
+            project: search.project(),
+            referenceIndex: search.referenceIndex,
+            signature
+        });
+
+        if (!relations.complete()) {
+            throw new GraphMissingError(
+                "граф ссылок не построен или устарел: rsl-plus index build " +
+                "(около минуты), в редакторе он строится сам", 1
+            );
+        }
+
+        return action(relations);
+    });
+}
+
+async function withReferences(
+    args: IRslQueryArguments,
+    catalog: RslCliCatalog,
+    session: ReferenceSession | undefined,
+    action: (search: ReferenceSession) => Promise<IQueryAnswer>
+): Promise<IQueryAnswer> {
     const indexDirectory = resolveRslIndexDirectory(
         catalog.contextRoot,
         args.indexDirectory
@@ -1288,24 +1473,20 @@ async function references(
     try {
         const search = session ||
             new ReferenceSession(catalog, args.libraryPaths, indexDirectory);
-        const { referenceIndex, shards } = search;
 
         await search.openGraph();
 
-        const locations = await search.project().findReferences(
-            absolute,
-            declaration.selectionStart,
-            referenceIndex,
-            shards
-        );
+        const result = await action(search);
 
         if (writable) {
-            await Promise.allSettled([referenceIndex.flush(), shards.flush()]);
+            await Promise.allSettled([
+                search.referenceIndex.flush(),
+                search.shards.flush(),
+                search.shards.graph?.flush()
+            ]);
         }
 
-        return referenceAnswer(
-            catalog, targets[0], describe(targets[0]), others, locations, args.folder
-        );
+        return result;
     } finally {
         lock.release();
         setRslIndexWritable(true);
@@ -1655,15 +1836,10 @@ async function buildGraph(
         catalog, args.libraryPaths, indexDirectory
     );
     const uris = [...catalog.allRecords()].map(item => item.record.uri);
-    let graph = await session.openGraph();
+    const graph = await session.openGraph();
 
-    if (!graph) {
-        graph = new (lazy.referenceGraph().RslReferenceGraph)();
-        graph.configurePersistence(
-            path.join(indexDirectory, RSL_INDEX_FILES.referenceGraph)
-        );
-        graph.libraries = args.libraryPaths;
-    }
+    await session.referenceIndex.whenLoaded();
+    graph.forgetUnnamed();
 
     const missing = graph.missing(uris);
 
@@ -1763,6 +1939,9 @@ function parseArguments(
             case "--down": result.down = true; break;
             case "--body": result.body = true; break;
             case "--count": result.count = true; break;
+            case "--links": result.links = true; break;
+            case "--impact": result.impact = true; break;
+            case "--folder": result.folder = value(); break;
             case "--limit": {
                 const limit = Number(value());
 
@@ -1893,6 +2072,7 @@ function declarationLine(
         file: catalog.relative(item.file),
         line: declaration.startLine + 1,
         character: declaration.startCharacter + 1,
+        offset: declaration.selectionStart,
         kind: declaration.isMethod
             ? "method"
             : declaration.isProperty
@@ -1965,7 +2145,7 @@ function format(line: IQueryLine, kind: "text" | "jsonl"): string {
         const value: Record<string, unknown> = {};
 
         for (const [name, item] of Object.entries(line)) {
-            if (item !== undefined && item !== "") {
+            if (name !== "offset" && item !== undefined && item !== "") {
                 value[name] = item;
             }
         }

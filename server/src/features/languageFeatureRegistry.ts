@@ -57,6 +57,8 @@ import {
     resolveBlockNavigationPosition
 } from "./blockNavigation";
 import type { IRslFormatSettings, IRslSettings } from "../interfaces";
+import type { RslReferenceGraph } from "../analysis/referenceGraph";
+import { uriKey } from "../core/identity/uriKey";
 import { ReferenceIndex } from "../analysis/referenceIndex";
 import type {
     RslReferenceShardStore
@@ -530,8 +532,8 @@ export class RslLanguageFeatureRegistry {
         });
 
         /*
-         * Строка над объявлением: считается по этому файлу и только по нему.
-         * Почему не по проекту — см. codeLensProvider.
+         * Строка над объявлением: по проекту, если граф ссылок готов.
+         * Открытые файлы отвечают сами за себя: см. codeLensProvider.
          */
         connection.onCodeLens?.(params => {
             if (!this.environment.getSettings(params.textDocument.uri)
@@ -547,7 +549,9 @@ export class RslLanguageFeatureRegistry {
                 )
                 : undefined;
 
-            return module ? buildRslCodeLenses(module) : [];
+            return module
+                ? buildRslCodeLenses(module, this.settledGraph())
+                : [];
         });
 
         connection.onWorkspaceSymbol((params, cancellationToken) => {
@@ -834,6 +838,20 @@ export class RslLanguageFeatureRegistry {
          * достроилась модель.
          */
         dropFastCompletionIndex(uri);
+    }
+
+    /** Граф ссылок, если он отвечает за все закрытые файлы проекта. */
+    private settledGraph(): RslReferenceGraph | undefined {
+        const graph = this.environment.referenceShards?.graph;
+        const { index } = this.environment;
+        const open = new Set(index.getOpenModules()
+            .map(module => uriKey(module.uri) as string));
+
+        return graph?.isSettled(key => open.has(key)) &&
+            graph.missing(index.getWorkspaceFileUris())
+                .every(uri => open.has(uriKey(uri)))
+            ? graph
+            : undefined;
     }
 
     /**

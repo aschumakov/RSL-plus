@@ -846,12 +846,18 @@ test("в исходниках командной строки нет обращ�
          * Проверка не зависит от репозитория. Команды запросов (queryCommands
          * и их каталог) git знают: корень проекта по умолчанию — корень git,
          * а индекс сверяется через общий indexing/gitSnapshot, без которого
-         * они просто читают файлы. Процессы же не запускает никто из CLI.
+         * они просто читают файлы. Инструменты MCP называют git в описании.
+         * Процессы запускают двое: relations читает прежние версии файлов
+         * для changes, queryCommands строит граф ссылок отдельным процессом.
          */
-        const queries = /^(queryCommands|projectCatalog)\.ts$/u.test(name);
-        const forbiddenWords = queries
-            ? ["child_process", "execSync", "spawn"]
-            : ["git", "child_process", "execSync", "spawn"];
+        const knowsGit =
+            /^(queryCommands|projectCatalog|mcpTools|relations)\.ts$/u;
+        const startsProcesses = /^(queryCommands|relations)\.ts$/u;
+        const forbiddenWords = [
+            ...(knowsGit.test(name) ? [] : ["git"]),
+            ...(startsProcesses.test(name) ? [] : ["child_process", "spawn"]),
+            "execSync", "spawnSync"
+        ];
 
         for (const forbidden of forbiddenWords) {
             assert.ok(

@@ -53,7 +53,7 @@ import type {
  * ссылки в файлах, попавших в кэш до этой версии.
  */
 /* Версия 4: details — строки Import и скрытые объявления. */
-const CACHE_VERSION = 4;
+const CACHE_VERSION = 5;
 const SAVE_DEBOUNCE_MS = 3000;
 
 /**

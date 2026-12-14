@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Вход навыка rsl-code. Запросы к индексу, проверка и файлы .mac в их кодировке:
-#   rsl def|symbols|outline|imports|hierarchy|refs|index|check ...   командная строка RSL-plus
+#   rsl def|symbols|outline|imports|hierarchy|refs|changes|index|check ...   командная строка RSL-plus
 #   rsl mac info|read|replace <файл> ...                             чтение и правка в CP866/UTF-16
 #   rsl changed [--all]                                               проверка изменённых .mac
 # Среда выполнения: RSL_PLUS_NODE, иначе node из PATH, иначе сам VS Code

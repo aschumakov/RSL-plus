@@ -113,6 +113,14 @@ async function testResourceSettingsAreIsolatedAndCached() {
     }), false);
     assert.strictEqual(changed.length, 2, "Одинаковый snapshot не публикуется");
 
+    /* Раздел выпадал при слиянии, и строки над процедурами не появлялись. */
+    assert.strictEqual(service.updateResource("file:///a.mac", {
+        codeLens: { references: true }
+    }), true);
+    assert.strictEqual(
+        service.getAvailable("file:///a.mac").codeLens.references, true
+    );
+
     service.clear("file:///a.mac");
     assert.strictEqual(
         service.getAvailable("file:///a.mac").diagnostics.maxProblems,

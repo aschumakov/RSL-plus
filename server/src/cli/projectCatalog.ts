@@ -420,20 +420,30 @@ export function readFullDeclarations(file: string): {
     imports: string[];
 } | undefined {
     try {
-        const source = decodeRslSourceText(fs.readFileSync(file));
-        const snapshot = extractCompactDeclarations(source, {
-            includePrivate: true,
-            includeNestedCallables: true,
-            includeCallableParameters: false
-        });
-
-        return {
-            source,
-            declarations: snapshot.declarations,
-            imports: snapshot.imports
-        };
+        return readDeclarationsOf(decodeRslSourceText(fs.readFileSync(file)));
     } catch (_error) {
         return undefined;
     }
+}
+
+/** То же по готовому тексту: у прежней версии файла на диске её нет. */
+export function readDeclarationsOf(
+    source: string | undefined
+): ReturnType<typeof readFullDeclarations> {
+    if (source === undefined) {
+        return undefined;
+    }
+
+    const snapshot = extractCompactDeclarations(source, {
+        includePrivate: true,
+        includeNestedCallables: true,
+        includeCallableParameters: false
+    });
+
+    return {
+        source,
+        declarations: snapshot.declarations,
+        imports: snapshot.imports
+    };
 }
 

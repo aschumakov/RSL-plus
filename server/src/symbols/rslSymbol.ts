@@ -42,6 +42,8 @@ export interface IRslSymbolInit {
     documentation?: string;
     builtin?: boolean;
     parameterText?: string;
+    /** См. IRslDeclarationDescriptor.readsArguments. */
+    readsArguments?: boolean;
     /** Параметр Macro или Class: см. RslSymbol.isParameter. */
     parameter?: boolean;
     baseClassName?: string;
@@ -78,6 +80,8 @@ export class RslSymbol {
     readonly documentation: string;
     readonly isBuiltin: boolean;
     readonly parameterText: string;
+    /** Макрос читает аргументы сам (GetParm): лишних у него не бывает. */
+    readonly readsArguments: boolean;
     /**
      * Параметр Macro или Class.
      *
@@ -108,6 +112,7 @@ export class RslSymbol {
         this.documentation = init.documentation || "";
         this.isBuiltin = init.builtin === true;
         this.parameterText = init.parameterText || "";
+        this.readsArguments = init.readsArguments === true;
         this.isParameter = init.parameter === true;
         const bases = (init.baseClassNames && init.baseClassNames.length
             ? init.baseClassNames

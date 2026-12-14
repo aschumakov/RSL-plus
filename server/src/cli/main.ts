@@ -20,7 +20,8 @@ export function runRslMcpWorker(): void {
 
 /** Совпадает с RSL_QUERY_COMMANDS: здесь, чтобы не грузить модуль ради списка. */
 const QUERY_COMMANDS = [
-    "def", "symbols", "outline", "imports", "hierarchy", "refs", "index"
+    "def", "symbols", "outline", "imports", "hierarchy", "refs",
+    "changes", "index"
 ];
 
 /**
@@ -36,7 +37,8 @@ const USAGE = [
     "rsl-plus — анализатор RSL",
     "",
     "  rsl-plus check --context <корень проекта> <файл.mac> [ещё файлы]",
-    "  rsl-plus def | symbols | outline | imports | hierarchy | refs | index",
+    "  rsl-plus def | symbols | outline | imports | hierarchy | refs |",
+    "           changes | index",
     "  rsl-plus mcp [--context <корень проекта>]   сервер MCP для ИИ-агентов",
     "",
     "Подробнее: rsl-plus check --help, rsl-plus def --help"
@@ -80,6 +82,15 @@ export function runRslCli(
  * файл в bin, и для него этот модуль главным не является.
  */
 export function runRslCliProcess(): void {
+    /* Читатель закрыл канал (`| head`): остаток вывода никому не нужен. */
+    process.stdout.on("error", (error: NodeJS.ErrnoException) => {
+        if (error.code !== "EPIPE") {
+            throw error;
+        }
+
+        process.exit();
+    });
+
     const result = runRslCli(process.argv.slice(2), process.cwd(), {
         stdout: line => process.stdout.write(line + "\n"),
         stderr: line => process.stderr.write(line + "\n")

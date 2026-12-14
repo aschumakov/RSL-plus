@@ -395,15 +395,18 @@ export function addArgumentCountDiagnostics(
         );
 
         /*
-         * Только процедуры этого же файла.
+         * Только процедуры с исходным текстом: этого файла и подключённых.
          *
          * Сигнатуры платформенных функций в каталоге неполны, и сверка с ними
          * даёт шум: на четырёхстах файлах проекта правило без этого
          * ограничения находило 2586 «лишних аргументов» в 272 файлах — столько
-         * настоящих ошибок там быть не может. Объявление в том же файле видно
+         * настоящих ошибок там быть не может. Объявление в файле .mac видно
          * целиком, и спорить не о чем.
          */
-        if (!resolved || resolved.uri !== module.uri) {
+        if (
+            !resolved ||
+            resolved.uri !== module.uri && !resolved.uri.startsWith("file:")
+        ) {
             continue;
         }
 
@@ -434,8 +437,11 @@ function addExtraArgumentDiagnostic(
 
     const text = symbol.parameterText || "";
 
-    if (!text.trim() || text.includes("...")) {
-        /* Списка нет или он вариативный: сравнивать не с чем. */
+    if (!text.trim() || text.includes("...") || symbol.readsArguments) {
+        /*
+         * Списка нет, он вариативный, или макрос берёт аргументы сам через
+         * GetParm, как ExecSQLselectPrm: ему передают сколько угодно.
+         */
         return;
     }
 

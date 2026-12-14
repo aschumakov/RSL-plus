@@ -17,6 +17,7 @@
  *       @@@ new
  *       новый текст
  *       @@@ end
+ *   mac.js replace <файл> --macro <Имя> < новый текст процедуры целиком
  *     или JSON {"old": "...", "new": "...", "count": 1}
  *
  * Определение кодировки повторяет сервер RSL-plus (decodeRslSource): BOM
@@ -26,6 +27,15 @@
  */
 
 const fs = require("fs");
+
+/* Читатель закрыл канал (| head): остаток вывода никому не нужен. */
+process.stdout.on("error", error => {
+    if (error.code !== "EPIPE") {
+        throw error;
+    }
+
+    process.exit();
+});
 
 function fail(message) {
     process.stderr.write("mac.js: " + message + "\n");
@@ -220,12 +230,38 @@ function parseMarked(input) {
     };
 }
 
+/** Процедура целиком: прежний текст — от её заголовка до последнего End. */
+function macroEdit(file, name, input) {
+    const next = input.replace(/\r\n/gu, "\n").trim();
+
+    if (!/^(?:private\s+|local\s+)?macro\s/iu.test(next) || !/\bend\s*;?(?:\s*\/\/.*)?$/iu.test(next)) {
+        fail("с --macro на stdin нужна процедура целиком, от Macro до End");
+    }
+
+    const lines = load(file).text.split(/\r?\n/u);
+    const [from, last] = macroRange(lines, name);
+    let to = last;
+
+    while (to > from && !/^\s*end\b/iu.test(lines[to - 1])) {
+        to--;
+    }
+
+    if (to === from) {
+        fail("у процедуры " + name + " не найден End на своей строке: правьте через @@@ old");
+    }
+
+    return { old: lines.slice(from - 1, to).join("\n"), new: next };
+}
+
 function replace(args) {
     const file = args[0];
     const input = fs.readFileSync(0, "utf8").replace(/^\uFEFF/u, "");
+    const macro = option(args, "--macro");
     let edit;
 
-    if (input.trimStart().startsWith("{")) {
+    if (macro) {
+        edit = macroEdit(file, macro, input);
+    } else if (input.trimStart().startsWith("{")) {
         try {
             edit = JSON.parse(input);
         } catch (error) {
@@ -299,6 +335,7 @@ switch (command) {
     default:
         process.stdout.write(
             "mac.js info <файл> | read <файл> [--from N] [--to M] [--macro Имя]" +
-            " | replace <файл> [--count N] < правка (@@@ old / @@@ new / @@@ end)\n"
+            " | replace <файл> [--count N] < правка (@@@ old / @@@ new / @@@ end)" +
+            " | replace <файл> --macro Имя < процедура\n"
         );
 }

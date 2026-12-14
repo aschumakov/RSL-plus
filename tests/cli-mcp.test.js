@@ -12,7 +12,7 @@ const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { spawn } = require("child_process");
+const { execFileSync, spawn } = require("child_process");
 
 const CLI = path.join(__dirname, "..", "bin", "rsl-plus.js");
 
@@ -27,6 +27,11 @@ function test(name, action) {
 /* «Привет» в CP866. */
 const HELLO = Buffer.from([0x8F, 0xE0, 0xA8, 0xA2, 0xA5, 0xE2]);
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-mcp-"));
+
+/* Своё место индекса: иначе от каждого прогона остаётся каталог в общем. */
+const INDEX = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-mcp-index-"));
+
+process.env.RSL_PLUS_INDEX_DIR = INDEX;
 const at = name => path.join(ROOT, name);
 
 fs.mkdirSync(at("lib"));
@@ -200,6 +205,118 @@ test("правка сохраняет кодировку и видна след�
     );
 });
 
+test("единственный макрос — сразу с текстом и связями", async () => {
+    const found = (await server.call("rsl_find", { name: "Run" })).text;
+
+    assert.match(found, /3\tMacro Run\(\)/u);
+    assert.match(found, /зовёт процедуры проекта: 1\n {2}lib\/base\.mac:1 {2}macro Helper/u);
+    assert.match(
+        (await server.call("rsl_find", { name: "Helper" })).text,
+        /зовут: мест 2 в файлах 1 [^]*main\.mac:4 {2}Run \(аргументов 2\)/u
+    );
+
+    const brief = (await server.call("rsl_find", { name: "Run", body: false })).text;
+
+    assert.strictEqual(brief.split("\n").length, 2, brief);
+});
+
+test("что заденет правка: цепочка вызовов, папки, число аргументов", async () => {
+    fs.writeFileSync(at("top.mac"),
+        "Import main;\r\nMacro Top()\r\n  Run();\r\nEnd;\r\nTop();\r\n");
+
+    const { text } = await server.call("rsl_usages", { name: "Helper", impact: true });
+
+    assert.match(text, /напрямую: мест 2, процедур 1, файлов 1; через них ещё процедур 2, файлов 1/u);
+    assert.match(text, /параметров объявлено 2, передают: 2 — мест 2/u);
+    assert.match(text, /\[1\] main\.mac: 4 Run, 5 Run/u);
+    assert.match(text, /\[2\] top\.mac: 3 Top → Run/u);
+    assert.match(text, /\[3\] top\.mac: 5 \(код модуля\) → Top/u);
+    fs.rmSync(at("top.mac"));
+});
+
+test("замена процедуры целиком по имени", async () => {
+    const before = fs.readFileSync(at("lib/base.mac"));
+    const replace = next => server.call("rsl_edit", {
+        file: "lib/base.mac", macro: "Helper", new: next
+    });
+    const edited = await replace(
+        "Macro Helper(a, b, c)\n  MsgBox(\"Ёж\");\nEnd;"
+    );
+
+    assert.strictEqual(edited.failed, false, edited.text);
+    assert.match(edited.text, /CP866 CRLF сохранена[^]*Macro Helper\(a, b, c\)[^]*E:0/u);
+    assert.match(
+        fs.readFileSync(at("lib/base.mac")).toString("latin1"),
+        /^Macro Helper\(a, b, c\)\r\n {2}MsgBox\("[^"]+"\);\r\nEnd;\r\n/u
+    );
+
+    for (const [next, reason] of [
+        ["MsgBox(1);", /целиком/u], ["Macro Helper()\n  x = 1;", /целиком/u]
+    ]) {
+        const refused = await replace(next);
+
+        assert.ok(refused.failed && reason.test(refused.text), refused.text);
+    }
+
+    assert.match(
+        (await server.call("rsl_edit", {
+            file: "lib/base.mac", macro: "Нет", new: "Macro X()\nEnd;"
+        })).text,
+        /нет процедуры Нет/u
+    );
+    fs.writeFileSync(at("lib/base.mac"), before);
+
+    fs.writeFileSync(at("tail.mac"),
+        "Var x;\r\nprivate Macro P()\r\nEnd; // P\r\nMacro Q()\r\nEnd\r\n");
+    await server.call("rsl_edit", {
+        file: "tail.mac", macro: "P", new: "Macro P(a)\nEnd; // P"
+    });
+    await server.call("rsl_edit", {
+        file: "tail.mac", macro: "Q", new: "\nMacro Q(b)\nEnd;\n"
+    });
+    assert.strictEqual(
+        fs.readFileSync(at("tail.mac"), "latin1"),
+        "Var x;\r\nprivate Macro P(a)\r\nEnd; // P\r\nMacro Q(b)\r\nEnd;\r\n"
+    );
+    fs.rmSync(at("tail.mac"));
+});
+
+test("изменённое с ревизии git и кого оно задело", async () => {
+    const git = (...args) => execFileSync("git", [
+        "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false",
+        ...args
+    ], { cwd: at("."), stdio: "pipe" });
+
+    git("init", "-q");
+    git("add", "-A");
+    git("commit", "-qm", "1");
+    assert.match(
+        (await server.call("rsl_usages", { changed_since: "HEAD" })).text,
+        /изменено файлов \.mac: 0/u
+    );
+
+    const base = fs.readFileSync(at("lib/base.mac"));
+
+    await server.call("rsl_edit", {
+        file: "lib/base.mac", macro: "Helper", new: "Macro Helper2(a)\nEnd;"
+    });
+    await server.call("rsl_edit", {
+        file: "main.mac", macro: "Run", new: "Macro Run(z)\n  Helper(1);\nEnd;"
+    });
+
+    const { text } = await server.call("rsl_usages", { changed_since: "HEAD" });
+
+    assert.match(text, /файлов \.mac: 2, процедур: 3/u);
+    assert.match(text, /macro Run\(z\) {2}\/\/ было: macro Run\(\)/u);
+    assert.match(text, /новые, из других файлов не зовут: 1 Helper2/u);
+    assert.match(text, /удалена: macro Helper\(a, b\)\n {2}остались вызовы без объявления: 1: main\.mac:4/u);
+    assert.match(
+        (await server.call("rsl_usages", { changed_since: "--output=x" })).text,
+        /неверная ревизия/u
+    );
+    fs.writeFileSync(at("lib/base.mac"), base);
+});
+
 test("правка UTF-16 big-endian не меняет порядок байтов", async () => {
     const edited = await server.call("rsl_edit", {
         file: "wide.mac", old: "return 1;", new: "return 2;"
@@ -264,7 +381,11 @@ test("сервер завершается, когда клиент закрыл 
     }
 
     server.child.kill();
-    fs.rmSync(ROOT, { recursive: true, force: true, maxRetries: 20, retryDelay: 25 });
+    for (const directory of [ROOT, INDEX]) {
+        fs.rmSync(directory, {
+            recursive: true, force: true, maxRetries: 20, retryDelay: 25
+        });
+    }
     console.log(
         failed === 0
             ? "\nПройдено: " + passed

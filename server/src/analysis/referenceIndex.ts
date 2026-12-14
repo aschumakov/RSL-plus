@@ -32,7 +32,7 @@ export type { IReferenceImportModule } from "./referenceImportGraph";
  * Версия поднята, чтобы кэш прежнего формата не читался: у его записей нет
  * отпечатка, а значит нет и основания считать их актуальными.
  */
-const CACHE_VERSION = 3;
+const CACHE_VERSION = 4;
 const DEFAULT_READ_BATCH_SIZE = 16;
 const SAVE_DEBOUNCE_MS = 3000;
 

@@ -101,7 +101,7 @@ export interface IRslCatalogStoreStats {
  * 2: хэш объекта git — сверка без чтения файла.
  * 3: details — строки Import, private, local и вложенные объявления.
  */
-const STORE_VERSION = 3;
+const STORE_VERSION = 4;
 /** Версия корзин: командная строка читает их сама, см. cli/projectCatalog. */
 export const RSL_CATALOG_STORE_VERSION = STORE_VERSION;
 const DEFAULT_BUCKETS = 32;
