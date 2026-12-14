@@ -545,7 +545,16 @@ const workspaceDiscovery = new WorkspaceFileDiscoveryService({
          * начнёт читать файлы, состав которых уже известен.
          */
         void restoreCatalog(uris)
-            .then(confirmCatalogByGit)
+            .then(() => {
+                /*
+                 * Файлам без сохранённой записи git ничего не скажет, и ждать
+                 * его ради них незачем: на занятой машине он отвечал 28 с, и
+                 * всё это время их имён не было в Ctrl+T.
+                 */
+                catalogWarmup.add(uris.filter(uri => !catalogStore.has(uri)));
+
+                return confirmCatalogByGit();
+            })
             .finally(() => catalogWarmup.add(uris));
         definitionProvider?.clearCaches();
     }

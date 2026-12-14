@@ -464,6 +464,11 @@ export class RslCatalogStore {
         return this.entries.get(uri)?.confirmed === true;
     }
 
+    /** Есть ли о файле запись, хотя бы и несверенная. */
+    has(uri: string): boolean {
+        return this.entries.has(uri);
+    }
+
     /** Проект сменился: записи о чужих файлах не нужны. */
     retainWorkspaceFiles(uris: readonly string[]): void {
         const known = new Set(uris);

@@ -44,6 +44,11 @@ fs.writeFileSync(at("wide.mac"), Buffer.concat([
 fs.writeFileSync(at("long.mac"), [
     "Macro Long()", ...Array(400).fill("    Run();"), "End;", ""
 ].join("\r\n"));
+fs.writeFileSync(at("lib/named.mac"), "Macro ByName(a)\r\nEnd;\r\n");
+fs.writeFileSync(at("caller.mac"), [
+    "Macro Call()", '    ExecMacroFile("named", "ByName", 1);',
+    '    ExecMacroFile("named.mac", "ByName", 1);', "End;", ""
+].join("\r\n"));
 fs.writeFileSync(at("notes.txt"), "не макрос");
 
 /** Процесс сервера и вызовы к нему. */
@@ -138,6 +143,20 @@ test("поиск: объявление с текстом, похожие име�
         (await server.call("rsl_usages", { name: "base.mac" })).text,
         /main\.mac:1/u
     );
+});
+
+test("вызов строкой находится и после поиска другого имени", async () => {
+    /*
+     * После первого поиска кандидаты сужаются по графу Import, а
+     * ExecMacroFile зовёт процедуру без Import: второй поиск терял всё.
+     */
+    for (const name of ["byName", "Helper", "byName", "Helper"]) {
+        assert.match(
+            (await server.call("rsl_usages", { name })).text,
+            name === "byName" ? /использований 2 /u : /использований 1 /u,
+            name
+        );
+    }
 });
 
 test("файл: CP866, одна процедура целиком, длинный — составом", async () => {

@@ -96,6 +96,26 @@ function discovery(root) {
 
 const CONFIG = ".rslplus.json";
 
+test("буква диска в корне приводится к одному написанию", () => {
+    if (process.platform !== "win32") {
+        return;
+    }
+
+    const service = new WorkspaceFileDiscoveryService({
+        log: () => undefined,
+        onFiles: () => undefined,
+        initialDelayMs: 1000000
+    });
+    const roots = ["file:///D:/rsl-root", "file:///d%3A/rsl-root"].map(uri => {
+        service.configure({ workspaceFolders: [{ uri, name: "test" }] });
+
+        return service.rootPaths();
+    });
+
+    service.dispose();
+    assert.deepStrictEqual(roots, [["d:\\rsl-root"], ["d:\\rsl-root"]]);
+});
+
 test("новая настройка меняет корни поиска", () => {
     const board = workspace({
         "macro/lib.mac": "Macro Lib()\nEnd;\n",

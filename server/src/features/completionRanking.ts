@@ -52,7 +52,7 @@ export function rankCompletionItemsForPrefix(
     const normalizedPrefix = normalizeIdentifier(prefix);
     const expectedType = normalizeIdentifier(options.expectedType || "");
     const filterIrrelevant = options.dropIrrelevant === true &&
-        normalizedPrefix.length >= 2;
+        normalizedPrefix.length >= 1;
     const ranked: CompletionItem[] = [];
 
     for (const item of items) {
@@ -63,7 +63,6 @@ export function rankCompletionItemsForPrefix(
         }
         ranked.push({
             ...item,
-            filterText: item.filterText || label,
             sortText: stableSortText(item, score, label, expectedType)
         });
     }

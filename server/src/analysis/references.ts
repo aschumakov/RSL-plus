@@ -28,6 +28,7 @@ import type {
     IRslShardReference,
     RslReferenceShardStore
 } from "./referenceShards";
+import { sameUri, uriKey } from "../core/identity/uriKey";
 import { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 
 /*
@@ -174,9 +175,14 @@ export async function findRslReferencesForSymbol(
         return result.sort(compareLocations);
     }
 
+    /*
+     * По идентичности файла: VS Code пишет `c%3A`, обход проекта — `c:`, и
+     * по строке открытый файл разбирался ещё раз как закрытый — в ответе
+     * появлялось его же объявление вторым адресом.
+     */
     const openUris = new Set<string>();
     for (const module of index.getOpenModules()) {
-        openUris.add(module.uri);
+        openUris.add(uriKey(module.uri));
         collectModuleReferences(
             module,
             index,
@@ -217,7 +223,7 @@ export async function findRslReferencesForSymbol(
             )
     }).referenceCandidateUris(targetUri, isCancelled);
     const externalUris = candidateUniverse.filter(candidateUri =>
-        !openUris.has(candidateUri)
+        !openUris.has(uriKey(candidateUri))
     );
     /*
      * Файлы, о которых уже есть запись, не читаются вовсе.
@@ -378,7 +384,7 @@ function collectModuleReferences(
      * полем selectionRange. Инвариант проверен на всех видах объявлений —
      * см. declaration-selection-range.test.js.
      */
-    const declarationHere = module.uri === targetUri;
+    const declarationHere = sameUri(module.uri, targetUri);
 
     for (const token of module.syntax.tokens) {
         if (isCancelled()) {

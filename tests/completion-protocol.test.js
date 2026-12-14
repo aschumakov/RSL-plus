@@ -98,6 +98,28 @@ test("тяжёлые поля уходят в resolve, а ключ не зави
     );
 });
 
+test("повторный запрос сеанса: номера короткие и прежние", () => {
+    const transport = new CompletionTransport();
+    const source = items(3);
+    const sessionId = "file:///" + "d".repeat(500) + "/m.mac";
+    const first = transport.prepare(source, { sessionId });
+    /* Набрали ещё букву: отбор другой, а первый элемент ушёл в конец. */
+    const second = transport.prepare(
+        [source[2], source[0]],
+        { sessionId }
+    );
+
+    assert.ok(
+        JSON.stringify(first.items[0]).length < 200,
+        "номер сеанса в строке списка обязан быть коротким"
+    );
+    assert.deepStrictEqual(second.items[1].data, first.items[0].data);
+    assert.strictEqual(
+        transport.resolve(first.items[1]).documentation, "описание 1"
+    );
+    assert.strictEqual(transport.retainedItems, 3);
+});
+
 test("одноимённые элементы из разных модулей не путаются в resolve", () => {
     const transport = new CompletionTransport();
     const prepared = transport.prepare([

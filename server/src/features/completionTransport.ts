@@ -45,15 +45,21 @@ export interface ICompletionPrepareOptions {
 }
 
 interface ICompletionData {
-    rslCompletionKey?: string;
-    rslCompletionSession?: string;
+    /** Номер элемента в списке и номер самого списка: см. prepare. */
+    rslCompletionKey?: number;
+    rslCompletionSession?: number;
     [name: string]: unknown;
 }
 
 /** Разрешаемые элементы одного списка. */
 interface ICompletionResolveSession {
     id: string;
-    items: Map<string, CompletionItem>;
+    /** Номер списка в ответе клиенту: сам id — это URI файла и версия. */
+    wire: number;
+    /** Ключ происхождения -> номер элемента: см. resolveKey. */
+    numbers: Map<string, number>;
+    /** Элемент по номеру. */
+    items: Map<number, CompletionItem>;
 }
 
 /** Сколько списков остаются разрешаемыми: открытый и несколько прошлых. */
@@ -80,6 +86,8 @@ export class CompletionTransport {
     private readonly sessions: LruCache<string, ICompletionResolveSession>;
     private heldItems = 0;
     private nextSessionNumber = 0;
+    /** Номер списка -> его id: клиент возвращает номер. */
+    private readonly idsByWire = new Map<number, string>();
 
     constructor(options: ICompletionTransportOptions = {}) {
         this.searchLimit = Math.max(1, options.searchLimit ?? 180);
@@ -102,12 +110,22 @@ export class CompletionTransport {
         const selected = limit === undefined
             ? items
             : items.slice(0, Math.max(1, limit));
-        const sessionId = options.sessionId ??
-            `list-${++this.nextSessionNumber}`;
-        const session: ICompletionResolveSession = {
+        const wire = ++this.nextSessionNumber;
+        const sessionId = options.sessionId ?? `list-${wire}`;
+        /*
+         * Повторный запрос того же сеанса дополняет прежний список, а не
+         * заменяет его: номера элементов остаются теми же, и строка из
+         * прошлого ответа по-прежнему разрешается.
+         */
+        const previous = this.sessions.get(sessionId);
+        const session: ICompletionResolveSession = previous ?? {
             id: sessionId,
+            wire,
+            numbers: new Map(),
             items: new Map()
         };
+        const heldBefore = session.items.size;
+        const used = new Set<string>();
         const prepared = selected.map(item => {
             /*
              * Разрешать нечего — элемент уходит как есть.
@@ -121,8 +139,17 @@ export class CompletionTransport {
                 return item;
             }
 
-            const key = uniqueKey(session.items, resolveKey(item));
-            session.items.set(key, item);
+            const key = uniqueKey(used, resolveKey(item));
+            let number = session.numbers.get(key);
+
+            used.add(key);
+
+            if (number === undefined) {
+                number = session.numbers.size;
+                session.numbers.set(key, number);
+            }
+
+            session.items.set(number, item);
 
             return {
                 ...item,
@@ -130,13 +157,17 @@ export class CompletionTransport {
                 documentation: undefined,
                 data: {
                     ...asData(item.data),
-                    rslCompletionSession: sessionId,
-                    rslCompletionKey: key
+                    /*
+                     * Номера, а не строки: URI файла в каждой из трёх тысяч
+                     * строк списка занимал 3,6 МБ из пяти.
+                     */
+                    rslCompletionSession: session.wire,
+                    rslCompletionKey: number
                 }
             };
         });
 
-        this.remember(session);
+        this.remember(session, previous ? heldBefore : 0);
 
         return {
             isIncomplete: options.incomplete === true,
@@ -146,10 +177,11 @@ export class CompletionTransport {
 
     resolve(item: CompletionItem): CompletionItem {
         const data = asData(item.data);
-        const session = data.rslCompletionSession
-            ? this.sessions.get(data.rslCompletionSession)
-            : undefined;
-        const full = session && data.rslCompletionKey
+        const id = data.rslCompletionSession === undefined
+            ? undefined
+            : this.idsByWire.get(data.rslCompletionSession);
+        const session = id === undefined ? undefined : this.sessions.get(id);
+        const full = session && data.rslCompletionKey !== undefined
             ? session.items.get(data.rslCompletionKey)
             : undefined;
 
@@ -166,19 +198,19 @@ export class CompletionTransport {
         return this.heldItems;
     }
 
-    private remember(session: ICompletionResolveSession): void {
-        const previous = this.sessions.get(session.id);
-
-        if (previous) {
-            this.heldItems -= previous.items.size;
-        }
-
+    private remember(
+        session: ICompletionResolveSession,
+        /** Сколько элементов этого списка уже учтено. */
+        counted: number
+    ): void {
         /* Вытесненное по числу списков тоже уходит из счёта. */
         for (const [, evicted] of this.sessions.set(session.id, session)) {
             this.heldItems -= evicted.items.size;
+            this.idsByWire.delete(evicted.wire);
         }
 
-        this.heldItems += session.items.size;
+        this.idsByWire.set(session.wire, session.id);
+        this.heldItems += session.items.size - counted;
         this.evictWhileOverLimit(session.id);
     }
 
@@ -199,6 +231,10 @@ export class CompletionTransport {
 
             const evicted = this.sessions.get(oldest);
             this.sessions.delete(oldest);
+
+            if (evicted) {
+                this.idsByWire.delete(evicted.wire);
+            }
             this.heldItems -= evicted ? evicted.items.size : 0;
         }
     }
@@ -243,7 +279,7 @@ function resolveKey(item: CompletionItem): string {
  * не затирал первый в карте разрешения.
  */
 function uniqueKey(
-    items: Map<string, CompletionItem>,
+    items: ReadonlySet<string>,
     key: string
 ): string {
     if (!items.has(key)) {

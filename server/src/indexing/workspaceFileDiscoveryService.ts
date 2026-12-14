@@ -80,7 +80,14 @@ export class WorkspaceFileDiscoveryService {
     }
 
     configure(params: InitializeParams): void {
-        this.roots = rootMap(resolveRslWorkspaceRoots(params));
+        /*
+         * Буква диска — в одном написании: VS Code присылает `c:`, Claude
+         * Code — `C:`, и без приведения каждый из них не находил в общем
+         * индексе ни одной своей записи и переписывал его заново.
+         */
+        this.roots = rootMap(
+            resolveRslWorkspaceRoots(params).map(canonicalRslRoot)
+        );
         this.applyProjectConfig();
         this.restart();
     }

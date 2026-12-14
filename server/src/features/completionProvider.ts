@@ -93,6 +93,9 @@ import {
  * Достройка каталога идёт всё время, пока пользователь набирает текст, и она
  * обязана попасть в СЛЕДУЮЩИЙ сеанс подсказки, а не переписать открытый.
  */
+/** С какого размера список отдаётся отобранным по набранному. */
+const LARGE_LIST = 500;
+
 const COMPLETION_KNOWLEDGE_DEPENDS = {
     closure: true,
     platform: true
@@ -449,7 +452,11 @@ export class RslCompletionProvider {
                     rankCompletionItemsForPrefix(
                         cached.candidates,
                         prefix,
-                        { expectedType }
+                        {
+                            expectedType,
+                            dropIrrelevant: cached.incomplete ||
+                                cached.candidates.length > LARGE_LIST
+                        }
                     ),
                     { incomplete: cached.incomplete, sessionId: cached.key }
                 ),
@@ -507,7 +514,17 @@ export class RslCompletionProvider {
 
         return {
             list: this.completionTransport.prepare(
-                rankCompletionItemsForPrefix(candidates, prefix, { expectedType }),
+                rankCompletionItemsForPrefix(candidates, prefix, {
+                    expectedType,
+                    /*
+                     * Подходящего под набранное достаточно: неполный список
+                     * редактор перезапрашивает на каждую букву, а при
+                     * удалении буквы — любой. Остальное — мегабайты, которые
+                     * он отбросит.
+                     */
+                    dropIrrelevant: incomplete ||
+                        candidates.length > LARGE_LIST
+                }),
                 {
                     incomplete,
                     sessionId: session

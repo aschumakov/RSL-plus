@@ -2,7 +2,7 @@ import type { CompletionItemKind } from "vscode-languageserver";
 
 import { normalizeIdentifier } from "../lexer";
 import { rslModuleBaseName } from "../core/language/moduleName";
-import { sameUri, uriKey } from "../core/identity/uriKey";
+import { moduleBaseNameOfUri, sameUri, uriKey } from "../core/identity/uriKey";
 import { rslSymbolRef, type IRslSymbolRef } from "../symbols/symbolRef";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IRslCatalogSymbol } from "./workspaceCatalog";
@@ -341,12 +341,53 @@ export class RslProjectIndexView {
             return workspaceUris;
         }
 
-        return this.options.referenceCandidates(
+        const narrowed = await this.options.referenceCandidates(
             declarationUri,
             workspaceUris,
             this.index.getModules(),
             isCancelled
         );
+
+        return narrowed.length >= workspaceUris.length
+            ? narrowed
+            : this.withStringReferences(
+                narrowed,
+                declarationUri,
+                workspaceUris
+            );
+    }
+
+    /**
+     * К файлам из графа Import — те, что называют модуль строкой.
+     *
+     * `ExecMacroFile("log_report", "logReport")` вызывает процедуру без
+     * всякого Import, и граф о таком файле не знает: на rsmacro все 339
+     * вызовов logReport записаны именно так и после сужения пропадали. Файл,
+     * строковых ссылок которого каталог ещё не прочитал, остаётся кандидатом:
+     * лишнее чтение дешевле потерянного вызова.
+     */
+    private withStringReferences(
+        narrowed: readonly string[],
+        declarationUri: string,
+        workspaceUris: readonly string[]
+    ): string[] {
+        const catalog = this.index.catalog;
+        const name = moduleBaseNameOfUri(declarationUri);
+        const result = new Set(narrowed);
+
+        /* В строке имя пишут и с расширением, и без него. */
+        for (const written of [name, name + ".mac"]) {
+            catalog.modulesMentioningFile(written)
+                .forEach(uri => result.add(uri));
+        }
+
+        for (const uri of workspaceUris) {
+            if (!catalog.hasFileReferences(uri)) {
+                result.add(uri);
+            }
+        }
+
+        return [...result];
     }
 
     /**
