@@ -1,7 +1,7 @@
 {
   "rsl": {
     "command": "cmd",
-    "args": ["/d", "/c", "${CLAUDE_PLUGIN_ROOT}\\lsp\\rsl-lsp.cmd"],
+    "args": ["/d", "/c", "${CLAUDE_PLUGIN_ROOT}\\run.cmd", "lsp\\rsl-lsp.js"],
     "extensionToLanguage": {
       ".mac": "rsl"
     },

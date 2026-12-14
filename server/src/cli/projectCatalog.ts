@@ -43,7 +43,7 @@ export interface IRslCatalogOpenOptions {
 
 export class RslCliCatalog {
     /** Файлы проекта: абсолютные пути. */
-    readonly files: string[];
+    files: string[] = [];
     /** uri -> запись о составе. */
     private readonly records = new Map<string, IRslCatalogRecord>();
     /** Записи, уже сверенные с диском в этом запуске. */
@@ -60,8 +60,14 @@ export class RslCliCatalog {
     readonly manifest: IRslIndexManifest | undefined;
 
     constructor(private readonly options: IRslCatalogOpenOptions) {
-        this.files = collectRslMacFiles(options.contextRoot)
+        this.collectFiles();
+        this.manifest = readRslIndexManifest(options.indexDirectory);
+    }
+
+    private collectFiles(): void {
+        this.files = collectRslMacFiles(this.options.contextRoot)
             .sort((left, right) => left.localeCompare(right));
+        this.byModule.clear();
 
         for (const file of this.files) {
             const key = moduleKey(file);
@@ -70,8 +76,34 @@ export class RslCliCatalog {
             list.push(file);
             this.byModule.set(key, list);
         }
+    }
 
-        this.manifest = readRslIndexManifest(options.indexDirectory);
+    /**
+     * Привести каталог к текущему состоянию диска: для процесса, который
+     * отвечает на много запросов.
+     *
+     * Возвращает файлы, чьё содержимое могло измениться, — по ним
+     * сбрасываются записи о ссылках.
+     */
+    async refresh(): Promise<string[]> {
+        const before = new Set(this.files);
+
+        this.collectFiles();
+        this.verified.clear();
+
+        const after = new Set(this.files);
+        const changed = [
+            ...this.files.filter(file => !before.has(file)),
+            ...[...before].filter(file => !after.has(file))
+        ];
+
+        for (const file of changed) {
+            this.records.delete(pathToFileURL(file).toString());
+        }
+
+        await this.verifyAll(Number.POSITIVE_INFINITY, changed);
+
+        return changed;
     }
 
     /** Сколько записей взято из индекса. */
@@ -191,7 +223,7 @@ export class RslCliCatalog {
      * ветки их тысячи, и читать их в каждом запросе дороже, чем один раз
      * построить индекс.
      */
-    async verifyAll(limit = 500): Promise<number> {
+    async verifyAll(limit = 500, changed?: string[]): Promise<number> {
         this.ensureIndex();
 
         const stale: string[] = [];
@@ -217,6 +249,8 @@ export class RslCliCatalog {
                 }
             }));
         }
+
+        changed?.push(...stale);
 
         if (stale.length > limit) {
             return stale.length;

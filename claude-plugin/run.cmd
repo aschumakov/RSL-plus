@@ -1,5 +1,5 @@
 @echo off
-rem Language server RSL-plus for Claude Code.
+rem Starts a script of this plugin: run.cmd <script.js> [arguments].
 rem Runtime: RSL_PLUS_NODE, else node from PATH, else VS Code itself
 rem (Code.exe with ELECTRON_RUN_AS_NODE=1 - the same runtime VS Code uses
 rem for this server). Messages are ASCII: the console code page is unknown.
@@ -16,4 +16,4 @@ if not defined RT (
 )
 set "ELECTRON_RUN_AS_NODE=1"
 :run
-"%RT%" "%~dp0rsl-lsp.js" %*
+"%RT%" "%~dp0%~1" %2 %3 %4 %5 %6 %7 %8 %9

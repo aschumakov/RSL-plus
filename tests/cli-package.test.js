@@ -237,6 +237,27 @@ test("распакованный пакет запускается и наход
             !/неполный контекст: 1/u.test(output),
             "контекст обязан быть полным: " + output
         );
+
+        /* MCP отвечает из потока, а его входной файл — сам bundle. */
+        const mcp = spawnSync(
+            process.execPath,
+            [launcher, "mcp", "--context", project],
+            {
+                cwd: os.tmpdir(),
+                encoding: "utf8",
+                input: JSON.stringify({
+                    jsonrpc: "2.0",
+                    id: 1,
+                    method: "tools/call",
+                    params: { name: "rsl_find", arguments: { name: "Deep" } }
+                }) + "\n"
+            }
+        );
+
+        assert.ok(
+            /deep\.mac:1/u.test(mcp.stdout),
+            "MCP обязан отвечать из пакета: " + mcp.stdout + mcp.stderr
+        );
     } finally {
         removeTree(directory);
     }

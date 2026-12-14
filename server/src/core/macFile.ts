@@ -1,0 +1,170 @@
+import * as fs from "fs";
+
+import {
+    cp866ByteOf,
+    decodeRslSource,
+    isRslBinaryText,
+    type RslSourceEncoding
+} from "./textDecoding";
+
+/**
+ * Чтение и правка файла .mac в его собственной кодировке.
+ *
+ * Правка пишет файл так же, как он был записан: та же кодировка, тот же BOM,
+ * те же концы строк. Кодировка определяется так же, как у анализатора, —
+ * агент видит ровно тот текст, по которому отвечает индекс.
+ */
+
+export interface IRslMacFile {
+    text: string;
+    encoding: RslSourceEncoding;
+    /** BOM как он лежит в файле: UTF-16 бывает и big-endian. */
+    bom: Buffer;
+    eol: "\r\n" | "\n";
+}
+
+export interface IRslMacEdit {
+    old: string;
+    new: string;
+    /** Сколько раз old обязан встретиться; по умолчанию один. */
+    count?: number;
+}
+
+export interface IRslMacEditResult {
+    file: IRslMacFile;
+    /** Строка первой замены, с 1. */
+    line: number;
+    /** Сколько строк занял новый текст. */
+    lines: number;
+    replaced: number;
+}
+
+export function loadRslMacFile(path: string): IRslMacFile {
+    const bytes = fs.readFileSync(path);
+    const { text, encoding } = decodeRslSource(bytes);
+
+    if (isRslBinaryText(text)) {
+        throw new Error("файл двоичный, это не исходник RSL");
+    }
+
+    const crlf = (text.match(/\r\n/gu) || []).length;
+    const lf = (text.match(/\n/gu) || []).length - crlf;
+
+    return {
+        text,
+        encoding,
+        bom: Buffer.from(bytes.subarray(
+            0,
+            encoding === "cp866" ? 0 : encoding === "utf8" ? 3 : 2
+        )),
+        eol: crlf >= lf ? "\r\n" : "\n"
+    };
+}
+
+/** Текст в байты той же кодировки; символ, которого в ней нет, — ошибка. */
+export function encodeRslMacText(
+    text: string,
+    file: Pick<IRslMacFile, "encoding" | "bom">
+): Buffer {
+    if (file.encoding === "utf8") {
+        return Buffer.concat([file.bom, Buffer.from(text, "utf8")]);
+    }
+
+    if (file.encoding === "utf16") {
+        const body = Buffer.from(text, "utf16le");
+
+        return Buffer.concat([
+            file.bom,
+            file.bom[0] === 0xFE ? body.swap16() : body
+        ]);
+    }
+
+    const bytes = Buffer.allocUnsafe(text.length);
+
+    for (let at = 0; at < text.length; at++) {
+        const byte = cp866ByteOf(text.charCodeAt(at));
+
+        if (byte === undefined) {
+            throw new Error(
+                "символ «" + String.fromCodePoint(text.codePointAt(at) || 0) +
+                "» нельзя записать в CP866, файл не изменён"
+            );
+        }
+
+        bytes[at] = byte;
+    }
+
+    return bytes;
+}
+
+export function editRslMacFile(
+    path: string,
+    edit: IRslMacEdit
+): IRslMacEditResult {
+    const file = loadRslMacFile(path);
+
+    /*
+     * Файл, который не переживает чтение и запись без изменений (оборванный
+     * UTF-16, неверный UTF-8), править нельзя: испортились бы чужие строки.
+     */
+    if (!encodeRslMacText(file.text, file).equals(fs.readFileSync(path))) {
+        throw new Error("в файле повреждена кодировка, правка испортит его");
+    }
+
+    /* Концы строк правки — как в файле. */
+    const fit = (value: string): string =>
+        value.replace(/\r?\n/gu, () => file.eol);
+    const oldText = fit(edit.old);
+    const newText = fit(edit.new);
+    const parts = file.text.split(oldText);
+    const replaced = parts.length - 1;
+    const expected = edit.count ?? 1;
+
+    if (replaced !== expected) {
+        throw new Error(
+            "old найден " + replaced + " раз, ожидалось " + expected +
+            (replaced === 0
+                ? ": сверьте текст и отступы с файлом"
+                : ": добавьте в old соседние строки или задайте count") +
+            ". Файл не изменён"
+        );
+    }
+
+    const text = parts.join(newText);
+
+    writeAtomically(path, encodeRslMacText(text, file));
+
+    return {
+        file: { ...file, text },
+        line: parts[0].split("\n").length,
+        lines: newText.split("\n").length,
+        replaced
+    };
+}
+
+/** Новый файл — по соглашению проекта: CP866 без BOM, CRLF. */
+export function createRslMacFile(path: string, text: string): IRslMacFile {
+    const file: IRslMacFile = {
+        text: text.replace(/\r?\n/gu, "\r\n"),
+        encoding: "cp866",
+        bom: Buffer.alloc(0),
+        eol: "\r\n"
+    };
+
+    /* wx: файл, появившийся между проверкой и записью, не затирается. */
+    fs.writeFileSync(path, encodeRslMacText(file.text, file), { flag: "wx" });
+
+    return file;
+}
+
+function writeAtomically(path: string, bytes: Buffer): void {
+    const temporary = path + ".rsl-plus." + process.pid + ".tmp";
+
+    try {
+        fs.writeFileSync(temporary, bytes);
+        fs.renameSync(temporary, path);
+    } catch (error) {
+        fs.rmSync(temporary, { force: true });
+        throw error;
+    }
+}

@@ -9,7 +9,14 @@ const checkCommand = (): typeof import("./checkCommand") =>
     require("./checkCommand");
 const queryCommands = (): typeof import("./queryCommands") =>
     require("./queryCommands");
+const mcpServer = (): typeof import("./mcpServer") =>
+    require("./mcpServer");
 /* eslint-enable @typescript-eslint/no-require-imports */
+
+/** Поток MCP: в bundle его входной файл — этот же. */
+export function runRslMcpWorker(): void {
+    mcpServer().runRslMcpWorker();
+}
 
 /** Совпадает с RSL_QUERY_COMMANDS: здесь, чтобы не грузить модуль ради списка. */
 const QUERY_COMMANDS = [
@@ -30,6 +37,7 @@ const USAGE = [
     "",
     "  rsl-plus check --context <корень проекта> <файл.mac> [ещё файлы]",
     "  rsl-plus def | symbols | outline | imports | hierarchy | refs | index",
+    "  rsl-plus mcp [--context <корень проекта>]   сервер MCP для ИИ-агентов",
     "",
     "Подробнее: rsl-plus check --help, rsl-plus def --help"
 ].join("\n");
@@ -49,6 +57,10 @@ export function runRslCli(
 
     if (QUERY_COMMANDS.includes(command)) {
         return queryCommands().runRslQuery(command, rest, cwd, output);
+    }
+
+    if (command === "mcp") {
+        return mcpServer().runRslMcp(rest, cwd, output);
     }
 
     if (command !== "check") {

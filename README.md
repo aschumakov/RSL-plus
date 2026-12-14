@@ -223,6 +223,7 @@ node <каталог расширения>/server/out/server.js --stdio
 В каталоге [`claude-plugin`](claude-plugin) — плагин Claude Code `rsl-plus`:
 
 - **языковой сервер** для `.mac` (переход к определению, ссылки, символы, hover). Сервер берётся из установленного расширения VS Code (новейшая версия в `~/.vscode/extensions`), отдельно его ставить не нужно. Node — из `RSL_PLUS_NODE`, `PATH` или сам VS Code (`Code.exe` в режиме node);
+- **сервер MCP** с инструментами `rsl_find`, `rsl_usages`, `rsl_file`, `rsl_edit` — см. ниже;
 - **навык `rsl-code`**: поиск по индексу через `rsl-plus def/refs/imports/hierarchy`, чтение и правка файлов CP866 и UTF-16 без порчи кодировки, проверка правок `rsl-plus check`.
 
 Установка из этого репозитория:
@@ -233,6 +234,34 @@ claude plugin install rsl-plus@rsl-plus
 ```
 
 Для пробы без установки — `claude --plugin-dir <путь к RSL-plus>/claude-plugin`. Инструмент LSP в Claude Code включается переменной `ENABLE_LSP_TOOL=1`.
+
+### Сервер MCP для ИИ-агентов
+
+`rsl-plus mcp` — сервер [Model Context Protocol](https://modelcontextprotocol.io) на stdin и stdout. Агенту не нужно знать команды и ключи: он видит четыре инструмента с описаниями.
+
+| Инструмент | Что делает |
+|---|---|
+| `rsl_find` | Где объявлено имя, с параметрами и, если надо, текстом; предки и наследники класса |
+| `rsl_usages` | Кто вызывает макрос (и через `ExecMacroFile`) или импортирует файл, с полным счётом |
+| `rsl_file` | Файл или одна процедура в верной кодировке, состав, `Import`, проверка |
+| `rsl_edit` | Замена текста с сохранением CP866, UTF-8 или UTF-16 и концов строк, сразу с проверкой |
+
+Индекс остаётся в памяти между запросами, но перед каждым ответом сверяется с диском. После 10 минут простоя память освобождается. Если индекса нет, первый запрос его строит. Править можно только файлы `.mac` внутри проекта.
+
+В плагине Claude Code сервер уже подключён. Другому клиенту MCP (Cursor, Cline, VS Code от 1.99 с Copilot и прочим) на Windows задайте команду запуска; она сама находит новейшее установленное расширение и node:
+
+```json
+{
+  "mcpServers": {
+    "rsl": {
+      "command": "cmd",
+      "args": ["/d", "/c", "<путь к RSL-plus>\\claude-plugin\\run.cmd", "skills\\rsl-code\\scripts\\rsl-cli.js", "mcp", "--context", "<корень проекта>"]
+    }
+  }
+}
+```
+
+В файле `.vscode/mcp.json` раздел называется `servers`, а не `mcpServers`. На Linux и macOS команда — `node <каталог расширения>/bin/rsl-plus.js mcp --context <корень проекта>`.
 
 Насколько плагин помогает агенту, меряет [evals/rsl-code](evals/rsl-code/README.md): 20 вопросов по рабочему проекту в режимах без плагина, только с сервером и с навыком.
 

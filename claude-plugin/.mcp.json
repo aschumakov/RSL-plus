@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "rsl": {
+      "command": "cmd",
+      "args": ["/d", "/c", "${CLAUDE_PLUGIN_ROOT}\\run.cmd", "skills\\rsl-code\\scripts\\rsl-cli.js", "mcp"]
+    }
+  }
+}

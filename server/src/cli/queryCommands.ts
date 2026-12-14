@@ -96,7 +96,7 @@ const BODY_LIMIT = 80;
 /** Длина строки кода в ответе refs. */
 const CODE_WIDTH = 160;
 
-interface IQueryArguments {
+export interface IRslQueryArguments {
     command: string;
     positional: string[];
     contextRoot: string;
@@ -112,6 +112,8 @@ interface IQueryArguments {
     limit: number;
     body: boolean;
     count: boolean;
+    /** Показать ссылки только из этого каталога. */
+    folder?: string;
 }
 
 /** Строка ответа: путь, строка (с 1), что там. */
@@ -140,6 +142,179 @@ interface IQueryAnswer {
     lines: IQueryLine[];
 }
 
+/** Что поиск ссылок держит между запросами одного процесса. */
+class ReferenceSession {
+    readonly referenceIndex = new (lazy.referenceIndex().ReferenceIndex)();
+    readonly shards = new (lazy.referenceShards().RslReferenceShardStore)();
+    private analysis: import("../analysis/projectAnalysis").RslProjectAnalysis |
+        undefined;
+
+    constructor(
+        private readonly catalog: RslCliCatalog,
+        private readonly libraryPaths: readonly string[],
+        indexDirectory: string
+    ) {
+        this.referenceIndex.configurePersistence(
+            path.join(indexDirectory, RSL_INDEX_FILES.referenceIndex)
+        );
+        this.shards.configurePersistence(
+            path.join(indexDirectory, RSL_INDEX_FILES.referenceShards)
+        );
+    }
+
+    /** Модель проекта: после правки файлов собирается заново из каталога. */
+    project(): import("../analysis/projectAnalysis").RslProjectAnalysis {
+        if (!this.analysis) {
+            this.analysis = new (lazy.analysis().RslProjectAnalysis)({
+                contextRoot: this.catalog.contextRoot,
+                libraryPaths: this.libraryPaths
+            });
+            this.analysis.prepare();
+            this.analysis.loadCatalog(
+                [...this.catalog.allRecords()].map(item => item.record)
+            );
+        }
+
+        return this.analysis;
+    }
+
+    invalidate(files: readonly string[]): void {
+        if (files.length === 0) {
+            return;
+        }
+
+        this.analysis = undefined;
+
+        for (const file of files) {
+            const uri = pathToFileURL(file).toString();
+
+            this.referenceIndex.invalidate(uri);
+            this.shards.invalidate(uri);
+        }
+    }
+}
+
+/**
+ * Запросы одного процесса к одному проекту: каталог остаётся в памяти.
+ *
+ * Командная строка каждый раз читает индекс с диска и выходит. Процесс,
+ * который отвечает агенту всю сессию (MCP), читает его один раз и перед
+ * ответом лишь сверяет файлы.
+ */
+export class RslQuerySession {
+    readonly contextRoot: string;
+    readonly indexDirectory: string;
+    readonly libraryPaths: string[];
+    private catalog: RslCliCatalog | undefined;
+    private references: ReferenceSession | undefined;
+
+    constructor(root: string) {
+        /* Индекс ключуется URI: буква диска обязана быть в одном виде. */
+        this.contextRoot = canonicalRslRoot(root);
+        this.indexDirectory = resolveRslIndexDirectory(this.contextRoot, undefined);
+        this.libraryPaths = readRslProjectSettings(
+            path.join(this.contextRoot, "rsl-plus.json"),
+            this.contextRoot
+        )?.libraryPaths || [];
+    }
+
+    /** Файл .mac по пути от корня или по имени модуля. */
+    async resolveFile(name: string): Promise<string> {
+        const direct = path.resolve(this.contextRoot, name);
+        const file = fs.existsSync(direct) && fs.statSync(direct).isFile()
+            ? direct
+            : moduleFile(name, await this.freshCatalog());
+
+        if (!/\.mac$/iu.test(file)) {
+            throw new QueryError("это не файл .mac: " + name);
+        }
+
+        return file;
+    }
+
+    /** Ответ теми же строками, что печатает командная строка. */
+    async query(
+        command: string,
+        name: string,
+        options: Partial<IRslQueryArguments> = {}
+    ): Promise<string[]> {
+        const args: IRslQueryArguments = {
+            command,
+            positional: [name],
+            contextRoot: this.contextRoot,
+            format: "text",
+            libraryPaths: this.libraryPaths,
+            closure: false,
+            reverse: false,
+            up: false,
+            down: false,
+            limit: 50,
+            body: false,
+            count: false,
+            ...options
+        };
+
+        return renderText(args, await answer(
+            args,
+            await this.freshCatalog(),
+            this.references
+        ));
+    }
+
+    private async freshCatalog(): Promise<RslCliCatalog> {
+        if (this.catalog && this.references) {
+            this.references.invalidate(await this.catalog.refresh());
+
+            return this.catalog;
+        }
+
+        let catalog = this.openCatalog();
+
+        if (catalog.unindexedCount > SILENT_UNINDEXED) {
+            /* Индекса нет или он старого формата: построить раз на всех. */
+            const silent = { stdout: (): void => undefined, stderr: (): void => undefined };
+
+            await runRslQuery(
+                "index",
+                ["build", "--context", this.contextRoot],
+                this.contextRoot,
+                silent
+            );
+            catalog = this.openCatalog();
+        }
+
+        await catalog.verifyAll(Number.POSITIVE_INFINITY);
+        this.catalog = catalog;
+        this.references = new ReferenceSession(
+            catalog, this.libraryPaths, this.indexDirectory
+        );
+
+        return catalog;
+    }
+
+    private openCatalog(): RslCliCatalog {
+        return new RslCliCatalog({
+            contextRoot: this.contextRoot,
+            indexDirectory: this.indexDirectory,
+            libraryPaths: this.libraryPaths
+        });
+    }
+}
+
+function renderText(
+    args: IRslQueryArguments,
+    { summary, lines }: IQueryAnswer
+): string[] {
+    const shown = args.count ? [] : lines;
+
+    return [
+        ...summary.map(line => "# " + line),
+        ...(args.command === "refs" ? groupedReferences(shown) : shown.flatMap(
+            line => [format(line, "text"), ...(line.body || [])]
+        ))
+    ];
+}
+
 class QueryError extends Error {
     constructor(message: string, readonly code: number = RSL_CHECK_EXIT.badArguments) {
         super(message);
@@ -152,7 +327,7 @@ export async function runRslQuery(
     cwd: string,
     output: IRslCheckOutput
 ): Promise<number> {
-    let args: IQueryArguments;
+    let args: IRslQueryArguments;
 
     if (argv.includes("--help") || argv.includes("-h")) {
         output.stderr(["rsl-plus — запросы к проекту RSL", "", ...RSL_QUERY_USAGE]
@@ -199,8 +374,8 @@ export async function runRslQuery(
         }
 
         const left = needsWholeProject(args) ? await catalog.verifyAll() : 0;
-        const { summary, lines: all } = await answer(args, catalog);
-        const lines = args.count ? [] : all;
+        const result = await answer(args, catalog);
+        const { summary } = result;
 
         if (left > 0) {
             summary.push(
@@ -212,12 +387,10 @@ export async function runRslQuery(
         if (args.format === "jsonl") {
             /* Итог — в stderr: stdout остаётся чистым для разбора. */
             summary.forEach(line => output.stderr("# " + line));
-            lines.forEach(line => output.stdout(format(line, "jsonl")));
+            (args.count ? [] : result.lines)
+                .forEach(line => output.stdout(format(line, "jsonl")));
         } else {
-            summary.forEach(line => output.stdout("# " + line));
-            (args.command === "refs" ? groupedReferences(lines) : lines.flatMap(
-                line => [format(line, "text"), ...(line.body || [])]
-            )).forEach(line => output.stdout(line));
+            renderText(args, result).forEach(line => output.stdout(line));
         }
 
         if (catalog.refreshed > 0) {
@@ -238,7 +411,7 @@ export async function runRslQuery(
 }
 
 /** Команды, которым нужен состав всего проекта, а не одного файла. */
-function needsWholeProject(args: IQueryArguments): boolean {
+function needsWholeProject(args: IRslQueryArguments): boolean {
     if (args.command === "outline") {
         return false;
     }
@@ -251,8 +424,9 @@ function needsWholeProject(args: IQueryArguments): boolean {
 }
 
 async function answer(
-    args: IQueryArguments,
-    catalog: RslCliCatalog
+    args: IRslQueryArguments,
+    catalog: RslCliCatalog,
+    session?: ReferenceSession
 ): Promise<IQueryAnswer> {
     switch (args.command) {
         case "def":
@@ -266,7 +440,7 @@ async function answer(
         case "hierarchy":
             return hierarchy(args, catalog, requireName(args, "имя класса"));
         case "refs":
-            return references(args, catalog, requireName(args, "имя"));
+            return references(args, catalog, requireName(args, "имя"), session);
         default:
             throw new QueryError("неизвестная команда");
     }
@@ -342,7 +516,7 @@ function* publicDeclarations(
 }
 
 function definitions(
-    args: IQueryArguments,
+    args: IRslQueryArguments,
     catalog: RslCliCatalog,
     name: string
 ): IQueryAnswer {
@@ -375,7 +549,7 @@ function definitions(
  * Import, а чужие private из него не видны вовсе.
  */
 function findDefinitions(
-    args: IQueryArguments,
+    args: IRslQueryArguments,
     catalog: RslCliCatalog,
     name: string
 ): IFoundDeclaration[] {
@@ -467,7 +641,7 @@ function flatten(
 }
 
 function symbols(
-    args: IQueryArguments,
+    args: IRslQueryArguments,
     catalog: RslCliCatalog,
     query: string
 ): IQueryAnswer {
@@ -558,7 +732,7 @@ function outline(catalog: RslCliCatalog, file: string): IQueryAnswer {
 /* ─────────────────────────────────── imports ──────────────────────────── */
 
 function imports(
-    args: IQueryArguments,
+    args: IRslQueryArguments,
     catalog: RslCliCatalog,
     file: string
 ): IQueryAnswer {
@@ -569,7 +743,7 @@ function imports(
 
 /** Что импортирует файл; с --closure — всё, до чего доходит Import. */
 function importedBy(
-    args: IQueryArguments,
+    args: IRslQueryArguments,
     catalog: RslCliCatalog,
     file: string
 ): IQueryAnswer {
@@ -684,7 +858,7 @@ function importSummary(
 
 /** Кто импортирует файл; с --closure — и кто импортирует тех. */
 function importers(
-    args: IQueryArguments,
+    args: IRslQueryArguments,
     catalog: RslCliCatalog,
     file: string
 ): IQueryAnswer {
@@ -803,7 +977,7 @@ function visibleFiles(catalog: RslCliCatalog, file: string): string[] {
 /* ────────────────────────────────── hierarchy ─────────────────────────── */
 
 function hierarchy(
-    args: IQueryArguments,
+    args: IRslQueryArguments,
     catalog: RslCliCatalog,
     name: string
 ): IQueryAnswer {
@@ -969,9 +1143,10 @@ function pickClass(
 /* ──────────────────────────────────── refs ────────────────────────────── */
 
 async function references(
-    args: IQueryArguments,
+    args: IRslQueryArguments,
     catalog: RslCliCatalog,
-    name: string
+    name: string,
+    session?: ReferenceSession
 ): Promise<IQueryAnswer> {
     const found = findDefinitions(args, catalog, name);
     const describe = (item: IFoundDeclaration): string => {
@@ -1019,27 +1194,10 @@ async function references(
     setRslIndexWritable(writable);
 
     try {
-        const referenceIndex = new (lazy.referenceIndex().ReferenceIndex)();
-        const shards = new (lazy.referenceShards().RslReferenceShardStore)();
-
-        referenceIndex.configurePersistence(
-            path.join(indexDirectory, RSL_INDEX_FILES.referenceIndex)
-        );
-        shards.configurePersistence(
-            path.join(indexDirectory, RSL_INDEX_FILES.referenceShards)
-        );
-
-        const analysis = new (lazy.analysis().RslProjectAnalysis)({
-            contextRoot: catalog.contextRoot,
-            libraryPaths: args.libraryPaths
-        });
-
-        analysis.prepare();
-        analysis.loadCatalog(
-            [...catalog.allRecords()].map(item => item.record)
-        );
-
-        const locations = await analysis.findReferences(
+        const search = session ||
+            new ReferenceSession(catalog, args.libraryPaths, indexDirectory);
+        const { referenceIndex, shards } = search;
+        const locations = await search.project().findReferences(
             absolute,
             declaration.selectionStart,
             referenceIndex,
@@ -1050,7 +1208,9 @@ async function references(
             await Promise.allSettled([referenceIndex.flush(), shards.flush()]);
         }
 
-        return referenceAnswer(catalog, targets[0], describe(targets[0]), others, locations);
+        return referenceAnswer(
+            catalog, targets[0], describe(targets[0]), others, locations, args.folder
+        );
     } finally {
         lock.release();
         setRslIndexWritable(true);
@@ -1063,8 +1223,11 @@ function referenceAnswer(
     target: IFoundDeclaration,
     title: string,
     others: readonly IFoundDeclaration[],
-    locations: readonly import("vscode-languageserver").Location[]
+    locations: readonly import("vscode-languageserver").Location[],
+    folder?: string
 ): IQueryAnswer {
+    const inside = folder && folder.replace(/\\/gu, "/")
+        .replace(/^\.?\/+|\/+$/gu, "").toLowerCase() + "/";
     const files = new Map<string, {
         lines: string[];
         starts: number[];
@@ -1077,6 +1240,10 @@ function referenceAnswer(
         const file = fileURLToPath(location.uri);
         const { line, character } = location.range.start;
         const place = key(file) + ":" + line + ":" + character;
+
+        if (inside && !catalog.relative(file).toLowerCase().startsWith(inside)) {
+            continue;
+        }
 
         if (
             seen.has(place) ||
@@ -1135,6 +1302,7 @@ function referenceAnswer(
 
     const summary = [
         title,
+        (inside ? "в каталоге " + inside + " " : "") +
         "использований " + lines.length + " в файлах: " + files.size +
         (folders.size > 1
             ? " (" + [...folders].sort((left, right) => right[1] - left[1])
@@ -1210,7 +1378,7 @@ function groupedReferences(lines: readonly IQueryLine[]): string[] {
 /* ──────────────────────────────────── index ───────────────────────────── */
 
 async function runIndexCommand(
-    args: IQueryArguments,
+    args: IRslQueryArguments,
     indexDirectory: string,
     output: IRslCheckOutput
 ): Promise<number> {
@@ -1293,7 +1461,7 @@ async function runIndexCommand(
  * git) не читаются.
  */
 async function buildIndex(
-    args: IQueryArguments,
+    args: IRslQueryArguments,
     indexDirectory: string,
     output: IRslCheckOutput
 ): Promise<number> {
@@ -1358,8 +1526,8 @@ function parseArguments(
     command: string,
     argv: readonly string[],
     cwd: string
-): IQueryArguments {
-    const result: IQueryArguments = {
+): IRslQueryArguments {
+    const result: IRslQueryArguments = {
         command,
         positional: [],
         contextRoot: "",
@@ -1403,7 +1571,7 @@ function parseArguments(
             case "--index-dir": result.indexDirectory = path.resolve(cwd, value()); break;
             case "--kind": {
                 const kind = value().toLowerCase();
-                const map: Record<string, IQueryArguments["kind"]> = {
+                const map: Record<string, IRslQueryArguments["kind"]> = {
                     macro: "macro",
                     class: "class",
                     var: "variable",
@@ -1466,7 +1634,7 @@ function parseArguments(
 }
 
 /** Ближайший каталог с rsl-plus.json, иначе корень git, иначе cwd. */
-function findContextRoot(cwd: string): string {
+export function findContextRoot(cwd: string): string {
     let git: string | undefined;
     let current = path.resolve(cwd);
 
@@ -1489,7 +1657,7 @@ function findContextRoot(cwd: string): string {
     }
 }
 
-function requireName(args: IQueryArguments, what: string): string {
+function requireName(args: IRslQueryArguments, what: string): string {
     const name = args.positional[0];
 
     if (!name) {
@@ -1499,7 +1667,7 @@ function requireName(args: IQueryArguments, what: string): string {
     return name;
 }
 
-function requireFile(args: IQueryArguments, catalog: RslCliCatalog): string {
+function requireFile(args: IRslQueryArguments, catalog: RslCliCatalog): string {
     const name = args.positional[0];
 
     if (!name) {
@@ -1512,7 +1680,7 @@ function requireFile(args: IQueryArguments, catalog: RslCliCatalog): string {
 /** Файл по пути (от cwd или корня) или по имени модуля. */
 function resolveFile(
     name: string,
-    args: IQueryArguments,
+    args: IRslQueryArguments,
     catalog: RslCliCatalog
 ): string {
     for (const candidate of [
@@ -1524,6 +1692,10 @@ function resolveFile(
         }
     }
 
+    return moduleFile(name, catalog);
+}
+
+function moduleFile(name: string, catalog: RslCliCatalog): string {
     const modules = catalog.resolveModule(path.basename(name));
 
     if (modules.length === 1) {

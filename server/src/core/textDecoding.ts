@@ -53,17 +53,49 @@ export interface IRslDecodedSource {
 }
 
 function decodeCp866(buffer: Buffer): string {
-    const result = new Array<string>(buffer.length);
+    let first = 0;
+
+    while (first < buffer.length && buffer[first] < 0x80) {
+        first++;
+    }
+
+    /* Только латиница: строка остаётся однобайтовой и вдвое легче. */
+    if (first === buffer.length) {
+        return buffer.toString("latin1");
+    }
+
+    /*
+     * Один байт — один символ: на этом держится совпадение смещений.
+     *
+     * Символы пишутся сразу в UTF-16, а не собираются из строк по одному:
+     * поиск ссылок читает весь проект, и сборка занимала в нём 2,2 с из 6.
+     */
+    const units = Buffer.allocUnsafe(buffer.length * 2);
 
     for (let index = 0; index < buffer.length; index++) {
         const byte = buffer[index];
-        /* Один байт — один символ: на этом держится совпадение смещений. */
-        result[index] = String.fromCharCode(
-            byte < 0x80 ? byte : CP866_HIGH[byte - 0x80]
-        );
+        const code = byte < 0x80 ? byte : CP866_HIGH[byte - 0x80];
+
+        units[index * 2] = code & 0xFF;
+        units[index * 2 + 1] = code >> 8;
     }
 
-    return result.join("");
+    return units.toString("utf16le");
+}
+
+let cp866Bytes: Map<number, number> | undefined;
+
+/** Байт CP866 для символа; undefined — в этой кодировке его нет. */
+export function cp866ByteOf(code: number): number | undefined {
+    if (code < 0x80) {
+        return code;
+    }
+
+    if (!cp866Bytes) {
+        cp866Bytes = new Map(CP866_HIGH.map((unit, at) => [unit, at + 0x80]));
+    }
+
+    return cp866Bytes.get(code);
 }
 
 /**
