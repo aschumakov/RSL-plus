@@ -321,6 +321,8 @@ export class RslQuerySession {
     private catalog: RslCliCatalog | undefined;
     private references: ReferenceSession | undefined;
     private building = false;
+    /** Внутри reading: файлы уже сверены этим вызовом. */
+    private verified: boolean | undefined;
 
     constructor(root: string) {
         /* Индекс ключуется URI: буква диска обязана быть в одном виде. */
@@ -330,6 +332,25 @@ export class RslQuerySession {
             path.join(this.contextRoot, "rsl-plus.json"),
             this.contextRoot
         )?.libraryPaths || [];
+    }
+
+    /**
+     * Несколько запросов одного ответа, без записи файлов: сверка с диском —
+     * одна на всех. Она стоит 0,15 с на 5800 файлов, а rsl_find делает два
+     * запроса подряд.
+     */
+    async reading<T>(action: () => Promise<T>): Promise<T> {
+        if (this.verified !== undefined) {
+            return action();
+        }
+
+        this.verified = false;
+
+        try {
+            return await action();
+        } finally {
+            this.verified = undefined;
+        }
     }
 
     /** Файл .mac по пути от корня или по имени модуля. */
@@ -423,7 +444,10 @@ export class RslQuerySession {
 
     private async freshCatalog(): Promise<RslCliCatalog> {
         if (this.catalog && this.references) {
-            await this.references.invalidate(await this.catalog.refresh());
+            if (!this.verified) {
+                await this.references.invalidate(await this.catalog.refresh());
+                this.verified = this.verified === false ? true : undefined;
+            }
 
             return this.catalog;
         }
@@ -448,6 +472,7 @@ export class RslQuerySession {
         this.references = new ReferenceSession(
             catalog, this.libraryPaths, this.indexDirectory
         );
+        this.verified = this.verified === false ? true : undefined;
 
         return catalog;
     }

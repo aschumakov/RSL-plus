@@ -34,8 +34,10 @@ export interface IRslReferenceGraphServiceOptions {
     onChanged?(): void;
     /** Подменяется в тестах. */
     build?(options: IRslGraphBuildOptions): Promise<IRslBuiltGraphFile[]>;
-    /** С какого числа непосчитанных файлов запускать подсчёт. */
+    /** С какого числа непосчитанных файлов считать сразу. */
     batch?: number;
+    /** Меньшую пачку — после стольких мс тишины: правки идут подряд. */
+    smallBatchDelayMs?: number;
     saveDelayMs?: number;
 }
 
@@ -44,6 +46,7 @@ export interface IRslReferenceGraphServiceOptions {
  * ради них читает весь состав проекта. Правка одного файла его не стоит.
  */
 const DEFAULT_BATCH = 20;
+const DEFAULT_SMALL_BATCH_DELAY_MS = 10_000;
 const DEFAULT_SAVE_DELAY_MS = 5000;
 const STAT_BATCH = 256;
 
@@ -64,11 +67,11 @@ export class RslReferenceGraphService {
     private held: Array<() => void> | undefined = [];
     private touched = new Set<UriKey>();
     /** Чего подсчёт не смог прочитать: просить второй раз незачем. */
-    private readonly unreadable = new Set<UriKey>();
     /** Прочитанные обходом: их дату и хэш git спрашивают при записи. */
     private readonly unidentified = new Set<string>();
     private worker: Worker | undefined;
     private saveTimer: NodeJS.Timeout | undefined;
+    private smallBatchTimer: NodeJS.Timeout | undefined;
 
     constructor(private readonly options: IRslReferenceGraphServiceOptions) {
         this.graph = new RslReferenceGraph({
@@ -227,8 +230,15 @@ export class RslReferenceGraphService {
         });
     }
 
-    /** Обход закончен: досчитать то, чего в графе нет. */
-    settle(): void {
+    /**
+     * Обход закончен: досчитать то, чего в графе нет.
+     *
+     * Немного изменённых файлов (git pull, правка вне редактора) считается
+     * не сразу, а после паузы: иначе каждый следующий файл запускал бы поток
+     * заново. Но считается обязательно — пока у файла нет ссылок, граф не
+     * отвечает за проект, и счёт над процедурами показывает один файл.
+     */
+    settle(paused = false): void {
         if (this.held) {
             this.buildWanted = true;
 
@@ -239,18 +249,28 @@ export class RslReferenceGraphService {
 
         const closed = (uri: string): boolean => !this.options.isOpen(uri);
         const unsettled = this.graph.pendingUris();
-        const missing = this.graph.missing(this.uris)
-            .filter(uri => !this.unreadable.has(uriKey(uri)));
+        const missing = this.graph.missing(this.uris);
+
+        const waiting = missing.filter(closed).length;
 
         if (
             this.disposed || !this.project || this.uris.length === 0 ||
-            !unsettled.some(closed) &&
-            missing.filter(closed).length < Math.min(
-                this.options.batch ?? DEFAULT_BATCH, this.uris.length
-            )
+            !unsettled.some(closed) && waiting === 0
         ) {
             return;
         }
+
+        if (
+            !paused && !unsettled.some(closed) && waiting < Math.min(
+                this.options.batch ?? DEFAULT_BATCH, this.uris.length
+            )
+        ) {
+            this.settleLater();
+
+            return;
+        }
+
+        this.cancelSettleLater();
 
         /*
          * Открытые файлы считаются заодно: по сохранённому составу их имён
@@ -259,8 +279,28 @@ export class RslReferenceGraphService {
         void this.build([...new Set([...unsettled, ...missing])]);
     }
 
+    private settleLater(): void {
+        if (this.smallBatchTimer) {
+            return;
+        }
+
+        this.smallBatchTimer = setTimeout(() => {
+            this.smallBatchTimer = undefined;
+            this.settle(true);
+        }, this.options.smallBatchDelayMs ?? DEFAULT_SMALL_BATCH_DELAY_MS);
+        this.smallBatchTimer.unref?.();
+    }
+
+    private cancelSettleLater(): void {
+        if (this.smallBatchTimer) {
+            clearTimeout(this.smallBatchTimer);
+            this.smallBatchTimer = undefined;
+        }
+    }
+
     async dispose(): Promise<void> {
         this.disposed = true;
+        this.cancelSettleLater();
         await this.worker?.terminate();
         await this.flush();
     }
@@ -332,15 +372,14 @@ export class RslReferenceGraphService {
 
             /* Файл не прочитался: исчез или закрыт для чтения. */
             uris.filter(uri => !answered.has(uriKey(uri)))
-                .forEach(uri => {
-                    this.unreadable.add(uriKey(uri));
-                    this.graph.remove(uri);
-                });
+                .forEach(uri => this.graph.unreadableFile(uri));
 
             this.options.log(
                 "Граф ссылок посчитан: файлов " + built.length + " за " +
                 ((Date.now() - started) / 1000).toFixed(1) + " с"
             );
+            /* Изменённое за время подсчёта досчитывается следом. */
+            this.buildWanted = true;
         } catch (error) {
             this.options.log("Граф ссылок не посчитан: " + String(error));
         } finally {

@@ -168,14 +168,14 @@ export class RslMcpTools {
     async call(name: string, args: ToolArguments): Promise<string> {
         switch (name) {
             case "rsl_find":
-                return limited(await this.find(args));
+                return limited(await this.session.reading(() => this.find(args)));
             case "rsl_usages":
                 return limited(
-                    await this.usages(args),
+                    await this.session.reading(() => this.usages(args)),
                     "сузьте folder или возьмите count_only"
                 );
             case "rsl_file":
-                return this.file(args);
+                return this.session.reading(() => this.file(args));
             case "rsl_edit":
                 return limited(await this.edit(args));
             default:

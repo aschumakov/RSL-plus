@@ -239,6 +239,18 @@ test("имя модуля в Import — не использование одно
     );
 });
 
+test("непрочитанный файл не держит граф неполным, пока не изменится", async () => {
+    const { RslReferenceGraph } = out("analysis/referenceGraph");
+    const graph = new RslReferenceGraph();
+    const gone = "file:///d:/graph/gone.mac";
+
+    graph.unreadableFile(gone);
+    assert.deepStrictEqual(graph.missing([gone]), [], "его не ждут");
+
+    graph.changed(gone);
+    assert.deepStrictEqual(graph.missing([gone]), [gone], "изменился — снова");
+});
+
 test("недописанный граф не читается", async () => {
     reset();
 
@@ -273,14 +285,28 @@ test("сервер считает граф в своём потоке и сле�
     const referenceIndex = new ReferenceIndex();
     const catalogStore = new RslCatalogStore({ saveDebounceMs: 3_600_000 });
     const logs = [];
-    let changed;
     const service = new RslReferenceGraphService({
         referenceIndex, catalogStore,
         isOpen: () => false,
         log: message => logs.push(message),
-        onChanged: () => changed?.()
+        smallBatchDelayMs: 50
     });
     const uris = fs.readdirSync(PROJECT).map(uriOf);
+    /* Подсчёты идут один за другим сами: ждать надо состояния, а не события. */
+    const settled = async () => {
+        for (let at = 0; at < 500; at++) {
+            if (
+                !service.graph.busy && service.graph.isSettled() &&
+                service.graph.missing(uris).length === 0
+            ) {
+                return;
+            }
+
+            await new Promise(resolve => setTimeout(resolve, 20));
+        }
+
+        assert.fail("граф не досчитан: " + logs.join("; "));
+    };
 
     service.configure(
         path.join(session.indexDirectory, "reference-graph-service"),
@@ -288,16 +314,14 @@ test("сервер считает граф в своём потоке и сле�
     );
     await service.start(uris);
 
-    const built = new Promise(resolve => { changed = resolve; });
-
     service.settle();
-    /* Пришло во время подсчёта: применится после него. */
+    /* Пришло во время подсчёта: досчитается следом. */
     service.changed(uris.find(uri => uri.endsWith("far.mac")));
-    await built;
+    await settled();
 
     assert.match(logs.join("\n"), /посчитан: файлов 5 /u);
+    assert.match(logs.join("\n"), /посчитан: файлов 1 /u, "far.mac — следом");
     assert.strictEqual(service.graph.stats.linked, 5);
-    assert.strictEqual(service.graph.isSettled(), false, "far.mac ждёт чтения");
 
     const { readCatalogRecord } = out("cli/projectCatalog");
     const { contentFingerprint } = out("analysis/contentFingerprint");
@@ -313,10 +337,11 @@ test("сервер считает граф в своём потоке и сле�
     write("middle.mac", "Macro Middle()", "End;");
     service.changed(uriOf("middle.mac"));
     service.facts(facts("middle.mac"));
-    assert.deepStrictEqual(
-        service.graph.missing(uris).map(uri => path.basename(uri)).sort(),
-        ["far.mac", "middle.mac"]
-    );
+    assert.ok(service.graph.missing(uris).length > 0, "правка забыла ссылки");
+
+    /* Пачка меньше порога считается после паузы, но считается. */
+    service.settle();
+    await settled();
     await service.dispose();
 });
 

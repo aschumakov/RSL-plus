@@ -426,16 +426,30 @@ const referenceGraph = new RslReferenceGraphService({
     log: logMessage,
     onAffected: uri => referenceShards.invalidate(uri),
     /* Счёт использований над процедурами был неполным или устарел. */
-    onChanged: () => {
-        if (
-            hasCodeLensRefreshCapability &&
-            settingsService.getWorkspaceSnapshot().codeLens?.references
-        ) {
-            void connection.sendRequest("workspace/codeLens/refresh")
-                .catch(() => undefined);
-        }
-    }
+    onChanged: () => refreshCodeLensesLater()
 });
+
+let codeLensRefreshTimer: NodeJS.Timeout | undefined;
+
+/*
+ * Одна просьба на серию: при git checkout граф меняется на каждом прочитанном
+ * файле, а каждая просьба заставляет редактор заново спросить строки всех
+ * видимых файлов — по 40–90 мс на файл.
+ */
+function refreshCodeLensesLater(): void {
+    if (
+        codeLensRefreshTimer || !hasCodeLensRefreshCapability ||
+        !settingsService.getWorkspaceSnapshot().codeLens?.references
+    ) {
+        return;
+    }
+
+    codeLensRefreshTimer = setTimeout(() => {
+        codeLensRefreshTimer = undefined;
+        void connection.sendRequest("workspace/codeLens/refresh")
+            .catch(() => undefined);
+    }, 1000);
+}
 
 referenceShards.graph = referenceGraph.graph;
 

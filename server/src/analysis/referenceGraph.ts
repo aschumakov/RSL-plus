@@ -146,6 +146,12 @@ export class RslReferenceGraph {
     private readonly nodes = new Map<UriKey, IGraphNode>();
     /** Файлы, чьё содержимое на диске сейчас неизвестно. */
     private readonly pending = new Map<UriKey, string>();
+    /**
+     * Не прочитались при подсчёте: исчезли или закрыты для чтения. Их не
+     * ждут, иначе граф до перезапуска не отвечал бы за проект. Изменение
+     * файла снимает отметку — тогда его попробуют снова.
+     */
+    private readonly unreadable = new Set<UriKey>();
     /** Каталоги библиотек: часть имён ведёт в них. */
     libraries: readonly string[] = [];
     /** Идёт замена ссылок многих файлов: ответить пока нечем. */
@@ -199,12 +205,20 @@ export class RslReferenceGraph {
         });
         this.attach(this.nodes.get(key)!);
         this.pending.delete(key);
+        this.unreadable.delete(key);
         this.touch(key);
     }
 
     /** Файл изменился, новое содержимое ещё не прочитано. */
     changed(uri: string): void {
         this.pending.set(uriKey(uri), uri);
+        this.unreadable.delete(uriKey(uri));
+    }
+
+    /** Подсчёт не смог прочитать файл: см. unreadable. */
+    unreadableFile(uri: string): void {
+        this.remove(uri);
+        this.unreadable.add(uriKey(uri));
     }
 
     /** Содержимое то же, что при подсчёте: git или дата с размером. */
@@ -477,7 +491,8 @@ export class RslReferenceGraph {
 
     /** Файлы, чьи ссылки надо посчитать. */
     missing(uris: readonly string[]): string[] {
-        return uris.filter(uri => !this.answersFor(uri));
+        return uris.filter(uri =>
+            !this.answersFor(uri) && !this.unreadable.has(uriKey(uri)));
     }
 
     /** Не сверенные с диском: см. changed. */
@@ -633,6 +648,7 @@ export class RslReferenceGraph {
     clear(): void {
         this.nodes.clear();
         this.pending.clear();
+        this.unreadable.clear();
         this.importers.clear();
         this.mentioners.clear();
         this.referrers.clear();
@@ -662,10 +678,11 @@ export class RslReferenceGraph {
 
         /*
          * Снимок — до первого ожидания: записи остаются согласованными между
-         * собой, что бы ни менялось, пока корзины пишутся.
+         * собой, что бы ни менялось, пока корзины пишутся. Копии мелкие:
+         * массив ссылок узла не меняется на месте, его только заменяют.
          */
         for (const node of this.nodes.values()) {
-            buckets.get(this.bucketOf(node.key))?.push(node);
+            buckets.get(this.bucketOf(node.key))?.push({ ...node });
         }
 
         const manifestPath = path.join(this.directory, MANIFEST);
