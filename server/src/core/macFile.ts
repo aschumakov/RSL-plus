@@ -99,6 +99,46 @@ export function encodeRslMacText(
     return bytes;
 }
 
+/**
+ * Строки файла с самым редким словом из old — чтобы агент поправил old
+ * сразу, а не перечитывал файл. Частый случай: old взят из сигнатуры,
+ * которую показал поиск (`const X = ""`), а в файле это строка списка.
+ */
+function similarLines(text: string, old: string): string {
+    const lines = text.split(/\r?\n/u);
+    const words = [...new Set(old.match(/[\p{L}_][\p{L}\p{N}_]{3,}/gu) || [])];
+    let best: number[] | undefined;
+    let bestWord = "";
+
+    /* Реже — лучше; при равенстве длиннее: имя, а не ключевое слово. */
+    for (const word of words) {
+        const pattern = word.toLowerCase();
+        const found: number[] = [];
+
+        lines.forEach((line, at) => {
+            if (line.toLowerCase().includes(pattern)) {
+                found.push(at);
+            }
+        });
+
+        if (found.length > 0 && (
+            !best || found.length < best.length ||
+            found.length === best.length && word.length > bestWord.length
+        )) {
+            best = found;
+            bestWord = word;
+        }
+    }
+
+    if (!best) {
+        return "";
+    }
+
+    return "\nПохожие строки:" + best.slice(0, 3).map(at =>
+        "\n" + (at + 1) + "\t" + lines[at].trimEnd().slice(0, 160)
+    ).join("");
+}
+
 export function editRslMacFile(
     path: string,
     edit: IRslMacEdit
@@ -131,7 +171,8 @@ export function editRslMacFile(
             (replaced === 0
                 ? ": сверьте текст и отступы с файлом"
                 : ": добавьте в old соседние строки или задайте count") +
-            ". Файл не изменён"
+            ". Файл не изменён" +
+            (replaced === 0 && !place ? similarLines(file.text, edit.old) : "")
         );
     }
 

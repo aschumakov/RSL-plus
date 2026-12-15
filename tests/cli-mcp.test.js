@@ -348,6 +348,16 @@ test("отказ не меняет файл", async () => {
     };
 
     await refused({ file: "base", old: "нет", new: "x" }, /найден 0 раз/u);
+    /* Не нашлось — показаны строки с самым редким словом из old. */
+    await refused(
+        { file: "base", old: "macro Helper(a)", new: "x" },
+        /Похожие строки:\n1\tMacro Helper\(a, b\)$/u
+    );
+    /* Слова встречаются поровну — берётся длинное: return, а не Macro. */
+    await refused(
+        { file: "base", old: "Macro return", new: "x" },
+        /Похожие строки:\n3\t    return a;$/u
+    );
     await refused({ file: "base", old: "a", new: "x" }, /ожидалось 1/u);
     await refused({ file: "base", old: "Привет", new: "日" }, /CP866/u);
     await refused({ file: "lib/base.mac", old: "", new: "x" }, /old пуст/u);
