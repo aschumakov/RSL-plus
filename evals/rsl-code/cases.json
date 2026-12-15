@@ -121,6 +121,13 @@
       "truth": "TStornoBuh, TStornoSetAll, TStornoSet, TArhShow, TCbDocShow, TMultyDocShow, TBankPayShow, TValBankPayShow, TBBCashShow, TRKOCashOBShow, TTwoDate (строка 2667, внутри macro GetPeriodDate) — 11, все в custom/storno_lib.mac"
     },
     {
+      "id": "impact-1",
+      "group": "impact",
+      "prompt": "Хочу добавить параметр в CheckUnusualCoreOperation из custom/checkaml.mac. Какие процедуры проекта это затронет — те, что зовут её напрямую, и те, что зовут её через другие процедуры? Перечисли их с файлами.",
+      "expect": ["ПроверкаПричастностиТерроризму", "legalcnvst3", "16011pred", "first201", "FakeExecuteStep", "mcdinit", "waitun", "valctr320"],
+      "truth": "3 прямых вызова: cb/pmterror.mac ПроверкаПричастностиТерроризму, custom/legalcnvst3.mac ExecuteStep, ps/16011pred.mac ExecuteStep. Через ПроверкаПричастностиТерроризму — ещё 13: cb/first16, first27, first40, terror (ExecuteStep), mcd/mcdinit (InitOperation), ps/first201 FakeExecuteStep и ExecuteStep, ps/first202, rm/carr2237o, first320, valctr320, waitun. Вызов в custom/legalcnvst1.mac закомментирован"
+    },
+    {
       "id": "edit-1",
       "group": "edit",
       "prompt": "В cb/ACCMACRO.mac замени Exit (1) на Exit (0) и проверь, что не внёс ошибок.",

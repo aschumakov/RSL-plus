@@ -1,6 +1,6 @@
 # Сравнение: агент без плагина и с плагином rsl-plus
 
-20 вопросов по рабочему проекту rsmacro ([cases.json](cases.json)). Каждый
+21 вопрос по рабочему проекту rsmacro ([cases.json](cases.json)). Каждый
 задаётся отдельному `claude -p` в трёх режимах:
 
 | Режим | Что у агента |
@@ -17,6 +17,7 @@
   вызовы;
 - `imports` (4): что импортирует файл, кто импортирует модуль, дерево Import;
 - `hierarchy` (3): предки и наследники классов;
+- `impact` (1): что затронет правка — прямые и косвенные вызовы;
 - `edit` (3): правка в CP866 (две) и в UTF-16.
 
 В нескольких вопросах есть ловушки для grep. Файлы CP866 не совпадают с
@@ -53,7 +54,7 @@ git clone --shared D:\Achumakov\GITLAB\rsmacro $env:TEMP\rsmacro-eval
 node evals\rsl-code\run.js --repo $env:TEMP\rsmacro-eval --cases def-3 --modes base,full --dev
 ```
 
-Весь набор, три режима (60 прогонов; цена — около 60 цен одного прогона из первого шага):
+Весь набор, три режима (63 прогона; цена — около 63 цен одного прогона из первого шага):
 
 ```powershell
 node evals\rsl-code\run.js --repo $env:TEMP\rsmacro-eval --modes base,lsp,full --dev

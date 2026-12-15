@@ -43,6 +43,8 @@ const HERE = __dirname;
 const PLUGIN = path.resolve(HERE, "..", "..", "claude-plugin");
 const RSL = path.join(PLUGIN, "skills", "rsl-code", "scripts", "rsl");
 const TOOLS = "Bash,Read,Grep,Glob,Edit,Write,LSP";
+/** Инструменты сервера MCP плагина: в claude -p их некому разрешить вручную. */
+const MCP_TOOLS = ["rsl_find", "rsl_usages", "rsl_file", "rsl_edit"].map(name => "mcp__plugin_rsl-plus_rsl__" + name).join(",");
 const REPOSITORY = path.resolve(HERE, "..", "..");
 
 /** Окружение плагина: с --dev — сборка этого репозитория. */
@@ -243,7 +245,7 @@ function commandFor(args, mode, prompt, lspPlugin) {
         "--verbose",
         "--no-session-persistence",
         "--permission-mode", "acceptEdits",
-        "--allowedTools", TOOLS
+        "--allowedTools", mode === "full" ? TOOLS + "," + MCP_TOOLS : TOOLS
     ];
 
     if (args.model) {
@@ -262,8 +264,13 @@ function commandFor(args, mode, prompt, lspPlugin) {
 function runClaude(claude, argv, repo, mode, timeoutMs, extraEnv) {
     const env = { ...process.env, ...(mode === "base" ? {} : extraEnv) };
 
-    /* Вложенный запуск из сессии Claude Code: признак сессии не передаём. */
-    delete env.CLAUDECODE;
+    /* Вложенный запуск из сессии Claude Code или приложения: переменные
+       сессии не передаём, иначе claude -p считает, что вход не выполнен. */
+    for (const name of Object.keys(env)) {
+        if (name === "CLAUDECODE" || name.startsWith("CLAUDE_CODE_") || name.startsWith("CLAUDE_AGENT_SDK_")) {
+            delete env[name];
+        }
+    }
 
     if (mode !== "base") {
         env.ENABLE_LSP_TOOL = "1";
