@@ -24,6 +24,8 @@
  *                           установленный с приложением Claude
  *   --out <каталог>         куда писать runs.jsonl и summary.md
  *   --timeout <мин>         предел на один прогон (по умолчанию 15)
+ *   --plugin <каталог>      другой каталог плагина для режима full (сравнить
+ *                           два текста навыка)
  *   --dev                   сервер и CLI из этого репозитория (server/out,
  *                           bin/rsl-plus.js), а не из установленного
  *                           расширения VS Code
@@ -98,6 +100,7 @@ function parseArguments(argv) {
             case "--timeout": args.timeoutMinutes = Number(value()) || 15; break;
             case "--dry-run": args.dryRun = true; break;
             case "--dev": args.dev = true; break;
+            case "--plugin": args.plugin = path.resolve(value()); break;
             case "--grade": args.grade = path.resolve(value()); break;
             default: fail("неизвестный параметр: " + argv[at]);
         }
@@ -253,7 +256,7 @@ function commandFor(args, mode, prompt, lspPlugin) {
     }
 
     if (mode === "full") {
-        argv.push("--plugin-dir", PLUGIN);
+        argv.push("--plugin-dir", args.plugin || PLUGIN);
     } else if (mode === "lsp") {
         argv.push("--plugin-dir", lspPlugin);
     }
