@@ -32,6 +32,12 @@ case "${1:-}" in
         ;;
     changed)
         shift
+        # Без git список изменённых взять неоткуда: пустой список здесь был
+        # бы ложным «изменённых нет».
+        if ! top=$(git rev-parse --show-toplevel 2>/dev/null); then
+            echo "rsl changed: нужен git и репозиторий (git не найден или папка не в репозитории). Проверьте файлы явно: rsl check <файлы>" >&2
+            exit 2
+        fi
         # Изменённые относительно HEAD и новые .mac; --all — и закоммиченные
         # на ветке относительно merge-base с master.
         if [ "${1:-}" = "--all" ]; then
@@ -42,7 +48,7 @@ case "${1:-}" in
         mapfile -t files < <( { git diff --name-only --diff-filter=ACMR "$base" -- '*.mac' '*.MAC' '*.Mac'; \
                                 git ls-files --others --exclude-standard -- '*.mac' '*.MAC' '*.Mac'; } | sort -u )
         if [ ${#files[@]} -eq 0 ]; then echo "изменённых .mac нет"; exit 0; fi
-        exec "$runtime" "$here/rsl-cli.js" check --context "$(git rev-parse --show-toplevel)" "${files[@]}"
+        exec "$runtime" "$here/rsl-cli.js" check --context "$top" "${files[@]}"
         ;;
     check)
         shift

@@ -930,7 +930,12 @@ class GitObjects {
         this.child = spawn("git", ["cat-file", "--batch"], {
             cwd: root, windowsHide: true
         });
-        this.child.on("error", error => this.fail("git: " + error.message));
+        this.child.on("error", (error: NodeJS.ErrnoException) => this.fail(
+            error.code === "ENOENT"
+                ? "git не найден: что изменено, узнать не из чего — нужен git " +
+                    "в PATH. Остальные запросы работают без него"
+                : "git: " + error.message
+        ));
         this.child.on("close", () => this.fail("git: " + (this.errors.trim() ||
             "ответ оборван")));
         this.child.stderr.on("data", (chunk: Buffer) => {
