@@ -152,10 +152,10 @@ test("HEAD из .git без запуска git", () => {
 });
 
 /** Сервер по stdio; возвращает журнал и функцию остановки. */
-function startServer(root, indexDirectory) {
+function startServer(root, indexDirectory, env = {}) {
     const proc = spawn(process.execPath, [SERVER, "--stdio"], {
         stdio: ["pipe", "pipe", "pipe"],
-        env: { ...process.env, RSL_PLUS_INDEX_DIR: indexDirectory }
+        env: { ...process.env, RSL_PLUS_INDEX_DIR: indexDirectory, ...env }
     });
     const log = [];
     let buffer = Buffer.alloc(0);
@@ -273,6 +273,46 @@ test("два сервера на одном проекте: пишет перв�
     } finally {
         await second.stop();
         await first.stop();
+    }
+
+    assert.ok(
+        !fs.existsSync(path.join(indexDirectory, "writer.lock")),
+        "после остановки каталог свободен"
+    );
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    fs.rmSync(indexDirectory, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+});
+
+test("сервер без блокировки берёт её, когда каталог освободился", async () => {
+    const root = temporary("rsl-index-project-");
+    const indexDirectory = temporary("rsl-index-dir-");
+    fs.writeFileSync(path.join(root, "main.mac"), "Macro Run()\n  return 1;\nEnd;\n");
+
+    /* Блокировку держит «запрос командной строки» — этот процесс теста. */
+    const { RslIndexWriterLock } = require("../server/out/core/indexDirectory");
+    const query = new RslIndexWriterLock(indexDirectory);
+    assert.ok(query.acquire());
+
+    const server = startServer(root, indexDirectory, { RSL_PLUS_INDEX_RETRY_MS: "200" });
+    await server.initialize();
+
+    try {
+        assert.ok(
+            await waitFor(() => server.log.some(line => line.includes("только чтение"))),
+            server.log.join("\n")
+        );
+        query.release();
+        assert.ok(
+            await waitFor(() => server.log.some(line =>
+                line.includes("Каталог индекса освободился"))),
+            server.log.join("\n")
+        );
+        assert.ok(
+            await waitFor(() => readRslIndexManifest(indexDirectory) !== undefined),
+            "manifest.json записан после освобождения"
+        );
+    } finally {
+        await server.stop();
     }
 
     assert.ok(

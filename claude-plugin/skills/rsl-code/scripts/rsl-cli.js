@@ -54,10 +54,23 @@ function findInstalledCli() {
 
     found.sort((left, right) => compareVersions(right.version, left.version));
 
-    return found[0] && found[0].cli;
+    return found[0];
 }
 
-const cli = process.env.RSL_PLUS_CLI || findInstalledCli();
+/* def, refs, mcp и правка появились в 1.4: в прежних версиях их нет. */
+const MINIMUM_VERSION = "1.4.0";
+const installed = process.env.RSL_PLUS_CLI ? undefined : findInstalledCli();
+
+if (installed && compareVersions(installed.version, MINIMUM_VERSION) < 0) {
+    process.stderr.write(
+        "rsl: установлено расширение RSL-plus " + installed.version +
+        ", плагину нужно " + MINIMUM_VERSION + "+. Обновите расширение в " +
+        "VS Code (или задайте RSL_PLUS_CLI — путь к bin/rsl-plus.js).\n"
+    );
+    process.exit(2);
+}
+
+const cli = process.env.RSL_PLUS_CLI || (installed && installed.cli);
 
 if (!cli || !fs.existsSync(cli)) {
     process.stderr.write(

@@ -226,7 +226,7 @@ node <каталог расширения>/server/out/server.js --stdio
 
 - **языковой сервер** для `.mac` (переход к определению, ссылки, символы, hover). Сервер берётся из установленного расширения VS Code (новейшая версия в `~/.vscode/extensions`), отдельно его ставить не нужно. Node — из `RSL_PLUS_NODE`, `PATH` или сам VS Code (`Code.exe` в режиме node);
 - **сервер MCP** с инструментами `rsl_find`, `rsl_usages`, `rsl_file`, `rsl_edit` — см. ниже;
-- **навык `rsl-code`**: поиск по индексу через `rsl-plus def/refs/imports/hierarchy`, чтение и правка файлов CP866 и UTF-16 без порчи кодировки, проверка правок `rsl-plus check`.
+- **навык `rsl-code`**: подсказывает агенту сразу брать инструменты MCP, а если их нет — те же поиск, чтение, правку CP866 и UTF-16 и проверку командами `rsl-plus` через Bash.
 
 Установка из этого репозитория:
 
@@ -234,6 +234,10 @@ node <каталог расширения>/server/out/server.js --stdio
 claude plugin marketplace add <путь к RSL-plus>
 claude plugin install rsl-plus@rsl-plus
 ```
+
+Плагин читается прямо из этого каталога: после `git pull` новая версия действует в следующей сессии Claude.
+
+При первом вызове `rsl_find`, `rsl_usages`, `rsl_file` и `rsl_edit` Claude Code спрашивает разрешение — ответьте «разрешить всегда». В `claude -p` спросить некому, там нужен `--allowedTools mcp__plugin_rsl-plus_rsl`.
 
 Для пробы без установки — `claude --plugin-dir <путь к RSL-plus>/claude-plugin`. Инструмент LSP в Claude Code включается переменной `ENABLE_LSP_TOOL=1`.
 
@@ -265,7 +269,7 @@ claude plugin install rsl-plus@rsl-plus
 
 В файле `.vscode/mcp.json` раздел называется `servers`, а не `mcpServers`. На Linux и macOS команда — `node <каталог расширения>/bin/rsl-plus.js mcp --context <корень проекта>`.
 
-Насколько плагин помогает агенту, меряет [evals/rsl-code](evals/rsl-code/README.md): 20 вопросов по рабочему проекту в режимах без плагина, только с сервером и с навыком.
+Насколько плагин помогает агенту, меряет [evals/rsl-code](evals/rsl-code/README.md): 21 вопрос по рабочему проекту в режимах без плагина, только с сервером и с навыком.
 
 ## Стандартные обработчики RS-Bank
 

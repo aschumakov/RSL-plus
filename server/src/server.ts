@@ -867,8 +867,9 @@ function configureIndexStorage(
     );
 
     if (writable) {
-        updateIndexManifest(false);
-        process.once("exit", () => lock.release());
+        becameIndexWriter();
+    } else {
+        retryIndexWriterLock();
     }
 
     /*
@@ -915,6 +916,53 @@ function firstWorkspaceRoot(params: InitializeParams): string | undefined {
 }
 
 /** manifest.json: см. IRslIndexManifest. verified — состав сверен с диском. */
+/** Блокировка наша: записать manifest и снять её при выходе. */
+function becameIndexWriter(): void {
+    updateIndexManifest(false);
+    process.once("exit", () => indexStorage?.lock.release());
+}
+
+/** Как часто сервер без блокировки пробует её взять (переменная — для тестов). */
+const INDEX_WRITER_RETRY_MS =
+    Number(process.env.RSL_PLUS_INDEX_RETRY_MS) || 60_000;
+
+/**
+ * Блокировку держит другой процесс. Это бывает не только второй редактор:
+ * командная строка и сервер MCP берут её на время запроса, и сервер,
+ * запущенный в эту секунду, иначе остался бы без записи на весь сеанс.
+ * Поэтому он пробует снова, пока не получится: хранилища спрашивают
+ * isRslIndexWritable перед каждой записью и несохранённое допишут сами.
+ */
+function retryIndexWriterLock(): void {
+    const timer = setInterval(() => {
+        const storage = indexStorage;
+
+        if (!storage || storage.writable) {
+            clearInterval(timer);
+
+            return;
+        }
+
+        let acquired = false;
+
+        try {
+            acquired = storage.lock.acquire();
+        } catch (_error) {
+            /* Каталог недоступен сейчас — попробуем позже. */
+        }
+
+        if (acquired) {
+            clearInterval(timer);
+            storage.writable = true;
+            setRslIndexWritable(true);
+            becameIndexWriter();
+            logMessage("Каталог индекса освободился: сервер снова его пишет");
+        }
+    }, INDEX_WRITER_RETRY_MS);
+
+    timer.unref();
+}
+
 function updateIndexManifest(verified: boolean): void {
     if (!indexStorage?.writable) {
         return;

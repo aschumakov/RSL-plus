@@ -293,6 +293,35 @@ async function showQuickPick(): Promise<void> {
 /**
  * Точка входа расширения.
  */
+/**
+ * Кэш версий до 1.4 в workspaceStorage. Его больше никто не читает: индекс
+ * живёт в %LOCALAPPDATA%\rsl-plus\index. Сам он не исчезнет и ездит с
+ * перемещаемым профилем — на большом проекте это около 80 МБ на каждое
+ * рабочее пространство.
+ */
+const LEGACY_INDEX_CACHE = [
+    "reference-index-v2.json",
+    "reference-shards-v1",
+    "catalog-store-v1",
+    "compact-modules-v1.json"
+];
+
+/** Удаляет только известные файлы прежнего кэша, в фоне, молча. */
+export async function removeLegacyIndexCache(
+    storage: { fsPath: string } | undefined
+): Promise<void> {
+    if (!storage) {
+        return;
+    }
+
+    await Promise.all(LEGACY_INDEX_CACHE.map(name =>
+        fs.promises.rm(path.join(storage.fsPath, name), {
+            recursive: true,
+            force: true
+        }).catch(() => undefined)
+    ));
+}
+
 export function activate(context: ExtensionContext): void {
     /*
      * Локальные команды редактора регистрируются до создания language
@@ -303,6 +332,7 @@ export function activate(context: ExtensionContext): void {
         getClient: () => client,
         isClientReady: () => languageClientStarted
     });
+    void removeLegacyIndexCache(context.storageUri);
 
     const serverModule = context.asAbsolutePath(
         path.join("server", "out", "server.js")
