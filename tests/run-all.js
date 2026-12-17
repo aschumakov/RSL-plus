@@ -165,7 +165,12 @@ function runFile(file) {
             env: {
                 ...process.env,
                 /* Тесты роста и бюджетов смотрят на это значение. */
-                RSL_TESTS: fast ? "fast" : "full"
+                RSL_TESTS: fast ? "fast" : "full",
+                /*
+                 * Личные настройки VS Code (библиотеки поставки) не должны
+                 * менять ответы тестов: без этого CLI их читает.
+                 */
+                RSL_PLUS_VSCODE_SETTINGS: process.env.RSL_PLUS_VSCODE_SETTINGS ?? ""
             }
         });
         const chunks = [];

@@ -4,7 +4,7 @@
    "description": "RSL / Object RSL language support with diagnostics, navigation and Quick Fixes",
    "author": "Veniamin Rakov + AChumakov",
    "license": "SEE LICENSE IN LICENSE.txt",
-   "version": "1.4.0",
+   "version": "1.4.1",
    "icon": "icon.png",
    "bugs": {
       "url": "https://github.com/aschumakov/RSL-plus/issues"
@@ -613,7 +613,7 @@
       "bundle:cli": "node build/bundle.js cli",
       "vscode:prepublish": "npm test && npm run bundle",
       "bundle": "node build/bundle.js",
-      "vsix": "vsce package 1.4.0 --no-update-package-json --no-git-tag-version -o rsl-plus-1.4.0.vsix",
+      "vsix": "vsce package --no-git-tag-version",
       "bench": "npm run compile && node build/benchmark-parse.js",
       "bench:responsiveness": "npm run compile && node --expose-gc build/bench.js",
       "grammar": "npm run compile && node build/generate-grammar.js --write",

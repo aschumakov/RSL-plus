@@ -17,6 +17,7 @@ import {
     normalizeRslProjectRoot
 } from "../core/indexDirectory";
 import { readRslProjectSettings } from "../core/projectSettingsFile";
+import { readEditorLibraryPaths } from "../core/editorSettingsFile";
 import { canonicalRslRoot } from "../core/rslFiles";
 import { RslCatalogStore } from "../indexing/catalogStore";
 import { readRslGitSnapshot } from "../indexing/gitSnapshot";
@@ -328,10 +329,7 @@ export class RslQuerySession {
         /* Индекс ключуется URI: буква диска обязана быть в одном виде. */
         this.contextRoot = canonicalRslRoot(root);
         this.indexDirectory = resolveRslIndexDirectory(this.contextRoot, undefined);
-        this.libraryPaths = readRslProjectSettings(
-            path.join(this.contextRoot, "rsl-plus.json"),
-            this.contextRoot
-        )?.libraryPaths || [];
+        this.libraryPaths = projectLibraryPaths(this.contextRoot);
     }
 
     /**
@@ -1006,10 +1004,14 @@ function importedBy(
             const seen = visited.has(key(target));
 
             if (!args.closure || !seen) {
+                /* Вне проекта — значит из библиотеки поставки: так и сказать. */
+                const library = outsideRoot(args.contextRoot, target);
+
                 lines.push({
                     ...base,
                     file: catalog.relative(target),
-                    text: name
+                    text: name + (library ? "  (библиотека)" : ""),
+                    note: library ? "library" : undefined
                 });
             }
 
@@ -1030,6 +1032,13 @@ function importedBy(
     };
 }
 
+/** Файл вне корня проекта: библиотека поставки. */
+function outsideRoot(root: string, file: string): boolean {
+    const relative = path.relative(root, file);
+
+    return relative.startsWith("..") || path.isAbsolute(relative);
+}
+
 /** Итог Import: сколько модулей каждого рода и кто зовёт ненайденные. */
 function importSummary(
     file: string,
@@ -1044,6 +1053,9 @@ function importSummary(
     const summary = [
         file + ": " + (closure ? "всего дерева Import" : "прямых Import") +
         " — в проекте " + names(undefined).length +
+        (names("library").length > 0
+            ? ", библиотек " + names("library").length
+            : "") +
         ", платформы " + names("platform").length +
         ", не найдено " + unresolved.length +
         (ambiguous.length > 0 ? ", неоднозначно " + ambiguous.length : "")
@@ -1994,18 +2006,29 @@ function parseArguments(
         throw new QueryError("каталог проекта не найден: " + result.contextRoot);
     }
 
-    /* Библиотеки из rsl-plus.json — раньше заданных параметром. */
-    const settings = readRslProjectSettings(
-        path.join(result.contextRoot, "rsl-plus.json"),
-        result.contextRoot
-    );
-
+    /* Библиотеки проекта — раньше заданных параметром. */
     result.libraryPaths = [
-        ...(settings?.libraryPaths || []),
+        ...projectLibraryPaths(result.contextRoot),
         ...result.libraryPaths
     ];
 
     return result;
+}
+
+/**
+ * Библиотеки проекта: из rsl-plus.json, а нет там — из настроек VS Code.
+ *
+ * Так агент и команды видят ту же поставку, что и редактор, и задавать её
+ * второй раз не нужно. Явный rsl-plus.json сильнее: им проект фиксирует
+ * библиотеки для всех, независимо от чьих-то личных настроек.
+ */
+export function projectLibraryPaths(root: string): string[] {
+    const settings = readRslProjectSettings(
+        path.join(root, "rsl-plus.json"),
+        root
+    );
+
+    return settings?.libraryPaths ?? readEditorLibraryPaths(root) ?? [];
 }
 
 /** Ближайший каталог с rsl-plus.json, иначе корень git, иначе cwd. */

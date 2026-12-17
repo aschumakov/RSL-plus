@@ -1,6 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
-import { pathToFileURL } from "url";
+import { fileURLToPath, pathToFileURL } from "url";
 
 import {
     extractCompactDeclarations,
@@ -19,6 +19,7 @@ import {
     type IRslCatalogRecord
 } from "../indexing/catalogStore";
 import { lexRsl, normalizeIdentifier } from "../lexer";
+import { RslLibraryModuleIndex } from "../indexing/libraryModuleIndex";
 
 /**
  * Состав проекта для команд запросов: из индекса сервера, со сверкой.
@@ -60,10 +61,21 @@ export class RslCliCatalog {
     /** Сколько записей индекса оказались устаревшими и пересчитаны. */
     refreshed = 0;
     readonly manifest: IRslIndexManifest | undefined;
+    /**
+     * Библиотеки — тем же указателем, что и в редакторе: по всем подкаталогам.
+     * Модуль поставки лежит не в корне (`Mac\Cb\likepy.mac`), и поиск
+     * одного `<библиотека>\<имя>.mac` его не находил.
+     */
+    private readonly libraries: RslLibraryModuleIndex;
 
     constructor(private readonly options: IRslCatalogOpenOptions) {
         this.collectFiles();
         this.manifest = readRslIndexManifest(options.indexDirectory);
+        this.libraries = new RslLibraryModuleIndex({
+            paths: () => options.libraryPaths || [],
+            /* Библиотека, совпавшая с проектом, второй раз не обходится. */
+            workspaceRoots: () => [options.contextRoot]
+        });
     }
 
     private collectFiles(): void {
@@ -296,15 +308,9 @@ export class RslCliCatalog {
             return own;
         }
 
-        for (const library of this.options.libraryPaths || []) {
-            const candidate = path.join(library, key + ".mac");
+        const library = this.libraries.resolve(name);
 
-            if (fs.existsSync(candidate)) {
-                return [candidate];
-            }
-        }
-
-        return [];
+        return library ? [fileURLToPath(library)] : [];
     }
 
     /** Имя, под которым файл импортируют. */

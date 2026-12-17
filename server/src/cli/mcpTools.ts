@@ -26,7 +26,8 @@ const WHOLE_FILE_LINES = 300;
 
 const FILE = {
     type: "string",
-    description: "Путь от корня проекта или имя модуля"
+    description: "Путь от корня проекта или имя модуля; модуль ищется в проекте, " +
+        "затем в библиотеках поставки"
 };
 
 export const RSL_MCP_TOOLS = [
@@ -213,7 +214,37 @@ export class RslMcpTools {
         /* Одна строка — только итог «не найдено»: имя могли помнить неточно. */
         return found.length > 1 || from
             ? found
-            : [...found, ...await this.session.query("symbols", name)];
+            : [
+                ...found,
+                ...await this.moduleHint(name),
+                ...await this.session.query("symbols", name)
+            ];
+    }
+
+    /**
+     * Имя — это файл модуля, а не объявление: `likepy` или `likepy.mac`.
+     *
+     * Агент на «что может likepy.mac» спрашивает rsl_find, получает «не
+     * найдено» и сдаётся, хотя файл лежит в библиотеке поставки. Где он и
+     * чем его открыть — сказать прямо.
+     */
+    private async moduleHint(name: string): Promise<string[]> {
+        if (!/^[\w\u0400-\u04FF./\\-]+$/u.test(name)) {
+            return [];
+        }
+
+        try {
+            const file = await this.session.resolveFile(
+                /\.mac$/iu.test(name) ? name : name + ".mac"
+            );
+
+            return [
+                "# это имя файла модуля: " + file.split(path.sep).join("/") +
+                " — состав покажет rsl_file с view: \"outline\""
+            ];
+        } catch (_error) {
+            return [];
+        }
     }
 
     private async usages(args: ToolArguments): Promise<string[]> {
@@ -376,7 +407,14 @@ export class RslMcpTools {
         const answer: string[] = [];
         const problems: string[] = [];
         const code = runRslCheck(
-            ["--context", this.session.contextRoot, file],
+            [
+                "--context", this.session.contextRoot,
+                /* Неверный путь в чьих-то настройках не отменяет проверку. */
+                ...this.session.libraryPaths
+                    .filter(item => isDirectory(item))
+                    .flatMap(item => ["--library", item]),
+                file
+            ],
             this.session.contextRoot,
             {
                 stdout: line => answer.push(line),
@@ -568,4 +606,12 @@ function optionalNumber(args: ToolArguments, name: string): number | undefined {
     }
 
     return value;
+}
+
+function isDirectory(item: string): boolean {
+    try {
+        return fs.statSync(item).isDirectory();
+    } catch (_error) {
+        return false;
+    }
 }

@@ -37,6 +37,7 @@ import {
     readRslProjectSettings,
     RSL_PROJECT_SETTINGS_FILE
 } from "./core/projectSettingsFile";
+import { readEditorLibraryPaths } from "./core/editorSettingsFile";
 import {
     normalizeRslProjectRoot,
     readRslGitHead,
@@ -1011,22 +1012,33 @@ function applyProjectSettingsFile(): void {
         nodePath.join(root, RSL_PROJECT_SETTINGS_FILE),
         root
     );
+    /* Библиотеки, не заданные в rsl-plus.json, — из настроек VS Code. */
+    const editorLibraries = file?.libraryPaths
+        ? undefined
+        : readEditorLibraryPaths(root);
 
-    if (!file) {
+    if (!file && !editorLibraries) {
         return;
     }
 
-    for (const problem of file.problems) {
+    for (const problem of file?.problems || []) {
         logMessage(problem);
     }
 
     settingsService.updateFromConfiguration({
         rslPlus: {
-            diagnostics: file.diagnostics,
-            imports: { libraryPaths: file.libraryPaths }
+            diagnostics: file?.diagnostics,
+            imports: { libraryPaths: file?.libraryPaths ?? editorLibraries }
         }
     });
-    logMessage("Настройки проекта: " + file.file);
+
+    if (file) {
+        logMessage("Настройки проекта: " + file.file);
+    }
+
+    if (editorLibraries) {
+        logMessage("Библиотеки из настроек VS Code: " + editorLibraries.join(", "));
+    }
 }
 
 /**

@@ -1,3 +1,6 @@
+import * as path from "path";
+import { fileURLToPath } from "url";
+
 import { CompletionItem } from "vscode-languageserver";
 
 import { LruCache } from "./core/lruCache";
@@ -630,6 +633,46 @@ export class WorkspaceIndex {
 
         this.workspaceRootList = next;
         this.libraries.invalidate();
+
+        /* Корни сменились: открытый раньше файл мог оказаться вне проекта. */
+        for (const uri of this.files.values()) {
+            if (this.isOutsideWorkspace(uri)) {
+                this.unregisterWorkspaceFile(uri);
+            }
+        }
+    }
+
+    /**
+     * Открытый файл вне корней проекта: модель у него есть, в состав проекта
+     * он не входит.
+     *
+     * В одном окне часто открыты файл репозитория и его доработанная копия из
+     * папки задачи или загрузок. Копия — не второй модуль проекта: записать её
+     * в каталог значит объявить каждый Import этого имени неоднозначным,
+     * показывать её в Ctrl+T и искать в ней ссылки. Для самой копии Import
+     * разрешается как прежде — проект, затем её соседи по каталогу, затем
+     * библиотеки.
+     *
+     * Без открытой папки корней нет, и проектом считается всё открытое.
+     */
+    isOutsideWorkspace(uri: string): boolean {
+        if (this.workspaceRootList.length === 0 || !uri.startsWith("file:")) {
+            return false;
+        }
+
+        let file: string;
+
+        try {
+            file = fileURLToPath(uri);
+        } catch (_error) {
+            return false;
+        }
+
+        return this.workspaceRootList.every(root => {
+            const relative = path.relative(root, file);
+
+            return relative.startsWith("..") || path.isAbsolute(relative);
+        });
     }
 
     /**
@@ -1172,7 +1215,7 @@ export class WorkspaceIndex {
          * должно. Иначе однажды прочитанный `base/utils.mac`
          * начинает перекрывать `utils.mac` проекта.
          */
-        if (!this.libraries.owns(uri)) {
+        if (!this.libraries.owns(uri) && !this.isOutsideWorkspace(uri)) {
             this.catalogValue.record(module);
             this.files.register(uri);
         }

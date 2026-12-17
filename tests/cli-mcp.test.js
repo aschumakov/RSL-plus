@@ -135,6 +135,15 @@ test("поиск: объявление с текстом, похожие име�
         (await server.call("rsl_find", { name: "Help" })).text,
         /не найдено[^]*macro Helper/u
     );
+    /* Имя файла модуля, а не объявления: сказать, где файл. */
+    assert.match(
+        (await server.call("rsl_find", { name: "named" })).text,
+        /это имя файла модуля: .*lib\/named\.mac — состав покажет rsl_file/u
+    );
+    assert.doesNotMatch(
+        (await server.call("rsl_find", { name: "nosuchname" })).text,
+        /имя файла модуля/u
+    );
 
     const usages = await server.call("rsl_usages", { name: "Helper" });
 
