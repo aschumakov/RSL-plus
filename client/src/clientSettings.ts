@@ -20,6 +20,7 @@ export interface IRslClientSettings {
         useEditorConfig: boolean;
         indentStyle: string;
         indentSize: number;
+        maxLineLength: number;
     };
     codeLens: {
         references: boolean;
@@ -149,7 +150,12 @@ export function readRslSettings(resource?: Uri): IRslClientSettings {
                 "editor",
                 resource
             ),
-            indentSize: readSetting("format.indentSize", 0, resource)
+            indentSize: readSetting("format.indentSize", 0, resource),
+            maxLineLength: readSetting(
+                "format.maxLineLength",
+                128,
+                resource
+            )
         },
         diagnostics: {
             enabled: readSetting("diagnostics.enabled", true, resource),

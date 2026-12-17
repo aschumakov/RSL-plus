@@ -204,6 +204,8 @@ export interface IRslFormatSettings {
     indentStyle: "editor" | "space" | "tab";
     /** Ширина отступа; 0 — как настроено в редакторе. */
     indentSize: number;
+    /** Длина строки, после которой форматирование её разбивает; 0 — не разбивать по длине. */
+    maxLineLength: number;
 }
 
 

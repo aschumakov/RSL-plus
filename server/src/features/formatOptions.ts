@@ -11,7 +11,8 @@ import type { IRslIndentStyle } from "../services/editorConfigService";
  * настройки редактора: они личные и о конкретном проекте ничего не знают.
  *
  * Ширина отступа и его символ берутся именно так; всё остальное — только из
- * настроек плагина, потому что в .editorconfig этому места нет.
+ * настроек плагина. Длина строки тоже: max_line_length в .editorconfig у
+ * проекта может стоять для других языков и для RSL ничего не значить.
  */
 
 export interface IRslEditorFormatOptions {
@@ -43,7 +44,8 @@ export function resolveRslFormatOptions(
             settingsSpaces ??
             editor.insertSpaces !== false,
         spaceAroundOperators: settings?.spaceAroundOperators !== false,
-        alignAssignments: settings?.alignAssignments !== false
+        alignAssignments: settings?.alignAssignments !== false,
+        maxLineLength: settings?.maxLineLength ?? 128
     };
 }
 

@@ -177,7 +177,11 @@ function mergeSettings(
             indentSize: typeof format.indentSize === "number" &&
                 format.indentSize > 0
                 ? Math.floor(format.indentSize)
-                : defaults.format?.indentSize || 0
+                : defaults.format?.indentSize || 0,
+            maxLineLength: typeof format.maxLineLength === "number" &&
+                format.maxLineLength >= 0
+                ? Math.floor(format.maxLineLength)
+                : defaults.format?.maxLineLength ?? 128
         },
         diagnostics: {
             ...(defaults.diagnostics || {}),

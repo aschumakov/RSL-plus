@@ -5,7 +5,7 @@ import {
 } from "vscode-languageserver";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 
-import { FormatCode, type IRslFormatOptions } from "../format";
+import { formatRslText, type IRslFormatOptions } from "../format";
 import {
     normalizeIdentifier,
     type IRslLexResult,
@@ -114,7 +114,8 @@ function formatLines(
     const formatOptions: IRslFormatOptions = {
         insertSpaces: format.insertSpaces ?? editor.insertSpaces !== false,
         spaceAroundOperators: format.spaceAroundOperators,
-        alignAssignments: format.alignAssignments
+        alignAssignments: format.alignAssignments,
+        maxLineLength: format.maxLineLength
     };
     const window = findWindow(
         options.blockStartLines,
@@ -125,32 +126,42 @@ function formatLines(
 
     if (!window || openBlocksBefore(options.lex?.tokens, window.from) !== 0) {
         /* Запасной путь: весь документ, но с готовым разбором. */
-        const whole = FormatCode(source, tabSize, formatOptions, options.lex);
-        const offsets = lineRangeOffsets(whole, startLine, endLine);
+        const whole = formatRslText(
+            source,
+            tabSize,
+            formatOptions,
+            options.lex
+        );
+        const offsets = lineRangeOffsets(
+            whole.text,
+            whole.lineMap[startLine],
+            whole.lineMap[endLine + 1] - 1
+        );
 
-        return whole.substring(offsets.start, offsets.end);
+        return whole.text.substring(offsets.start, offsets.end);
     }
 
     const sliceStart = document.offsetAt({ line: window.from, character: 0 });
     const sliceEnd = window.to >= 0 && window.to < document.lineCount
         ? document.offsetAt({ line: window.to, character: 0 })
         : source.length;
-    const formatted = FormatCode(
+    const formatted = formatRslText(
         source.slice(sliceStart, sliceEnd),
         tabSize,
         formatOptions
     );
     /*
      * Из отформатированного куска берутся ровно выбранные строки: их номера
-     * внутри куска сдвинуты на начало окна.
+     * внутри куска сдвинуты на начало окна, а разбитая строка занимает в
+     * результате несколько — это знает lineMap.
      */
     const offsets = lineRangeOffsets(
-        formatted,
-        startLine - window.from,
-        endLine - window.from
+        formatted.text,
+        formatted.lineMap[startLine - window.from],
+        formatted.lineMap[endLine - window.from + 1] - 1
     );
 
-    return formatted.substring(offsets.start, offsets.end);
+    return formatted.text.substring(offsets.start, offsets.end);
 }
 
 /*

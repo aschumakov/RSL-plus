@@ -545,6 +545,41 @@ test("готовый разбор не лексируется заново", () 
     );
 });
 
+test("выделение с разбитой строкой отдаёт ровно её куски", () => {
+    const source = [
+        "Macro First()",
+        "  Var a = 1;",
+        "End;",
+        "",
+        "Macro Target()",
+        "  if (a) if (b) Run(); end; end;",
+        "  Var c=1;",
+        "End;",
+        ""
+    ].join("\n");
+    const line = 5;
+    const expected = [
+        "    if (a)",
+        "        if (b)",
+        "            Run();",
+        "        end;",
+        "    end;",
+        ""
+    ].join("\n");
+
+    assert.strictEqual(formatRange(source, line, line), expected);
+    assert.strictEqual(
+        formatRange(source, line, line, { withoutBlocks: true }),
+        expected,
+        "запасной путь — весь документ — обязан отдать то же"
+    );
+    assert.strictEqual(
+        formatRange(source, line, line + 1),
+        expected + "    Var c = 1;\n",
+        "строка после разбитой не теряется и не повторяется"
+    );
+});
+
 console.log(`\nПройдено: ${passed}, провалено: ${failed}`);
 
 if (failed > 0) {

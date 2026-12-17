@@ -195,7 +195,8 @@ const defaultSettings: IRslSettings = {
         alignAssignments: true,
         useEditorConfig: true,
         indentStyle: "editor",
-        indentSize: 0
+        indentSize: 0,
+        maxLineLength: 128
     },
     codeLens: { references: false },
     diagnostics: DEFAULT_DIAGNOSTIC_SETTINGS

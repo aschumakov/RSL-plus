@@ -13,7 +13,11 @@ import {
     type IRslLexResult
 } from "./lexer";
 
-export const FORMATTER_REVISION = "spacing-v2";
+export const FORMATTER_REVISION = "split-v3";
+
+/** Длина строки по умолчанию — та же, что у настройки rslPlus.format.maxLineLength. */
+export const DEFAULT_MAX_LINE_LENGTH = 128;
+
 
 /**
  * Объявление, перенесённое запятой на следующую строку.
@@ -74,9 +78,55 @@ export interface IRslFormatOptions {
      * Выключено — присваивание остаётся с одним пробелом до и после знака.
      */
     alignAssignments?: boolean;
+    /**
+     * Длина строки, после которой строка разбивается; 0 — не разбивать по длине.
+     *
+     * Разбивается только то, что разбить можно без догадок: однострочный IF …
+     * END и строковая конкатенация через «+». Строка с двумя и более блоками IF
+     * разбивается при любой длине — читать вложенный IF в одну строку трудно
+     * независимо от её длины.
+     */
+    maxLineLength?: number;
+}
+
+/** Результат форматирования вместе с соответствием строк. */
+export interface IRslFormatResult {
+    text: string;
+    /**
+     * Номер строки результата, с которой начинается каждая строка исходного
+     * текста; последний элемент — число строк результата.
+     *
+     * Без разбиений это тождество. Нужен форматированию по выделению: оно
+     * отдаёт ровно выбранные строки, а после разбиения их стало больше.
+     */
+    lineMap: number[];
 }
 
 export function FormatCode(
+    text: string,
+    tabSize: number = 4,
+    options: IRslFormatOptions = {},
+    preparedLex?: IRslLexResult
+): string {
+    return formatRslText(text, tabSize, options, preparedLex).text;
+}
+
+/**
+ * Форматирование вместе с соответствием строк до и после.
+ *
+ * Строки, которые надо разбить, разбиваются по ходу того же прохода — см.
+ * processLine в formatPass.
+ */
+export function formatRslText(
+    text: string,
+    tabSize: number = 4,
+    options: IRslFormatOptions = {},
+    preparedLex?: IRslLexResult
+): IRslFormatResult {
+    return formatPass(text || "", tabSize, options, preparedLex);
+}
+
+function formatPass(
     text: string,
     tabSize: number = 4,
     options: IRslFormatOptions = {},
@@ -88,7 +138,7 @@ export function FormatCode(
      * передавать нельзя: eol, BOM и границы строк берутся отсюда.
      */
     preparedLex?: IRslLexResult
-): string {
+): IRslFormatResult {
     const indentText = (level: number): string => options.insertSpaces === false
         ? "\t".repeat(Math.max(0, level))
         : " ".repeat(Math.max(0, level * tabSize));
@@ -104,33 +154,17 @@ export function FormatCode(
     const alignments: IAssignmentAlignment[] = [];
     const parenthesisStack: number[] = [];
     const lineTokenCursor = new LineTokenCursor(lex.tokens);
+    const lineMap: number[] = [];
+    const maxLineLength = options.maxLineLength ?? DEFAULT_MAX_LINE_LENGTH;
     let continuation: IContinuationContext | undefined;
     let indentLevel = 0;
 
-    for (let lineNumber = 0; lineNumber < lines.length; lineNumber++) {
-        const originalLine = lines[lineNumber];
-        const absoluteLineStart = bodyOffset + lineStarts[lineNumber];
-        const lineTokenData = lineTokenCursor.get(
-            lineNumber,
-            absoluteLineStart,
-            originalLine.length
-        );
-
-        if (lineTokenData.protectedToken) {
-            /*
-             * Многострочный SQL/текст или комментарий сохраняется байт-в-байт
-             * внутри строки. Он не влияет на RSL nesting/parentheses.
-             */
-            formatted.push(originalLine);
-            continue;
-        }
-
-        if (originalLine.trim().length === 0) {
-            formatted.push("");
-            continue;
-        }
-
-        const lineTokens = lineTokenData.tokens;
+    const processLine = (
+        originalLine: string,
+        absoluteLineStart: number,
+        lineTokens: IRslToken[],
+        ownsAllTokens: boolean
+    ): void => {
         const normalizedLine = normalizeLineSafely(
             originalLine,
             absoluteLineStart,
@@ -150,6 +184,9 @@ export function FormatCode(
 
         let indentLevelForLine = lineIndentLevel;
         let indentColumn = lineIndentLevel * tabSize;
+        /* Строка — продолжение оператора с прошлой: её не разбиваем. */
+        const continuesStatement = parenthesisStack.length > 0 ||
+            continuation !== undefined;
 
         if (parenthesisStack.length > 0) {
             const lastOpen = parenthesisStack[parenthesisStack.length - 1];
@@ -164,6 +201,29 @@ export function FormatCode(
                 indentColumn,
                 continuation.indentColumn
             );
+        }
+
+        /*
+         * Разбитая строка обрабатывается кусками тут же, как обычные строки:
+         * отступ каждому куску даёт то же состояние, что и всему остальному,
+         * и второй проход по файлу не нужен. Кусок, который всё ещё длинный,
+         * разбивается дальше уже со своим настоящим отступом.
+         */
+        const pieces = ownsAllTokens
+            ? planLineSplit(
+                normalizedLine,
+                indentColumn,
+                maxLineLength,
+                !continuesStatement
+            )
+            : undefined;
+
+        if (pieces) {
+            for (const piece of pieces) {
+                processLine(piece, 0, lexRsl(piece).tokens, true);
+            }
+
+            return;
         }
 
         formatted.push(
@@ -235,13 +295,50 @@ export function FormatCode(
                 structure.blockEnds +
                 (startsTopLevelOnError ? 1 : 0)
         );
+    };
+
+    for (let lineNumber = 0; lineNumber < lines.length; lineNumber++) {
+        const originalLine = lines[lineNumber];
+        const absoluteLineStart = bodyOffset + lineStarts[lineNumber];
+        const lineTokenData = lineTokenCursor.get(
+            lineNumber,
+            absoluteLineStart,
+            originalLine.length
+        );
+
+        lineMap.push(formatted.length);
+
+        if (lineTokenData.protectedToken) {
+            /*
+             * Многострочный SQL/текст или комментарий сохраняется байт-в-байт
+             * внутри строки. Он не влияет на RSL nesting/parentheses.
+             */
+            formatted.push(originalLine);
+            continue;
+        }
+
+        if (originalLine.trim().length === 0) {
+            formatted.push("");
+            continue;
+        }
+
+        processLine(
+            originalLine,
+            absoluteLineStart,
+            lineTokenData.tokens,
+            lineTokenData.ownsAllTokens
+        );
     }
+    lineMap.push(formatted.length);
 
     if (options.alignAssignments !== false) {
         alignConsecutiveAssignments(formatted, alignments);
     }
 
-    return bom + formatted.join(lex.eol);
+    return {
+        text: bom + formatted.join(lex.eol),
+        lineMap
+    };
 }
 
 function alignConsecutiveAssignments(
@@ -691,6 +788,8 @@ class LineTokenCursor {
     ): {
         tokens: IRslToken[];
         protectedToken?: IRslToken;
+        /** Ни один токен строки не продолжается с прошлой и не уходит на следующую. */
+        ownsAllTokens: boolean;
     } {
         while (
             this.index < this.tokens.length &&
@@ -702,6 +801,7 @@ class LineTokenCursor {
         const absoluteEnd = absoluteStart + length;
         const lineTokens: IRslToken[] = [];
         let protectedToken: IRslToken | undefined;
+        let ownsAllTokens = true;
 
         for (
             let scan = this.index;
@@ -727,12 +827,20 @@ class LineTokenCursor {
                 token.start <= absoluteEnd
             ) {
                 lineTokens.push(token);
+            } else if (
+                token.kind !== "newline" &&
+                token.line <= line &&
+                token.endLine >= line
+            ) {
+                /* Литерал, продолженный обратным слешом, и подобное. */
+                ownsAllTokens = false;
             }
         }
 
         return {
             tokens: lineTokens,
-            protectedToken
+            protectedToken,
+            ownsAllTokens
         };
     }
 }
@@ -760,3 +868,358 @@ function buildLineStarts(
     return result;
 }
 
+/*
+ * Разбиение строки.
+ *
+ * Строка лексируется заново уже нормализованной: колонки кусков считаются
+ * по ней. Лексирование здесь редкое — его отсекает дешёвая проверка текста.
+ */
+
+/** Слова, после которых выражение условия продолжается, а не кончается. */
+const CONDITION_CONTINUATION_WORDS = new Set(["and", "or", "not"]);
+
+/**
+ * Куски, на которые разбить строку, или undefined — строку не трогать.
+ *
+ * Куски без отступа: его расставит следующий круг форматирования.
+ */
+function planLineSplit(
+    line: string,
+    indentColumn: number,
+    maxLineLength: number,
+    /* Строка начинает оператор: IF в ней можно разбирать. */
+    allowBlocks: boolean
+): string[] | undefined {
+    const tooLong = maxLineLength > 0 &&
+        indentColumn + line.length > maxLineLength;
+    const mayHaveBlocks = allowBlocks &&
+        /\bend\b/i.test(line) &&
+        /\bif\b/i.test(line);
+    const mayConcatenate = tooLong && line.indexOf("+") >= 0 &&
+        /["']/.test(line);
+
+    if (!mayHaveBlocks && !mayConcatenate) {
+        return undefined;
+    }
+
+    const tokens = lexRsl(line).tokens.filter(token =>
+        token.kind !== "whitespace" &&
+        token.kind !== "newline" &&
+        token.kind !== "bom"
+    );
+    const last = tokens[tokens.length - 1];
+    const code = last && last.kind === "comment" && last.raw.startsWith("//")
+        ? tokens.slice(0, -1)
+        : tokens;
+
+    /* Блочный комментарий посреди строки: куда его девать — неясно. */
+    if (code.some(token => token.kind === "comment")) {
+        return undefined;
+    }
+
+    if (mayHaveBlocks) {
+        const blocks = planIfSplit(code);
+
+        if (blocks && (blocks.ifCount >= 2 || tooLong)) {
+            return piecesAt(line, tokens, blocks.starts);
+        }
+    }
+
+    if (mayConcatenate) {
+        const starts = planConcatenationSplit(
+            line,
+            code,
+            indentColumn,
+            maxLineLength
+        );
+
+        if (starts) {
+            return piecesAt(line, tokens, starts);
+        }
+    }
+
+    return undefined;
+}
+
+/** Текст строки, разрезанный перед токенами с этими номерами. */
+function piecesAt(
+    line: string,
+    tokens: readonly IRslToken[],
+    starts: readonly number[]
+): string[] | undefined {
+    const pieces: string[] = [];
+    let from = 0;
+
+    for (const start of starts) {
+        const offset = tokens[start].start;
+
+        pieces.push(line.substring(from, offset).trim());
+        from = offset;
+    }
+
+    pieces.push(line.substring(from).trim());
+
+    const result = pieces.filter(piece => piece.length > 0);
+
+    return result.length > 1 ? result : undefined;
+}
+
+/**
+ * Где резать строку с однострочными IF … END.
+ *
+ * Строка целиком состоит из законченных IF: каждый, что открылся, здесь же
+ * и закрылся, и других блоков в ней нет. Условие — в скобках, и после
+ * закрывающей скобки начинается оператор, а не продолжается выражение.
+ * Всё прочее — не трогать: без скобок неясно, где кончается условие.
+ *
+ * Режется перед IF, ELIF, ELSE и END, после условия, после ELSE и после
+ * каждой «;» верхнего уровня.
+ */
+function planIfSplit(
+    tokens: readonly IRslToken[]
+): { starts: number[]; ifCount: number } | undefined {
+    const starts = new Set<number>();
+    let depth = 0;
+    let open = 0;
+    let ifCount = 0;
+    let canStart = true;
+
+    for (let index = 0; index < tokens.length; index++) {
+        const token = tokens[index];
+
+        if (token.kind === "symbol") {
+            if (token.raw === "(") {
+                depth++;
+            } else if (token.raw === ")") {
+                depth--;
+            } else if (token.raw === ";" && depth === 0) {
+                starts.add(index + 1);
+                canStart = true;
+                continue;
+            }
+
+            if (depth < 0) {
+                return undefined;
+            }
+
+            canStart = false;
+            continue;
+        }
+
+        if (token.kind !== "identifier" || depth > 0 || !canStart) {
+            canStart = false;
+            continue;
+        }
+
+        const word = token.value.toLowerCase();
+
+        if (word === "if" || word === "elif") {
+            if (word === "if") {
+                open++;
+                ifCount++;
+            } else if (open === 0) {
+                return undefined;
+            }
+
+            const close = conditionEnd(tokens, index + 1);
+
+            if (close === undefined) {
+                return undefined;
+            }
+
+            starts.add(index);
+            starts.add(close + 1);
+            index = close;
+            canStart = true;
+            continue;
+        }
+
+        if (word === "else") {
+            if (open === 0) {
+                return undefined;
+            }
+
+            starts.add(index);
+            starts.add(index + 1);
+            canStart = true;
+            continue;
+        }
+
+        if (word === END_KEYWORD) {
+            if (open === 0) {
+                return undefined;
+            }
+
+            open--;
+            starts.add(index);
+
+            if (tokens[index + 1]?.raw !== ";") {
+                starts.add(index + 1);
+            }
+
+            canStart = tokens[index + 1]?.raw !== ";";
+            continue;
+        }
+
+        if (
+            BLOCK_START_KEYWORDS.indexOf(word) >= 0 ||
+            BRANCH_KEYWORDS.indexOf(word) >= 0
+        ) {
+            return undefined;
+        }
+
+        canStart = false;
+    }
+
+    if (open !== 0 || ifCount === 0 || depth !== 0) {
+        return undefined;
+    }
+
+    return {
+        starts: [...starts]
+            .filter(start => start > 0 && start < tokens.length)
+            .sort((left, right) => left - right),
+        ifCount
+    };
+}
+
+/**
+ * Номер закрывающей скобки условия, если условие — ровно одна скобка, за
+ * которой начинается оператор.
+ */
+function conditionEnd(
+    tokens: readonly IRslToken[],
+    open: number
+): number | undefined {
+    if (tokens[open]?.raw !== "(") {
+        return undefined;
+    }
+
+    let depth = 0;
+
+    for (let index = open; index < tokens.length; index++) {
+        const raw = tokens[index].raw;
+
+        if (raw === "(") {
+            depth++;
+        } else if (raw === ")" && --depth === 0) {
+            const next = tokens[index + 1];
+
+            return next &&
+                next.kind === "identifier" &&
+                !CONDITION_CONTINUATION_WORDS.has(next.value.toLowerCase())
+                ? index
+                : undefined;
+        }
+    }
+
+    return undefined;
+}
+
+/**
+ * Где резать длинную строковую конкатенацию.
+ *
+ * Только после «+», рядом с которым стоит строковый литерал: так режется
+ * текст, уже собранный из частей, — SQL-запрос, сообщение. Перенос после
+ * «+» — то же, что пишут руками, и форматтер выравнивает продолжение по
+ * началу выражения или по открытой скобке.
+ *
+ * Перенос один — самый дальний из тех, где кусок до него укладывается в
+ * длину, а часть сразу после него укладывается с отступом продолжения.
+ * Остаток форматируется как следующая строка, со своим настоящим отступом,
+ * и, если всё ещё длинный, режется дальше. Перенос перед литералом, который
+ * сам длиннее строки, ничего не укорачивает — такого переноса нет.
+ */
+function planConcatenationSplit(
+    line: string,
+    tokens: readonly IRslToken[],
+    indentColumn: number,
+    maxLineLength: number
+): number[] | undefined {
+    const breaks: { next: number; end: number; column: number }[] = [];
+    const parentheses: number[] = [];
+    let assignmentColumn: number | undefined;
+
+    for (let index = 0; index + 1 < tokens.length; index++) {
+        const token = tokens[index];
+
+        if (token.kind !== "symbol") {
+            continue;
+        }
+
+        if (token.raw === "(") {
+            parentheses.push(token.start + 1);
+            continue;
+        }
+
+        if (token.raw === ")") {
+            parentheses.pop();
+            continue;
+        }
+
+        if (
+            token.raw === "=" &&
+            parentheses.length === 0 &&
+            assignmentColumn === undefined &&
+            index > 0 &&
+            tokens[index + 1].raw !== "="
+        ) {
+            assignmentColumn = tokens[index + 1].start;
+            continue;
+        }
+
+        if (token.raw !== "+" || index === 0) {
+            continue;
+        }
+
+        const previous = tokens[index - 1];
+        const next = tokens[index + 1];
+
+        if (
+            !(previous.kind === "string" || next.kind === "string") ||
+            !isOperand(previous) ||
+            next.raw === "=" || next.raw === ";" || next.raw === ")"
+        ) {
+            continue;
+        }
+
+        breaks.push({
+            next: index + 1,
+            /* Кусок кончается на «+»: пробел перед следующей частью уходит. */
+            end: line.substring(0, token.start + 1).trimEnd().length,
+            column: indentColumn + (parentheses.length > 0
+                ? parentheses[parentheses.length - 1]
+                : assignmentColumn ?? 0)
+        });
+    }
+
+    let chosen: number | undefined;
+
+    for (let index = 0; index < breaks.length; index++) {
+        const taken = breaks[index];
+
+        if (indentColumn + taken.end > maxLineLength) {
+            break;
+        }
+
+        const following = breaks[index + 1];
+        const partStart = tokens[taken.next].start;
+        const partWidth = following
+            ? following.end - partStart
+            : line.length - partStart;
+
+        if (taken.column + partWidth <= maxLineLength) {
+            chosen = taken.next;
+        }
+    }
+
+    return chosen === undefined ? undefined : [chosen];
+}
+
+function isOperand(token: IRslToken): boolean {
+    return token.kind === "string" ||
+        token.kind === "identifier" ||
+        token.kind === "number" ||
+        token.kind === "square" ||
+        token.raw === ")";
+}

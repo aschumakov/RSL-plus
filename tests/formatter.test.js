@@ -321,6 +321,156 @@ test("форматирование не дорожает быстрее разм
     );
 });
 
+/* Разбиение строк: однострочный IF и длинная конкатенация. */
+function lines(...items) {
+    return items.join("\n") + "\n";
+}
+
+function formatTwice(source, options = {}) {
+    const once = FormatCode(source, 3, options);
+
+    assert.strictEqual(
+        FormatCode(once, 3, options),
+        once,
+        "повторное форматирование обязано ничего не менять"
+    );
+
+    return once;
+}
+
+test("два IF в одной строке разбиваются, хвостовой комментарий остаётся", () => {
+    const source = lines(
+        "macro M()",
+        "if ({oper} != 640) if (not (FlagRExit)) ExecMacroFile (\"CheckCass.mac\", \"CreateReport\", MainDlg.RepDate); end; end; // хвост",
+        "x = 1;",
+        "end;"
+    );
+
+    assert.strictEqual(formatTwice(source), lines(
+        "macro M()",
+        "   if ({oper} != 640)",
+        "      if (not (FlagRExit))",
+        "         ExecMacroFile (\"CheckCass.mac\", \"CreateReport\", MainDlg.RepDate);",
+        "      end;",
+        "   end; // хвост",
+        "   x = 1;",
+        "end;"
+    ));
+});
+
+test("два IF подряд в одной строке тоже разбиваются", () => {
+    assert.strictEqual(
+        formatTwice(lines("if (a) x = 1; end; if (b) y = 2; else y = 3; end;")),
+        lines(
+            "if (a)",
+            "   x = 1;",
+            "end;",
+            "if (b)",
+            "   y = 2;",
+            "else",
+            "   y = 3;",
+            "end;"
+        )
+    );
+});
+
+test("короткий одиночный IF остаётся в одну строку", () => {
+    const source = lines(
+        "if (a) x = 1; end;",
+        "if (a) x = 1; else x = 2; end;",
+        "if (a) x = 1; elif (b) x = 2; end;"
+    );
+
+    assert.strictEqual(formatTwice(source), source);
+});
+
+test("длинный одиночный IF разбивается по настройке длины", () => {
+    const source = lines("if (first == second) result = Compute(first, second); end;");
+    const split = lines(
+        "if (first == second)",
+        "   result = Compute(first, second);",
+        "end;"
+    );
+
+    assert.strictEqual(formatTwice(source, { maxLineLength: 40 }), split);
+    assert.strictEqual(formatTwice(source, { maxLineLength: 80 }), source);
+    assert.strictEqual(
+        formatTwice(source, { maxLineLength: 0 }),
+        source,
+        "0 — по длине не разбивать"
+    );
+});
+
+test("IF без скобок, с and после скобки и с чужим блоком не трогается", () => {
+    const source = lines(
+        "if a == 1 if (b) y; end; end;",
+        "if (a) and (b) if (c) y; end; end;",
+        "if (a) while (b) y; end; end;",
+        "if (a) /* c */ if (b) y; end; end;"
+    );
+    const once = FormatCode(source, 3, {});
+
+    assert.strictEqual(
+        once.split("\n").length,
+        source.split("\n").length,
+        "число строк не меняется"
+    );
+});
+
+test("IF внутри продолжения выражения не разбивается", () => {
+    const source = lines(
+        "x = Call(a,",
+        "         if (a) b; end; if (c) d; end;"
+    );
+
+    assert.strictEqual(
+        FormatCode(source, 3, {}).split("\n").length,
+        source.split("\n").length
+    );
+});
+
+test("длинная конкатенация переносится после + и выравнивается", () => {
+    const source = lines(
+        "macro M(v)",
+        "var q = \"select aaaa, bbbb, cccc, \" + v + \", dddd from eeee t where t.id = \" + v + \" and t.x = 1\";",
+        "Foo(\"select aaaa, bbbb, cccc, \" + v + \", dddd from eeee t where t.id = \" + v);",
+        "end;"
+    );
+
+    assert.strictEqual(formatTwice(source, { maxLineLength: 70 }), lines(
+        "macro M(v)",
+        "   var q = \"select aaaa, bbbb, cccc, \" + v +",
+        "           \", dddd from eeee t where t.id = \" + v + \" and t.x = 1\";",
+        "   Foo(\"select aaaa, bbbb, cccc, \" + v +",
+        "       \", dddd from eeee t where t.id = \" + v);",
+        "end;"
+    ));
+});
+
+test("+ без строкового литерала рядом и короткая строка не переносятся", () => {
+    const source = lines(
+        "total = firstValueOfTheSum + secondValueOfTheSum + thirdValueOfTheSum + fourth;",
+        "",
+        "s = \"a\" + b;"
+    );
+
+    assert.strictEqual(formatTwice(source, { maxLineLength: 40 }), source);
+});
+
+test("литерал длиннее строки: перенос перед ним не ставится", () => {
+    const source = lines(
+        "sql = sql + \"select something_long, something_longer from some_table where id = 1\";"
+    );
+
+    assert.strictEqual(formatTwice(source, { maxLineLength: 60 }), source);
+});
+
+test("литерал, продолженный слешом, не разбивается", () => {
+    const source = "x = \"aaaa \\\nbbbb\" + v + \"cccc dddd eeee ffff\";\n";
+
+    assert.strictEqual(FormatCode(source, 3, { maxLineLength: 20 }), source);
+});
+
 console.log(`Пройдено: ${passed}`);
 console.log(`Ошибок: ${failed}`);
 
