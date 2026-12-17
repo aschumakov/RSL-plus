@@ -73,6 +73,7 @@ export function newProblems(
     let errors = 0;
     let warnings = 0;
     let fixed = 0;
+    let shownEchoes = 0;
 
     for (const result of now) {
         const file = path.resolve(contextRoot, result.file);
@@ -86,17 +87,30 @@ export function newProblems(
             left.set(name, (left.get(name) || 0) + 1);
         }
 
-        for (const diagnostic of result.diagnostics.filter(important)) {
+        const fresh = result.diagnostics.filter(important).filter(diagnostic => {
             const name = key(diagnostic, current);
             const count = left.get(name) || 0;
 
-            if (count > 0) {
-                left.set(name, count - 1);
-                continue;
-            }
+            left.set(name, count - 1);
 
+            return count <= 0;
+        });
+        const broken = fresh.some(diagnostic => diagnostic.severity !== 2);
+        let echoes = 0;
+
+        for (const diagnostic of fresh) {
             if (diagnostic.severity === 2) {
                 warnings++;
+
+                /*
+                 * После новой ошибки разбора (скобка, END) всё ниже читается
+                 * иначе, и предупреждения сыплются каскадом: незакрытая
+                 * скобка в рабочем модуле дала их 19. Их только считаем.
+                 */
+                if (broken) {
+                    echoes++;
+                    continue;
+                }
             } else {
                 errors++;
             }
@@ -108,15 +122,22 @@ export function newProblems(
             }
         }
 
+        if (echoes > 0) {
+            lines.push(relative(file) + "  // и предупреждений " + echoes +
+                ", скорее всего следствие ошибки выше: исправьте её и проверьте снова");
+            shownEchoes += echoes;
+        }
+
         for (const count of left.values()) {
-            fixed += count;
+            fixed += Math.max(0, count);
         }
     }
 
-    const total = errors + warnings;
+    const listed = lines.filter(line => / {2}[EW] /u.test(line)).length;
+    const total = errors + warnings - shownEchoes;
 
-    if (total > lines.length) {
-        lines.push("… ещё новых проблем: " + (total - lines.length));
+    if (total > listed) {
+        lines.push("… ещё новых проблем: " + (total - listed));
     }
 
     return {
