@@ -1316,7 +1316,7 @@ function writeModule(directory, name, source) {
              * строки Import и скрытые объявления. Версия 5 — признак «макрос
              * читает аргументы через GetParm» и отпечаток от текста.
              */
-            assert.strictEqual(parsed.version, 5);
+            assert.strictEqual(parsed.version, 6);
             assert.deepStrictEqual(
                 Object.keys(parsed.entries[0]).sort(),
                 [

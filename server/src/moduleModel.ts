@@ -1,4 +1,4 @@
-import type { IRslLexResult } from "./lexer";
+import { normalizeIdentifier, type IRslLexResult } from "./lexer";
 import {
     type IRslParseResult,
     parseRslSyntax
@@ -149,6 +149,18 @@ export function createExternalModuleSummaryFromOpenModel(
     const definitionRanges = model.definitionRanges
         ? new Map<RslSymbol, IExternalLocationRange>()
         : undefined;
+    /*
+     * Приватные классы файла — кандидаты в returnClass: внешняя сводка их
+     * не содержит, а Macro, отдающий такой объект, должен везти класс с
+     * собой. См. IRslDeclarationDescriptor.returnClass.
+     */
+    const privateClasses = new Map<string, RslSymbol>();
+
+    for (const child of model.symbolTree.children) {
+        if (child.kind === CompletionItemKind.Class && child.isPrivate) {
+            privateClasses.set(normalizeIdentifier(child.name), child);
+        }
+    }
 
     return {
         kind: "external",
@@ -157,7 +169,8 @@ export function createExternalModuleSummaryFromOpenModel(
         symbolTree: withoutCallableParameters(
             model.symbolTree,
             model.definitionRanges,
-            definitionRanges
+            definitionRanges,
+            privateClasses
         ),
         syntax: EMPTY_PARSE_RESULT,
         lex: EMPTY_LEX_RESULT,
@@ -177,7 +190,8 @@ function withoutCallableParameters(
     symbol: RslSymbol,
     /* Диапазоны прежнего дерева и карта, которую заполняет обход. */
     source: IRslDefinitionRanges | undefined,
-    target: Map<RslSymbol, IExternalLocationRange> | undefined
+    target: Map<RslSymbol, IExternalLocationRange> | undefined,
+    privateClasses?: ReadonlyMap<string, RslSymbol>
 ): RslSymbol {
     const children = isCallableKind(symbol.kind)
         ? []
@@ -191,11 +205,25 @@ function withoutCallableParameters(
              * заодно держать в памяти лишнее.
              */
             .filter(child => !child.isPrivate)
-            .map(child => withoutCallableParameters(child, source, target));
+            .map(child => withoutCallableParameters(
+                child,
+                source,
+                target,
+                privateClasses
+            ));
     const sameChildren = children.length === symbol.children.length &&
         children.every((child, at) => child === symbol.children[at]);
+    const returned = symbol.returnClass || returnedPrivateClass(
+        symbol,
+        privateClasses
+    );
+    const returnClass = returned
+        ? withoutCallableParameters(returned, source, target)
+        : undefined;
 
-    const compacted = sameChildren ? symbol : new RslSymbol({
+    const compacted = sameChildren && returnClass === symbol.returnClass
+        ? symbol
+        : new RslSymbol({
         id: symbol.id,
         name: symbol.name,
         kind: symbol.kind,
@@ -211,6 +239,8 @@ function withoutCallableParameters(
         readsArguments: symbol.readsArguments,
         parameter: symbol.isParameter,
         baseClassName: symbol.baseClassName,
+        returnHints: symbol.returnHints,
+        returnClass,
         children
     });
     const range = source?.get(symbol);
@@ -224,6 +254,28 @@ function withoutCallableParameters(
     }
 
     return compacted;
+}
+
+/** Приватный класс, который называет сводка return этого Macro. */
+function returnedPrivateClass(
+    symbol: RslSymbol,
+    privateClasses: ReadonlyMap<string, RslSymbol> | undefined
+): RslSymbol | undefined {
+    if (!privateClasses || privateClasses.size === 0 || symbol.isPrivate) {
+        return undefined;
+    }
+
+    for (const hint of symbol.returnHints) {
+        const found = privateClasses.get(
+            normalizeIdentifier(hint.slice(hint.indexOf(":") + 1))
+        );
+
+        if (found) {
+            return found;
+        }
+    }
+
+    return undefined;
 }
 
 function isCallableKind(kind: CompletionItemKind): boolean {

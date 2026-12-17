@@ -146,6 +146,24 @@ export function computeRslModuleInterface(
          */
         mix(symbol.value, ITEM_MARK, true);
 
+        /*
+         * Сводка return — тоже интерфейс: по ней соседний файл выводит тип
+         * результата Macro без объявленного типа. Правка return меняет
+         * подсказку в файлах, которые его импортируют.
+         */
+        for (const hint of symbol.returnHints) {
+            mix(hint, ITEM_MARK);
+        }
+
+        if (symbol.returnClass) {
+            mix(symbol.returnClass.name, FIELD_MARK);
+            mix(symbol.returnClass.baseClassName, FIELD_MARK);
+
+            for (const member of symbol.returnClass.children) {
+                append(member, level + 2);
+            }
+        }
+
         for (const child of symbol.children) {
             /*
              * У вызываемых объявлений дети — это параметры и локальные имена.

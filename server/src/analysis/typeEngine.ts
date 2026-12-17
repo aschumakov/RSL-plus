@@ -113,13 +113,33 @@ export class RslTypeEngine {
      * результата. Приводится к каноническому виду, чтобы `STRING` и `String`
      * не считались разными.
      */
-    typeOfSymbol(symbol: RslSymbol | undefined): string {
+    typeOfSymbol(symbol: RslSymbol | undefined, uri?: string): string {
         if (!symbol) {
             return "";
         }
 
         if (isCallableKind(symbol.kind)) {
-            return canonicalTypeName(symbol.typeName || "");
+            /*
+             * Без объявленного типа результат выводится по return — если
+             * известно, в каком файле процедура: её return читается там.
+             */
+            const declared = canonicalTypeName(symbol.typeName || "");
+
+            if (
+                uri &&
+                symbol.kind !== CompletionItemKind.Class &&
+                (!declared || declared === "variant")
+            ) {
+                const inferred = this.resolver.callableResultTypeOf({
+                    uri,
+                    symbolId: symbol.id,
+                    symbol
+                });
+
+                return inferred ? canonicalTypeName(inferred) : declared;
+            }
+
+            return declared;
         }
 
         if (symbol.kind === CompletionItemKind.Class) {
@@ -167,7 +187,10 @@ export class RslTypeEngine {
              * результата, у класса — он сам, и присваивания к ним отношения
              * не имеют.
              */
-            const declared = this.typeOfSymbol(resolved?.symbol);
+            const declared = this.typeOfSymbol(
+                resolved?.symbol,
+                resolved?.uri
+            );
 
             if (declared && declared !== "variant") {
                 return declared;
@@ -229,7 +252,7 @@ export class RslTypeEngine {
             if (last.kind === "symbol" && last.raw === ")") {
                 const call = this.resolveCall(uri, last.start);
 
-                return call ? this.typeOfSymbol(call.symbol) : "";
+                return call ? this.typeOfSymbol(call.symbol, call.uri) : "";
             }
 
             return this.typeOfSymbolAt(uri, tokens[tokens.length - 1].start);
@@ -276,7 +299,7 @@ export class RslTypeEngine {
     returnTypeOfCall(uri: string, offset: number): string {
         const call = this.resolveCall(uri, offset);
 
-        return call ? this.typeOfSymbol(call.symbol) : "";
+        return call ? this.typeOfSymbol(call.symbol, call.uri) : "";
     }
 
     /**
@@ -663,6 +686,14 @@ export class RslTypeEngine {
 
             entry = { stamp, values: new Map() };
             this.byModule.set(module, entry);
+        }
+
+        /*
+         * Ответ с выводом по return и без него — разные ответы: проверка
+         * членов спрашивает и так, и так (см. withoutReturnInference).
+         */
+        if (!this.resolver.returnInferenceEnabled) {
+            key = "plain:" + key;
         }
 
         const known = entry.values.get(key);

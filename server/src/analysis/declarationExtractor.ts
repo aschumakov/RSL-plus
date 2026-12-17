@@ -58,6 +58,23 @@ export interface IRslDeclarationDescriptor {
     readsArguments?: boolean;
     parameterText?: string;
     returnType?: string;
+    /**
+     * Что возвращают return макроса без объявленного типа результата.
+     *
+     * `call:Имя` — вызов процедуры или конструктор класса, `type:Тип` —
+     * переменная с написанным типом. Нужна там, где текста файла у сервера
+     * нет: модуль из Import известен только по объявлениям, и вывести тип
+     * результата по его return иначе нечем. См. scanRslReturnHints.
+     */
+    returnHints?: string[];
+    /**
+     * Приватный класс файла, объект которого макрос отдаёт наружу.
+     *
+     * Синглтон возвращает объект Private-класса: имя класса другим файлам
+     * не видно, а объект и его члены — видны. Такой класс в объявления
+     * файла не входит, поэтому едет здесь, вместе с макросом.
+     */
+    returnClass?: IRslDeclarationDescriptor;
     baseClassName?: string;
     typeName?: string;
     /**
@@ -179,6 +196,8 @@ export interface ICompactDeclarationOptions {
      * declarations (см. IRslHiddenDeclaration).
      */
     includeDetails?: boolean;
+    /** Не искать приватные классы для returnClass: внутренний вызов. */
+    skipReturnClasses?: boolean;
 }
 
 /*
@@ -547,6 +566,17 @@ export function extractCompactDeclarations(
     }
 
     markArgumentReaders(rootSymbols, tokens);
+    markReturnHints(rootSymbols, collectRslReturnFacts(tokens));
+
+    if (options.includePrivate !== true && options.skipReturnClasses !== true) {
+        attachReturnClasses(rootSymbols, () => extractCompactDeclarations(text, {
+            ...options,
+            tokens: sourceTokens,
+            includePrivate: true,
+            includeDetails: false,
+            skipReturnClasses: true
+        }).declarations);
+    }
 
     return {
         imports,
@@ -586,6 +616,311 @@ function markArgumentReaders(
 
     if (places.length > 0) {
         visit(descriptors);
+    }
+}
+
+/** Что знает о файле сводка return: см. scanRslReturnHints. */
+export interface IRslReturnFacts {
+    /** Значимые токены: без пробелов, переводов строк и комментариев. */
+    tokens: readonly IRslToken[];
+    /** Имя → чем ему присваивали: `x = Имя(...)` и `x = Класс;`. */
+    calls: ReadonlyMap<string, ReadonlySet<string>>;
+    /** Имя → написанные типы: `Var x: Тип`. */
+    declared: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+/**
+ * Присваивания и объявления файла, на которые опирается сводка return.
+ *
+ * По всему файлу и по имени, без областей видимости: так сводку дешево
+ * считать в любом сканере. Одноимённые переменные разных процедур дают
+ * несколько вариантов — и тогда вывод отказывается, а не гадает.
+ */
+export function collectRslReturnFacts(
+    source: readonly IRslToken[]
+): IRslReturnFacts {
+    const tokens = source.filter(token =>
+        token.kind !== "comment" &&
+        token.kind !== "square" &&
+        token.kind !== "bom" &&
+        token.kind !== "whitespace" &&
+        token.kind !== "newline"
+    );
+    const calls = new Map<string, Set<string>>();
+    const declared = new Map<string, Set<string>>();
+    const add = (
+        target: Map<string, Set<string>>,
+        name: string,
+        value: string
+    ): void => {
+        const key = normalizeIdentifier(name);
+        let values = target.get(key);
+
+        if (!values) {
+            values = new Set<string>();
+            target.set(key, values);
+        }
+
+        values.add(value);
+    };
+
+    for (let index = 0; index + 2 < tokens.length; index++) {
+        const token = tokens[index];
+        const previous = tokens[index - 1];
+
+        if (token.kind !== "identifier" || previous?.raw === ".") {
+            continue;
+        }
+
+        const next = tokens[index + 1];
+        const value = tokens[index + 2];
+        const after = tokens[index + 3];
+
+        if (value.kind !== "identifier") {
+            continue;
+        }
+
+        if (next.raw === "=" && (after?.raw === "(" || after?.raw === ";")) {
+            add(calls, token.value, value.value);
+        } else if (
+            next.raw === ":" &&
+            previous?.kind === "identifier" &&
+            normalizeIdentifier(previous.value) === "var"
+        ) {
+            add(declared, token.value, value.value);
+        }
+    }
+
+    return { tokens, calls, declared };
+}
+
+/**
+ * Сводка return процедуры: что каждый из них отдаёт.
+ *
+ * Без разрешения имён — его делает сервер, когда спрашивают тип. Здесь
+ * только форма значения: вызов `Имя(...)`, имя процедуры без скобок,
+ * переменная, которой присваивали один и тот же вызов или которой написан
+ * тип. NULL и пустой return типа не задают. Всё прочее — литерал,
+ * выражение, обращение к члену, вложенная процедура — и сводки нет вовсе:
+ * неполная сводка дала бы неверный тип.
+ */
+export function scanRslReturnHints(
+    facts: IRslReturnFacts,
+    start: number,
+    end: number
+): string[] | undefined {
+    const tokens = facts.tokens;
+    const hints = new Map<string, string>();
+    const add = (hint: string): void => {
+        hints.set(hint.toLowerCase(), hint);
+    };
+    const first = lowerBoundTokenStart(tokens, start);
+
+    for (let index = first; index < tokens.length; index++) {
+        const token = tokens[index];
+
+        if (token.start >= end) {
+            break;
+        }
+
+        if (token.kind !== "identifier" || tokens[index - 1]?.raw === ".") {
+            continue;
+        }
+
+        const word = normalizeIdentifier(token.value);
+
+        /* Вложенная процедура: её return к этой не относятся. */
+        if (word === "macro" && index > first) {
+            return undefined;
+        }
+
+        if (word !== "return") {
+            continue;
+        }
+
+        let stop = index + 1;
+        let depth = 0;
+
+        for (; stop < tokens.length && tokens[stop].start < end; stop++) {
+            const raw = tokens[stop].raw;
+
+            if (raw === "(" || raw === "[") {
+                depth++;
+            } else if (raw === ")" || raw === "]") {
+                depth--;
+            } else if (depth <= 0 && raw === ";") {
+                break;
+            } else if (
+                depth <= 0 &&
+                tokens[stop].kind === "identifier" &&
+                /^(?:end|else|elif)$/i.test(tokens[stop].value)
+            ) {
+                break;
+            }
+        }
+
+        let head = index + 1;
+        let last = stop - 1;
+        index = stop;
+
+        while (
+            last > head &&
+            tokens[head].raw === "(" &&
+            tokens[last].raw === ")" &&
+            matchingParenthesis(tokens, head) === last
+        ) {
+            head++;
+            last--;
+        }
+
+        if (last < head) {
+            continue;
+        }
+
+        const value = tokens[head];
+
+        if (value.kind !== "identifier") {
+            return undefined;
+        }
+
+        if (head === last) {
+            const name = normalizeIdentifier(value.value);
+
+            if (name === "null") {
+                continue;
+            }
+
+            if (name === "true" || name === "false") {
+                return undefined;
+            }
+
+            const types = facts.declared.get(name);
+            const called = facts.calls.get(name);
+
+            if (types) {
+                if (types.size !== 1) {
+                    return undefined;
+                }
+
+                add("type:" + [...types][0]);
+            } else if (called) {
+                if (called.size !== 1) {
+                    return undefined;
+                }
+
+                add("call:" + [...called][0]);
+            } else {
+                /* Имя процедуры без скобок — тоже вызов. */
+                add("call:" + value.value);
+            }
+
+            continue;
+        }
+
+        if (
+            tokens[head + 1].raw === "(" &&
+            matchingParenthesis(tokens, head + 1) === last
+        ) {
+            add("call:" + value.value);
+            continue;
+        }
+
+        return undefined;
+    }
+
+    return hints.size > 0 ? [...hints.values()] : undefined;
+}
+
+function optionalHints(
+    hints: string[] | undefined
+): { returnHints?: string[] } {
+    return hints ? { returnHints: hints } : {};
+}
+
+/** Индекс скобки, закрывающей открытую на from; -1, если её нет. */
+function matchingParenthesis(
+    tokens: readonly IRslToken[],
+    from: number
+): number {
+    let depth = 0;
+
+    for (let index = from; index < tokens.length; index++) {
+        const raw = tokens[index].raw;
+
+        if (raw === "(") {
+            depth++;
+        } else if (raw === ")" && --depth === 0) {
+            return index;
+        }
+    }
+
+    return -1;
+}
+
+/** Сводка return у каждого Macro без объявленного типа результата. */
+function markReturnHints(
+    descriptors: readonly IRslDeclarationDescriptor[],
+    facts: IRslReturnFacts
+): void {
+    for (const item of descriptors) {
+        if (
+            item.kind === "macro" &&
+            !item.isParameter &&
+            isVariantTypeName(item.returnType)
+        ) {
+            const hints = scanRslReturnHints(facts, item.start, item.end);
+
+            if (hints) {
+                item.returnHints = hints;
+            }
+        }
+
+        markReturnHints(item.children, facts);
+    }
+}
+
+/**
+ * Приватные классы, которые публичные Macro отдают наружу.
+ *
+ * Полный состав с приватным читается вторым проходом и только тогда, когда
+ * сводка return назвала имя, которого среди публичных объявлений нет: у
+ * подавляющего большинства файлов второго прохода не бывает.
+ */
+function attachReturnClasses(
+    descriptors: readonly IRslDeclarationDescriptor[],
+    readAll: () => readonly IRslDeclarationDescriptor[]
+): void {
+    const known = new Set(descriptors.map(item => normalizeIdentifier(item.name)));
+    const wanted = descriptors.filter(item =>
+        item.kind === "macro" &&
+        item.returnHints?.some(hint =>
+            !known.has(normalizeIdentifier(hint.slice(hint.indexOf(":") + 1)))
+        )
+    );
+
+    if (wanted.length === 0) {
+        return;
+    }
+
+    const privateClasses = new Map<string, IRslDeclarationDescriptor>();
+
+    for (const item of readAll()) {
+        if (item.kind === "class" && item.visibility !== "public") {
+            privateClasses.set(normalizeIdentifier(item.name), item);
+        }
+    }
+
+    for (const item of wanted) {
+        for (const hint of item.returnHints || []) {
+            const found = privateClasses.get(
+                normalizeIdentifier(hint.slice(hint.indexOf(":") + 1))
+            );
+
+            if (found) {
+                item.returnClass = found;
+                break;
+            }
+        }
     }
 }
 
@@ -1216,6 +1551,10 @@ function buildChildren(
             readsArguments: descriptor.readsArguments,
             parameter: descriptor.isParameter,
             baseClassName: descriptor.baseClassName,
+            returnHints: descriptor.returnHints,
+            returnClass: descriptor.returnClass
+                ? buildChildren([descriptor.returnClass], id, definitionRanges)[0]
+                : undefined,
             children: buildChildren(descriptor.children, id, definitionRanges)
         });
         definitionRanges.set(symbol, {
@@ -1261,11 +1600,22 @@ export function descriptorKind(
 }
 
 class SyntaxDeclarationExtractor {
+    /** Для сводки return: считается один раз и только если понадобилась. */
+    private returnFacts: IRslReturnFacts | undefined;
+
     constructor(
         private source: string,
         private tokens: readonly IRslToken[],
         private externalOnly: boolean
     ) {}
+
+    private factsForReturns(): IRslReturnFacts {
+        if (!this.returnFacts) {
+            this.returnFacts = collectRslReturnFacts(this.tokens);
+        }
+
+        return this.returnFacts;
+    }
 
     populate(
         target: IRslDeclarationDescriptor[],
@@ -1396,6 +1746,13 @@ class SyntaxDeclarationExtractor {
                 ? { readsArguments: true }
                 : {}),
             returnType: node.typeName || "variant",
+            ...(!isClass && !node.typeName
+                ? optionalHints(scanRslReturnHints(
+                    this.factsForReturns(),
+                    node.start,
+                    node.end
+                ))
+                : {}),
             baseClassName: node.baseClassName,
             start: node.start,
             end: node.end,

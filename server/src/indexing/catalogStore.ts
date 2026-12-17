@@ -100,8 +100,9 @@ export interface IRslCatalogStoreStats {
  * 1: состав файла и признак неизменности по дате и размеру.
  * 2: хэш объекта git — сверка без чтения файла.
  * 3: details — строки Import, private, local и вложенные объявления.
+ * 5: сводка return и возвращаемый приватный класс у Macro.
  */
-const STORE_VERSION = 4;
+const STORE_VERSION = 5;
 /** Версия корзин: командная строка читает их сама, см. cli/projectCatalog. */
 export const RSL_CATALOG_STORE_VERSION = STORE_VERSION;
 const DEFAULT_BUCKETS = 32;

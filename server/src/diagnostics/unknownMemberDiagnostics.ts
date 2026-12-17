@@ -317,6 +317,28 @@ export function createRslMemberChecker(
                 return undefined;
             }
 
+            /*
+             * Тип, выведенный по return процедуры, пока служит подсказке,
+             * переходу и описанию, но не предупреждению: ошибка вывода
+             * дала бы здесь ложную жалобу. Если без вывода тип получателя
+             * другой или неизвестен — молчим. Жалоб мало, поэтому второй
+             * расчёт делается только перед ней, а не на каждом звене.
+             */
+            if (resolver.returnInferenceEnabled) {
+                const plain = resolver.withoutReturnInference(() =>
+                    isChainReceiver(tokens, index, receiver) ||
+                        typeByStart.has(receiver.start)
+                        ? options.receiverTypeAt?.(token.start) ?? typeName
+                        : receiver.kind === "identifier"
+                            ? receiverTypeName(module, resolver, receiver)
+                            : ""
+                );
+
+                if (normalizeIdentifier(plain) !== normalizeIdentifier(typeName)) {
+                    return undefined;
+                }
+            }
+
             return {
                 name: token.value,
                 className: typeName,

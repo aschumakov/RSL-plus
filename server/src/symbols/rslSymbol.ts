@@ -56,6 +56,10 @@ export interface IRslSymbolInit {
      * TRsbVisualComponent и TRsbEventSource.
      */
     baseClassNames?: readonly string[];
+    /** См. IRslDeclarationDescriptor.returnHints. */
+    returnHints?: readonly string[];
+    /** См. IRslDeclarationDescriptor.returnClass. */
+    returnClass?: RslSymbol;
     children?: RslSymbol[];
 }
 
@@ -66,6 +70,8 @@ export interface IRslSymbolInit {
  * данные объявления и навигационные связи, поэтому одинаково используется
  * открытыми документами и компактными external summary.
  */
+const NO_RETURN_HINTS: readonly string[] = Object.freeze([]);
+
 export class RslSymbol {
     readonly id: SymbolId;
     readonly name: string;
@@ -94,6 +100,10 @@ export class RslSymbol {
     readonly baseClassName: string;
     /** Все базы: см. IRslSymbolInit.baseClassNames. */
     readonly baseClassNames: readonly string[];
+    /** Сводка return Macro без объявленного типа результата. */
+    readonly returnHints: readonly string[];
+    /** Приватный класс, объект которого Macro отдаёт наружу. */
+    readonly returnClass: RslSymbol | undefined;
     readonly children: readonly RslSymbol[];
 
     constructor(init: IRslSymbolInit) {
@@ -120,6 +130,11 @@ export class RslSymbol {
 
         this.baseClassName = bases[0] || "";
         this.baseClassNames = Object.freeze([...bases]);
+        /* Сводка есть у немногих Macro: пустой массив общий на все символы. */
+        this.returnHints = init.returnHints && init.returnHints.length > 0
+            ? Object.freeze([...init.returnHints])
+            : NO_RETURN_HINTS;
+        this.returnClass = init.returnClass;
         this.children = Object.freeze([...(init.children || [])]);
         Object.freeze(this);
     }

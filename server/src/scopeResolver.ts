@@ -295,6 +295,21 @@ export class RslScopeResolver {
     private ancestorsByClass = new WeakMap<RslSymbol, ReadonlySet<string>>();
     /** Присваивания, тип которых сейчас вычисляется: защита от цикла. */
     private memberTypeGuard = new Set<IConstructorAssignment>();
+    /**
+     * Тип результата процедуры, выведенный по её return.
+     *
+     * Запоминается на символ и действует, пока не сменился горячий набор
+     * модуля процедуры: он учитывает и правки в её Import, от которых
+     * вывод тоже зависит.
+     */
+    private returnTypeBySymbol = new WeakMap<RslSymbol, {
+        stamp: IRslHotStamp;
+        typeName: string;
+    }>();
+    /** Процедуры, тип результата которых выводится сейчас: защита от цикла. */
+    private returnTypeGuard = new Set<RslSymbol>();
+    /** Вывод по return выключен: см. withoutReturnInference. */
+    private returnInferenceOff = 0;
     /** Модули, индекс присваиваний которых строится сейчас. */
     private assignmentIndexInProgress = new WeakSet<IIndexedModule>();
 
@@ -2024,8 +2039,39 @@ export class RslScopeResolver {
             );
 
             typeName = anySymbol
-                ? normalizeIdentifier(anySymbol.symbol.typeName)
+                ? normalizeIdentifier(this.resultTypeOf(anySymbol))
                 : "";
+
+            /*
+             * Тип результата назван в файле процедуры, и класс бывает виден
+             * только там: синглтон отдаёт объект Private-класса своего
+             * модуля. Из вызывающего файла такое имя не находится, а сам
+             * объект и его члены доступны.
+             */
+            const home = anySymbol && anySymbol.uri !== uri &&
+                typeName && normalizeIdentifier(typeName) !== "variant" &&
+                !this.findClassSymbol(uri, tree, typeName)
+                ? this.index.getModule(anySymbol.uri)
+                : undefined;
+
+            if (home && anySymbol) {
+                const returned = anySymbol.symbol.returnClass;
+
+                return this.findClassSymbol(
+                    home.uri,
+                    home.symbolTree,
+                    typeName
+                ) || (
+                    returned && normalizeIdentifier(returned.name) ===
+                        normalizeIdentifier(typeName)
+                        ? {
+                            uri: home.uri,
+                            symbolId: returned.id,
+                            symbol: returned
+                        }
+                        : undefined
+                );
+            }
         }
 
         if (!typeName || normalizeIdentifier(typeName) === "variant") {
@@ -2651,7 +2697,7 @@ export class RslScopeResolver {
                         new Set<string>()
                     );
 
-                typeName = resolved?.symbol.typeName || "";
+                typeName = resolved ? this.resultTypeOf(resolved) : "";
 
                 if (!typeName || normalizeIdentifier(typeName) === "variant") {
                     return "";
@@ -2831,6 +2877,314 @@ export class RslScopeResolver {
      * Неизвестное имя возвращается как есть: тогда это скорее всего имя класса,
      * который просто ещё не загружен, и findClassSymbol попробует его найти.
      */
+    /** Включён ли вывод типа результата по return. */
+    get returnInferenceEnabled(): boolean {
+        return this.returnInferenceOff === 0;
+    }
+
+    /**
+     * Выполнить без вывода типа результата по return.
+     *
+     * Нужен проверке «нет такого члена»: выведенный тип пока служит
+     * подсказке, переходу и описанию, а предупреждения на нём не строятся —
+     * ошибка вывода дала бы ложное предупреждение там, где подсказка всего
+     * лишь предложила бы лишнее.
+     */
+    withoutReturnInference<T>(action: () => T): T {
+        this.returnInferenceOff++;
+
+        try {
+            return action();
+        } finally {
+            this.returnInferenceOff--;
+        }
+    }
+
+    /**
+     * Тип значения имени: у процедуры — тип её результата, у прочего — тип.
+     */
+    resultTypeOf(resolved: IIndexedSymbol): string {
+        const kind = resolved.symbol.kind;
+
+        return kind === CompletionItemKind.Function ||
+            kind === CompletionItemKind.Method
+            ? this.callableResultTypeOf(resolved)
+            : resolved.symbol.typeName || "";
+    }
+
+    /**
+     * Тип результата процедуры: объявленный, а без объявления — по return.
+     *
+     * Синглтон RSL пишется без типа результата:
+     *
+     *     Macro transactionW4Service
+     *         if (nTransactionW4Service == NULL)
+     *             nTransactionW4Service = CTransactionW4Service();
+     *         end;
+     *         return nTransactionW4Service;
+     *     End;
+     *
+     * и после `transactionW4Service.` подсказка была пустой, а переход к
+     * члену не работал: тип результата брался только из объявления.
+     *
+     * Вывод осторожный. Каждый return со значением, кроме NULL, должен
+     * дать один и тот же КЛАСС: вызов конструктора, переменную с
+     * объявленным или выведенным типом, вызов процедуры с известным
+     * результатом. Литерал, выражение, обращение к члену или расхождение
+     * между ветками — и тип остаётся неизвестным.
+     */
+    callableResultTypeOf(resolved: IIndexedSymbol): string {
+        const symbol = resolved.symbol;
+        const declared = symbol.typeName || "";
+
+        if (declared && normalizeIdentifier(declared) !== "variant") {
+            return declared;
+        }
+
+        if (
+            !this.returnInferenceEnabled ||
+            (symbol.kind !== CompletionItemKind.Function &&
+                symbol.kind !== CompletionItemKind.Method) ||
+            this.returnTypeGuard.has(symbol)
+        ) {
+            return "";
+        }
+
+        const stamp = this.semanticState.hotStamp(resolved.uri);
+        const cached = this.returnTypeBySymbol.get(symbol);
+
+        if (cached && sameRslHotStamp(cached.stamp, stamp)) {
+            return cached.typeName;
+        }
+
+        this.returnTypeGuard.add(symbol);
+        let typeName = "";
+
+        try {
+            typeName = this.inferReturnType(resolved);
+        } finally {
+            this.returnTypeGuard.delete(symbol);
+        }
+
+        this.returnTypeBySymbol.set(symbol, { stamp, typeName });
+        return typeName;
+    }
+
+    private inferReturnType(resolved: IIndexedSymbol): string {
+        const module = this.index.getModule(resolved.uri);
+        const symbol = resolved.symbol;
+
+        if (!module || symbol.range.end <= symbol.range.start) {
+            return "";
+        }
+
+        const tree = module.symbolTree;
+        const tokens = this.getTokens(module);
+
+        /*
+         * Модуль из Import известен по объявлениям, без текста: тогда тип
+         * выводится по сводке return, которую оставил сканер.
+         */
+        if (tokens.length === 0) {
+            return this.typeFromReturnHints(resolved, tree);
+        }
+
+        let result = "";
+
+        for (
+            let index = lowerBoundByStart(tokens, symbol.range.start);
+            index < tokens.length && tokens[index].start < symbol.range.end;
+            index++
+        ) {
+            const token = tokens[index];
+
+            if (
+                token.kind !== "identifier" ||
+                normalizeIdentifier(token.value) !== "return"
+            ) {
+                continue;
+            }
+
+            /* return вложенной процедуры к этой отношения не имеет. */
+            const owner = getScopeChain(tree, token.start)
+                .filter(scope => isCallableSymbol(scope) &&
+                    scope.kind !== CompletionItemKind.Class)
+                .pop();
+
+            if (owner !== symbol) {
+                continue;
+            }
+
+            const typeName = this.returnedTypeName(
+                resolved.uri,
+                tree,
+                tokens,
+                index + 1
+            );
+
+            if (typeName === undefined) {
+                continue;
+            }
+
+            if (
+                !typeName ||
+                (result && normalizeIdentifier(result) !==
+                    normalizeIdentifier(typeName))
+            ) {
+                return "";
+            }
+
+            result = typeName;
+        }
+
+        return result;
+    }
+
+    /**
+     * Класс значения после return.
+     *
+     * undefined — значения нет вовсе (`return;`, `return NULL;`): такой
+     * return типа не задаёт и не мешает остальным. Пустая строка — значение
+     * есть, но класс его неизвестен.
+     */
+    private returnedTypeName(
+        uri: string,
+        tree: RslSymbol,
+        tokens: readonly IRslToken[],
+        from: number
+    ): string | undefined {
+        let end = from;
+        let depth = 0;
+
+        for (; end < tokens.length; end++) {
+            const value = tokens[end].value;
+
+            if (value === "(" || value === "[") {
+                depth++;
+            } else if (value === ")" || value === "]") {
+                depth--;
+            } else if (depth === 0 && value === ";") {
+                break;
+            } else if (
+                depth === 0 &&
+                tokens[end].kind === "identifier" &&
+                /^(?:end|else|elif)$/i.test(value)
+            ) {
+                break;
+            }
+        }
+
+        let first = from;
+        let last = end - 1;
+
+        /* return (x); — скобки вокруг всего значения. */
+        while (
+            last > first &&
+            tokens[first].value === "(" &&
+            tokens[last].value === ")" &&
+            closingParenthesis(tokens, first) === last
+        ) {
+            first++;
+            last--;
+        }
+
+        if (last < first) {
+            return undefined;
+        }
+
+        const head = tokens[first];
+
+        if (first === last) {
+            if (normalizeIdentifier(head.value) === "null") {
+                return undefined;
+            }
+
+            if (head.kind !== "identifier") {
+                return "";
+            }
+
+            return this.classTypeOrEmpty(
+                uri,
+                tree,
+                this.effectiveTypeNameAt(uri, tree, head.start)
+            );
+        }
+
+        /* Name(...) — вызов процедуры или конструктор класса. */
+        if (
+            head.kind === "identifier" &&
+            tokens[first + 1].value === "(" &&
+            closingParenthesis(tokens, first + 1) === last
+        ) {
+            return this.classTypeOrEmpty(
+                uri,
+                tree,
+                this.getCallableResultType(uri, tree, head.value, head.start)
+            );
+        }
+
+        return "";
+    }
+
+    /** Тип результата по сводке return: см. scanRslReturnHints. */
+    private typeFromReturnHints(
+        resolved: IIndexedSymbol,
+        tree: RslSymbol
+    ): string {
+        const symbol = resolved.symbol;
+        let result = "";
+
+        for (const hint of symbol.returnHints) {
+            const separator = hint.indexOf(":");
+            const kind = hint.slice(0, separator);
+            const name = hint.slice(separator + 1);
+            const own = symbol.returnClass &&
+                normalizeIdentifier(symbol.returnClass.name) ===
+                    normalizeIdentifier(name)
+                ? symbol.returnClass.name
+                : "";
+            const typeName = own || this.classTypeOrEmpty(
+                resolved.uri,
+                tree,
+                kind === "type"
+                    ? name
+                    : this.getCallableResultType(
+                        resolved.uri,
+                        tree,
+                        name,
+                        symbol.range.start
+                    )
+            );
+
+            if (
+                !typeName ||
+                (result && normalizeIdentifier(result) !==
+                    normalizeIdentifier(typeName))
+            ) {
+                return "";
+            }
+
+            result = typeName;
+        }
+
+        return result;
+    }
+
+    /** Имя типа, только если это известный класс. */
+    private classTypeOrEmpty(
+        uri: string,
+        tree: RslSymbol,
+        typeName: string
+    ): string {
+        if (!typeName || normalizeIdentifier(typeName) === "variant") {
+            return "";
+        }
+
+        const found = this.findClassSymbol(uri, tree, typeName);
+
+        return found ? found.symbol.name : "";
+    }
+
     private getCallableResultType(
         uri: string,
         tree: RslSymbol,
@@ -2850,8 +3204,7 @@ export class RslScopeResolver {
                 return resolved.symbol.name;
             }
 
-            const typeName = resolved.symbol.typeName;
-            return normalizeIdentifier(typeName) === "variant" ? "" : typeName;
+            return this.callableResultTypeOf(resolved);
         }
 
         /* Процедура импортированного прикладного модуля. */
@@ -3518,7 +3871,27 @@ function findTokenIndex(
     return -1;
 }
 
-function lowerBoundByStart(tokens: IRslToken[], start: number): number {
+/** Индекс скобки, закрывающей открытую на from; -1, если её нет. */
+function closingParenthesis(
+    tokens: readonly IRslToken[],
+    from: number
+): number {
+    let depth = 0;
+
+    for (let index = from; index < tokens.length; index++) {
+        const value = tokens[index].value;
+
+        if (value === "(") {
+            depth++;
+        } else if (value === ")" && --depth === 0) {
+            return index;
+        }
+    }
+
+    return -1;
+}
+
+function lowerBoundByStart(tokens: readonly IRslToken[], start: number): number {
     let left = 0;
     let right = tokens.length;
 

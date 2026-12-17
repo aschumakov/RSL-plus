@@ -796,7 +796,7 @@ function codes(items) {
             source.indexOf("LnGetRecordSet") + 1
         );
         assert.ok(procedure, "Процедура модуля обязана разрешаться");
-        assert.strictEqual(procedure.symbol.typeName, "Object");
+        assert.strictEqual(procedure.symbol.typeName, "RsdRecordset");
         assert.ok(
             procedure.symbol.documentation,
             "У символа обязано быть описание, иначе Hover покажет пустоту"
@@ -819,13 +819,14 @@ function codes(items) {
         await catalog.ensureModules(["total"]);
 
         /*
-         * LnGetRecordSet объявлена как «(Query:String, MsgPrint:Bool): Object»,
+         * LnGetRecordSet объявлена как «(Query:String, MsgPrint:Bool):
+         * RsdRecordset» (справка пишет Object, тип уточнён по реализации),
          * то есть тип результата у процедуры модуля известен — и должен
          * использоваться при выводе типа переменной.
          */
         assert.strictEqual(
             catalog.findResultType(["total"], "LnGetRecordSet"),
-            "Object",
+            "RsdRecordset",
             "Тип результата процедуры модуля обязан быть прочитан"
         );
 

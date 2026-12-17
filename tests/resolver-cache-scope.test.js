@@ -266,7 +266,10 @@ test("правка тела подключённого модуля ревизи
 
     board.index.updateExternalModule(
         LIB,
-        LIB_SOURCE.replace("return DeepValue();", "return DeepValue() + 1;"),
+        LIB_SOURCE.replace(
+            "  return DeepValue();",
+            "  Var unused = 1;\n  return DeepValue();"
+        ),
         2
     );
 
@@ -275,6 +278,24 @@ test("правка тела подключённого модуля ревизи
         before,
         "тело чужого Macro снаружи не видно"
     );
+});
+
+test("правка return подключённого модуля ревизию меняет", () => {
+    /*
+     * Исключение из правила выше: по return Macro без объявленного типа
+     * соседний файл выводит тип результата, и сводка return входит в
+     * интерфейс. См. scanRslReturnHints.
+     */
+    const board = stand();
+    const before = board.index.getSemanticRevision(MAIN);
+
+    board.index.updateExternalModule(
+        LIB,
+        LIB_SOURCE.replace("return DeepValue();", "return DeepValue() + 1;"),
+        2
+    );
+
+    assert.notStrictEqual(board.index.getSemanticRevision(MAIN), before);
 });
 
 console.log(
