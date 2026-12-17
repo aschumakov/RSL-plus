@@ -20,7 +20,12 @@ import {
     decodeRslModulePath,
     moduleReferenceKey
 } from "../core/language/moduleName";
-import { lexRsl, normalizeIdentifier, type IRslToken, lowerBoundTokenIndex } from "../lexer";
+import {
+    lexRsl,
+    lowerBoundTokenIndex,
+    normalizeIdentifier,
+    type IRslToken
+} from "../lexer";
 import { readClassDeclarationHeader } from "../parsing/classDeclarationHeader";
 import {
     getImportNamesFromSyntax,
@@ -241,13 +246,7 @@ export function extractCompactDeclarations(
     const text = source || "";
     const sourceTokens = options.tokens ||
         lexRsl(text, { includeTrivia: false }).tokens;
-    const tokens = sourceTokens.filter(token =>
-        token.kind !== "comment" &&
-        token.kind !== "square" &&
-        token.kind !== "bom" &&
-        token.kind !== "whitespace" &&
-        token.kind !== "newline"
-    );
+    const tokens = codeTokensOnly(sourceTokens) as IRslToken[];
     const imports: string[] = [];
     const importLines: number[] = [];
     const hidden: IRslHiddenDeclaration[] = [];
@@ -576,7 +575,7 @@ export function extractCompactDeclarations(
     markArgumentReaders(rootSymbols, tokens);
 
     if (options.skipReturnHints !== true) {
-        markReturnHints(rootSymbols, collectRslReturnFacts(tokens));
+        markReturnHints(rootSymbols, collectRslReturnFacts(sourceTokens));
     }
 
     if (
@@ -584,7 +583,7 @@ export function extractCompactDeclarations(
         options.skipReturnClasses !== true &&
         options.skipReturnHints !== true
     ) {
-        attachReturnClasses(rootSymbols, () => extractCompactDeclarations(text, {
+        attachReturnClasses(rootSymbols, sourceTokens, () => extractCompactDeclarations(text, {
             ...options,
             tokens: sourceTokens,
             includePrivate: true,
@@ -661,13 +660,80 @@ export interface IRslReturnFact {
 export function collectRslReturnFacts(
     source: readonly IRslToken[]
 ): IRslReturnFacts {
-    const tokens = source.filter(token =>
-        token.kind !== "comment" &&
-        token.kind !== "square" &&
-        token.kind !== "bom" &&
-        token.kind !== "whitespace" &&
-        token.kind !== "newline"
-    );
+    /*
+     * Публичный и полный состав файла извлекаются по одному массиву токенов
+     * подряд: сводка второго раза — та же. Помнится только последний
+     * массив: WeakMap на каталоге проекта нагружал сборщик мусора.
+     */
+    if (lastReturnFacts?.source === source) {
+        return lastReturnFacts.facts;
+    }
+
+    const facts = buildRslReturnFacts(source);
+    lastReturnFacts = { source, facts };
+    return facts;
+}
+
+let lastReturnFacts: {
+    source: readonly IRslToken[];
+    facts: IRslReturnFacts;
+} | undefined;
+
+function buildRslReturnFacts(source: readonly IRslToken[]): IRslReturnFacts {
+    const tokens = codeTokensOnly(source);
+    let assignments: Omit<IRslReturnFacts, "tokens"> | undefined;
+    /*
+     * Карты присваиваний нужны только для `return переменная;`. Строить их
+     * по всему файлу заранее стоило 0,3 с на каталог проекта, а такой
+     * return есть далеко не в каждом файле.
+     */
+    const read = (): Omit<IRslReturnFacts, "tokens"> =>
+        assignments ??= collectRslAssignments(tokens);
+
+    return {
+        tokens,
+        get calls() {
+            return read().calls;
+        },
+        get declared() {
+            return read().declared;
+        }
+    };
+}
+
+/**
+ * Токены без пробелов, переводов строк и комментариев.
+ *
+ * Каталог лексирует файл сразу без них, и тогда копия не нужна. Кэш
+ * cachedSignificantTokens здесь не годится: на каталоге проекта его
+ * WeakMap прибавлял сборщику мусора 0,7 с.
+ */
+function codeTokensOnly(source: readonly IRslToken[]): readonly IRslToken[] {
+    let result: IRslToken[] | undefined;
+
+    for (let index = 0; index < source.length; index++) {
+        const token = source[index];
+        const kind = token.kind;
+
+        if (
+            kind === "comment" ||
+            kind === "square" ||
+            kind === "bom" ||
+            kind === "whitespace" ||
+            kind === "newline"
+        ) {
+            result ??= source.slice(0, index);
+        } else if (result) {
+            result.push(token);
+        }
+    }
+
+    return result || source;
+}
+
+function collectRslAssignments(
+    tokens: readonly IRslToken[]
+): Omit<IRslReturnFacts, "tokens"> {
     const calls = new Map<string, IRslReturnFact[]>();
     const declared = new Map<string, IRslReturnFact[]>();
     const add = (
@@ -698,11 +764,16 @@ export function collectRslReturnFacts(
         const value = tokens[index + 2];
         const after = tokens[index + 3];
 
-        /* `x = NULL;` о классе ничего не говорит — как и `return NULL`. */
+        /* Сначала дешёвое: за именем должен стоять «=» или «:». */
         if (
-            value.kind !== "identifier" ||
-            normalizeIdentifier(value.value) === "null"
+            (next.raw !== "=" && next.raw !== ":") ||
+            value.kind !== "identifier"
         ) {
+            continue;
+        }
+
+        /* `x = NULL;` о классе ничего не говорит — как и `return NULL`. */
+        if (normalizeIdentifier(value.value) === "null") {
             continue;
         }
 
@@ -717,7 +788,7 @@ export function collectRslReturnFacts(
         }
     }
 
-    return { tokens, calls, declared };
+    return { calls, declared };
 }
 
 /**
@@ -943,14 +1014,30 @@ function markReturnHints(
  */
 function attachReturnClasses(
     descriptors: readonly IRslDeclarationDescriptor[],
+    tokens: readonly IRslToken[],
     readAll: () => readonly IRslDeclarationDescriptor[]
 ): void {
     const known = new Set(descriptors.map(item => normalizeIdentifier(item.name)));
+    let classes: Set<string> | undefined;
+    /*
+     * Второй проход нужен, только если return называет класс этого файла.
+     * Чаще return зовёт процедуру другого модуля (`return execSQLselect(…)`):
+     * её среди публичных объявлений тоже нет, и прежде на каждом таком
+     * файле состав читался дважды — каталог проекта строился на 1,5 с
+     * дольше. Имена классов файла собираются одним просмотром токенов.
+     */
     const wanted = descriptors.filter(item =>
         item.kind === "macro" &&
-        item.returnHints?.some(hint =>
-            !known.has(normalizeIdentifier(hint.slice(hint.indexOf(":") + 1)))
-        )
+        item.returnHints?.some(hint => {
+            const name = normalizeIdentifier(hint.slice(hint.indexOf(":") + 1));
+
+            if (known.has(name)) {
+                return false;
+            }
+
+            classes ??= classNamesOf(tokens);
+            return classes.has(name);
+        })
     );
 
     if (wanted.length === 0) {
@@ -977,6 +1064,79 @@ function attachReturnClasses(
             }
         }
     }
+}
+
+/** classNamesIn для последнего массива токенов: см. collectRslReturnFacts. */
+function classNamesOf(tokens: readonly IRslToken[]): Set<string> {
+    if (lastClassNames?.tokens !== tokens) {
+        lastClassNames = { tokens, names: classNamesIn(tokens) };
+    }
+
+    return lastClassNames.names;
+}
+
+let lastClassNames: {
+    tokens: readonly IRslToken[];
+    names: Set<string>;
+} | undefined;
+
+/** Имена всех классов файла: `Class [(База)] Имя`, без разбора остального. */
+function classNamesIn(tokens: readonly IRslToken[]): Set<string> {
+    const names = new Set<string>();
+
+    for (let index = 0; index < tokens.length; index++) {
+        const token = tokens[index];
+
+        if (
+            token.kind !== "identifier" ||
+            token.value.length !== 5 ||
+            normalizeIdentifier(token.value) !== "class"
+        ) {
+            continue;
+        }
+
+        let next = nextCodeToken(tokens, index + 1);
+
+        if (next >= 0 && tokens[next].raw === "(") {
+            let depth = 0;
+
+            for (; next < tokens.length; next++) {
+                const raw = tokens[next].raw;
+
+                if (raw === "(") {
+                    depth++;
+                } else if (raw === ")" && --depth === 0) {
+                    break;
+                }
+            }
+
+            next = nextCodeToken(tokens, next + 1);
+        }
+
+        if (next >= 0 && tokens[next].kind === "identifier") {
+            names.add(normalizeIdentifier(tokens[next].value));
+        }
+    }
+
+    return names;
+}
+
+function nextCodeToken(tokens: readonly IRslToken[], from: number): number {
+    for (let index = from; index < tokens.length; index++) {
+        const kind = tokens[index].kind;
+
+        if (
+            kind !== "whitespace" &&
+            kind !== "newline" &&
+            kind !== "comment" &&
+            kind !== "square" &&
+            kind !== "bom"
+        ) {
+            return index;
+        }
+    }
+
+    return -1;
 }
 
 /** Имя ближайшего объемлющего Macro. */
