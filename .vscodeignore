@@ -49,9 +49,8 @@ bench-out/**
 server/out-*/**
 # Планы разработки — внутренние, в пакете не нужны.
 docs/plans/**
-# Плагин Claude Code и его evals — отдельная поставка, не часть расширения.
-claude-plugin/**
-.claude-plugin/**
+# Плагин Claude Code едет в пакете: расширение кладёт его в постоянный
+# каталог (client/src/claudePlugin.ts). Его evals — нет.
 evals/**
 # Рабочие заметки в корне; LICENSE.txt нужен пакету.
 *.txt

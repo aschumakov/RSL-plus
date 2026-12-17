@@ -205,6 +205,10 @@
          {
             "command": "rsl.structuralReplace",
             "title": "RSL: Structural Replace"
+         },
+         {
+            "command": "rsl.connectClaude",
+            "title": "RSL: Подключить к Claude Code"
          }
       ],
       "keybindings": [
