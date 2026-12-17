@@ -11,7 +11,6 @@ import {
     freeRslName,
     keyword,
     lineIndent,
-    offsetRange,
     singleFileEdit,
     type IRslRefactor,
     type IRslRefactorContext
@@ -26,6 +25,7 @@ import {
     RSL_STATEMENT_WORDS
 } from "./refactorScope";
 
+import { rangeInModule } from "../core/documentPosition";
 /**
  * Extract Variable и Inline Variable.
  *
@@ -161,7 +161,7 @@ export const extractVariableRefactor: IRslRefactor = {
             module.source.slice(prepared.start, prepared.end) + ";" + eol;
         const edits: TextEdit[] = [
             {
-                range: offsetRange(
+                range: rangeInModule(
                     module,
                     prepared.statementLine,
                     prepared.statementLine
@@ -169,7 +169,7 @@ export const extractVariableRefactor: IRslRefactor = {
                 newText: declaration
             },
             {
-                range: offsetRange(module, prepared.start, prepared.end),
+                range: rangeInModule(module, prepared.start, prepared.end),
                 newText: name
             }
         ];
@@ -281,12 +281,12 @@ export const inlineVariableRefactor: IRslRefactor = {
         );
         const text = prepared.parenthesize ? "(" + value + ")" : value;
         const edits: TextEdit[] = prepared.references.map(token => ({
-            range: offsetRange(module, token.start, token.end),
+            range: rangeInModule(module, token.start, token.end),
             newText: text
         }));
 
         edits.push({
-            range: offsetRange(
+            range: rangeInModule(
                 module,
                 prepared.statement.start -
                     lineIndent(module, prepared.statement.start).length,

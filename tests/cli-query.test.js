@@ -341,6 +341,28 @@ withProject("hierarchy: предки и потомки", async project => {
     ]);
 });
 
+withProject("hierarchy: класс платформы — предки по справке и наследники в проекте", async project => {
+    fs.writeFileSync(
+        path.join(project.root, "mypay.mac"),
+        "Import BankInter;\r\nclass (RsbBBPayment) TMyPayment\r\nend;\r\n",
+        "utf8"
+    );
+
+    const platform = await run(project, "hierarchy", "RsbBBPayment");
+
+    assert.strictEqual(platform.code, 0, platform.stderr.join("\n"));
+    assert.ok(/^class RsbPayment .*Import PaymInter/u.test(platform.stdout[0]), platform.stdout.join("\n"));
+    assert.ok(/^ {2}class RsbBBPayment \(RsbPayment\) .*Import BankInter/u.test(platform.stdout[1]));
+    assert.ok(platform.stdout[2].startsWith("    mypay.mac:2  class (RsbBBPayment) TMyPayment"), platform.stdout[2]);
+    assert.ok(/наследников в платформе 0, в проекте 1/u.test(platform.summary), platform.summary);
+
+    /* Класс проекта: предки продолжаются в платформе. */
+    const own = await run(project, "hierarchy", "TMyPayment", "--up");
+
+    assert.ok(/^class RsbPayment /u.test(own.stdout[0]), own.stdout.join("\n"));
+    assert.ok(/^ {2}class RsbBBPayment /u.test(own.stdout[1]));
+});
+
 withProject("refs: объявление и вызовы через цепочку Import", async project => {
     await run(project, "index", "build");
 

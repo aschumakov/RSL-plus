@@ -41,12 +41,12 @@ import {
     isClosedSquareBlock,
     isClosedString,
     isSpecialName,
-    moduleFileName,
     splitLongStringLiteral,
     splitTopLevel,
     walkScopes
 } from "./diagnosticFactory";
 
+import { uriFileName } from "../core/uriFileName";
 /*
  * Синтаксические проверки: то, что видно в одном файле без резолвера.
  *
@@ -158,7 +158,7 @@ export function addFileNameLimitDiagnostic(
     module: IIndexedModule,
     result: Diagnostic[]
 ): void {
-    const fileName = moduleFileName(module.uri);
+    const fileName = uriFileName(module.uri);
     const extension = path.extname(fileName);
     const stem = path.basename(fileName, extension);
     if (

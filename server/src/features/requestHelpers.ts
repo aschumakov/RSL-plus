@@ -27,10 +27,6 @@ export function completionTrigger(params: CompletionParams): string {
     }
 }
 
-export function errorText(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-}
-
 /**
  * Запрос устарел: документ уже другой версии или запрос отменён.
  *

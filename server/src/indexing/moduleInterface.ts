@@ -1,9 +1,7 @@
-import { CompletionItemKind } from "vscode-languageserver";
-
 import { moduleIdOf } from "../core/identity/uriKey";
 import type { IRslModuleModel } from "../moduleModel";
-import type { RslSymbol } from "../symbols/rslSymbol";
 
+import { isCallableKind, type RslSymbol } from "../symbols/rslSymbol";
 /**
  * Внешний интерфейс модуля: всё, чем он способен повлиять на другие файлы.
  *
@@ -214,11 +212,5 @@ function foldCase(code: number): number {
     }
 
     return code === 0x0401 ? 0x0451 : code;
-}
-
-function isCallableKind(kind: CompletionItemKind): boolean {
-    return kind === CompletionItemKind.Function ||
-        kind === CompletionItemKind.Method ||
-        kind === CompletionItemKind.Constructor;
 }
 

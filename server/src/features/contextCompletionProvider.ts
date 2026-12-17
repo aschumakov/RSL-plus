@@ -4,18 +4,18 @@ import {
     TextEdit
 } from "vscode-languageserver";
 
-import type { RslSymbol } from "../symbols/rslSymbol";
 import {
     DECLARATION_MODIFIERS,
     displayTypeName,
     FILE_RECORD_SPECIFIERS,
     isStatementKeyword
 } from "../language/rslLanguageReference";
-import { cachedSignificantTokens, type IRslToken } from "../lexer";
+import { cachedSignificantTokens, type IRslToken, lowerBoundTokenIndex } from "../lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import { positionInModule } from "../core/documentPosition";
 
+import { isCallableKind } from "../symbols/rslSymbol";
 interface ICallContext {
     name: string;
     argumentIndex: number;
@@ -278,7 +278,7 @@ function buildMacroItems(
 
     for (const module of modules) {
         for (const symbol of module.symbolTree.children) {
-            if (!isCallable(symbol) || symbol.isPrivate) {
+            if (!isCallableKind(symbol.kind) || symbol.isPrivate) {
                 continue;
             }
 
@@ -337,38 +337,12 @@ function stringPrefixAt(
     return source.slice(Math.min(token.start + 1, offset), offset);
 }
 
-function isCallable(symbol: RslSymbol): boolean {
-    return symbol.kind === CompletionItemKind.Function ||
-        symbol.kind === CompletionItemKind.Method;
-}
-
-/**
- * Первый индекс токена с `start >= offset` (бинарный поиск, токены
- * отсортированы по позиции). Используется вместо линейного сканирования
- * всего файла на каждый Completion-запрос.
- */
-function lowerBoundByStart(tokens: readonly IRslToken[], offset: number): number {
-    let left = 0;
-    let right = tokens.length;
-
-    while (left < right) {
-        const middle = Math.floor((left + right) / 2);
-        if (tokens[middle].start < offset) {
-            left = middle + 1;
-        } else {
-            right = middle;
-        }
-    }
-
-    return left;
-}
-
 /** Индекс единственного токена, чей диапазон строго содержит offset, либо -1. */
 function findTokenIndexContainingOffset(
     tokens: readonly IRslToken[],
     offset: number
 ): number {
-    const index = lowerBoundByStart(tokens, offset) - 1;
+    const index = lowerBoundTokenIndex(tokens, offset) - 1;
     return index >= 0 &&
         tokens[index].start < offset &&
         offset < tokens[index].end
@@ -377,7 +351,7 @@ function findTokenIndexContainingOffset(
 }
 
 function isImportContext(tokens: readonly IRslToken[], offset: number): boolean {
-    for (let index = lowerBoundByStart(tokens, offset) - 1; index >= 0; index--) {
+    for (let index = lowerBoundTokenIndex(tokens, offset) - 1; index >= 0; index--) {
         const token = tokens[index];
         if (token.kind === "symbol" && token.raw === ";") {
             return false;

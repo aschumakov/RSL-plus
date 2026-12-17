@@ -1,7 +1,7 @@
 import { DiagnosticSeverity, type Diagnostic } from "vscode-languageserver";
 
 import { createTokenDiagnostic } from "./diagnosticFactory";
-import { normalizeIdentifier, type IRslToken } from "../lexer";
+import { normalizeIdentifier, type IRslToken, lowerBoundTokenIndex } from "../lexer";
 import type { PlatformModuleCatalog } from "../builtins/platformModuleCatalog";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule } from "../workspaceIndex";
@@ -114,7 +114,7 @@ export function buildRslPlatformModuleDiagnostics(
  */
 function isMemberAccess(module: IIndexedModule, token: IRslToken): boolean {
     const tokens = module.syntax.tokens;
-    let at = lowerBound(tokens, token.start) - 1;
+    let at = lowerBoundTokenIndex(tokens, token.start) - 1;
 
     while (at >= 0) {
         const previous = tokens[at];
@@ -132,22 +132,4 @@ function isMemberAccess(module: IIndexedModule, token: IRslToken): boolean {
     }
 
     return false;
-}
-
-/** Первый токен, начинающийся не раньше смещения. */
-function lowerBound(tokens: readonly IRslToken[], offset: number): number {
-    let low = 0;
-    let high = tokens.length;
-
-    while (low < high) {
-        const middle = (low + high) >>> 1;
-
-        if (tokens[middle].start < offset) {
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
-    }
-
-    return low;
 }

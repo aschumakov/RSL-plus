@@ -23,6 +23,7 @@ import { getScopeChain } from "../scopeResolver";
 import { decodeRslSourceText } from "../core/textDecoding";
 import { normalizeModuleName } from "../indexing/moduleNames";
 
+import { errorDetails } from "../core/errorText";
 export interface IRslDefinitionContext {
     document: TextDocument;
     tree: RslSymbol;
@@ -359,7 +360,7 @@ export class RslDefinitionProvider {
         } catch (error) {
             this.environment.log(
                 `Definition document read failed: ${filePath}\n` +
-                errorToString(error)
+                errorDetails(error)
             );
 
             return null;
@@ -430,7 +431,7 @@ export class RslDefinitionProvider {
         } catch (error) {
             this.environment.log(
                 `Definition module read failed: ${filePath}\n` +
-                errorToString(error)
+                errorDetails(error)
             );
             return undefined;
         }
@@ -605,16 +606,7 @@ function findObjectNameOffsets(
     };
 }
 
-
 function namesEqual(left: string, right: string): boolean {
     return (left || "").toLowerCase() ===
         (right || "").toLowerCase();
-}
-
-function errorToString(error: any): string {
-    if (error instanceof Error) {
-        return `${error.name}: ${error.message}\n${error.stack || ""}`;
-    }
-
-    return String(error);
 }

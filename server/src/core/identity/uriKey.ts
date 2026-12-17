@@ -125,6 +125,30 @@ export function samePath(left: string, right: string): boolean {
  * значим — см. ModuleId.
  */
 export function uriPathKey(uri: string): string {
+    let key = uriPathKeys.get(uri);
+
+    if (key === undefined) {
+        if (uriPathKeys.size >= URI_PATH_KEY_LIMIT) {
+            uriPathKeys.clear();
+        }
+
+        key = computeUriPathKey(uri);
+        uriPathKeys.set(uri, key);
+    }
+
+    return key;
+}
+
+/*
+ * Ключи пути — кэш: разрешение Import спрашивает их у одних и тех же URI
+ * тысячи раз за проверку, а fileURLToPath с заменой и сменой регистра на
+ * проверке 400 файлов стоили около 0,6 с. Файлов в проекте конечное число;
+ * предел — страховка от роста на чужих строках.
+ */
+const URI_PATH_KEY_LIMIT = 100000;
+const uriPathKeys = new Map<string, string>();
+
+function computeUriPathKey(uri: string): string {
     if (isFileUri(uri)) {
         try {
             return fileURLToPath(uri)

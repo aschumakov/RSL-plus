@@ -11,8 +11,6 @@
  */
 export const RSL_BLOCK_END = "end;";
 
-export type RslKeywordCase = "lower" | "upper" | "capitalize";
-
 /** Закрытие блока в том регистре, который выбран настройкой. */
 export function rslBlockEnd(keywordCase?: string): string {
     if (keywordCase === "lower") {

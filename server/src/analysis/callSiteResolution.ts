@@ -1,11 +1,9 @@
-import { CompletionItemKind } from "vscode-languageserver";
-
 import type { IRslCallSite } from "./callSiteFacts";
 import { normalizeIdentifier } from "../lexer";
 import { normalizeModuleName } from "../core/language/moduleName";
-import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 
+import { isCallableKind, type RslSymbol } from "../symbols/rslSymbol";
 /** Куда ведёт место вызова. */
 export interface IRslCallTarget {
     uri: string;
@@ -81,9 +79,4 @@ function findCallable(
     }
 
     return undefined;
-}
-
-function isCallableKind(kind: CompletionItemKind): boolean {
-    return kind === CompletionItemKind.Function ||
-        kind === CompletionItemKind.Method;
 }

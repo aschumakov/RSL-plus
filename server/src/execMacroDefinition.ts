@@ -279,20 +279,6 @@ export function GetImportDefinitionTargetFromTokens(
     );
 }
 
-/**
- * Возвращает имена файлов из директив Import.
- */
-
-/**
- * Возвращает строковые имена Macro из ExecMacro/ExecMacro2.
- * Используется диагностикой неиспользуемых Import.
- */
-export function GetDynamicMacroReferences(source: string): string[] {
-    return GetDynamicMacroReferencesFromTokens(
-        lexRsl(source || "").tokens
-    );
-}
-
 export function GetDynamicMacroReferencesFromTokens(
     sourceTokens: IRslToken[]
 ): string[] {
@@ -349,12 +335,6 @@ export function GetMacroFileReferencesFromTokens(
     return result;
 }
 
-export function GetMacroFileReferences(
-    source: string
-): IRslMacroFileReference[] {
-    return GetMacroFileReferencesFromTokens(lexRsl(source || "").tokens);
-}
-
 /**
  * Имена файлов, на которые файл ссылается строкой.
  *
@@ -376,14 +356,6 @@ export function GetMacroFileReferenceNamesFromTokens(
     }
 
     return [...result].sort();
-}
-
-export function GetImportDefinitionTargets(
-    source: string
-): IImportDefinitionTarget[] {
-    return GetImportDefinitionTargetsFromTokens(
-        lexRsl(source || "").tokens
-    );
 }
 
 export function GetImportDefinitionTargetsFromTokens(
@@ -539,7 +511,6 @@ export function createImportReferenceScanner(
         }
     };
 }
-
 
 function computeImportReferences(
     sourceTokens: IRslToken[]

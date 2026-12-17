@@ -12,7 +12,7 @@ import {
     type IRslDefinitionRanges
 } from "./analysis/declarationExtractor";
 import { CompletionItemKind } from "vscode-languageserver";
-import { RslSymbol } from "./symbols/rslSymbol";
+import { RslSymbol, isCallableKind } from "./symbols/rslSymbol";
 
 export type RslModuleModelKind = "open" | "external";
 
@@ -48,16 +48,6 @@ const EMPTY_PARSE_RESULT = Object.freeze({
     tokens: Object.freeze([]),
     lex: EMPTY_LEX_RESULT
 }) as unknown as IRslParseResult;
-
-export function createRslModuleModel(
-    source: string,
-    isOpen: boolean,
-    parsedSyntax?: IRslParseResult
-): IRslModuleModel {
-    return isOpen
-        ? createOpenModuleModel(source, parsedSyntax)
-        : createExternalModuleSummary(source);
-}
 
 export function createOpenModuleModel(
     source: string,
@@ -278,20 +268,10 @@ function returnedPrivateClass(
     return undefined;
 }
 
-function isCallableKind(kind: CompletionItemKind): boolean {
-    return kind === CompletionItemKind.Function ||
-        kind === CompletionItemKind.Method ||
-        kind === CompletionItemKind.Constructor;
-}
-
 export function compactOpenModuleModel(
     model: IRslModuleModel
 ): IRslModuleModel {
     return model.kind === "external"
         ? model
         : createExternalModuleSummaryFromOpenModel(model);
-}
-
-export function isOpenModuleModel(model: IRslModuleModel): boolean {
-    return model.kind === "open";
 }

@@ -5,15 +5,18 @@ import {
     extractParameterLabels,
     findRslCallContext
 } from "../features/signatureHelpProvider";
-import type { IIndexedModule, IIndexedSymbol } from "../workspaceIndex";
-import { normalizeIdentifier, type IRslToken } from "../lexer";
+import type {
+    IIndexedModule,
+    IIndexedSymbol,
+    WorkspaceIndex
+} from "../workspaceIndex";
+import type { IRslToken } from "../lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import {
     sameRslHotStamp,
     type IRslHotStamp
 } from "./semanticState";
 import type { RslSymbol } from "../symbols/rslSymbol";
-import type { WorkspaceIndex } from "../workspaceIndex";
 import {
     findRslChainDot,
     readRslAccessChain,
@@ -33,6 +36,7 @@ import {
     type IRslResolvedType
 } from "./resolvedType";
 
+import { isCallableKind } from "../symbols/rslSymbol";
 /**
  * Семантика выражений: типы отдельно от разрешения имён.
  *
@@ -787,12 +791,6 @@ function splitParameterText(text: string): string[] {
     return result;
 }
 
-function isCallableKind(kind: CompletionItemKind): boolean {
-    return kind === CompletionItemKind.Function ||
-        kind === CompletionItemKind.Method ||
-        kind === CompletionItemKind.Constructor;
-}
-
 function isMeaningful(token: IRslToken): boolean {
     return token.kind !== "whitespace" &&
         token.kind !== "newline" &&
@@ -850,10 +848,4 @@ function previousSignificant(
     }
 
     return undefined;
-}
-
-/** Нормализованное имя типа: для сравнения, а не для показа. */
-export function sameRslType(left: string, right: string): boolean {
-    return !!left && !!right &&
-        normalizeIdentifier(left) === normalizeIdentifier(right);
 }

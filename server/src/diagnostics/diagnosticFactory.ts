@@ -9,6 +9,7 @@ import {
 } from "../language/rslLanguageReference";
 import {
     IRslToken,
+    lowerBoundTokenIndex,
     normalizeIdentifier,
     type RslSquareKind
 } from "../lexer";
@@ -18,10 +19,6 @@ import {
 import {
     IIndexedModule
 } from "../workspaceIndex";
-import * as path from "path";
-import {
-    fileURLToPath
-} from "url";
 import {
     Diagnostic,
     DiagnosticSeverity,
@@ -76,14 +73,6 @@ export function splitTopLevel(value: string): string[] {
     }
     result.push(value.slice(start));
     return result;
-}
-
-export function moduleFileName(uri: string): string {
-    try {
-        return path.basename(fileURLToPath(uri));
-    } catch {
-        return path.basename(uri);
-    }
 }
 
 export function isSpecialName(value: string): boolean {
@@ -167,7 +156,7 @@ export function findTokenInRange(
     predicate: (token: IRslToken) => boolean
 ): IRslToken | undefined {
     for (
-        let index = lowerBoundTokenStart(tokens, start);
+        let index = lowerBoundTokenIndex(tokens, start);
         index < tokens.length && tokens[index].start < end;
         index++
     ) {
@@ -177,23 +166,6 @@ export function findTokenInRange(
     }
 
     return undefined;
-}
-
-export function lowerBoundTokenStart(tokens: IRslToken[], start: number): number {
-    let low = 0;
-    let high = tokens.length;
-
-    while (low < high) {
-        const middle = low + Math.floor((high - low) / 2);
-
-        if (tokens[middle].start < start) {
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
-    }
-
-    return low;
 }
 
 export function isReservedIdentifier(value: string): boolean {
@@ -214,7 +186,7 @@ export function findSignatureRange(
 ): { start: number; end: number } | undefined {
     let start = -1;
     let depth = 0;
-    const firstIndex = lowerBoundByStart(tokens, scope.range.start);
+    const firstIndex = lowerBoundTokenIndex(tokens, scope.range.start);
 
     for (let index = firstIndex; index < tokens.length; index++) {
         const token = tokens[index];
@@ -292,23 +264,6 @@ export function collectMemberNameStarts(tokens: IRslToken[]): Set<number> {
     }
 
     return result;
-}
-
-export function lowerBoundByStart(tokens: IRslToken[], offset: number): number {
-    let left = 0;
-    let right = tokens.length;
-
-    while (left < right) {
-        const middle = Math.floor((left + right) / 2);
-
-        if (tokens[middle].start < offset) {
-            left = middle + 1;
-        } else {
-            right = middle;
-        }
-    }
-
-    return left;
 }
 
 export function offsetRangeKey(start: number, end: number): string {
@@ -394,14 +349,6 @@ export function normalizeModuleReference(value: string): string {
         .toLowerCase();
 }
 
-export function formatModuleName(uri: string): string {
-    try {
-        return path.basename(fileURLToPath(uri));
-    } catch (_error) {
-        return path.posix.basename(uri.replace(/\\/g, "/"));
-    }
-}
-
 export function isClosedString(raw: string): boolean {
     if (raw.length < 2) {
         return false;
@@ -432,7 +379,7 @@ export function findObjectNameRange(
 ): { start: number; end: number } {
     const normalized = normalizeIdentifier(symbol.name);
     const tokens = module.syntax.tokens;
-    const firstIndex = lowerBoundByStart(tokens, symbol.range.start);
+    const firstIndex = lowerBoundTokenIndex(tokens, symbol.range.start);
 
     for (let index = firstIndex; index < tokens.length; index++) {
         const token = tokens[index];

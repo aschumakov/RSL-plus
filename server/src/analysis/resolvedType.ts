@@ -46,10 +46,6 @@ const UNKNOWN: IRslResolvedType = Object.freeze({
     source: "unknown" as const
 });
 
-export function rslVariantType(): IRslResolvedType {
-    return VARIANT;
-}
-
 export function rslUnknownType(): IRslResolvedType {
     return UNKNOWN;
 }

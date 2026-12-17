@@ -3,7 +3,6 @@ import {
     CodeActionKind,
     CodeActionParams,
     Diagnostic,
-    Range,
     TextEdit,
     WorkspaceEdit
 } from "vscode-languageserver";
@@ -20,9 +19,8 @@ import {
 } from "./features/autoImportProvider";
 import { IIndexedModule } from "./workspaceIndex";
 import {
-    offsetInModule
-} from "./core/documentPosition";
-import {
+    offsetInModule,
+    rangeInModule,
     positionInModule
 } from "./core/documentPosition";
 
@@ -242,7 +240,7 @@ function createDeleteStatementAction(
         diagnostic,
         title,
         {
-            range: offsetRange(module, range.start, range.end),
+            range: rangeInModule(module, range.start, range.end),
             newText: ""
         }
     );
@@ -260,7 +258,7 @@ function createDeleteTokenAction(
         diagnostic,
         title,
         {
-            range: offsetRange(module, offsets.start, offsets.end),
+            range: rangeInModule(module, offsets.start, offsets.end),
             newText: ""
         }
     );
@@ -279,7 +277,7 @@ function createInsertAfterDiagnosticAction(
         diagnostic,
         title,
         {
-            range: offsetRange(module, offsets.end, offsets.end),
+            range: rangeInModule(module, offsets.end, offsets.end),
             newText
         }
     );
@@ -312,7 +310,7 @@ function createInsertAfterPreviousTokenAction(
         diagnostic,
         title,
         {
-            range: offsetRange(module, previousEnd, previousEnd),
+            range: rangeInModule(module, previousEnd, previousEnd),
             newText
         }
     );
@@ -352,7 +350,7 @@ function createRemoveImportAction(
         diagnostic,
         title,
         {
-            range: offsetRange(module, range.start, range.end),
+            range: rangeInModule(module, range.start, range.end),
             newText: ""
         }
     );
@@ -396,7 +394,7 @@ function createRemoveSingleDeclarationAction(
         diagnostic,
         "Удалить неиспользуемое объявление",
         {
-            range: offsetRange(module, removal.start, removal.end),
+            range: rangeInModule(module, removal.start, removal.end),
             newText: ""
         }
     );
@@ -559,17 +557,6 @@ function getLineOffsets(
     }
 
     return { start, end };
-}
-
-function offsetRange(
-    module: IIndexedModule,
-    start: number,
-    end: number
-): Range {
-    return {
-        start: positionInModule(module, start),
-        end: positionInModule(module, end)
-    };
 }
 
 

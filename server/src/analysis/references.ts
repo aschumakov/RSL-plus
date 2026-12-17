@@ -34,6 +34,7 @@ import type { RslReferenceGraph } from "./referenceGraph";
 import { rslSurfaceOf } from "./referenceSurface";
 import { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 
+import { yieldToEventLoop } from "../core/eventLoop";
 /*
  * Сколько кандидатов проходит обе фазы за раз и сколько им отведено памяти.
  *
@@ -362,7 +363,7 @@ export async function findRslReferencesForSymbol(
             }
 
             if (performance.now() - sliceStarted >= REFERENCE_CPU_SLICE_MS) {
-                await yieldToInteractiveRequests();
+                await yieldToEventLoop();
                 sliceStarted = performance.now();
             }
         }
@@ -623,8 +624,6 @@ function addLocation(
     result.push({ uri, range });
 }
 
-
-
 /** Символ внутри Macro/Method не может иметь использования в другом файле. */
 export function isLocalReferenceTarget(root: RslSymbol, target: RslSymbol): boolean {
     if (target.isPrivate) {
@@ -706,8 +705,4 @@ function comparePositions(left: Position, right: Position): number {
     return left.line !== right.line
         ? left.line - right.line
         : left.character - right.character;
-}
-
-function yieldToInteractiveRequests(): Promise<void> {
-    return new Promise(resolve => setImmediate(resolve));
 }

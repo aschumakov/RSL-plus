@@ -405,13 +405,8 @@ const RESERVED_WORD_SET = toSet(RESERVED_WORDS);
 const PRIMITIVE_TYPE_SET = toSet(PRIMITIVE_TYPES);
 const SCALAR_TYPE_SET = toSet(SCALAR_TYPES.map(item => item.keyword));
 const MODIFIER_SET = toSet(DECLARATION_MODIFIERS);
-const DECLARATION_KEYWORD_SET = toSet(DECLARATION_KEYWORDS);
 const STATEMENT_KEYWORD_SET = toSet(STATEMENT_KEYWORDS);
-const BLOCK_START_SET = toSet(BLOCK_START_KEYWORDS);
-const BLOCK_BOUNDARY_SET = toSet(BLOCK_BOUNDARY_KEYWORDS);
-const BRANCH_SET = toSet(BRANCH_KEYWORDS);
 const WORD_OPERATOR_SET = toSet(WORD_OPERATORS);
-const FILE_RECORD_SPECIFIER_SET = toSet(FILE_RECORD_SPECIFIERS);
 const SYSTEM_CONSTANT_SET = toSet(SYSTEM_CONSTANTS);
 const NON_SYMBOL_IDENTIFIER_SET = toSet(NON_SYMBOL_IDENTIFIERS);
 
@@ -437,32 +432,12 @@ export function isDeclarationModifier(value: string): boolean {
     return MODIFIER_SET.has(normalizeIdentifier(value));
 }
 
-export function isDeclarationKeyword(value: string): boolean {
-    return DECLARATION_KEYWORD_SET.has(normalizeIdentifier(value));
-}
-
 export function isStatementKeyword(value: string): boolean {
     return STATEMENT_KEYWORD_SET.has(normalizeIdentifier(value));
 }
 
-export function isBlockStartKeyword(value: string): boolean {
-    return BLOCK_START_SET.has(normalizeIdentifier(value));
-}
-
-export function isBlockBoundaryKeyword(value: string): boolean {
-    return BLOCK_BOUNDARY_SET.has(normalizeIdentifier(value));
-}
-
-export function isBranchKeyword(value: string): boolean {
-    return BRANCH_SET.has(normalizeIdentifier(value));
-}
-
 export function isWordOperator(value: string): boolean {
     return WORD_OPERATOR_SET.has(normalizeIdentifier(value));
-}
-
-export function isFileRecordSpecifier(value: string): boolean {
-    return FILE_RECORD_SPECIFIER_SET.has(normalizeIdentifier(value));
 }
 
 export function isRslSystemConstant(value: string): boolean {

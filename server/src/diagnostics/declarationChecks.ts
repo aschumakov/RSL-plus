@@ -7,6 +7,7 @@ import {
 import {
     cachedSignificantTokens,
     IRslToken,
+    lowerBoundTokenIndex,
     normalizeIdentifier,
     normalizeReferenceIdentifier
 } from "../lexer";
@@ -49,9 +50,7 @@ import {
     createTokenDiagnostic,
     findObjectNameRange,
     findSignatureRange,
-    formatModuleName,
     isReservedIdentifier,
-    lowerBoundTokenStart,
     offsetRangeKey,
     someTokenInRange,
     walkScopes
@@ -66,6 +65,7 @@ import {
     createScopeScanStage
 } from "./stages";
 
+import { uriFileName } from "../core/uriFileName";
 /*
  * Объявления и их использование.
  *
@@ -784,7 +784,7 @@ export function addUseBeforeDeclarationDiagnostic(
     const fileRecordRanges = fileRecordRangesOf(module);
     const first = Math.max(
         fromOccurrence,
-        lowerBoundTokenStart(occurrences, scope.range.start)
+        lowerBoundTokenIndex(occurrences, scope.range.start)
     );
     const limit = Math.min(occurrences.length, first + budget);
     let index = first;
@@ -968,7 +968,7 @@ export function addAmbiguousReferenceDiagnostics(
         }
 
         const moduleNames = candidates
-            .map(candidate => formatModuleName(candidate.uri))
+            .map(candidate => uriFileName(candidate.uri))
             .filter((value, position, all) => all.indexOf(value) === position)
             .sort();
 

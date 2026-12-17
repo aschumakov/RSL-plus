@@ -15,7 +15,6 @@ import {
     freeRslName,
     keyword,
     lineIndent,
-    offsetRange,
     singleFileEdit,
     type IRslRefactor,
     type IRslRefactorContext
@@ -27,6 +26,7 @@ import {
     startsRslLine
 } from "./refactorScope";
 
+import { rangeInModule } from "../core/documentPosition";
 /**
  * Вынести выделенные операторы в отдельную процедуру.
  *
@@ -149,11 +149,11 @@ function buildExtractMacro(
 
     return singleFileEdit(module, [
         {
-            range: offsetRange(module, plan.start, plan.end),
+            range: rangeInModule(module, plan.start, plan.end),
             newText: plan.returned ? plan.returned + " = " + call : call
         },
         {
-            range: offsetRange(module, after, after),
+            range: rangeInModule(module, after, after),
             newText: lines.join(eol) + eol
         }
     ]);

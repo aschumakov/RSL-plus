@@ -13,7 +13,7 @@ import {
     type IRslLexResult
 } from "./lexer";
 
-export const FORMATTER_REVISION = "split-v3";
+export const FORMATTER_REVISION = "split-v4";
 
 /** Длина строки по умолчанию — та же, что у настройки rslPlus.format.maxLineLength. */
 export const DEFAULT_MAX_LINE_LENGTH = 128;
@@ -498,11 +498,24 @@ interface ILineStructure {
     blockEnds: number;
 }
 
+/** Слова, после условия которых в той же строке начинается оператор. */
+const CONDITION_HEADER_WORDS = new Set(["if", "elif", "while", "for", "with"]);
+
 function analyzeStructure(tokens: IRslToken[]): ILineStructure {
     let firstKeyword: string | undefined;
     let blockStarts = 0;
     let blockEnds = 0;
     let canStartStatement = true;
+    /*
+     * Скобки условия заголовка: `if (a) if (b) …` — второй IF начинает
+     * оператор, как и слово после ELSE. Прежде здесь оператор начинался
+     * только после «;», вложенный IF не считался, и строка
+     * `if (a) if (b) x; end; end;` давала одно открытие на два END:
+     * отступ всего, что ниже, уезжал на уровень влево.
+     */
+    let depth = 0;
+    let headerDepth: number | undefined;
+    let expectHeader = false;
 
     for (const token of tokens) {
         if (
@@ -516,14 +529,36 @@ function analyzeStructure(tokens: IRslToken[]): ILineStructure {
         }
 
         if (token.kind === "symbol") {
-            if (token.raw === ";") {
+            if (token.raw === "(") {
+                if (expectHeader && headerDepth === undefined) {
+                    headerDepth = depth;
+                }
+
+                depth++;
+            } else if (token.raw === ")") {
+                depth = Math.max(0, depth - 1);
+
+                if (depth === headerDepth) {
+                    headerDepth = undefined;
+                    canStartStatement = true;
+                    expectHeader = false;
+                    continue;
+                }
+            } else if (token.raw === ";") {
                 canStartStatement = true;
-            } else if (token.raw !== "(" && token.raw !== ")") {
+            } else {
                 canStartStatement = false;
             }
 
+            expectHeader = expectHeader && token.raw === "(";
             continue;
         }
+
+        if (headerDepth !== undefined) {
+            continue;
+        }
+
+        expectHeader = false;
 
         if (token.kind !== "identifier") {
             canStartStatement = false;
@@ -553,7 +588,12 @@ function analyzeStructure(tokens: IRslToken[]): ILineStructure {
             blockStarts++;
         }
 
-        canStartStatement = false;
+        const startsHeader = canStartStatement &&
+            CONDITION_HEADER_WORDS.has(word);
+
+        /* После ELSE в той же строке начинается оператор. */
+        canStartStatement = canStartStatement && word === "else";
+        expectHeader = startsHeader;
     }
 
     return {

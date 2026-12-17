@@ -1,5 +1,3 @@
-import * as path from "path";
-import { fileURLToPath } from "url";
 
 import {
     Diagnostic,
@@ -11,6 +9,7 @@ import { GetImportDefinitionTargetsFromTokens } from "../execMacroDefinition";
 import type { IRslDiagnosticSettings } from "../interfaces";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 
+import { uriFileName } from "../core/uriFileName";
 interface ICycleResult {
     cycle: string[];
     rootImportName: string;
@@ -43,7 +42,7 @@ export function buildCyclicImportDiagnostics(
             end: positionAtOffset(module.lex.lineStarts, reference.end)
         },
         message: "Обнаружен циклический Import: " +
-            found.cycle.map(displayModule).join(" → "),
+            found.cycle.map(uriFileName).join(" → "),
         source: "RSL parser",
         code: "cyclic-import",
         data: {
@@ -114,13 +113,5 @@ function sameModuleName(left: string, right: string): boolean {
 
 function normalizeName(value: string): string {
     return value.replace(/\\/g, "/").replace(/\.mac$/i, "").toLowerCase();
-}
-
-function displayModule(uri: string): string {
-    try {
-        return path.basename(fileURLToPath(uri));
-    } catch (_error) {
-        return path.basename(decodeURIComponent(uri).replace(/\\/g, "/"));
-    }
 }
 

@@ -120,6 +120,7 @@ import {
     type IPerformanceFields
 } from "./performanceLogger";
 
+import { errorDetails } from "./core/errorText";
 const connection = createConnection(ProposedFeatures.all);
 /*
  * Документы клиента — с поправкой на кодировку для клиентов, кроме VS Code.
@@ -300,22 +301,14 @@ function logMessage(message: string): void {
     }
 }
 
-function errorToString(error: unknown): string {
-    if (error instanceof Error) {
-        return `${error.name}: ${error.message}\n${error.stack || ""}`;
-    }
-
-    return String(error);
-}
-
 logMessage(`Language server started. Node=${process.version}`);
 
 process.on("unhandledRejection", reason => {
-    logMessage(`UNHANDLED REJECTION\n${errorToString(reason)}`);
+    logMessage(`UNHANDLED REJECTION\n${errorDetails(reason)}`);
 });
 
 process.on("uncaughtException", error => {
-    logMessage(`UNCAUGHT EXCEPTION\n${errorToString(error)}`);
+    logMessage(`UNCAUGHT EXCEPTION\n${errorDetails(error)}`);
 });
 
 process.on("exit", code => {
@@ -326,7 +319,7 @@ function sendClientNotification(method: string, params?: unknown): void {
     connection.sendNotification(method, params).then(
         undefined,
         error => logMessage(
-            `Client notification failed: ${method}\n${errorToString(error)}`
+            `Client notification failed: ${method}\n${errorDetails(error)}`
         )
     );
 }
@@ -567,7 +560,7 @@ async function confirmCatalogByGit(): Promise<void> {
             logMessage("Сверено через git без чтения: файлов " + confirmed);
         }
     } catch (error) {
-        logMessage("Сверка через git не удалась: " + errorToString(error));
+        logMessage("Сверка через git не удалась: " + errorDetails(error));
     }
 }
 
@@ -854,7 +847,7 @@ function configureIndexStorage(
         writable = lock.acquire();
     } catch (error) {
         logMessage("Каталог индекса недоступен: " + directory + "; " +
-            errorToString(error));
+            errorDetails(error));
 
         return {};
     }
@@ -982,7 +975,7 @@ function updateIndexManifest(verified: boolean): void {
                 : previous?.verifiedAt
         });
     } catch (error) {
-        logMessage("manifest.json не записан: " + errorToString(error));
+        logMessage("manifest.json не записан: " + errorDetails(error));
     }
 }
 
@@ -1745,7 +1738,7 @@ connection.onDidChangeWatchedFiles(change => {
         ).catch(error => {
             logMessage(
                 `Watched file processing failed: ${fileChange.uri}\n` +
-                errorToString(error)
+                errorDetails(error)
             );
         });
     }
@@ -2028,7 +2021,7 @@ function schedulePrewarmLibraries(): void {
                 );
             }
         }).catch(error => logMessage(
-            "Прогрев библиотек не удался: " + errorToString(error)
+            "Прогрев библиотек не удался: " + errorDetails(error)
         ));
     }, 1500);
 }

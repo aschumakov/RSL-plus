@@ -9,7 +9,7 @@ import {
 import type { IRslSyntaxNode } from "../syntaxParser";
 import { parseOutputForms } from "../parsing/outputFormParser";
 import type { IIndexedModule } from "../workspaceIndex";
-import { offsetInModule, positionInModule } from "../core/documentPosition";
+import { offsetInModule, positionInModule, rangeInModule } from "../core/documentPosition";
 import { tokenAtOffset } from "../lexer";
 
 export const GO_TO_BLOCK_START_COMMAND = "rsl.goToBlockStart";
@@ -44,8 +44,8 @@ export function buildSelectionRanges(
         appendOutputSelectionRanges(module, offset, ranges);
         collectContainingNodes(module.syntax.root, offset)
             .sort((left, right) => span(left) - span(right))
-            .forEach(node => ranges.push(offsetRange(module, node.start, node.end)));
-        ranges.push(offsetRange(module, 0, module.source.length));
+            .forEach(node => ranges.push(rangeInModule(module, node.start, node.end)));
+        ranges.push(rangeInModule(module, 0, module.source.length));
 
         const unique = deduplicateRanges(ranges)
             .sort((left, right) => rangeSpan(module, left) - rangeSpan(module, right));
@@ -53,7 +53,7 @@ export function buildSelectionRanges(
         for (let index = unique.length - 1; index >= 0; index--) {
             parent = { range: unique[index], ...(parent ? { parent } : {}) };
         }
-        return parent || { range: offsetRange(module, 0, module.source.length) };
+        return parent || { range: rangeInModule(module, 0, module.source.length) };
     });
 }
 
@@ -200,7 +200,7 @@ function fullLineRange(module: IIndexedModule, node: IRslSyntaxNode): Range {
         module.lex.lineStarts[endPosition.line] || 0,
         nextLineStart
     );
-    return offsetRange(module, lineStart, lineEnd);
+    return rangeInModule(module, lineStart, lineEnd);
 }
 
 function findCurrentBlock(
@@ -242,9 +242,9 @@ function appendOutputSelectionRanges(
             item.start <= offset && offset <= item.end
         );
         if (argument) {
-            ranges.push(offsetRange(module, argument.start, argument.end));
+            ranges.push(rangeInModule(module, argument.start, argument.end));
         }
-        ranges.push(offsetRange(module, output.form.start, outputEnd));
+        ranges.push(rangeInModule(module, output.form.start, outputEnd));
         return;
     }
 }
@@ -255,7 +255,7 @@ function statementRange(module: IIndexedModule, offset: number): Range {
     const end = line + 1 < module.lex.lineStarts.length
         ? module.lex.lineStarts[line + 1]
         : module.source.length;
-    return offsetRange(module, start, trimLineEnd(module.source, start, end));
+    return rangeInModule(module, start, trimLineEnd(module.source, start, end));
 }
 
 function trimLineEnd(source: string, start: number, end: number): number {
@@ -288,10 +288,6 @@ function rangeSpan(module: IIndexedModule, range: Range): number {
 
 function span(node: IRslSyntaxNode): number {
     return Math.max(0, node.end - node.start);
-}
-
-function offsetRange(module: IIndexedModule, start: number, end: number): Range {
-    return { start: positionInModule(module, start), end: positionInModule(module, end) };
 }
 
 

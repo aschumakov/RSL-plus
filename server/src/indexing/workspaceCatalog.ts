@@ -18,6 +18,7 @@ import {
     type SymbolId
 } from "../symbols/rslSymbol";
 
+import { uriModuleName } from "../core/uriFileName";
 /**
  * Постоянный каталог символов проекта.
  *
@@ -749,7 +750,7 @@ export class WorkspaceCatalog {
                 continue;
             }
 
-            const moduleName = normalizeIdentifier(moduleNameOf(uri));
+            const moduleName = normalizeIdentifier(uriModuleName(uri));
 
             if (imported.has(moduleName)) {
                 found.push(uri);
@@ -1265,17 +1266,6 @@ function compareSymbols(
     return compare(left.normalized, right.normalized) ||
         compare(left.uri, right.uri) ||
         (left.start - right.start);
-}
-
-/** Имя модуля — имя файла без расширения. */
-function moduleNameOf(uri: string): string {
-    const withoutQuery = uri.split("?")[0];
-    const fileName = withoutQuery.slice(
-        withoutQuery.lastIndexOf("/") + 1
-    );
-    const dot = fileName.lastIndexOf(".");
-
-    return dot < 0 ? fileName : fileName.slice(0, dot);
 }
 
 /** -1 — не подходит; меньше — лучше. */

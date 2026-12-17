@@ -64,6 +64,17 @@ export interface IRslSymbolInit {
 }
 
 /**
+ * Процедура или метод: то, что вызывают со скобками.
+ *
+ * Прежде каждый файл держал свою копию, и половина из них проверяла ещё
+ * Constructor, которого у символов RSL не бывает.
+ */
+export function isCallableKind(kind: CompletionItemKind): boolean {
+    return kind === CompletionItemKind.Function ||
+        kind === CompletionItemKind.Method;
+}
+
+/**
  * Семантический символ RSL.
  *
  * Класс не знает о parser-е, workspace и LSP transport. Он содержит только

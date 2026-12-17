@@ -6,7 +6,10 @@ import {
 import {
     RSL_NOT_MEMBER_ACCESS,
     RSL_UNRESOLVED_MEMBER_ACCESS,
-    type IRslMemberCompletionState
+    type IRslMemberCompletionState,
+    collectRslCompletionCandidates,
+    deduplicateCompletionItems,
+    type IRslCompletionFacts
 } from "./completionCandidates";
 import {
     resolveRslImportContext
@@ -50,11 +53,6 @@ import {
     completionPrefixAt,
     rankCompletionItemsForPrefix
 } from "./completionRanking";
-import {
-    collectRslCompletionCandidates,
-    deduplicateCompletionItems,
-    type IRslCompletionFacts
-} from "./completionCandidates";
 import { CompletionTransport } from "./completionTransport";
 import {
     completionSessionKey,
@@ -66,10 +64,10 @@ import type {
 } from "./languageFeatureRegistry";
 import {
     completionTrigger,
-    errorText,
     isBlockedToken,
     requestIsStale
 } from "./requestHelpers";
+import { errorMessage } from "../core/errorText";
 
 /**
  * Completion: сбор списка, сеанс открытого списка и разрешение элемента.
@@ -168,7 +166,7 @@ export class RslCompletionProvider {
             if (!module) {
                 ensureDocumentParsed(document, "scheduled").catch(error =>
                     this.environment.log(
-                        `Completion: разбор не удался; ${errorText(error)}`
+                        `Completion: разбор не удался; ${errorMessage(error)}`
                     )
                 );
             }

@@ -12,9 +12,9 @@ import {
 } from "../analysis/semanticState";
 import {
     rslWorkspaceLanes,
-    type IRslWorkspaceLane
+    type IRslWorkspaceLane,
+    rslDiagnosticRules
 } from "./ruleRegistry";
-import { rslDiagnosticRules } from "./ruleRegistry";
 import {
     type IDiagnosticPublication,
     planActiveDocumentDiagnostics,
@@ -36,6 +36,8 @@ import {
     type IRslTimerHandle
 } from "../core/clock";
 
+import { errorDetails } from "../core/errorText";
+import { yieldToEventLoop } from "../core/eventLoop";
 export interface IDiagnosticsCoordinatorOptions {
     isParseBusy(uri: string): boolean;
     /** Разрешается, когда parse для uri перестаёт быть busy. */
@@ -354,7 +356,7 @@ export class DiagnosticsCoordinator {
     }
 
     private async runLocal(uri: string): Promise<void> {
-        await yieldToInteractiveRequests();
+        await yieldToEventLoop();
         if (this.options.isParseBusy(uri)) {
             await this.options.waitForIdle(uri);
         }
@@ -505,7 +507,7 @@ export class DiagnosticsCoordinator {
     }
 
     private async runWorkspace(uri: string): Promise<void> {
-        await yieldToInteractiveRequests();
+        await yieldToEventLoop();
         if (this.options.isParseBusy(uri)) {
             await this.options.waitForIdle(uri);
         }
@@ -640,7 +642,7 @@ export class DiagnosticsCoordinator {
     }
 
     private async publishWhenStillActive(uri: string): Promise<void> {
-        await yieldToInteractiveRequests();
+        await yieldToEventLoop();
         this.publishCombined(uri);
     }
 
@@ -1197,7 +1199,7 @@ export class DiagnosticsCoordinator {
 
     private logFailure(phase: string, uri: string, error: unknown): void {
         this.options.log(
-            `${phase} diagnostics failed: ${uri}\n${errorToString(error)}`
+            `${phase} diagnostics failed: ${uri}\n${errorDetails(error)}`
         );
     }
 }
@@ -1247,17 +1249,6 @@ function diagnosticItemKey(item: Diagnostic): string {
 
 function diagnosticSignature(diagnostics: readonly Diagnostic[]): string {
     return diagnostics.map(diagnosticItemKey).join("\u0001");
-}
-
-function yieldToInteractiveRequests(): Promise<void> {
-    return new Promise(resolve => setImmediate(resolve));
-}
-
-function errorToString(error: unknown): string {
-    if (error instanceof Error) {
-        return `${error.name}: ${error.message}\n${error.stack || ""}`;
-    }
-    return String(error);
 }
 
 /**

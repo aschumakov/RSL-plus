@@ -20,7 +20,7 @@ import {
     decodeRslModulePath,
     moduleReferenceKey
 } from "../core/language/moduleName";
-import { lexRsl, normalizeIdentifier, type IRslToken } from "../lexer";
+import { lexRsl, normalizeIdentifier, type IRslToken, lowerBoundTokenIndex } from "../lexer";
 import { readClassDeclarationHeader } from "../parsing/classDeclarationHeader";
 import {
     getImportNamesFromSyntax,
@@ -198,6 +198,14 @@ export interface ICompactDeclarationOptions {
     includeDetails?: boolean;
     /** Не искать приватные классы для returnClass: внутренний вызов. */
     skipReturnClasses?: boolean;
+    /**
+     * Не собирать сводку return вовсе.
+     *
+     * Она нужна тому, кто выводит тип результата: модели и каталогу. Чтение
+     * файла ради текста и границ процедур (outline, ссылки) её не смотрит,
+     * а на тысячах файлов это лишние сотни миллисекунд.
+     */
+    skipReturnHints?: boolean;
 }
 
 /*
@@ -566,9 +574,16 @@ export function extractCompactDeclarations(
     }
 
     markArgumentReaders(rootSymbols, tokens);
-    markReturnHints(rootSymbols, collectRslReturnFacts(tokens));
 
-    if (options.includePrivate !== true && options.skipReturnClasses !== true) {
+    if (options.skipReturnHints !== true) {
+        markReturnHints(rootSymbols, collectRslReturnFacts(tokens));
+    }
+
+    if (
+        options.includePrivate !== true &&
+        options.skipReturnClasses !== true &&
+        options.skipReturnHints !== true
+    ) {
         attachReturnClasses(rootSymbols, () => extractCompactDeclarations(text, {
             ...options,
             tokens: sourceTokens,
@@ -725,7 +740,7 @@ export function scanRslReturnHints(
     const add = (hint: string): void => {
         hints.set(hint.toLowerCase(), hint);
     };
-    const first = lowerBoundTokenStart(tokens, start);
+    const first = lowerBoundTokenIndex(tokens, start);
 
     for (let index = first; index < tokens.length; index++) {
         const token = tokens[index];
@@ -1420,8 +1435,6 @@ function stripQuotes(value: string): string {
     return text;
 }
 
-
-
 export interface ISyntaxDeclarationOptions {
     externalOnly?: boolean;
 }
@@ -1869,7 +1882,7 @@ class SyntaxDeclarationExtractor {
 
     private findNameToken(node: IRslSyntaxNode): IRslToken | undefined {
         const name = normalizeIdentifier(node.name || "");
-        const firstIndex = lowerBoundTokenStart(this.tokens, node.start);
+        const firstIndex = lowerBoundTokenIndex(this.tokens, node.start);
 
         for (let index = firstIndex; index < this.tokens.length; index++) {
             const token = this.tokens[index];
@@ -1891,7 +1904,7 @@ class SyntaxDeclarationExtractor {
 
     private readsArguments(node: IRslSyntaxNode): boolean {
         for (
-            let at = lowerBoundTokenStart(this.tokens, node.start);
+            let at = lowerBoundTokenIndex(this.tokens, node.start);
             at < this.tokens.length && this.tokens[at].start < node.end;
             at++
         ) {
@@ -1931,31 +1944,6 @@ class SyntaxDeclarationExtractor {
 
 function isSpecialVariableName(name: string): boolean {
     return /^\{[^}\r\n]+\}$/u.test(name);
-}
-
-/**
- * SyntaxDeclarationExtractor вызывается для каждого объявления. Поиск от
- * начала общего token stream превращал построение symbol tree в O(D * T).
- * Нижняя граница оставляет поиск локальным диапазону конкретного AST-узла.
- */
-function lowerBoundTokenStart(
-    tokens: readonly IRslToken[],
-    offset: number
-): number {
-    let left = 0;
-    let right = tokens.length;
-
-    while (left < right) {
-        const middle = (left + right) >>> 1;
-
-        if (tokens[middle].start < offset) {
-            left = middle + 1;
-        } else {
-            right = middle;
-        }
-    }
-
-    return left;
 }
 
 function nodeVisibility(node: IRslSyntaxNode): RslSymbolVisibility {

@@ -3,8 +3,6 @@ import {
     SymbolInformation,
     SymbolKind
 } from "vscode-languageserver";
-import * as path from "path";
-import { fileURLToPath } from "url";
 
 import {
     RslProjectIndexView,
@@ -12,6 +10,7 @@ import {
 } from "../indexing/projectIndexView";
 import type { WorkspaceIndex } from "../workspaceIndex";
 
+import { uriFileName } from "../core/uriFileName";
 const MAX_WORKSPACE_SYMBOLS = 200;
 
 /**
@@ -52,7 +51,7 @@ function toSymbolInformation(
         symbolKind(symbol.kind),
         range,
         symbol.ref.uri,
-        symbol.container || displayModule(symbol.ref.uri)
+        symbol.container || uriFileName(symbol.ref.uri)
     );
 }
 
@@ -74,14 +73,6 @@ function symbolKind(kind: CompletionItemKind): SymbolKind {
             return SymbolKind.File;
         default:
             return SymbolKind.Variable;
-    }
-}
-
-function displayModule(uri: string): string {
-    try {
-        return path.basename(fileURLToPath(uri));
-    } catch (_error) {
-        return path.basename(uri);
     }
 }
 

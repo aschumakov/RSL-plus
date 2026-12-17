@@ -24,6 +24,7 @@ import {
 } from "./referenceSourceFacts";
 import { decodeRslSourceText } from "../core/textDecoding";
 
+import { errorSummary } from "../core/errorText";
 export type { IReferenceImportModule } from "./referenceImportGraph";
 
 /*
@@ -592,7 +593,7 @@ export class ReferenceIndex {
             this.importGraphValidated = false;
         } catch (error) {
             this.options.log?.(
-                `Reference index cache ignored: ${errorToString(error)}`
+                `Reference index cache ignored: ${errorSummary(error)}`
             );
         }
     }
@@ -609,7 +610,7 @@ export class ReferenceIndex {
         this.saveTimer = setTimeout(() => {
             this.saveTimer = undefined;
             this.saveSerialized().catch(error => this.options.log?.(
-                `Reference index save failed: ${errorToString(error)}`
+                `Reference index save failed: ${errorSummary(error)}`
             ));
         }, SAVE_DEBOUNCE_MS);
     }
@@ -681,12 +682,6 @@ function decodeHashes(value: string): Uint32Array | undefined {
     } catch (_error) {
         return undefined;
     }
-}
-
-function errorToString(error: unknown): string {
-    return error instanceof Error
-        ? `${error.name}: ${error.message}`
-        : String(error);
 }
 
 export const referenceIndexTesting = referenceSourceFactsTesting;

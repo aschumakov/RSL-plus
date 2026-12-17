@@ -471,6 +471,33 @@ test("литерал, продолженный слешом, не разбива
     assert.strictEqual(FormatCode(source, 3, { maxLineLength: 20 }), source);
 });
 
+test("else if и IF после условия открывают свой блок: отступ ниже не уезжает", () => {
+    const source = lines(
+        "macro Check(code)",
+        "if (code == 1)",
+        "x = 1;",
+        "else if (code == 2)",
+        "x = 2;",
+        "else",
+        "x = 3;",
+        "end;",
+        "end;",
+        "if (a) if (b) y = 1; end; end;",
+        "return x;",
+        "end;"
+    );
+    const formatted = formatTwice(source, { maxLineLength: 200 });
+    const result = formatted.split(/\r?\n/);
+
+    assert.strictEqual(result[3], "   else if (code == 2)");
+    assert.strictEqual(result[4], "         x = 2;");
+    assert.strictEqual(result[7], "      end;");
+    assert.strictEqual(result[8], "   end;");
+    /* Строка после цепочки — на уровне тела макроса, END макроса — с краю. */
+    assert.ok(result.includes("   return x;"), formatted);
+    assert.strictEqual(result[result.length - 2], "end;");
+});
+
 console.log(`Пройдено: ${passed}`);
 console.log(`Ошибок: ${failed}`);
 

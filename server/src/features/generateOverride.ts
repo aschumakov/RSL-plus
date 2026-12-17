@@ -10,11 +10,11 @@ import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import {
     keyword,
     lineIndent,
-    offsetRange,
     singleFileEdit,
     type IRslRefactor
 } from "./refactorRegistry";
 
+import { rangeInModule } from "../core/documentPosition";
 /**
  * Заготовка переопределения метода базового класса.
  *
@@ -186,7 +186,7 @@ export const generateOverrideRefactor: IRslRefactor = {
         ].join(eol) + eol;
 
         return singleFileEdit(context.module, [{
-            range: offsetRange(context.module, place.offset, place.offset),
+            range: rangeInModule(context.module, place.offset, place.offset),
             newText: text
         }]);
     }
@@ -206,21 +206,4 @@ function signature(method: RslSymbol): string {
     }
 
     return text.startsWith("(") ? text : "(" + text + ")";
-}
-
-/** Что действие видит в этом месте: основа направленных тестов. */
-export function rslOverrideContext(
-    module: IIndexedModule,
-    index: WorkspaceIndex,
-    offset: number
-): { derived: RslSymbol; base: RslSymbol; methods: RslSymbol[] } | undefined {
-    const derived = classAt(module, offset);
-
-    if (!derived) {
-        return undefined;
-    }
-
-    const missing = missingOverrides(module, index, derived);
-
-    return missing ? { derived, ...missing } : undefined;
 }

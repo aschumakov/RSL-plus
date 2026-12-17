@@ -6,6 +6,7 @@ import type {
     IRslDeclarationSnapshot
 } from "../analysis/declarationExtractor";
 
+import { errorSummary } from "../core/errorText";
 /*
  * Постоянный кэш компактных сводок внешних модулей.
  *
@@ -238,7 +239,7 @@ export class CompactModuleCache {
         }
 
         await this.saveSerialized().catch(error => this.options.log?.(
-            `Compact module cache save failed: ${errorToString(error)}`
+            `Compact module cache save failed: ${errorSummary(error)}`
         ));
     }
 
@@ -322,7 +323,7 @@ export class CompactModuleCache {
              */
             this.entries.clear();
             this.options.log?.(
-                `Compact module cache ignored: ${errorToString(error)}`
+                `Compact module cache ignored: ${errorSummary(error)}`
             );
         }
     }
@@ -352,7 +353,7 @@ export class CompactModuleCache {
         this.saveTimer = setTimeout(() => {
             this.saveTimer = undefined;
             this.saveSerialized().catch(error => this.options.log?.(
-                `Compact module cache save failed: ${errorToString(error)}`
+                `Compact module cache save failed: ${errorSummary(error)}`
             ));
         }, SAVE_DEBOUNCE_MS);
         this.saveTimer.unref?.();
@@ -480,10 +481,4 @@ function sizeOf(entry: ISerializedEntry): number {
     const size = Buffer.byteLength(JSON.stringify(entry), "utf8");
     sizeCache.set(entry, size);
     return size;
-}
-
-function errorToString(error: unknown): string {
-    return error instanceof Error
-        ? `${error.name}: ${error.message}`
-        : String(error);
 }

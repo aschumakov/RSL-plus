@@ -8,8 +8,8 @@ import {
     type IRslImportDeclaration,
     type IRslImportItem
 } from "./importModel";
-import { offsetRange } from "./refactorRegistry";
 
+import { rangeInModule } from "../core/documentPosition";
 /**
  * Перестройка секции Import.
  *
@@ -147,7 +147,7 @@ function cutItems(
         return declaration.semicolon < 0
             ? []
             : [{
-                range: offsetRange(
+                range: rangeInModule(
                     module,
                     declaration.start,
                     declaration.semicolon + 1
@@ -169,7 +169,7 @@ function cutItems(
             continue;
         }
 
-        edits.push({ range: offsetRange(module, from, to), newText: "" });
+        edits.push({ range: rangeInModule(module, from, to), newText: "" });
     }
 
     return edits;
@@ -202,7 +202,7 @@ function rewriteItems(
         }
 
         return {
-            range: offsetRange(
+            range: rangeInModule(
                 module,
                 declaration.start,
                 declaration.semicolon + 1
@@ -218,7 +218,7 @@ function rewriteItems(
 
     return module.source.slice(from, to) === text
         ? undefined
-        : { range: offsetRange(module, from, to), newText: text };
+        : { range: rangeInModule(module, from, to), newText: text };
 }
 
 /**
@@ -292,12 +292,12 @@ function rewriteRun(
     if (working.length === 0) {
         /* Группа исчезла целиком: убирается вместе со своим переводом строки. */
         return {
-            range: offsetRange(module, from, lineBreakAfter(module, to)),
+            range: rangeInModule(module, from, lineBreakAfter(module, to)),
             newText: ""
         };
     }
 
-    return { range: offsetRange(module, from, to), newText: text };
+    return { range: rangeInModule(module, from, to), newText: text };
 }
 
 function keptItems(
@@ -346,7 +346,7 @@ function insertFirstImports(
         .join(eol);
 
     return {
-        range: offsetRange(module, offset, offset),
+        range: rangeInModule(module, offset, offset),
         newText: lines + eol
     };
 }
@@ -364,7 +364,7 @@ function insertAfter(
         .join(eol);
 
     return {
-        range: offsetRange(module, at, at),
+        range: rangeInModule(module, at, at),
         newText: lines + eol
     };
 }

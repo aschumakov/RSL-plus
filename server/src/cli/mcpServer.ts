@@ -55,6 +55,24 @@ class ToolRunner {
         return this.waiting.size > 0;
     }
 
+    /**
+     * Поднять поток и прогреть его, не дожидаясь первого вызова.
+     *
+     * Вызов, пришедший во время прогрева, встанет за ним в очередь потока
+     * и ту же работу второй раз не сделает. Простой считается от прогрева:
+     * агент, так и не позвавший инструмент, память не держит.
+     */
+    warm(): void {
+        if (this.worker) {
+            return;
+        }
+
+        this.worker = this.start();
+        this.worker.postMessage({ id: 0, name: "", args: {}, warm: true });
+        this.idle = setTimeout(() => void this.stop(), IDLE_MS);
+        this.idle.unref();
+    }
+
     call(name: string, args: unknown): Promise<IWorkerAnswer> {
         const worker = this.worker ??= this.start();
         const id = this.nextId++;
@@ -138,7 +156,27 @@ export function runRslMcpWorker(): void {
         id: number;
         name: string;
         args: Record<string, unknown>;
+        warm?: boolean;
     }) => {
+        if (request.warm) {
+            /*
+             * Сначала каталог — он нужен любому вызову, — потом граф ссылок.
+             * Второй этап встаёт в очередь, когда первый закончился: вызов,
+             * пришедший раньше, его не ждёт. Сбой прогрева не страшен:
+             * первый вызов сделает то же сам.
+             */
+            const references = (): void => {
+                queue = queue.then(() => tools.warm("references"))
+                    .catch(() => undefined);
+            };
+
+            queue = queue.then(() => tools.warm("catalog"))
+                .catch(() => undefined)
+                .then(references);
+
+            return;
+        }
+
         queue = queue.then(async () => {
             let answer: IWorkerAnswer;
 
@@ -217,6 +255,11 @@ export function runRslMcp(
                 message.id !== undefined && message.id !== null
             ) {
                 send({ id: message.id, ...await respond(message, runner) });
+            }
+
+            /* Ответ на initialize уже ушёл: прогрев его не задерживает. */
+            if (message?.method === "initialize") {
+                setImmediate(() => runner.warm());
             }
         };
 

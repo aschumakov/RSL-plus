@@ -22,6 +22,8 @@ import {
     uniqueRoots
 } from "./workspaceModuleResolver";
 
+import { errorMessage } from "../core/errorText";
+import { yieldToEventLoop } from "../core/eventLoop";
 export interface IWorkspaceFileDiscoveryOptions {
     log(message: string): void;
     performance?: PerformanceLogger;
@@ -186,7 +188,7 @@ export class WorkspaceFileDiscoveryService {
         this.timer = setTimeout(() => {
             this.timer = undefined;
             this.scan(generation).catch(error => this.options.log(
-                `Workspace discovery failed: ${errorToString(error)}`
+                `Workspace discovery failed: ${errorMessage(error)}`
             ));
         }, Math.max(0, delayMs));
     }
@@ -285,7 +287,6 @@ export class WorkspaceFileDiscoveryService {
         }
     }
 
-
     private async waitForInteractiveWindow(generation: number): Promise<void> {
         while (
             generation === this.generation &&
@@ -330,14 +331,6 @@ function uriToPath(uri: string): string | undefined {
     try { return fileURLToPath(uri); } catch (_error) { return undefined; }
 }
 
-function yieldToEventLoop(): Promise<void> {
-    return new Promise(resolve => setImmediate(resolve));
-}
-
 function delay(milliseconds: number): Promise<void> {
     return new Promise(resolve => setTimeout(resolve, Math.max(0, milliseconds)));
-}
-
-function errorToString(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
 }

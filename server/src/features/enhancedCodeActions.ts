@@ -4,7 +4,6 @@ import {
     CodeActionParams,
     Diagnostic,
     Position,
-    Range,
     TextEdit,
     WorkspaceEdit
 } from "vscode-languageserver";
@@ -18,13 +17,8 @@ import type { IRslSyntaxNode } from "../syntaxParser";
 import type { IIndexedModule } from "../workspaceIndex";
 import { RSL_BLOCK_END } from "../language/rslLanguageReference";
 import { applyRslKeywordCase } from "./formatOptions";
-import {
-    offsetInModule
-} from "../core/documentPosition";
+import { offsetInModule, rangeInModule } from "../core/documentPosition";
 import { lowerBoundTokenIndex } from "../lexer";
-import {
-    positionInModule
-} from "../core/documentPosition";
 
 interface IDiagnosticData {
     start?: number;
@@ -362,7 +356,7 @@ function createSplitLongStringAction(
         edit: {
             changes: {
                 [module.uri]: [{
-                    range: offsetRange(module, start, end),
+                    range: rangeInModule(module, start, end),
                     newText: data.replacement
                 }]
             }
@@ -441,7 +435,7 @@ function buildDeclarationRemovalEdit(
         );
 
         return {
-            range: offsetRange(module, statementStart, statementEnd),
+            range: rangeInModule(module, statementStart, statementEnd),
             newText: ""
         };
     }
@@ -485,7 +479,7 @@ function buildDeclarationRemovalEdit(
     }
 
     return {
-        range: offsetRange(module, removalStart, removalEnd),
+        range: rangeInModule(module, removalStart, removalEnd),
         newText: ""
     };
 }
@@ -595,16 +589,4 @@ function includeFollowingNewline(source: string, end: number): number {
 
     return end;
 }
-
-function offsetRange(
-    module: IIndexedModule,
-    start: number,
-    end: number
-): Range {
-    return {
-        start: positionInModule(module, start),
-        end: positionInModule(module, end)
-    };
-}
-
 

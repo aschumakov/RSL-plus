@@ -11,6 +11,7 @@ import type { IRslToken } from "../lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule } from "../workspaceIndex";
 
+import { lowerBoundTokenIndex } from "../lexer";
 export interface ICallContext {
     callee: IRslToken;
     activeParameter: number;
@@ -102,7 +103,7 @@ export function findRslCallContext(
     let depth = 0;
     let openIndex = -1;
 
-    for (let index = lastTokenBefore(allTokens, offset); index >= 0; index--) {
+    for (let index = lowerBoundTokenIndex(allTokens, offset) - 1; index >= 0; index--) {
         const token = allTokens[index];
 
         if (!isCallToken(token)) {
@@ -148,27 +149,6 @@ export function findRslCallContext(
         callee,
         activeParameter: countArguments(allTokens, openIndex, offset)
     };
-}
-
-/** Индекс последнего токена, начинающегося раньше позиции. */
-function lastTokenBefore(
-    tokens: readonly IRslToken[],
-    offset: number
-): number {
-    let low = 0;
-    let high = tokens.length;
-
-    while (low < high) {
-        const middle = (low + high) >>> 1;
-
-        if (tokens[middle].start < offset) {
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
-    }
-
-    return low - 1;
 }
 
 /** Токены, из которых состоит вызов: без пробелов, комментариев и блоков. */

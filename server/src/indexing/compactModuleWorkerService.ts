@@ -8,6 +8,7 @@ import type {
     ICompactModuleResponse
 } from "./compactModuleProtocol";
 
+import { errorSummary } from "../core/errorText";
 /*
  * Сколько ждать записи кэша при остановке.
  *
@@ -436,7 +437,7 @@ export class CompactModuleWorkerService {
             worker.postMessage(next.request);
         } catch (error) {
             this.inFlight = undefined;
-            next.resolve(this.failure(next.request, errorToString(error)));
+            next.resolve(this.failure(next.request, errorSummary(error)));
             this.pump();
         }
     }
@@ -461,9 +462,9 @@ export class CompactModuleWorkerService {
             );
             worker.on("error", error => {
                 this.options.log(
-                    `Compact module worker error: ${errorToString(error)}`
+                    `Compact module worker error: ${errorSummary(error)}`
                 );
-                this.replaceWorker(worker, errorToString(error));
+                this.replaceWorker(worker, errorSummary(error));
             });
             worker.on("exit", code => {
                 if (code !== 0 && !this.disposed) {
@@ -485,7 +486,7 @@ export class CompactModuleWorkerService {
             return worker;
         } catch (error) {
             this.options.log(
-                `Compact module worker не создан: ${errorToString(error)}`
+                `Compact module worker не создан: ${errorSummary(error)}`
             );
             return undefined;
         }
@@ -542,12 +543,6 @@ export class CompactModuleWorkerService {
             error
         };
     }
-}
-
-function errorToString(error: unknown): string {
-    return error instanceof Error
-        ? `${error.name}: ${error.message}`
-        : String(error);
 }
 
 /** Порядок очередей: меньше — раньше. */

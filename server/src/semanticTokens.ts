@@ -4,7 +4,7 @@ import {
     SemanticTokensLegend
 } from "vscode-languageserver";
 
-import { RslSymbol } from "./symbols/rslSymbol";
+import { RslSymbol, isCallableKind } from "./symbols/rslSymbol";
 import {
     createWorkSlice,
     type IRslWorkSlice
@@ -19,6 +19,7 @@ import {
 } from "./parsing/outputFormParser";
 import { IIndexedModule, WorkspaceIndex } from "./workspaceIndex";
 
+import { findSignatureRange } from "./diagnostics/diagnosticFactory";
 const TOKEN_TYPES = [
     "class",
     "method",
@@ -36,7 +37,6 @@ const TOKEN_MODIFIERS = [
     "readonly",
     "deprecated"
 ];
-
 
 export const RSL_SEMANTIC_TOKENS_LEGEND: SemanticTokensLegend = {
     tokenTypes: TOKEN_TYPES,
@@ -425,7 +425,6 @@ function* semanticTokenSteps(
     };
 }
 
-
 /**
  * Подсветка по одним токенам, без синтаксического дерева и разрешения имён.
  *
@@ -617,7 +616,7 @@ function* collectObjectsSteps(
         }
 
         const scope = scopes[visited];
-        const signature = isCallable(scope)
+        const signature = isCallableKind(scope.kind)
             ? findSignatureRange(code, scope)
             : undefined;
 
@@ -726,71 +725,6 @@ function walk(root: RslSymbol, action: (scope: RslSymbol) => void): void {
             walk(child, action);
         }
     });
-}
-
-function isCallable(scope: RslSymbol): boolean {
-    return scope.kind === CompletionItemKind.Function ||
-        scope.kind === CompletionItemKind.Method;
-}
-
-function findSignatureRange(
-    tokens: IRslToken[],
-    scope: RslSymbol
-): { start: number; end: number } | undefined {
-    let start = -1;
-    let depth = 0;
-    const firstIndex = lowerBoundByStart(tokens, scope.range.start);
-
-    for (let index = firstIndex; index < tokens.length; index++) {
-        const token = tokens[index];
-
-        if (token.start > scope.range.end) {
-            break;
-        }
-
-        if (token.kind !== "symbol") {
-            continue;
-        }
-
-        if (token.raw === "(") {
-            if (start < 0) {
-                start = token.start;
-            }
-            depth++;
-            continue;
-        }
-
-        if (token.raw === ")" && start >= 0 && depth > 0) {
-            depth--;
-
-            if (depth === 0) {
-                return {
-                    start,
-                    end: token.end
-                };
-            }
-        }
-    }
-
-    return undefined;
-}
-
-/** Первый токен, начинающийся не раньше смещения. */
-function lowerBoundByStart(tokens: IRslToken[], offset: number): number {
-    let left = 0;
-    let right = tokens.length;
-
-    while (left < right) {
-        const middle = Math.floor((left + right) / 2);
-
-        if (tokens[middle].start < offset) {
-            left = middle + 1;
-        } else {
-            right = middle;
-        }
-    }
-
-    return left;
 }
 
 function isTokenBeforeRange(

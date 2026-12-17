@@ -1,5 +1,4 @@
 import * as fs from "fs";
-import * as path from "path";
 import { fileURLToPath } from "url";
 
 import { collectRslCallSites } from "../analysis/callSiteFacts";
@@ -35,15 +34,12 @@ import {
 } from "../symbols/symbolRef";
 import {
     moduleSymbolId,
-    type SymbolId
+    type SymbolId,
+    isCallableKind
 } from "../symbols/rslSymbol";
-import {
-    offsetInModule
-} from "../core/documentPosition";
-import {
-    positionInModule
-} from "../core/documentPosition";
+import { offsetInModule, rangeInModule } from "../core/documentPosition";
 
+import { uriFileName } from "../core/uriFileName";
 /**
  * Чем элемент иерархии опознаётся при следующем запросе.
  *
@@ -78,7 +74,7 @@ export class RslCallHierarchyProvider {
             module.symbolTree,
             offset
         );
-        if (!resolved || !isCallable(resolved.symbol)) {
+        if (!resolved || !isCallableKind(resolved.symbol.kind)) {
             return [];
         }
 
@@ -251,7 +247,7 @@ export class RslCallHierarchyProvider {
                         site
                     );
 
-                if (!resolved || !isCallable(resolved.symbol)) {
+                if (!resolved || !isCallableKind(resolved.symbol.kind)) {
                     continue;
                 }
 
@@ -271,7 +267,7 @@ export class RslCallHierarchyProvider {
                 const key = targetData
                     ? rslSymbolRefKey(targetData)
                     : `${targetItem.uri}:${targetItem.name}`;
-                const range = offsetRange(module, site.start, site.end);
+                const range = rangeInModule(module, site.start, site.end);
                 const existing = result.get(key);
 
                 if (existing) {
@@ -343,7 +339,7 @@ function createCallHierarchyItem(
     const symbol = index.liveSymbol(module.uri, given);
     const selectionRange = findNameRange(index, module, symbol);
     const range = module.kind === "open"
-        ? offsetRange(module, symbol.range.start, symbol.range.end)
+        ? rangeInModule(module, symbol.range.start, symbol.range.end)
         : selectionRange;
     const data: ICallHierarchyData = {
         uri: module.uri,
@@ -355,7 +351,7 @@ function createCallHierarchyItem(
         kind: symbol.kind === CompletionItemKind.Method
             ? SymbolKind.Method
             : SymbolKind.Function,
-        detail: displayFile(module.uri),
+        detail: uriFileName(module.uri),
         uri: module.uri,
         range,
         selectionRange,
@@ -366,7 +362,7 @@ function createCallHierarchyItem(
 function createFileCallHierarchyItem(
     module: IIndexedModule
 ): CallHierarchyItem {
-    const range = offsetRange(module, 0, module.source.length);
+    const range = rangeInModule(module, 0, module.source.length);
     /*
      * Вызов на уровне файла, вне какого-либо объявления.
      *
@@ -379,7 +375,7 @@ function createFileCallHierarchyItem(
     };
 
     return {
-        name: displayFile(module.uri),
+        name: uriFileName(module.uri),
         kind: SymbolKind.File,
         uri: module.uri,
         range,
@@ -403,7 +399,7 @@ function findEnclosingCallable(
                 child.range.start <= offset &&
                 offset <= child.range.end
             ) {
-                if (isCallable(child)) {
+                if (isCallableKind(child.kind)) {
                     result = child;
                 }
                 if (child.isContainer) {
@@ -430,7 +426,7 @@ function findObjectByData(
 ): RslSymbol | undefined {
     const found = findRslSymbolById(root, data.symbolId);
 
-    return found && isCallable(found) ? found : undefined;
+    return found && isCallableKind(found.kind) ? found : undefined;
 }
 
 function findNameRange(
@@ -452,7 +448,7 @@ function findNameRange(
 
     return token
         ? tokenRange(token)
-        : offsetRange(module, symbol.range.start, symbol.range.start);
+        : rangeInModule(module, symbol.range.start, symbol.range.start);
 }
 
 function nameOffset(module: IIndexedModule, symbol: RslSymbol): number {
@@ -498,11 +494,6 @@ function isCallToken(
         next.raw === "(";
 }
 
-function isCallable(symbol: RslSymbol): boolean {
-    return symbol.kind === CompletionItemKind.Function ||
-        symbol.kind === CompletionItemKind.Method;
-}
-
 function groupLocationsByUri(
     locations: readonly Location[]
 ): Map<string, Location[]> {
@@ -543,25 +534,4 @@ function tokenRange(token: {
             character: token.endCharacter
         }
     };
-}
-
-function offsetRange(
-    module: IIndexedModule,
-    start: number,
-    end: number
-): Range {
-    return {
-        start: positionInModule(module, start),
-        end: positionInModule(module, end)
-    };
-}
-
-
-
-function displayFile(uri: string): string {
-    try {
-        return path.basename(fileURLToPath(uri));
-    } catch (_error) {
-        return path.basename(uri);
-    }
 }

@@ -35,19 +35,6 @@ export interface IRslImportContextState {
     pendingPlatformModules: readonly string[];
 }
 
-const COMPLETE: IRslImportContextState = Object.freeze({
-    completeness: "complete" as const,
-    ambiguous: Object.freeze([]),
-    opaque: Object.freeze([]),
-    pending: Object.freeze([]),
-    pendingPlatformModules: Object.freeze([])
-});
-
-/** Готовое состояние «всё видно»: для сравнения и для тестов. */
-export function completeImportContextState(): IRslImportContextState {
-    return COMPLETE;
-}
-
 /**
  * Видно ли всё, из чего файл может брать символы.
  *

@@ -115,6 +115,25 @@ export function rslModuleBaseName(value: string): string {
 }
 
 export function normalizeModuleName(value: string): string {
+    let result = normalizedModuleNames.get(value);
+
+    if (result === undefined) {
+        if (normalizedModuleNames.size >= MODULE_NAME_LIMIT) {
+            normalizedModuleNames.clear();
+        }
+
+        result = computeNormalizedModuleName(value);
+        normalizedModuleNames.set(value, result);
+    }
+
+    return result;
+}
+
+/* Имена из Import повторяются в каждом файле: кэш, как у uriPathKey. */
+const MODULE_NAME_LIMIT = 100000;
+const normalizedModuleNames = new Map<string, string>();
+
+function computeNormalizedModuleName(value: string): string {
     let result = decodeRslModulePath(value)
         .replace(/\\/gu, "/")
         .toLowerCase();

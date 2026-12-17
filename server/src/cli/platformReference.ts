@@ -282,3 +282,68 @@ export function platformReference(query: string): string[] {
 
     return lines;
 }
+
+/** Класс платформы для иерархии: модуль-владелец и базовые классы. */
+export interface IPlatformClass {
+    name: string;
+    module: string;
+    bases: string[];
+    summary: string;
+}
+
+function basesOf(base: string | string[] | undefined): string[] {
+    return base === undefined ? [] : Array.isArray(base) ? base : [base];
+}
+
+/** Класс платформы по имени, если он есть в справке. */
+export function platformClass(name: string): IPlatformClass | undefined {
+    loadIndex();
+
+    for (const moduleName of owners?.get(lower(name)) || []) {
+        const found = moduleBody(moduleName);
+        const item = found?.body.classes?.find(entry =>
+            lower(entry.name) === lower(name));
+
+        if (found && item) {
+            return {
+                name: item.name,
+                module: found.name,
+                bases: basesOf(item.base),
+                summary: oneLine(item.summary, 120)
+            };
+        }
+    }
+
+    return undefined;
+}
+
+/**
+ * Прямые наследники класса среди классов платформы.
+ *
+ * Читает все модули справки — это десятки файлов, поэтому только по
+ * запросу иерархии, и прочитанное остаётся в памяти процесса.
+ */
+export function platformChildren(name: string): IPlatformClass[] {
+    loadIndex();
+
+    const result: IPlatformClass[] = [];
+
+    for (const entry of index?.values() || []) {
+        const found = moduleBody(entry.name);
+
+        for (const item of found?.body.classes || []) {
+            const bases = basesOf(item.base);
+
+            if (found && bases.some(base => lower(base) === lower(name))) {
+                result.push({
+                    name: item.name,
+                    module: found.name,
+                    bases,
+                    summary: oneLine(item.summary, 120)
+                });
+            }
+        }
+    }
+
+    return result;
+}

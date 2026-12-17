@@ -11,6 +11,7 @@ import {
 } from "../systemSpecialVariables";
 import type { IIndexedModule } from "../workspaceIndex";
 
+import { editDistance } from "../core/editDistance";
 /**
  * Спецпеременная без объявления.
  *
@@ -197,45 +198,6 @@ function closestKnownName(name: string): string {
     }
 
     return bestDistance <= limit ? best : "";
-}
-
-/** Расстояние редактирования; счёт прекращается, когда превышен предел. */
-function editDistance(first: string, second: string, limit: number): number {
-    if (Math.abs(first.length - second.length) > limit) {
-        return limit + 1;
-    }
-
-    let previous: number[] = [];
-
-    for (let column = 0; column <= second.length; column++) {
-        previous.push(column);
-    }
-
-    for (let row = 1; row <= first.length; row++) {
-        const current = [row];
-        let rowBest = row;
-
-        for (let column = 1; column <= second.length; column++) {
-            const cost = first.charAt(row - 1) === second.charAt(column - 1)
-                ? 0
-                : 1;
-            const value = Math.min(
-                previous[column] + 1,
-                current[column - 1] + 1,
-                previous[column - 1] + cost
-            );
-            current.push(value);
-            rowBest = Math.min(rowBest, value);
-        }
-
-        if (rowBest > limit) {
-            return limit + 1;
-        }
-
-        previous = current;
-    }
-
-    return previous[second.length];
 }
 
 /** Имя без скобок: в списке известных имён их пишут и так, и так. */

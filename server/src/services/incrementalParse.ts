@@ -741,27 +741,3 @@ export function fullRslParse(text: string): IRslParseResult {
         { buildExpressionTree: false }
     );
 }
-
-/**
- * Точечный разбор одним вызовом.
- *
- * Порционный путь живёт в beginIncrementalRslParse; здесь он же, но без пауз —
- * так вызывают тесты, стенды и прямые сверки.
- */
-export function tryIncrementalRslParse(
-    previousText: string,
-    previousParse: IRslParseResult,
-    nextText: string,
-    nextLex: IRslLexResult,
-    onDecision?: (decision: IRslIncrementalParseDecision) => void
-): IRslIncrementalParse | undefined {
-    const build = beginIncrementalRslParse(
-        previousText,
-        previousParse,
-        nextText,
-        nextLex,
-        onDecision
-    );
-
-    return build ? build.result() : undefined;
-}

@@ -1,5 +1,3 @@
-import * as path from "path";
-import { fileURLToPath } from "url";
 
 import {
     CompletionItemKind,
@@ -10,6 +8,7 @@ import {
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 
+import { uriFileName } from "../core/uriFileName";
 export function buildRslHoverContent(
     index: WorkspaceIndex,
     uri: string,
@@ -68,7 +67,7 @@ export function buildRslHoverContent(
     } else if (!symbol.isBuiltin) {
         lines.push(
             "",
-            `**Модуль:** ${escapeMarkdown(displayFile(uri))}`
+            `**Модуль:** ${escapeMarkdown(uriFileName(uri))}`
         );
 
         const line = declarationLine(index, module, uri, symbol);
@@ -228,14 +227,6 @@ function declarationLine(
         }
     }
     return line;
-}
-
-function displayFile(uri: string): string {
-    try {
-        return path.basename(fileURLToPath(uri));
-    } catch (_error) {
-        return path.basename(decodeURIComponent(uri).replace(/\\/g, "/"));
-    }
 }
 
 function normalizeDocumentation(value: unknown): string {

@@ -23,6 +23,7 @@ import type {
 } from "../services/editorConfigService";
 import type { IRslFormatSettings } from "../interfaces";
 
+import { errorDetails } from "../core/errorText";
 export interface IPresentationFeatureEnvironment {
     connection: Connection;
     documents: TextDocuments<TextDocument>;
@@ -151,7 +152,7 @@ export class PresentationFeatureRegistry {
                     }, formatted)];
             } catch (error) {
                 if (span) performance.end(span, { failed: true });
-                this.environment.log(`Formatting failed: ${document.uri}\n${errorText(error)}`);
+                this.environment.log(`Formatting failed: ${document.uri}\n${errorDetails(error)}`);
                 return [];
             }
         });
@@ -175,7 +176,7 @@ export class PresentationFeatureRegistry {
                     )
                 });
             } catch (error) {
-                this.environment.log(`Range formatting failed: ${document.uri}\n${errorText(error)}`);
+                this.environment.log(`Range formatting failed: ${document.uri}\n${errorDetails(error)}`);
                 return [];
             }
         });
@@ -199,10 +200,4 @@ export class PresentationFeatureRegistry {
     }
 
     forget(uri: string): void { this.invalidate(uri); }
-}
-
-function errorText(error: unknown): string {
-    return error instanceof Error
-        ? `${error.name}: ${error.message}\n${error.stack || ""}`
-        : String(error);
 }

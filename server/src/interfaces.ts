@@ -1,48 +1,4 @@
-import { Location } from "vscode-languageserver";
 
-import { varType } from "./enums";
-/**
- * Универсальная пара значений.
- */
-export interface If_s<T> {
-    first: boolean;
-    second: T;
-}
-
-
-/**
- * Запрос на открытие позиции в файле.
- */
-export interface IReqOpenLocation {
-    uri: string;
-    location: Location;
-    range: IRange;
-}
-
-
-/**
- * Тип лексического токена.
- *
- * code    — обычный RSL-код;
- * string  — строковый литерал;
- * square  — многострочный блок [ ... ];
- * comment — однострочный или блочный комментарий.
- */
-export type TokenKind =
-    "code" |
-    "string" |
-    "square" |
-    "comment";
-
-
-/**
- * Токен исходного текста.
- */
-export interface IToken {
-    str: string;
-    range: IRange;
-    kind?: TokenKind;
-}
 
 
 /**
@@ -215,14 +171,4 @@ export interface IRslFormatSettings {
 export interface IRange {
     start: number;
     end: number;
-}
-
-
-/**
- * Массив строковых значений.
- */
-export interface IArray {
-    _it: Array<string>;
-    is(it: string): If_s<number>;
-    str(num: varType | number): string;
 }

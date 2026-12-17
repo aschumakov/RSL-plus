@@ -3,6 +3,7 @@ import { CompletionItemKind } from "vscode-languageserver";
 import type { IIndexedModule } from "../workspaceIndex";
 import type { RslSymbol } from "../symbols/rslSymbol";
 
+import { isCallableKind } from "../symbols/rslSymbol";
 /**
  * Заглушка внешнего модуля по его внешнему интерфейсу.
  *
@@ -68,7 +69,7 @@ function appendSymbol(
         return;
     }
 
-    if (isCallable(symbol.kind)) {
+    if (isCallableKind(symbol.kind)) {
         lines.push(
             indent + "Macro " + symbol.name +
             (symbol.parameterText || "()") +
@@ -97,11 +98,6 @@ function appendSymbol(
             ? ": " + symbol.typeName
             : "") + ";"
     );
-}
-
-function isCallable(kind: CompletionItemKind): boolean {
-    return kind === CompletionItemKind.Function ||
-        kind === CompletionItemKind.Method;
 }
 
 function moduleName(uri: string): string {

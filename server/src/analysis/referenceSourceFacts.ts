@@ -6,6 +6,7 @@ import {
     normalizeIdentifier
 } from "../lexer";
 
+import { isStatementKeyword } from "../language/rslLanguageReference";
 export interface IReferenceSourceFacts {
     hashes: Uint32Array;
     imports: string[];
@@ -243,14 +244,6 @@ function pushImport(result: string[], parts: string[]): void {
     if (value) {
         result.push(value);
     }
-}
-
-function isStatementKeyword(word: string): boolean {
-    return [
-        "import", "var", "const", "array", "file", "record", "macro",
-        "class", "if", "while", "for", "with", "return", "break",
-        "continue", "onerror", "local", "private"
-    ].includes(word);
 }
 
 function identifierEqualsIgnoreCase(

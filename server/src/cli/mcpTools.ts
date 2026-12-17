@@ -21,6 +21,12 @@ import { RslQuerySession } from "./queryCommands";
 
 /** Дальше ответ обрезается по строкам, с подсказкой, как получить остальное. */
 const ANSWER_LIMIT = 16_000;
+/**
+ * Больше стольких мест rsl_usages отвечает счётом по каталогам: список
+ * всё равно не влезет в ANSWER_LIMIT, а собрать его — прочитать тысячи
+ * файлов.
+ */
+const USAGES_LIST_LIMIT = 1000;
 /** Файл длиннее показывается составом, если не попросили конкретное место. */
 const WHOLE_FILE_LINES = 300;
 
@@ -61,7 +67,7 @@ export const RSL_MCP_TOOLS = [
                 },
                 hierarchy: {
                     type: "boolean",
-                    description: "Для класса: предки и наследники"
+                    description: "Предки и наследники класса"
                 },
                 tree: {
                     type: "integer",
@@ -174,6 +180,11 @@ export class RslMcpTools {
 
     constructor(contextRoot: string) {
         this.session = new RslQuerySession(contextRoot);
+    }
+
+    /** Прогрев: см. RslQuerySession.warm. */
+    warm(stage: "catalog" | "references"): Promise<void> {
+        return this.session.warm(stage);
     }
 
     async call(name: string, args: ToolArguments): Promise<string> {
@@ -305,7 +316,8 @@ export class RslMcpTools {
             inFile: declared && await this.session.resolveFile(declared),
             folder: optionalText(args, "folder"),
             count: args.count_only === true,
-            impact: args.impact === true
+            impact: args.impact === true,
+            listLimit: USAGES_LIST_LIMIT
         });
     }
 

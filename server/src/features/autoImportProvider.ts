@@ -1,5 +1,3 @@
-import * as path from "path";
-import { fileURLToPath } from "url";
 
 import {
     CodeAction,
@@ -25,6 +23,7 @@ import type {
 } from "../workspaceIndex";
 import { offsetInModule, positionInModule } from "../core/documentPosition";
 
+import { uriFileName } from "../core/uriFileName";
 /* Ключевое слово Import-ом не исправляется: см. справочник языка. */
 const NON_IMPORT_IDENTIFIERS = new Set(KEYWORDS);
 
@@ -144,7 +143,7 @@ function buildAutoImportItems(
             ...source,
             detail: [
                 source.detail || "",
-                `Auto Import: ${displayModule(uri)}`
+                `Auto Import: ${uriFileName(uri)}`
             ].filter(value => !!value).join("\n"),
             sortText: `z_${String(source.label).toLowerCase()}`,
             /*
@@ -371,14 +370,4 @@ function followingLineStart(source: string, offset: number): number {
     }
 
     return source.length;
-}
-
-
-
-function displayModule(uri: string): string {
-    try {
-        return path.basename(fileURLToPath(uri));
-    } catch (_error) {
-        return path.basename(uri);
-    }
 }

@@ -16,6 +16,8 @@ import type {
     ICompactModuleResponse
 } from "./compactModuleProtocol";
 
+import { errorDetails } from "../core/errorText";
+import { yieldToEventLoop } from "../core/eventLoop";
 export type ModuleLoadPriority = "foreground" | "background";
 export type WorkspaceIndexingMode = "activeImports" | "workspaceIdle" | "full";
 
@@ -622,7 +624,7 @@ export class WorkspaceModuleLoader {
                 result.push(module);
             }
 
-            await yieldToInteractiveRequests();
+            await yieldToEventLoop();
         }
 
         if (result.length >= maxResults || options.isCancelled?.()) {
@@ -665,7 +667,7 @@ export class WorkspaceModuleLoader {
                 }
             }
 
-            await yieldToInteractiveRequests();
+            await yieldToEventLoop();
         }
 
         if (
@@ -838,7 +840,7 @@ export class WorkspaceModuleLoader {
             this.loadOnce(uri, item).catch(error => {
                 this.options.log(
                     `Background module load failed: ${uri}\n` +
-                    errorToString(error)
+                    errorDetails(error)
                 );
             }).finally(() => {
                 this.queued.delete(uri);
@@ -1216,16 +1218,4 @@ function uniqueModules(items: readonly IIndexedModule[]): IIndexedModule[] {
     }
 
     return result;
-}
-
-function yieldToInteractiveRequests(): Promise<void> {
-    return new Promise(resolve => setImmediate(resolve));
-}
-
-function errorToString(error: unknown): string {
-    if (error instanceof Error) {
-        return `${error.name}: ${error.message}\n${error.stack || ""}`;
-    }
-
-    return String(error);
 }

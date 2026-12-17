@@ -447,7 +447,8 @@ export function readDeclarationsOf(
     const snapshot = extractCompactDeclarations(source, {
         includePrivate: true,
         includeNestedCallables: true,
-        includeCallableParameters: false
+        includeCallableParameters: false,
+        skipReturnHints: true
     });
 
     return {

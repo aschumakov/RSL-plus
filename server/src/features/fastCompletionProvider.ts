@@ -15,7 +15,7 @@ import {
     type IFastCompletionIndex
 } from "./fastCompletionIndex";
 import type { IFastDocumentSnapshot } from "../services/fastDocumentSnapshot";
-import { normalizeIdentifier, type IRslToken } from "../lexer";
+import { normalizeIdentifier, type IRslToken, lowerBoundTokenIndex } from "../lexer";
 import { rankCompletionItemsForPrefix } from "./completionRanking";
 
 /**
@@ -142,27 +142,6 @@ function ownClassItems(
         }));
 }
 
-/** Последний токен, начинающийся не позже смещения; поток упорядочен. */
-function tokenIndexBefore(
-    tokens: readonly IRslToken[],
-    offset: number
-): number {
-    let low = 0;
-    let high = tokens.length;
-
-    while (low < high) {
-        const middle = (low + high) >>> 1;
-
-        if (tokens[middle].start < offset) {
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
-    }
-
-    return low - 1;
-}
-
 /**
  * Получатель перед точкой и уже набранная часть имени члена.
  *
@@ -184,7 +163,7 @@ export function findReceiverBeforeDot(
      * 1 МБ обращение в его начале обходилось в несколько миллисекунд только на
      * то, чтобы дойти до нужного токена.
      */
-    let index = tokenIndexBefore(tokens, offset);
+    let index = lowerBoundTokenIndex(tokens, offset) - 1;
     let prefix = "";
 
     /*

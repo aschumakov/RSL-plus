@@ -7,7 +7,7 @@ import {
 import { countRslOwnClasses } from "../analysis/ownClasses";
 import { CompletionItemKind } from "vscode-languageserver";
 
-import { normalizeIdentifier, type IRslToken } from "../lexer";
+import { normalizeIdentifier, type IRslToken, lowerBoundTokenIndex } from "../lexer";
 import {
     findRslImportedSymbols
 } from "../analysis/importedSymbolLookup";
@@ -116,7 +116,7 @@ export function findRslReceiverBefore(
      * Обход идёт назад от самого токена, а не по всему файлу с начала: на
      * модуле 700 КБ полный проход — сотни тысяч токенов на каждый Hover.
      */
-    let index = lastTokenIndexBefore(tokens, member.start);
+    let index = lowerBoundTokenIndex(tokens, member.start) - 1;
     const skip = (): void => {
         while (index >= 0 && isTrivia(tokens[index])) {
             index--;
@@ -338,7 +338,6 @@ function lastMatching(
     return undefined;
 }
 
-
 function isCallableSymbolKind(kind: CompletionItemKind | undefined): boolean {
     return kind === CompletionItemKind.Function ||
         kind === CompletionItemKind.Method;
@@ -374,25 +373,4 @@ function isTrivia(token: IRslToken): boolean {
     return token.kind === "whitespace" ||
         token.kind === "comment" ||
         token.kind === "bom";
-}
-
-/** Индекс последнего токена, начинающегося раньше позиции. */
-function lastTokenIndexBefore(
-    tokens: readonly IRslToken[],
-    offset: number
-): number {
-    let low = 0;
-    let high = tokens.length;
-
-    while (low < high) {
-        const middle = (low + high) >>> 1;
-
-        if (tokens[middle].start < offset) {
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
-    }
-
-    return low - 1;
 }

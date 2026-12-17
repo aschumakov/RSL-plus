@@ -4,9 +4,9 @@ import {
     walkRslClassChain,
     type IRslClassChainOptions,
     type IRslClassLevel,
-    type IRslClassMember
+    type IRslClassMember,
+    findRslMemberInLevel
 } from "../features/fastClassChain";
-import { findRslMemberInLevel } from "../features/fastClassChain";
 import {
     buildRslFastOwnClassMembers
 } from "../features/fastCompletionProvider";
@@ -224,20 +224,6 @@ export function rslMemberSetCompletions(
     }
 
     return items;
-}
-
-/**
- * Есть ли у класса такой член.
- *
- * Отдельно от поиска: проверке нужен не сам член, а ответ «да или нет», и
- * этот ответ имеет смысл только при полном составе.
- */
-export function rslMemberSetHas(
-    set: IRslMemberSet,
-    memberName: string,
-    options: IRslMemberSetOptions
-): boolean {
-    return findRslMemberSetMember(set, memberName, options) !== undefined;
 }
 
 /**

@@ -1,7 +1,6 @@
 import * as fs from "fs";
 import { isRslIndexWritable } from "../core/indexDirectory";
 import * as path from "path";
-import { fileURLToPath } from "url";
 
 import type {
     IRslDeclarationDescriptor,
@@ -9,6 +8,7 @@ import type {
 } from "../analysis/declarationExtractor";
 import type { IRslGitSnapshot } from "./gitSnapshot";
 
+import { readFileStamp, stableBucket } from "../core/fileStamp";
 /**
  * Постоянный каталог проекта: состав файлов между запусками.
  *
@@ -107,17 +107,6 @@ const STORE_VERSION = 5;
 export const RSL_CATALOG_STORE_VERSION = STORE_VERSION;
 const DEFAULT_BUCKETS = 32;
 const SAVE_DEBOUNCE_MS = 5000;
-
-function bucketOf(uri: string, buckets: number): number {
-    let hash = 2166136261;
-
-    for (let at = 0; at < uri.length; at++) {
-        hash ^= uri.charCodeAt(at);
-        hash = Math.imul(hash, 16777619);
-    }
-
-    return Math.abs(hash) % buckets;
-}
 
 /** Что известно о файле между сохранениями: без состава. */
 interface IRslCatalogEntry {
@@ -318,7 +307,7 @@ export class RslCatalogStore {
         for (let at = 0; at < candidates.length; at += 64) {
             await Promise.all(candidates.slice(at, at + 64).map(
                 async ([uri, entry]) => {
-                    const stamp = await stampOf(uri);
+                    const stamp = await readFileStamp(uri);
 
                     /* Запись могли сменить, пока шёл stat. */
                     if (
@@ -361,7 +350,7 @@ export class RslCatalogStore {
             return false;
         }
 
-        const stamp = await stampOf(uri);
+        const stamp = await readFileStamp(uri);
 
         return !!stamp &&
             stamp.size === record.stamp.size &&
@@ -401,7 +390,7 @@ export class RslCatalogStore {
         details?: IRslFileDetails
     ): Promise<void> {
         const [stamp, blob] = await Promise.all([
-            stampOf(uri),
+            readFileStamp(uri),
             this.blobOf(uri)
         ]);
 
@@ -436,7 +425,7 @@ export class RslCatalogStore {
             fileReferences: [...fileReferences],
             details
         });
-        this.dirty.add(bucketOf(uri, this.buckets));
+        this.dirty.add(stableBucket(uri, this.buckets));
         this.scheduleSave();
     }
 
@@ -451,7 +440,7 @@ export class RslCatalogStore {
 
         /* Удаление тоже ждёт сохранения: иначе оно не дойдёт до корзины. */
         this.pending.set(uri, null);
-        this.dirty.add(bucketOf(uri, this.buckets));
+        this.dirty.add(stableBucket(uri, this.buckets));
         this.scheduleSave();
     }
 
@@ -582,7 +571,7 @@ export class RslCatalogStore {
         const changes = new Map<number, Map<string, IRslCatalogRecord | null>>();
 
         for (const [uri, record] of this.pending) {
-            const bucket = bucketOf(uri, this.buckets);
+            const bucket = stableBucket(uri, this.buckets);
 
             if (!pending.includes(bucket)) {
                 continue;
@@ -739,23 +728,5 @@ export class RslCatalogStore {
             void this.flush();
         }, this.saveDebounceMs);
         this.saveTimer.unref?.();
-    }
-}
-
-async function stampOf(uri: string): Promise<IRslCatalogStamp | undefined> {
-    let filePath: string;
-
-    try {
-        filePath = fileURLToPath(uri);
-    } catch {
-        return undefined;
-    }
-
-    try {
-        const stat = await fs.promises.stat(filePath);
-
-        return { mtimeMs: stat.mtimeMs, size: stat.size };
-    } catch {
-        return undefined;
     }
 }

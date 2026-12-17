@@ -169,20 +169,6 @@ export interface IRslUnreachableScanner {
     finish(): void;
 }
 
-/** Полный результат одним вызовом: тесты и синхронный расчёт. */
-export function buildUnreachableCodeDiagnostics(
-    module: IIndexedModule
-): Diagnostic[] {
-    const result: Diagnostic[] = [];
-    const scanner = createUnreachableCodeScanner(module, result);
-
-    for (const token of module.syntax.tokens) {
-        scanner.step(token);
-    }
-    scanner.finish();
-    return result;
-}
-
 /** Слова, после которых исполнение в этот блок не вернётся. */
 const TERMINATORS: readonly string[] = ["return", "break", "continue"];
 

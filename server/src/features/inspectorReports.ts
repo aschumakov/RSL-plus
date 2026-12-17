@@ -2,13 +2,13 @@ import { CompletionItemKind } from "vscode-languageserver";
 
 import { collectRslImportClosure } from "../indexing/importClosure";
 import { computeRslModuleInterface } from "../indexing/moduleInterface";
-import type { IIndexedModule } from "../workspaceIndex";
+import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import { positionInModule } from "../core/documentPosition";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { RslTypeEngine } from "../analysis/typeEngine";
-import type { WorkspaceIndex } from "../workspaceIndex";
 
+import { isCallableKind } from "../symbols/rslSymbol";
 /**
  * Отчёты для разбора работы сервера.
  *
@@ -161,7 +161,7 @@ function interfaceReport(
             (symbol.baseClassName ? "  базовый " + symbol.baseClassName : "")
         );
 
-        if (!isCallable(symbol.kind)) {
+        if (!isCallableKind(symbol.kind)) {
             symbol.children.forEach(child => walk(child, depth + 1));
         }
     };
@@ -322,12 +322,6 @@ function importPath(
     }
 
     return "не через Import: встроенное имя или каталог платформы";
-}
-
-function isCallable(kind: CompletionItemKind): boolean {
-    return kind === CompletionItemKind.Function ||
-        kind === CompletionItemKind.Method ||
-        kind === CompletionItemKind.Constructor;
 }
 
 function kindName(kind: CompletionItemKind): string {

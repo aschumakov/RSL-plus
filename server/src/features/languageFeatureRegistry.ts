@@ -1,4 +1,8 @@
-import type { ModuleResolution } from "../workspaceIndex";
+import type {
+    ModuleResolution,
+    IIndexedModule,
+    WorkspaceIndex
+} from "../workspaceIndex";
 import {
     CancellationToken,
     CodeAction,
@@ -17,10 +21,8 @@ import {
 import type { TextDocument } from "vscode-languageserver-textdocument";
 
 import { RslSymbol } from "../symbols/rslSymbol";
-import {
-    errorText,
-    requestIsStale
-} from "./requestHelpers";
+import { requestIsStale } from "./requestHelpers";
+import { errorMessage } from "../core/errorText";
 import { RslCompletionProvider } from "./completionProvider";
 import {
     rslDocumentUnitsOf
@@ -73,7 +75,6 @@ import type {
     ParseWaitMode
 } from "../services/documentAnalysisService";
 import { RslScopeResolver } from "../scopeResolver";
-import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import type { PerformanceLogger } from "../performanceLogger";
 import {
     buildMissingImportActions
@@ -873,12 +874,12 @@ export class RslLanguageFeatureRegistry {
                     .inlayHint?.refresh?.();
                 void Promise.resolve(result).catch(error =>
                     this.environment.log(
-                        `Inlay hint refresh failed: ${errorText(error)}`
+                        `Inlay hint refresh failed: ${errorMessage(error)}`
                     )
                 );
             } catch (error) {
                 this.environment.log(
-                    `Inlay hint refresh failed: ${errorText(error)}`
+                    `Inlay hint refresh failed: ${errorMessage(error)}`
                 );
             }
         }, INLAY_REFRESH_COALESCE_MS);

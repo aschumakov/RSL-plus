@@ -104,15 +104,6 @@ function completionOrigin(item: CompletionItem): string {
     return uri + (symbolId ? "#" + symbolId : "");
 }
 
-export function completionLabelMatchesPrefix(
-    label: string,
-    prefix: string
-): boolean {
-    const normalizedPrefix = normalizeIdentifier(prefix);
-    return normalizedPrefix.length < 2 ||
-        completionMatchScore(label, normalizedPrefix) < 9;
-}
-
 function completionMatchScore(
     label: string,
     normalizedPrefix: string

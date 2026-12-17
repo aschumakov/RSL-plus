@@ -1,16 +1,12 @@
 import type {
     CancellationToken,
     CodeAction,
-    Position,
-    Range,
     TextEdit,
     WorkspaceEdit
 } from "vscode-languageserver";
 
-import { positionAtOffset } from "../core/documentPosition";
 import { applyRslKeywordCase } from "./formatOptions";
-import type { IIndexedModule } from "../workspaceIndex";
-import type { WorkspaceIndex } from "../workspaceIndex";
+import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 
 /**
  * Реестр рефакторингов.
@@ -243,24 +239,6 @@ export function singleFileEdit(
     edits: readonly TextEdit[]
 ): WorkspaceEdit {
     return { changes: { [module.uri]: [...edits] } };
-}
-
-export function offsetPosition(
-    module: IIndexedModule,
-    offset: number
-): Position {
-    return positionAtOffset(module.lex.lineStarts, offset);
-}
-
-export function offsetRange(
-    module: IIndexedModule,
-    start: number,
-    end: number
-): Range {
-    return {
-        start: offsetPosition(module, start),
-        end: offsetPosition(module, end)
-    };
 }
 
 /**

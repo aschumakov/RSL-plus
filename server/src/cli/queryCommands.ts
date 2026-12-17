@@ -9,6 +9,7 @@ import type {
 } from "../analysis/declarationExtractor";
 import {
     readRslGitHead,
+    readRslIndexManifest,
     resolveRslIndexDirectory,
     RSL_INDEX_FILES,
     RslIndexWriterLock,
@@ -31,7 +32,12 @@ import { decodeRslSourceText } from "../core/textDecoding";
 import { normalizeIdentifier } from "../lexer";
 import { resolveExtensionFile } from "../paths";
 import { RSL_CHECK_EXIT, type IRslCheckOutput } from "./cliOutput";
-import { platformReference } from "./platformReference";
+import {
+    platformChildren,
+    platformClass,
+    platformReference,
+    type IPlatformClass
+} from "./platformReference";
 import { searchRslText } from "./textSearch";
 
 /*
@@ -137,6 +143,13 @@ export interface IRslQueryArguments {
     limit: number;
     body: boolean;
     count: boolean;
+    /**
+     * Больше стольких мест — только счёт с разбивкой по каталогам.
+     *
+     * Для агента: ответ MCP всё равно обрезается на 16 000 символов, а
+     * список из тысяч мест требует прочитать каждый файл.
+     */
+    listLimit?: number;
     /** Показать ссылки только из этого каталога. */
     folder?: string;
     /** text: только целым словом. */
@@ -357,6 +370,30 @@ export class RslQuerySession {
         } finally {
             this.verified = undefined;
         }
+    }
+
+    /**
+     * Загрузить заранее то, что нужно первому запросу: каталог, граф
+     * ссылок и модель проекта.
+     *
+     * Сервер MCP зовёт это сразу после initialize: агент до первого вызова
+     * ещё подключает инструменты, и эти секунды уходят на загрузку, а не на
+     * ожидание в ответе. Только если индекс уже есть: без него это проект,
+     * с которым здесь не работали, и тратить на него время незачем.
+     */
+    async warm(stage: "catalog" | "references"): Promise<void> {
+        if (!readRslIndexManifest(this.indexDirectory)) {
+            return;
+        }
+
+        await this.reading(async () => {
+            await this.freshCatalog();
+
+            if (stage === "references") {
+                await this.references?.openGraph();
+                this.references?.project();
+            }
+        });
     }
 
     /** Файл .mac по пути от корня или по имени модуля. */
@@ -1364,6 +1401,12 @@ function hierarchy(
     );
 
     if (roots.length === 0) {
+        const platform = platformClass(name);
+
+        if (platform) {
+            return platformHierarchy(args, catalog, classes, platform);
+        }
+
         throw new QueryError("класс не найден: " + name, 1);
     }
 
@@ -1388,6 +1431,20 @@ function hierarchy(
                 const next = pickClass(catalog, classes, base, current.file);
 
                 if (!next) {
+                    const platform = platformClass(current.declaration.baseClassName);
+
+                    if (platform) {
+                        platformAncestors(platform).forEach(item => chain.push({
+                            file: "",
+                            declaration: {
+                                ...current.declaration,
+                                name: platformClassText(item),
+                                baseClassName: undefined
+                            }
+                        }));
+                        break;
+                    }
+
                     chain.push({
                         file: "",
                         declaration: {
@@ -1409,8 +1466,10 @@ function hierarchy(
                     : {
                         file: "",
                         line: 0,
-                        text: "class " + item.declaration.name +
-                            "  (не найден в проекте)"
+                        text: item.declaration.name.startsWith("class ")
+                            ? item.declaration.name
+                            : "class " + item.declaration.name +
+                                "  (не найден в проекте)"
                     }),
                 depth: index,
                 note: "ancestor"
@@ -1471,6 +1530,126 @@ function hierarchy(
             "прямых наследников " + new Set(direct.map(place)).size,
             "всего " + new Set(descendants.map(place)).size
         );
+    }
+
+    return {
+        summary: [parts.join(", ") + "; " + searched(catalog)],
+        lines
+    };
+}
+
+/** Строка класса платформы в иерархии. */
+function platformClassText(item: IPlatformClass): string {
+    return "class " + item.name +
+        (item.bases.length ? " (" + item.bases.join(", ") + ")" : "") +
+        "  — платформа, Import " + item.module +
+        (item.summary ? "; " + item.summary : "");
+}
+
+/** Класс платформы и его предки по справке, от него к дальнему. */
+function platformAncestors(start: IPlatformClass): IPlatformClass[] {
+    const chain = [start];
+    const seen = new Set([normalizeIdentifier(start.name)]);
+
+    for (let current = start; current.bases.length > 0;) {
+        const next = platformClass(current.bases[0]);
+
+        if (!next || seen.has(normalizeIdentifier(next.name))) {
+            break;
+        }
+
+        seen.add(normalizeIdentifier(next.name));
+        chain.push(next);
+        current = next;
+    }
+
+    return chain;
+}
+
+/**
+ * Иерархия класса платформы: предки по справке, наследники — и в
+ * платформе, и в проекте.
+ *
+ * Раньше на RsbBBPayment ответом было «класс не найден»: иерархия знала
+ * только классы проекта, а агент спрашивает и про платформу.
+ */
+function platformHierarchy(
+    args: IRslQueryArguments,
+    catalog: RslCliCatalog,
+    classes: readonly IFoundDeclaration[],
+    root: IPlatformClass
+): IQueryAnswer {
+    const both = !args.up && !args.down;
+    const lines: IQueryLine[] = [];
+    const ancestors = args.up || both ? platformAncestors(root).slice(1).reverse() : [];
+
+    ancestors.forEach((item, depth) => lines.push({
+        file: "",
+        line: 0,
+        text: platformClassText(item),
+        depth,
+        note: "ancestor"
+    }));
+    lines.push({
+        file: "",
+        line: 0,
+        text: platformClassText(root),
+        depth: ancestors.length,
+        note: "self"
+    });
+
+    let platformCount = 0;
+    let projectCount = 0;
+
+    if (args.down || both) {
+        const descend = (parent: string, depth: number, seen: Set<string>): void => {
+            for (const item of platformChildren(parent)) {
+                const own = normalizeIdentifier(item.name);
+
+                if (!seen.has(own)) {
+                    platformCount++;
+                    lines.push({
+                        file: "",
+                        line: 0,
+                        text: platformClassText(item),
+                        depth,
+                        note: "descendant"
+                    });
+                    descend(item.name, depth + 1, new Set([...seen, own]));
+                }
+            }
+
+            for (const item of classes) {
+                const base = item.declaration.baseClassName;
+                const own = normalizeIdentifier(item.declaration.name);
+
+                if (
+                    base &&
+                    normalizeIdentifier(base) === normalizeIdentifier(parent) &&
+                    !seen.has(own)
+                ) {
+                    projectCount++;
+                    lines.push({
+                        ...declarationLine(catalog, item),
+                        depth,
+                        note: "descendant"
+                    });
+                    descend(item.declaration.name, depth + 1, new Set([...seen, own]));
+                }
+            }
+        };
+
+        descend(root.name, ancestors.length + 1, new Set([normalizeIdentifier(root.name)]));
+    }
+
+    const parts = [root.name + ": класс платформы, Import " + root.module];
+
+    if (args.up || both) {
+        parts.push("предков " + ancestors.length);
+    }
+
+    if (args.down || both) {
+        parts.push("наследников в платформе " + platformCount + ", в проекте " + projectCount);
     }
 
     return {
@@ -1565,7 +1744,9 @@ async function references(
                 search.referenceIndex,
                 search.shards
             ),
-            args.folder
+            args.folder,
+            args.count,
+            args.listLimit
         ));
 }
 
@@ -1679,8 +1860,20 @@ function referenceAnswer(
     title: string,
     others: readonly IFoundDeclaration[],
     locations: readonly import("vscode-languageserver").Location[],
-    folder?: string
+    folder?: string,
+    /*
+     * Нужен только счёт: файлы не читаются. Текст строки и вызывающий
+     * макрос требуют разобрать каждый файл — у execSQLselect это 3057
+     * файлов и 8 секунд ради одного числа.
+     */
+    countOnly = false,
+    listLimit?: number
 ): IQueryAnswer {
+    const tooMany = !countOnly && listLimit !== undefined &&
+        locations.length > listLimit;
+
+    countOnly = countOnly || tooMany;
+
     const inside = folder && folder.replace(/\\/gu, "/")
         .replace(/^\.?\/+|\/+$/gu, "").toLowerCase() + "/";
     const files = new Map<string, {
@@ -1689,6 +1882,7 @@ function referenceAnswer(
         callers: INestedDeclaration[];
     }>();
     const seen = new Set<string>();
+    const counted = new Set<string>();
     const lines: IQueryLine[] = [];
 
     for (const location of locations) {
@@ -1710,6 +1904,16 @@ function referenceAnswer(
         }
 
         seen.add(place);
+
+        if (countOnly) {
+            counted.add(key(file));
+            lines.push({
+                file: catalog.relative(file),
+                line: line + 1,
+                text: ""
+            });
+            continue;
+        }
 
         let facts = files.get(file);
 
@@ -1758,7 +1962,8 @@ function referenceAnswer(
     const summary = [
         title,
         (inside ? "в каталоге " + inside + " " : "") +
-        "использований " + lines.length + " в файлах: " + files.size +
+        "использований " + lines.length + " в файлах: " +
+        (countOnly ? counted.size : files.size) +
         (folders.size > 1
             ? " (" + [...folders].sort((left, right) => right[1] - left[1])
                 .map(([folder, count]) => folder + " " + count).join(", ") + ")"
@@ -1766,6 +1971,13 @@ function referenceAnswer(
         "; объявление, комментарии и строки не считаются, вызовы через " +
         "ExecMacroFile считаются; " + searched(catalog)
     ];
+
+    if (tooMany) {
+        summary.push(
+            "мест больше " + listLimit + ": список не печатается — сузьте " +
+            "folder по разбивке выше"
+        );
+    }
 
     if (others.length > 0) {
         summary.push(

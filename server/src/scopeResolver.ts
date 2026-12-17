@@ -20,7 +20,8 @@ import {
     IRslToken,
     tokenAtOffset,
     normalizeIdentifier,
-    normalizeReferenceIdentifier
+    normalizeReferenceIdentifier,
+    lowerBoundTokenIndex
 } from "./lexer";
 import {
     IIndexedModule,
@@ -2534,7 +2535,7 @@ export class RslScopeResolver {
         tokens: IRslToken[],
         symbol: RslSymbol
     ): string {
-        const nameIndex = lowerBoundByStart(tokens, symbol.range.start);
+        const nameIndex = lowerBoundTokenIndex(tokens, symbol.range.start);
 
         if (
             nameIndex >= tokens.length ||
@@ -2992,7 +2993,7 @@ export class RslScopeResolver {
         let result = "";
 
         for (
-            let index = lowerBoundByStart(tokens, symbol.range.start);
+            let index = lowerBoundTokenIndex(tokens, symbol.range.start);
             index < tokens.length && tokens[index].start < symbol.range.end;
             index++
         ) {
@@ -3716,7 +3717,7 @@ function inferDeclaredType(
     tokens: IRslToken[],
     symbol: RslSymbol
 ): string {
-    const nameIndex = lowerBoundByStart(tokens, symbol.range.start);
+    const nameIndex = lowerBoundTokenIndex(tokens, symbol.range.start);
 
     if (
         nameIndex >= tokens.length ||
@@ -3854,7 +3855,7 @@ function findTokenIndex(
     tokens: IRslToken[],
     token: IRslToken
 ): number {
-    const index = lowerBoundByStart(tokens, token.start);
+    const index = lowerBoundTokenIndex(tokens, token.start);
 
     for (let current = index; current < tokens.length; current++) {
         const candidate = tokens[current];
@@ -3889,23 +3890,6 @@ function closingParenthesis(
     }
 
     return -1;
-}
-
-function lowerBoundByStart(tokens: readonly IRslToken[], start: number): number {
-    let left = 0;
-    let right = tokens.length;
-
-    while (left < right) {
-        const middle = (left + right) >>> 1;
-
-        if (tokens[middle].start < start) {
-            left = middle + 1;
-        } else {
-            right = middle;
-        }
-    }
-
-    return left;
 }
 
 function upperBoundByStart(tokens: IRslToken[], start: number): number {

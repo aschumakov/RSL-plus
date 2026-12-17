@@ -25,21 +25,20 @@ export function resolveByModuleName<T>(
      * восстановленного каталога разный. Список неоднозначных назначений от
      * этого менялся местами между запусками — на одном и том же проекте.
      */
-    const ordered = [...uris].sort((left, right) => {
-        const leftPath = normalizeUriPath(left);
-        const rightPath = normalizeUriPath(right);
+    const ordered = uris.size === 1
+        ? [...uris].map(uri => ({ uri, key: normalizeUriPath(uri) }))
+        : [...uris]
+            .map(uri => ({ uri, key: normalizeUriPath(uri) }))
+            .sort((left, right) =>
+                left.key < right.key ? -1 : left.key > right.key ? 1 : 0
+            );
 
-        return leftPath < rightPath ? -1 : leftPath > rightPath ? 1 : 0;
-    });
-
-    for (const uri of ordered) {
+    for (const { uri, key: normalizedPath } of ordered) {
         const value = getValue(uri);
 
         if (value === undefined) {
             continue;
         }
-
-        const normalizedPath = normalizeUriPath(uri);
 
         (
             normalizedPath === target ||

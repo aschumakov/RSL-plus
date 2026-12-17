@@ -536,15 +536,6 @@ export function tokenAtOffset(
     return at < 0 ? undefined : tokens[at];
 }
 
-export function getTokensOnLine(
-    tokens: IRslToken[],
-    line: number
-): IRslToken[] {
-    return tokens.filter(token =>
-        token.line <= line && token.endLine >= line
-    );
-}
-
 export function isFullLineComment(
     source: string,
     token: IRslToken
@@ -688,7 +679,6 @@ function detectEol(text: string): "\r\n" | "\n" | "\r" {
     return "\n";
 }
 
-
 const SQL_SQUARE_START = new Set([
     "select", "insert", "update", "delete", "merge", "with",
     "declare", "begin", "create", "alter", "drop", "truncate",
@@ -804,7 +794,6 @@ function isConditionKeyword(word: string): boolean {
 const CONDITION_KEYWORDS = new Set([
     "if", "elif", "elseif", "while", "for", "with", "until"
 ]);
-
 
 /**
  * Конец текстового блока `[ … ]`.

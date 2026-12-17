@@ -12,6 +12,7 @@ import {
     type IRslBuiltinDefinition
 } from "./standardLibraryData";
 
+import { errorSummary } from "../core/errorText";
 /**
  * Классы и процедуры прикладных модулей платформы (CommonInter и прочие).
  *
@@ -691,7 +692,7 @@ export class PlatformModuleCatalog {
         this.revisionValue++;
         this.options.log(
             `Индекс прикладных модулей не прочитан: ${filePath}; ` +
-            errorToString(error)
+            errorSummary(error)
         );
     }
 
@@ -752,7 +753,7 @@ export class PlatformModuleCatalog {
         this.revisionValue++;
         this.options.log(
             `Состав прикладного модуля не прочитан: ${filePath}; ` +
-            errorToString(error)
+            errorSummary(error)
         );
     }
 }
@@ -937,9 +938,3 @@ function procedureDefinition(
  * то же для всего каталога — см. trailingReturnType.
  */
 const returnTypeOf = trailingReturnType;
-
-function errorToString(error: unknown): string {
-    return error instanceof Error
-        ? `${error.name}: ${error.message}`
-        : String(error);
-}

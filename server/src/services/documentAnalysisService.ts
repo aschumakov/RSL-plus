@@ -30,6 +30,8 @@ import {
 import type { IRslRelexDecision } from "./incrementalLex";
 import type { PerformanceLogger } from "../performanceLogger";
 
+import { errorDetails } from "../core/errorText";
+import { yieldToEventLoop } from "../core/eventLoop";
 /*
  * Сколько разборов разрешено запустить за один проход очереди.
  *
@@ -709,7 +711,7 @@ export class DocumentAnalysisService {
                 "foreground"
             ).catch(error => {
                 this.options.log(
-                    `Validation failed: ${uri}\n${errorToString(error)}`
+                    `Validation failed: ${uri}\n${errorDetails(error)}`
                 );
             });
         }
@@ -718,7 +720,6 @@ export class DocumentAnalysisService {
             priority: "active"
         });
     }
-
 
     /** Folding и Outline получают snapshot без ожидания полного parser. */
     getFastSnapshot(document: TextDocument): IFastDocumentSnapshot {
@@ -812,7 +813,6 @@ export class DocumentAnalysisService {
         this.parsedVersions.delete(uri);
         this.notifyIdleIfSettled(uri);
     }
-
 
     private refreshFastSnapshot(
         document: TextDocument
@@ -982,7 +982,7 @@ export class DocumentAnalysisService {
 
             this.startValidation(current, generation, priority).catch(error => {
                 this.options.log(
-                    `Validation failed: ${uri}\n${errorToString(error)}`
+                    `Validation failed: ${uri}\n${errorDetails(error)}`
                 );
             });
         }, Math.max(0, delay));
@@ -1160,7 +1160,7 @@ export class DocumentAnalysisService {
 
         this.startValidation(document, generation, "background").catch(
             error => this.options.log(
-                `Validation failed: ${uri}\n${errorToString(error)}`
+                `Validation failed: ${uri}\n${errorDetails(error)}`
             )
         );
     }
@@ -1666,10 +1666,6 @@ export class DocumentAnalysisService {
     }
 }
 
-function yieldToEventLoop(): Promise<void> {
-    return new Promise(resolve => setImmediate(resolve));
-}
-
 /**
  * Сколько подряд фаза держала основной поток.
  *
@@ -1679,12 +1675,4 @@ function yieldToEventLoop(): Promise<void> {
  */
 function blockingMs(sinceMs: number): number {
     return monotonicMs() - sinceMs;
-}
-
-function errorToString(error: unknown): string {
-    if (error instanceof Error) {
-        return `${error.name}: ${error.message}\n${error.stack || ""}`;
-    }
-
-    return String(error);
 }

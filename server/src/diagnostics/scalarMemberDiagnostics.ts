@@ -13,41 +13,6 @@ import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule } from "../workspaceIndex";
 
 /**
- * Обращение к члену переменной, объявленной скалярным типом.
- *
- * Объявление типа в RSL — это приведение. У переменной `Var sql: String`
- * результат любого присваивания приводится к строке, а у строки нет ни свойств,
- * ни методов, поэтому `sql.MoveNext ()` не выполнится:
- *
- *     Var sql: String;
- *     sql = "select ...";
- *     sql = ExecSqlSelect (sql, ...);
- *     If (sql.MoveNext ())          // ошибка: sql — строка
- *
- * Проверка сознательно узкая. Она срабатывает только когда тип НАПИСАН в
- * объявлении (тип, выведенный из инициализатора, ничего не фиксирует), только
- * для объявлений текущего файла и только для типов из SCALAR_TYPES: VARIANT,
- * OBJECT и объектные типы обращение к членам допускают, и трогать их нельзя.
- */
-export function buildScalarMemberDiagnostics(
-    module: IIndexedModule,
-    resolver: RslScopeResolver
-): Diagnostic[] {
-    const tokens = module.syntax.tokens;
-    const result: Diagnostic[] = [];
-
-    for (let index = 2; index < tokens.length; index++) {
-        if (!isScalarMemberCandidate(tokens, index)) {
-            continue;
-        }
-
-        addScalarMemberDiagnostic(module, resolver, tokens, index, result);
-    }
-
-    return result;
-}
-
-/**
  * Похоже ли на обращение к члену: отбор без резолвера.
  *
  * Дорогая часть проверки — определение типа получателя, и делать её имеет смысл

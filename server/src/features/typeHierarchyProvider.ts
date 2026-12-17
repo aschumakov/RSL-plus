@@ -1,31 +1,13 @@
 import {
     Location,
     SymbolKind,
-    TypeHierarchyItem
+    TypeHierarchyItem,
+    CompletionItemKind
 } from "vscode-languageserver";
-import { CompletionItemKind } from "vscode-languageserver";
 
 import { normalizeIdentifier } from "../lexer";
 import type { IRslCatalogSymbol } from "../indexing/workspaceCatalog";
 import type { WorkspaceIndex } from "../workspaceIndex";
-
-/**
- * Наследование классов: переход к реализации и иерархия типов.
- *
- * Оба ответа строятся по постоянному каталогу проекта: связь «класс — базовый
- * класс» записана в нём для каждого файла, включая те, чья подробная модель
- * давно вытеснена. Нового обхода проекта на каждый запрос не происходит —
- * именно поэтому эти функции и появились только после каталога.
- *
- * Пока каталог ещё наполняется, ответ честно строится по готовой части:
- * запустить полную индексацию на основном потоке ради одного запроса нельзя.
- */
-
-export interface IRslHierarchyRequest {
-    uri: string;
-    /** Имя класса под курсором. */
-    className: string;
-}
 
 /** Классы-наследники: Go to Implementation. */
 export function findRslImplementations(

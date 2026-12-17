@@ -20,6 +20,7 @@ import type {
 } from "./compactModuleProtocol";
 import { decodeRslSourceText } from "../core/textDecoding";
 
+import { errorSummary } from "../core/errorText";
 /*
  * Чтение и компактное сканирование внешнего модуля.
  *
@@ -144,7 +145,7 @@ export async function readCompactModule(
     try {
         filePath = fileURLToPath(request.uri);
     } catch (error) {
-        return { ...base, status: "missing", error: errorToString(error) };
+        return { ...base, status: "missing", error: errorSummary(error) };
     }
 
     let stat: fs.Stats;
@@ -152,7 +153,7 @@ export async function readCompactModule(
     try {
         stat = await fs.promises.stat(filePath);
     } catch (error) {
-        return { ...base, status: "missing", error: errorToString(error) };
+        return { ...base, status: "missing", error: errorSummary(error) };
     }
 
     const mtimeMs = Math.floor(stat.mtimeMs);
@@ -267,7 +268,7 @@ export async function readCompactModule(
             false
         );
     } catch (error) {
-        return { ...base, status: "failed", error: errorToString(error) };
+        return { ...base, status: "failed", error: errorSummary(error) };
     }
 }
 
@@ -325,10 +326,4 @@ function indexed(
                 normalizeIdentifier(declaration.name) === expected
             )
     };
-}
-
-function errorToString(error: unknown): string {
-    return error instanceof Error
-        ? `${error.name}: ${error.message}`
-        : String(error);
 }

@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 
+import { errorSummary } from "./core/errorText";
 export type PerformanceValue = string | number | boolean | null;
 
 export interface IPerformanceFields {
@@ -159,7 +160,7 @@ export class PerformanceLogger {
                     this.errorReported = true;
                     this.onError?.(
                         `Performance log write failed: ${target}; ` +
-                        errorToString(error)
+                        errorSummary(error)
                     );
                 }
             });
@@ -175,10 +176,4 @@ export class PerformanceLogger {
 
 function round(value: number): number {
     return Math.round(value * 1000) / 1000;
-}
-
-function errorToString(error: unknown): string {
-    return error instanceof Error
-        ? `${error.name}: ${error.message}`
-        : String(error);
 }

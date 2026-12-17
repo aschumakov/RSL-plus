@@ -18,6 +18,8 @@ import {
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 
+import { errorSummary } from "../core/errorText";
+import { yieldToEventLoop } from "../core/eventLoop";
 export interface ISemanticTokensFeatureEnvironment {
     connection: Connection;
     documents: TextDocuments<TextDocument>;
@@ -203,7 +205,6 @@ export class SemanticTokensFeatureRegistry {
 
     /** При изменении старый result остаётся для следующего delta-запроса. */
 
-
     forget(uri: string): void { this.cache.delete(uri); }
 
     /**
@@ -279,12 +280,12 @@ export class SemanticTokensFeatureRegistry {
                 .semanticTokens.refresh();
             void Promise.resolve(result).catch(error =>
                 this.environment.log?.(
-                    `Semantic tokens refresh failed: ${errorText(error)}`
+                    `Semantic tokens refresh failed: ${errorSummary(error)}`
                 )
             );
         } catch (error) {
             this.environment.log?.(
-                `Semantic tokens refresh failed: ${errorText(error)}`
+                `Semantic tokens refresh failed: ${errorSummary(error)}`
             );
         }
     }
@@ -495,16 +496,6 @@ export class SemanticTokensFeatureRegistry {
         }
         return tooLarge;
     }
-}
-
-function yieldToEventLoop(): Promise<void> {
-    return new Promise(resolve => setImmediate(resolve));
-}
-
-function errorText(error: unknown): string {
-    return error instanceof Error
-        ? `${error.name}: ${error.message}`
-        : String(error);
 }
 
 function requestIsStale(

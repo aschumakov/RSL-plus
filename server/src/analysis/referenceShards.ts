@@ -12,6 +12,7 @@ import {
     type IRslReadSource
 } from "./requestSourceCache";
 
+import { readFileStamp, stableBucket } from "../core/fileStamp";
 /**
  * Постоянные записи о ссылках: что и куда ссылается в закрытых файлах.
  *
@@ -135,24 +136,6 @@ const SHARD_VERSION = 3;
 const DEFAULT_BUCKETS = 64;
 const SAVE_DEBOUNCE_MS = 3000;
 
-/**
- * Номер корзины по идентичности файла: он же имя файла корзины.
- *
- * Именно по идентичности, а не по написанию URI: иначе один физический
- * файл, пришедший двумя написаниями, попадал бы в разные корзины, и
- * запись о нём двоилась.
- */
-function bucketOf(key: UriKey, buckets: number): number {
-    let hash = 2166136261;
-
-    for (let at = 0; at < key.length; at++) {
-        hash ^= key.charCodeAt(at);
-        hash = Math.imul(hash, 16777619);
-    }
-
-    return Math.abs(hash) % buckets;
-}
-
 export class RslReferenceShardStore {
     /**
      * Граф ссылок всего проекта, если его ведут.
@@ -246,7 +229,7 @@ export class RslReferenceShardStore {
         entry: IRslShardEntry,
         sources?: RslRequestSourceCache
     ): Promise<boolean> {
-        const stamp = await stampOf(uri);
+        const stamp = await readFileStamp(uri);
 
         if (!stamp || !sameStamp(stamp, entry.stamp)) {
             this.forgetEntry(uri);
@@ -295,7 +278,7 @@ export class RslReferenceShardStore {
         references: readonly IRslShardReference[],
         source: string
     ): Promise<void> {
-        const stat = await stampOf(uri);
+        const stat = await readFileStamp(uri);
 
         if (!stat) {
             return;
@@ -306,7 +289,7 @@ export class RslReferenceShardStore {
             fingerprint: contentFingerprint(source)
         };
         const key = uriKey(uri);
-        const bucket = bucketOf(key, this.buckets);
+        const bucket = stableBucket(key, this.buckets);
 
         await this.ensureBucket(bucket);
 
@@ -443,7 +426,7 @@ export class RslReferenceShardStore {
 
     private forgetEntry(uri: string): void {
         const key = uriKey(uri);
-        const bucket = bucketOf(key, this.buckets);
+        const bucket = stableBucket(key, this.buckets);
         const entries = this.loaded.get(bucket);
 
         if (entries?.delete(key)) {
@@ -453,7 +436,7 @@ export class RslReferenceShardStore {
 
     private async entryOf(uri: string): Promise<IRslShardEntry | undefined> {
         const key = uriKey(uri);
-        const bucket = bucketOf(key, this.buckets);
+        const bucket = stableBucket(key, this.buckets);
 
         await this.ensureBucket(bucket);
 
@@ -631,27 +614,6 @@ function sameStamp(
     right: { mtimeMs: number; size: number }
 ): boolean {
     return left.size === right.size && left.mtimeMs === right.mtimeMs;
-}
-
-/** Дата и размер файла: без чтения содержимого. */
-async function stampOf(
-    uri: string
-): Promise<{ mtimeMs: number; size: number } | undefined> {
-    let filePath: string;
-
-    try {
-        filePath = fileURLToPath(uri);
-    } catch {
-        return undefined;
-    }
-
-    try {
-        const stat = await fs.promises.stat(filePath);
-
-        return { mtimeMs: stat.mtimeMs, size: stat.size };
-    } catch {
-        return undefined;
-    }
 }
 
 /** Своё чтение, когда общего кэша запроса нет: см. RslRequestSourceCache. */
