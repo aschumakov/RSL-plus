@@ -248,7 +248,13 @@ function commandFor(args, mode, prompt, lspPlugin) {
         "--verbose",
         "--no-session-persistence",
         "--permission-mode", "acceptEdits",
-        "--allowedTools", mode === "full" ? TOOLS + "," + MCP_TOOLS : TOOLS
+        "--allowedTools", mode === "full" ? TOOLS + "," + MCP_TOOLS : TOOLS,
+        /*
+         * Установленный у пользователя rsl-plus — только в этом запуске
+         * выключен: иначе base его видит, а full получает два плагина.
+         * Настройки пользователя не меняются.
+         */
+        "--settings", JSON.stringify({ enabledPlugins: { "rsl-plus@rsl-plus": false } })
     ];
 
     if (args.model) {
@@ -399,6 +405,29 @@ function decode(bytes, encoding) {
     return encoding === "utf8"
         ? bytes.toString("utf8").replace(/^﻿/u, "")
         : new TextDecoder("ibm866").decode(bytes);
+}
+
+/**
+ * Незакоммиченная правка до вопроса: для «проверь мои изменения».
+ *
+ * Только ASCII и побайтно (latin1): файл в CP866 или UTF-8 остаётся в
+ * своей кодировке. Каждый old — ровно одно место.
+ */
+function applySetup(testCase, repo) {
+    for (const step of testCase.setup || []) {
+        if (/[^\x00-\x7F]/u.test(step.old + step.new)) {
+            fail(testCase.id + ": setup — только ASCII");
+        }
+
+        const file = path.join(repo, step.file);
+        const text = fs.readFileSync(file).toString("latin1");
+
+        if (text.split(step.old).length !== 2) {
+            fail(testCase.id + ": setup — в " + step.file + " не ровно одно место: " + step.old);
+        }
+
+        fs.writeFileSync(file, Buffer.from(text.replace(step.old, step.new), "latin1"));
+    }
 }
 
 function gradeAnswer(testCase, answer) {
@@ -640,6 +669,7 @@ async function main() {
                 }
 
                 restore(args.repo);
+                applySetup(testCase, args.repo);
 
                 const run = await runClaude(claude, argv, args.repo, mode, args.timeoutMinutes * 60_000, env);
                 const metrics = measure(run);

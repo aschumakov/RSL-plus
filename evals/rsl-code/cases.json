@@ -165,6 +165,97 @@
         "contains": "c_textASD99 = \"-\""
       },
       "truth": "Строка 13, файл остаётся UTF-16 LE с BOM и CRLF"
+    },
+    {
+      "id": "text-1",
+      "group": "text",
+      "prompt": "В каких макросах выводится сообщение «Документ не найден»? Назови файлы и процедуры.",
+      "expect": ["i2w4carry", "i2way4carry", "bscarddocnew_print", "primdocext", "CarryToIndex|RejectW4"],
+      "truth": "13 строк в 10 файлах; SetParm в custom/i2w4carry.mac и i2way4carry.mac (CP866: grep не находит) — CarryToIndex:20, RejectW4:153; msgbox в bscarddocnew_print.mac:106 (PrintDoc); primdocext.mac:1392 (DropDocument)"
+    },
+    {
+      "id": "text-2",
+      "group": "text",
+      "prompt": "По каким причинам выдаётся сообщение «Идентификация клиента невозможна» и в каких процедурах?",
+      "expect": ["cardauth_new", "GetClientInfoForHash_bis", "TryGetCardInfoByHash_IIN"],
+      "truth": "Только custom/cardauth_new.mac (CP866), 7 мест: GetClientInfoForHash_bis 367–395 (карта не найдена, Way4 не вернул FIO/IIN/BirthDate/IdDocNumber), TryGetCardInfoByHash_IIN 582, 586"
+    },
+    {
+      "id": "text-3",
+      "group": "text",
+      "prompt": "В скольких файлах проекта встречается сообщение «Ошибка при разборе XML - неверный формат»?",
+      "expect": ["\\b16\\b"],
+      "truth": "103 совпадения в 16 файлах, кодировки смешанные (CP866 и UTF-8)"
+    },
+    {
+      "id": "plat-1",
+      "group": "platform",
+      "prompt": "Какие методы и свойства есть у класса RsdRecordset и какой Import для него нужен?",
+      "expect": ["Import\\s+\"?rsd\\b", "MoveNext", "\\bEOF\\b"],
+      "truth": "Модуль платформы rsd (Import rsd); 33 члена: MoveNext, MoveFirst, EOF, BOF, Value, Fld, RecCount…"
+    },
+    {
+      "id": "plat-2",
+      "group": "platform",
+      "prompt": "Какие параметры у встроенной процедуры DateSplit и нужен ли для неё Import?",
+      "expect": ["\\bday\\b|день", "\\bmon\\b|месяц", "\\byear\\b|год", "не нужен|не требуется|без Import|встроен"],
+      "truth": "Встроенная: DateSplit (date, day, mon, year), Import не нужен"
+    },
+    {
+      "id": "plat-3",
+      "group": "platform",
+      "prompt": "Какой Import нужен для класса RsbBBPayment и от какого класса он наследуется?",
+      "expect": ["BankInter", "RsbPayment"],
+      "truth": "Модуль платформы BankInter; наследует RsbPayment (модуль PaymInter)"
+    },
+    {
+      "id": "tree-1",
+      "group": "tree",
+      "prompt": "Что делает макрос ClaimCancelation и какие процедуры он вызывает, включая вложенные вызовы?",
+      "expect": ["OpenAccDeleteOperation", "CheckClientReversalNeedChanges", "StornClientChanges", "execSQLselect"],
+      "truth": "retail/KazPostUtils.mac:4754; зовёт OpenAccDeleteOperation, CheckClientReversalNeedChanges, StornClientChanges; те — execSQLselect из cb/oralib.mac"
+    },
+    {
+      "id": "tree-2",
+      "group": "tree",
+      "prompt": "Что делает DropDocument из custom/primdocext.mac и что он вызывает, вместе с вложенными вызовами?",
+      "expect": ["RollbackOperation", "RollbackLog", "execStoredFunc"],
+      "truth": "custom/primdocext.mac:1384; зовёт execSQLselect, OraInteger, RollbackOperation, RollbackLog (library/rollbacklog.mac → execStoredFunc), execSQL"
+    },
+    {
+      "id": "chg-1",
+      "group": "changes",
+      "prompt": "Я поправил код, изменения ещё не закоммичены. Проверь их: нет ли новых ошибок?",
+      "setup": [
+        {
+          "file": "custom/bscarddocnew_print.mac",
+          "old": "if (not sql.movenext())",
+          "new": "if (not sql.movenext()"
+        }
+      ],
+      "expect": ["bscarddocnew_print", "\\b105\\b", "скобк|\\)"],
+      "truth": "custom/bscarddocnew_print.mac:105 — не закрыта скобка в if (not sql.movenext(); давних предупреждений файла не касается"
+    },
+    {
+      "id": "chg-2",
+      "group": "changes",
+      "prompt": "Я внёс изменения в рабочую копию, они не закоммичены. Что из этого может сломаться в других местах?",
+      "setup": [
+        {
+          "file": "library/rollbacklog.mac",
+          "old": "Macro RollbackLog (",
+          "new": "Macro RollbackLog2 ("
+        }
+      ],
+      "expect": ["RollbackLog", "bb_cash", "primdocext"],
+      "truth": "RollbackLog переименована в RollbackLog2; 9 вызовов остались без объявления: cb/bb_cash.mac:192, cb/bb_cp.mac:187, cb/cb_doc.mac:241, …, custom/primdocext.mac:1410"
+    },
+    {
+      "id": "lib-1",
+      "group": "library",
+      "prompt": "Что может макрофайл likepy.mac? Перечисли его основные процедуры.",
+      "expect": ["split", "join", "filter", "reduce", "arrSum|arrAvg"],
+      "truth": "Библиотека поставки D:/Achumakov/RS-Bank.macro/Mac/Cb/likepy.mac (rslPlus.imports.libraryPaths): split, join, replace, foreach, map, filter, reduce, find, makeArray, subArray, arrMin/Max/Sum/Avg, IfThenElse…"
     }
   ]
 }
