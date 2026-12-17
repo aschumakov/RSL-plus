@@ -73,6 +73,8 @@ const COMPLETE_LIMIT = 1500;
 const IMPACT_LIMIT = 3000;
 const READ_BATCH = 64;
 const CALLEES_SHOWN = 12;
+/** Строк дерева вызовов: больше — уже не обзор, а выписка проекта. */
+const TREE_SHOWN = 80;
 const CALLERS_SHOWN = 8;
 const CHANGED_CALLERS_SHOWN = 4;
 const NOT_VISIBLE =
@@ -165,6 +167,69 @@ export class RslRelations {
         result.push(...this.callers(calls));
 
         return result;
+    }
+
+    /**
+     * Дерево вызовов вниз на depth уровней: «что делает макрос X».
+     *
+     * Агент иначе читает процедуру, потом по одной каждую вызванную, и так
+     * на каждом уровне. Здесь — подписи всех вызываемых процедур проекта
+     * одним ответом; повтор не раскрывается второй раз.
+     */
+    tree(file: string, offset: number, depth: number): string[] {
+        const root = this.placeAt(file, offset);
+
+        if (!root) {
+            return [];
+        }
+
+        const { graph } = this.context;
+        const seen = new Set<string>([keyOf(root)]);
+        const lines: string[] = [];
+        let shown = 0;
+        let cut = 0;
+        const walk = (place: IPlace, level: number): void => {
+            const called = new Map<string, IPlace>();
+
+            for (const link of graph.linksFrom(place.uri)) {
+                const target = { uri: link.uri, id: link.symbolId };
+                const key = keyOf(target);
+
+                if (
+                    isInside(link.from, place.id) && isCallable(link.symbolId) &&
+                    key !== keyOf(place)
+                ) {
+                    called.set(key, target);
+                }
+            }
+
+            for (const [key, target] of called) {
+                if (shown >= TREE_SHOWN) {
+                    cut++;
+                    continue;
+                }
+
+                const again = seen.has(key);
+
+                shown++;
+                seen.add(key);
+                lines.push("  ".repeat(level) + this.describe(target) +
+                    (again ? "  // см. выше" : ""));
+
+                if (!again && level < depth) {
+                    walk(target, level + 1);
+                }
+            }
+        };
+
+        walk(root, 1);
+
+        return [
+            "дерево вызовов, уровней " + depth + ": процедур проекта " +
+                (seen.size - 1) + (cut > 0 ? ", не показано " + cut : ""),
+            ...lines,
+            ...(cut > 0 ? ["  … уменьшите tree или спросите ветку отдельно"] : [])
+        ];
     }
 
     /** Кто зовёт: счёт, папки и первые места. */

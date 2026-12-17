@@ -53,8 +53,7 @@ export const RSL_MCP_TOOLS = [
                 folder: { type: "string", description: "Для text: только этот каталог" },
                 body: {
                     type: "boolean",
-                    description: "Текст и связи: true — и когда объявлений " +
-                        "несколько, false — только место и параметры"
+                    description: "Текст и связи; false — только место"
                 },
                 visible_from: {
                     type: "string",
@@ -63,6 +62,12 @@ export const RSL_MCP_TOOLS = [
                 hierarchy: {
                     type: "boolean",
                     description: "Для класса: предки и наследники"
+                },
+                tree: {
+                    type: "integer",
+                    minimum: 1,
+                    maximum: 5,
+                    description: "Что делает макрос: дерево вызовов на N уровней с подписями"
                 }
             }
         },
@@ -85,10 +90,7 @@ export const RSL_MCP_TOOLS = [
                     type: "string",
                     description: "Файл объявления, если одноимённых несколько"
                 },
-                folder: {
-                    type: "string",
-                    description: "Показать только этот каталог, например loans/crd"
-                },
+                folder: { type: "string", description: "Только этот каталог" },
                 count_only: { type: "boolean", description: "Только счёт" },
                 impact: {
                     type: "boolean",
@@ -214,6 +216,18 @@ export class RslMcpTools {
         }
 
         const inFile = from && await this.session.resolveFile(from);
+        const depth = optionalNumber(args, "tree");
+
+        if (depth !== undefined) {
+            if (!Number.isInteger(depth) || depth < 1 || depth > 5) {
+                throw new Error("tree: уровней от 1 до 5");
+            }
+
+            return this.session.query("def", name, {
+                inFile, body: true, links: true, tree: depth
+            });
+        }
+
         const full = { inFile, body: true, links: true };
         let found = await this.session.query(
             "def", name, args.body === true ? full : { inFile }

@@ -89,7 +89,7 @@ export const RSL_QUERY_COMMANDS = [
 ] as const;
 
 export const RSL_QUERY_USAGE = [
-    "  rsl-plus def <имя> [--kind macro|class|var] [--in <файл>] [--body] [--links]",
+    "  rsl-plus def <имя> [--kind macro|class|var] [--in <файл>] [--body] [--links] [--tree N]",
     "  rsl-plus symbols <подстрока> [--limit N]",
     "  rsl-plus outline <файл.mac>",
     "  rsl-plus imports <файл.mac> [--closure] [--reverse]",
@@ -141,6 +141,8 @@ export interface IRslQueryArguments {
     folder?: string;
     /** text: только целым словом. */
     word?: boolean;
+    /** def --links: дерево вызовов вниз на столько уровней. */
+    tree?: number;
     /** def: что объявление зовёт и кто зовёт его. */
     links?: boolean;
     /** refs: кого заденет правка, с вызовами через другие процедуры. */
@@ -1584,11 +1586,13 @@ async function withLinks(
     return withRelations(args, catalog, session, async relations => {
         for (const line of found.lines.slice(0, DETAILED_DECLARATIONS)) {
             if (line.offset !== undefined && line.kind !== "variable") {
+                const file = path.join(catalog.contextRoot, line.file);
+
                 line.body = [
                     ...(line.body || []),
-                    ...relations.around(
-                        path.join(catalog.contextRoot, line.file), line.offset
-                    )
+                    ...(args.tree
+                        ? relations.tree(file, line.offset, args.tree)
+                        : relations.around(file, line.offset))
                 ];
             }
         }
@@ -2117,6 +2121,17 @@ function parseArguments(
             case "--links": result.links = true; break;
             case "--impact": result.impact = true; break;
             case "--word": result.word = true; break;
+            case "--tree": {
+                const depth = Number(value());
+
+                if (!Number.isInteger(depth) || depth < 1 || depth > 5) {
+                    throw new QueryError("--tree: уровней от 1 до 5");
+                }
+
+                result.tree = depth;
+                result.links = true;
+                break;
+            }
             case "--folder": result.folder = value(); break;
             case "--limit": {
                 const limit = Number(value());
