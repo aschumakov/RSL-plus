@@ -38,11 +38,26 @@ export const RSL_MCP_TOOLS = [
             "(файлы .mac): файл, строка, параметры. Ищет во всём проекте, " +
             "включая private; нет точного имени — покажет похожие. " +
             "Единственный макрос — сразу с текстом, с тем, что он зовёт, и с " +
-            "теми, кто зовёт его. Ответ полон, grep не нужен.",
+            "теми, кто зовёт его. Ответ полон, grep не нужен. " +
+            "text вместо name — где в коде встречается текст: сообщение, " +
+            "поле SQL, комментарий; в кодировке каждого файла (grep кириллицу " +
+            "CP866 не находит), с макросом, в котором стоит строка.",
         inputSchema: {
             type: "object",
             properties: {
                 name: { type: "string", description: "Имя, регистр не важен" },
+                text: {
+                    type: "string",
+                    description: "Текст для поиска по файлам, регистр не важен"
+                },
+                word: {
+                    type: "boolean",
+                    description: "Для text: только целым словом (t_name без t_nameaccount)"
+                },
+                folder: {
+                    type: "string",
+                    description: "Для text: только этот каталог, например loans/crd"
+                },
                 body: {
                     type: "boolean",
                     description: "Текст и связи: true — и когда объявлений " +
@@ -56,8 +71,7 @@ export const RSL_MCP_TOOLS = [
                     type: "boolean",
                     description: "Для класса: предки и наследники"
                 }
-            },
-            required: ["name"]
+            }
         },
         annotations: { title: "RSL: найти объявление", readOnlyHint: true }
     },
@@ -169,7 +183,10 @@ export class RslMcpTools {
     async call(name: string, args: ToolArguments): Promise<string> {
         switch (name) {
             case "rsl_find":
-                return limited(await this.session.reading(() => this.find(args)));
+                return limited(
+                    await this.session.reading(() => this.find(args)),
+                    "сузьте folder или возьмите word"
+                );
             case "rsl_usages":
                 return limited(
                     await this.session.reading(() => this.usages(args)),
@@ -185,6 +202,16 @@ export class RslMcpTools {
     }
 
     private async find(args: ToolArguments): Promise<string[]> {
+        const search = optionalText(args, "text");
+
+        if (search !== undefined && args.name === undefined) {
+            return this.session.query("text", search, {
+                word: args.word === true,
+                folder: optionalText(args, "folder"),
+                limit: 40
+            });
+        }
+
         const name = text(args, "name");
         const from = optionalText(args, "visible_from");
 

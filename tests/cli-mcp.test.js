@@ -144,6 +144,11 @@ test("поиск: объявление с текстом, похожие име�
         (await server.call("rsl_find", { name: "nosuchname" })).text,
         /имя файла модуля/u
     );
+    /* Текст в CP866: grep его не находит, rsl_find с text — находит. */
+    assert.match(
+        (await server.call("rsl_find", { text: "привет" })).text,
+        /совпадений 1 в файлах: 1;[^]*lib\/base\.mac:2 {2}\/\/ Привет {2}\/\/ в Helper/u
+    );
 
     const usages = await server.call("rsl_usages", { name: "Helper" });
 

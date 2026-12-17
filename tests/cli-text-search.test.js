@@ -1,0 +1,85 @@
+"use strict";
+
+/**
+ * `rsl-plus text` и rsl_find с text: поиск текста в кодировке каждого файла.
+ *
+ * grep не находит кириллицу в CP866: для него это другие байты. Здесь одна
+ * и та же фраза лежит в CP866, в UTF-8 с BOM и в UTF-16 — найтись должна
+ * везде, без учёта регистра, с макросом, в теле которого стоит строка.
+ */
+
+const assert = require("assert");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { execFileSync } = require("child_process");
+
+const CLI = path.join(__dirname, "..", "bin", "rsl-plus.js");
+const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-text-"));
+
+process.env.RSL_PLUS_INDEX_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-text-index-"));
+
+const at = name => path.join(ROOT, name);
+/* Только ASCII и А–я: больше тесту не нужно. */
+const cp866 = text => Buffer.from([...text].map(char => {
+        const code = char.charCodeAt(0);
+
+        if (code < 0x80) return code;
+        if (code >= 0x410 && code <= 0x42F) return code - 0x410 + 0x80;
+        if (code >= 0x430 && code <= 0x43F) return code - 0x430 + 0xA0;
+        if (code >= 0x440 && code <= 0x44F) return code - 0x440 + 0xE0;
+        throw new Error("нет в тесте: " + char);
+    }));
+
+fs.mkdirSync(at("loans"));
+fs.writeFileSync(at("loans/doc.mac"), cp866([
+    "Macro Find(id)",
+    "    if (id == 0)",
+    '        MsgBox("Документ не найден");',
+    "    end;",
+    "    var sql = \"select t_name, t_nameaccount from dparty_dbt\";",
+    "End;",
+    ""
+].join("\r\n")));
+fs.writeFileSync(at("bom.mac"), Buffer.concat([
+    Buffer.from([0xEF, 0xBB, 0xBF]),
+    Buffer.from("Class Box\r\n    Macro Open()\r\n        Println(\"ДОКУМЕНТ НЕ НАЙДЕН\");\r\n    End;\r\nEnd;\r\n")
+]));
+fs.writeFileSync(at("wide.mac"), Buffer.concat([
+    Buffer.from([0xFF, 0xFE]),
+    Buffer.from("// документ не найден\r\nMacro Wide()\r\nEnd;\r\n", "utf16le")
+]));
+fs.writeFileSync(at("other.mac"), "Macro Other()\r\n    return t_nameaccount;\r\nEnd;\r\n");
+
+function run(...args) {
+    return execFileSync(process.execPath, [CLI, "text", ...args, "--context", ROOT], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"]
+    });
+}
+
+function testEncodings() {
+    const out = run("Документ не найден");
+
+    assert.match(out, /^# «Документ не найден»: совпадений 3 в файлах: 3;/mu);
+    assert.match(out, /^loans\/doc\.mac:3 {2}MsgBox\("Документ не найден"\); {2}\/\/ в Find$/mu);
+    assert.match(out, /^bom\.mac:3 {2}Println\("ДОКУМЕНТ НЕ НАЙДЕН"\); {2}\/\/ в Box\.Open$/mu);
+    assert.match(out, /^wide\.mac:1 {2}\/\/ документ не найден$/mu);
+    console.log("[OK] текст находится в CP866, UTF-8 и UTF-16 без учёта регистра");
+}
+
+function testWordAndFolder() {
+    assert.match(run("t_name"), /совпадений 2 в файлах: 2/u);
+    assert.match(run("t_name", "--word"), /целым словом: совпадений 1 в файлах: 1/u);
+    assert.match(run("t_name", "--folder", "loans"), /в каталоге loans\/: совпадений 1 в файлах: 1; просмотрено файлов: 1/u);
+
+    const limited = run("t_name", "--limit", "1");
+
+    assert.match(limited, /показано 1 \(--limit N\)/u);
+    assert.match(limited, /^# ещё в файлах: \S+ \(1\)$/mu);
+    assert.throws(() => run("ab"), /не короче трёх знаков/u);
+    console.log("[OK] --word, --folder и --limit");
+}
+
+testEncodings();
+testWordAndFolder();

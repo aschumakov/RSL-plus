@@ -21,7 +21,7 @@ export function runRslMcpWorker(): void {
 /** Совпадает с RSL_QUERY_COMMANDS: здесь, чтобы не грузить модуль ради списка. */
 const QUERY_COMMANDS = [
     "def", "symbols", "outline", "imports", "hierarchy", "refs",
-    "changes", "index"
+    "changes", "text", "index"
 ];
 
 /**
