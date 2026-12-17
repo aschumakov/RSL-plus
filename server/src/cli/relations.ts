@@ -15,6 +15,7 @@ import type { RslReferenceGraph } from "../analysis/referenceGraph";
 import { describeRslGraphFile } from "../analysis/referenceGraphBuilder";
 import type { ReferenceIndex } from "../analysis/referenceIndex";
 import { rangeInModule } from "../core/documentPosition";
+import { newProblems } from "./changeProblems";
 import { uriKey } from "../core/identity/uriKey";
 import { decodeRslSourceText } from "../core/textDecoding";
 import { cachedSignificantTokens, normalizeIdentifier } from "../lexer";
@@ -429,13 +430,21 @@ export class RslRelations {
                 items.join(", "));
         }
 
+        const problems = newProblems(
+            catalog.contextRoot,
+            catalog.libraryPaths,
+            changed,
+            file => catalog.relative(file)
+        );
+
         return {
             summary: [
                 "относительно " + revision + " изменено файлов .mac: " +
                     changed.length + ", процедур: " + count,
+                ...(problems.summary ? [problems.summary] : []),
                 NOT_VISIBLE
             ],
-            lines
+            lines: [...problems.lines, ...lines]
         };
     }
 

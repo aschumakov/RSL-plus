@@ -112,6 +112,7 @@ export class RslProjectAnalysis {
     private projectFiles: string[] = [];
     /** Уже загруженные зависимости: общая для нескольких файлов грузится раз. */
     private readonly loaded = new Set<string>();
+    private openVersion = 0;
 
     /*
      * Каталог прикладных модулей платформы — тот же, что у редактора.
@@ -167,7 +168,14 @@ export class RslProjectAnalysis {
      * Порядок ответа не зависит от порядка запроса: файлы упорядочены по
      * нормализованному пути, диагностики — по положению.
      */
-    analyze(files: readonly string[]): IRslAnalyzedFile[] {
+    analyze(
+        files: readonly string[],
+        /**
+         * Текст вместо файла на диске: прежняя версия из git — чтобы
+         * сравнить её проблемы с нынешними. Ключ — абсолютный путь.
+         */
+        sources?: ReadonlyMap<string, string>
+    ): IRslAnalyzedFile[] {
         const unique = new Map<string, string>();
 
         for (const file of files) {
@@ -186,7 +194,7 @@ export class RslProjectAnalysis {
          * его компактную сводку вместо подробной модели.
          */
         for (const [, absolute] of requested) {
-            this.openRequested(absolute);
+            this.openRequested(absolute, sources?.get(absolute));
         }
 
         for (const [, absolute] of requested) {
@@ -385,13 +393,13 @@ export class RslProjectAnalysis {
     }
 
     /** Читает и разбирает запрошенный файл. */
-    private openRequested(absolute: string): void {
+    private openRequested(absolute: string, text?: string): void {
         const uri = pathToFileURL(absolute).toString();
 
         let source: string;
 
         try {
-            source = decodeRslSourceText(fs.readFileSync(absolute));
+            source = text ?? decodeRslSourceText(fs.readFileSync(absolute));
         } catch (error) {
             throw new RslUnreadableFileError(
                 relativeRslPath(this.contextRoot, absolute),
@@ -399,7 +407,8 @@ export class RslProjectAnalysis {
             );
         }
 
-        this.index.updateOpenModule(uri, source, 1);
+        /* Новая версия на каждое открытие: тот же файл бывает и прежним текстом. */
+        this.index.updateOpenModule(uri, source, ++this.openVersion);
         this.loaded.add(uri);
     }
 

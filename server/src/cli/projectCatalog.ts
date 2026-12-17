@@ -78,6 +78,10 @@ export class RslCliCatalog {
         });
     }
 
+    get libraryPaths(): readonly string[] {
+        return this.options.libraryPaths || [];
+    }
+
     private collectFiles(): void {
         this.files = (this.options.files
             ? [...this.options.files]
