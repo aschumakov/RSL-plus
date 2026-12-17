@@ -945,9 +945,37 @@ function parseMethods(text) {
     }
 
     flush();
-    return result.filter(item => /^(Метод|Функция|Свойство)/i.test(
-        item.description
-    ) || item.description === "");
+    return result.filter(item =>
+        !/^(?:if|elif|else|end|while|for|var|return)$/i.test(item.name) &&
+        !/^Класс\b/u.test(item.description) &&
+        !/^(.+)\1$/u.test(item.name) &&
+        (/^(Метод|Функция|Свойство)/i.test(item.description) ||
+            item.description === "" ||
+            isDeclaredSignature(item.signature))
+    );
+}
+
+/**
+ * Сигнатура из справки, а не строка примера.
+ *
+ * Прежде метод брался, только если описание начиналось словами «Метод»,
+ * «Функция» или «Свойство». Справка так пишет не всегда: у MakeReserve
+ * описание — «Резервирование средств…», у TRsbDataSet.MoveNext —
+ * «Устанавливает текущую позицию…». Так из каталога выпали 64 метода,
+ * среди них MoveNext и Value у TRsbDataSet.
+ *
+ * Отличие от примера — в самой сигнатуре: справка указывает тип
+ * результата или типы параметров (`Name:Type`, `[необязательный]`), а в
+ * примере стоят значения: `msgbox("…")`.
+ */
+function isDeclaredSignature(signature) {
+    const match = /^\S+\s*\(([^()]*)\)(:\S+)?$/u.exec(signature || "");
+
+    if (!match) {
+        return false;
+    }
+
+    return Boolean(match[2]) || /[:[]/u.test(match[1]);
 }
 
 function parseClass(chmDirectory, entry) {
@@ -981,9 +1009,19 @@ function parseClass(chmDirectory, entry) {
     const baseMatch =
         /наследник[а-яё]*\s+(?:стандартного\s+)?класса\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s+и\s+([A-Za-z_][A-Za-z0-9_]*))?/iu
             .exec(text);
+    /*
+     * Та же связь другими словами: «является производным от класса
+     * RsbDealTick» у сделок, «доступны все методы класса TList» у списков
+     * эквайринга. Без них у RsbSwapDeal не было членов RsbConvDeal, а у
+     * TAcqClientList — ни одного метода списка.
+     */
+    const otherBase = baseMatch
+        ? undefined
+        : /(?:производн[а-яё]*\s+от\s+класса|доступны\s+все\s+методы\s+класса)\s+([A-Za-z_][A-Za-z0-9_]*)/iu
+            .exec(text);
     const bases = baseMatch
         ? [baseMatch[1], baseMatch[2]].filter(Boolean)
-        : [];
+        : otherBase ? [otherBase[1]] : [];
     const summaryMatch =
         /Конструктор класса[^.]*\.|Класс\s+\w+\s+(?:предназначен|представляет)[^.]*\./
             .exec(text);
@@ -1132,13 +1170,29 @@ function main() {
      * и разделы оглавления. Второе шире — там есть классы на страницах с
      * произвольным именем, — но первое даёт продолжения `_pr_N`, которые в
      * оглавление вынесены не всегда.
+     *
+     * Топик, найденный обоими путями, получает продолжения из обоих.
+     * Прежде оглавление в этом случае пропускалось целиком, а с ним и
+     * страницы, которые есть только там: методы RsbFMOperation лежат на
+     * `rsbfmoperation_methods.htm`, и OprParty в каталог не попадал.
      */
     const topics = [...readModuleTopics(chmDirectory).values()];
-    const readTopics = new Set(topics.map(entry => (entry.main || "")));
+    const topicByMain = new Map(topics.map(entry => [entry.main || "", entry]));
 
     for (const topic of contents.classTopics) {
-        if (!readTopics.has(topic.main)) {
+        const known = topicByMain.get(topic.main);
+
+        if (!known) {
             topics.push(topic);
+            continue;
+        }
+
+        known.continuations = known.continuations || [];
+
+        for (const page of topic.continuations) {
+            if (!known.continuations.includes(page)) {
+                known.continuations.push(page);
+            }
         }
     }
 

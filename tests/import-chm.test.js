@@ -16,7 +16,7 @@ const path = require("path");
 
 const {
     readContents, moduleKeyOf, parseProcedure, parseConstants,
-    parseInlineConstants, parseSpecialVariables, toText
+    parseInlineConstants, parseSpecialVariables, toText, parseClass
 } = require("../build/import-chm.js");
 
 let passed = 0;
@@ -410,6 +410,88 @@ test("спецпеременные модуля: имя со скобками, �
     assert.strictEqual(parsed[1].typeName, "Integer");
     /* Тип не назван — выдумывать его нечем. */
     assert.strictEqual(parsed[2].typeName, "");
+});
+
+/** Страница справки в её кодировке: справка собрана в CP1251. */
+function writeCp1251(file, text) {
+    const bytes = Buffer.alloc(text.length);
+
+    for (let index = 0; index < text.length; index++) {
+        const code = text.charCodeAt(index);
+        bytes[index] = code >= 0x0410 && code <= 0x044F
+            ? code - 0x0410 + 0xC0
+            : code === 0x0401 ? 0xA8 : code === 0x0451 ? 0xB8 : code;
+    }
+
+    fs.writeFileSync(file, bytes);
+}
+
+test("метод берётся и без слова «Метод» в описании, пример кода — нет", () => {
+    writeCp1251(path.join(directory, "x_class_rsbx.htm"), [
+        "<html><head><meta name=\"keywords\" content=\"RsbX\"></head><body>",
+        "<p>Класс RsbX</p>",
+        "<p>Класс является производным от класса RsbDealTick.</p>",
+        "</body></html>"
+    ].join("\n"));
+    writeCp1251(path.join(directory, "x_class_rsbx_pr_1.htm"), [
+        "<html><body>",
+        "<p>MakeReserve (Account: String, [Amount: Money]):Integer</p>",
+        "<p>Резервирование средств на счете.</p>",
+        "<p>MoveNext ():Bool</p>",
+        "<p>Устанавливает текущую позицию на следующую запись.</p>",
+        "<p>msgbox(\"Готово\")</p>",
+        "<p>Вывод сообщения в примере.</p>",
+        "</body></html>"
+    ].join("\n"));
+
+    const parsed = parseClass(directory, {
+        topicName: "rsbx",
+        main: "x_class_rsbx.htm",
+        continuations: ["x_class_rsbx_pr_1.htm"]
+    });
+    const names = parsed.members.map(member => member.name);
+
+    assert.ok(names.includes("MakeReserve"), names.join(", "));
+    assert.ok(names.includes("MoveNext"), names.join(", "));
+    assert.ok(!names.includes("msgbox"), names.join(", "));
+    assert.strictEqual(parsed.base, "RsbDealTick");
+});
+
+test("«доступны все методы класса» — тоже наследование", () => {
+    writeCp1251(path.join(directory, "y_class_tacqlist.htm"), [
+        "<html><head><meta name=\"keywords\" content=\"TAcqList\"></head><body>",
+        "<p>Класс TAcqList</p>",
+        "<p>Для этого класса доступны все методы класса TList.</p>",
+        "</body></html>"
+    ].join("\n"));
+
+    const parsed = parseClass(directory, {
+        topicName: "tacqlist",
+        main: "y_class_tacqlist.htm",
+        continuations: []
+    });
+
+    assert.strictEqual(parsed.base, "TList");
+});
+
+test("каталог: члены, которые импорт прежде терял", () => {
+    const load = file => JSON.parse(fs.readFileSync(
+        path.join(__dirname, "..", "platform-modules", file),
+        "utf8"
+    ));
+    const member = (file, owner, name) => load(file).classes
+        .find(item => item.name === owner).members
+        .some(item => item.name === name);
+
+    assert.ok(member("rsbdataset.json", "TRsbDataSet", "MoveNext"));
+    assert.ok(member("payminter.json", "RsbPayment", "MakeReserve"));
+    /* Страница методов есть только в оглавлении. */
+    assert.ok(member("fminter.json", "RsbFMOperation", "OprParty"));
+
+    const select = load("total.json").procedures
+        .find(item => item.name === "LnGetRecordSet");
+
+    assert.ok(/\):\s*RsdRecordset$/.test(select.signature), select.signature);
 });
 
 fs.rmSync(directory, {

@@ -134,7 +134,10 @@
       "file": "fxinter.json",
       "classes": 3,
       "procedures": 1,
-      "constants": 0
+      "constants": 0,
+      "dependencies": [
+        "DealsInter"
+      ]
     },
     "GateInter": {
       "file": "gateinter.json",
@@ -430,6 +433,9 @@
         "SbCrdInter",
         "rsd",
         "Календарь"
+      ],
+      "dependencies": [
+        "rsd"
       ]
     },
     "TSInter": {

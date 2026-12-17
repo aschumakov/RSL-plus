@@ -82,10 +82,83 @@
           "isMethod": false,
           "typeName": "Variant",
           "description": "тип поля."
+        },
+        {
+          "name": "Value",
+          "isMethod": true,
+          "signature": "Value (Index:Integer, Name:String, [nullflag:Bool], [type:Integer]):Variant",
+          "description": "Служит для доступа к полям данных аналогично одноименному свойству в RsdRecordset."
+        },
+        {
+          "name": "GetRecCount",
+          "isMethod": true,
+          "signature": "GetRecCount ():Integer",
+          "description": "Возвращает количество записей (размер выборки)."
+        },
+        {
+          "name": "Last",
+          "isMethod": true,
+          "signature": "Last ():Bool",
+          "description": "Устанавливает текущую позицию на последнюю запись выборки (дублирует функции MoveLast)."
+        },
+        {
+          "name": "MoveFirst",
+          "isMethod": true,
+          "signature": "MoveFirst ():Bool",
+          "description": "Устанавливает текущую позицию на первую запись выборки."
+        },
+        {
+          "name": "MoveLast",
+          "isMethod": true,
+          "signature": "MoveLast ():Bool",
+          "description": "Устанавливает текущую позицию на последнюю запись выборки."
+        },
+        {
+          "name": "MoveNext",
+          "isMethod": true,
+          "signature": "MoveNext ():Bool",
+          "description": "Устанавливает текущую позицию на следующую запись выборки."
+        },
+        {
+          "name": "MovePrev",
+          "isMethod": true,
+          "signature": "MovePrev ():Bool",
+          "description": "Устанавливает текущую позицию на предыдущую запись выборки."
+        },
+        {
+          "name": "Next",
+          "isMethod": true,
+          "signature": "Next ():Bool",
+          "description": "Устанавливает текущую позицию на следующую запись выборки (дублирует функции MoveNext)."
+        },
+        {
+          "name": "Prev",
+          "isMethod": true,
+          "signature": "Prev ():Bool",
+          "description": "Устанавливает текущую позицию на предыдущую запись выборки (дублирует функции MovePrev)."
+        },
+        {
+          "name": "SetRecord",
+          "isMethod": true,
+          "signature": "SetRecord (Obj:Object)",
+          "description": "Копирует значения полей из любого RSL-объекта в текущую запись источника данных."
+        },
+        {
+          "name": "SetFieldType",
+          "isMethod": true,
+          "signature": "SetFieldType (FieldName:String, NewType:Integer)",
+          "description": "Устанавливает новый тип поля."
+        },
+        {
+          "name": "Update",
+          "isMethod": true,
+          "signature": "Update ():Bool",
+          "description": "Обновляет или вставляет новую запись в базу данных."
         }
       ]
     }
   ],
   "procedures": [],
-  "constants": []
+  "constants": [],
+  "variables": []
 }
