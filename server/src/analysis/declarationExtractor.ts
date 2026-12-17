@@ -624,17 +624,24 @@ export interface IRslReturnFacts {
     /** Значимые токены: без пробелов, переводов строк и комментариев. */
     tokens: readonly IRslToken[];
     /** Имя → чем ему присваивали: `x = Имя(...)` и `x = Класс;`. */
-    calls: ReadonlyMap<string, ReadonlySet<string>>;
+    calls: ReadonlyMap<string, readonly IRslReturnFact[]>;
     /** Имя → написанные типы: `Var x: Тип`. */
-    declared: ReadonlyMap<string, ReadonlySet<string>>;
+    declared: ReadonlyMap<string, readonly IRslReturnFact[]>;
+}
+
+/** Присваивание или объявление: что и где. */
+export interface IRslReturnFact {
+    value: string;
+    start: number;
 }
 
 /**
  * Присваивания и объявления файла, на которые опирается сводка return.
  *
  * По всему файлу и по имени, без областей видимости: так сводку дешево
- * считать в любом сканере. Одноимённые переменные разных процедур дают
- * несколько вариантов — и тогда вывод отказывается, а не гадает.
+ * считать в любом сканере. Область учитывает scanRslReturnHints: сначала
+ * то, что стоит внутри самой процедуры, и только без этого — весь файл.
+ * Несколько разных вариантов — и вывод отказывается, а не гадает.
  */
 export function collectRslReturnFacts(
     source: readonly IRslToken[]
@@ -646,22 +653,22 @@ export function collectRslReturnFacts(
         token.kind !== "whitespace" &&
         token.kind !== "newline"
     );
-    const calls = new Map<string, Set<string>>();
-    const declared = new Map<string, Set<string>>();
+    const calls = new Map<string, IRslReturnFact[]>();
+    const declared = new Map<string, IRslReturnFact[]>();
     const add = (
-        target: Map<string, Set<string>>,
-        name: string,
+        target: Map<string, IRslReturnFact[]>,
+        name: IRslToken,
         value: string
     ): void => {
-        const key = normalizeIdentifier(name);
+        const key = normalizeIdentifier(name.value);
         let values = target.get(key);
 
         if (!values) {
-            values = new Set<string>();
+            values = [];
             target.set(key, values);
         }
 
-        values.add(value);
+        values.push({ value, start: name.start });
     };
 
     for (let index = 0; index + 2 < tokens.length; index++) {
@@ -676,18 +683,22 @@ export function collectRslReturnFacts(
         const value = tokens[index + 2];
         const after = tokens[index + 3];
 
-        if (value.kind !== "identifier") {
+        /* `x = NULL;` о классе ничего не говорит — как и `return NULL`. */
+        if (
+            value.kind !== "identifier" ||
+            normalizeIdentifier(value.value) === "null"
+        ) {
             continue;
         }
 
         if (next.raw === "=" && (after?.raw === "(" || after?.raw === ";")) {
-            add(calls, token.value, value.value);
+            add(calls, token, value.value);
         } else if (
             next.raw === ":" &&
             previous?.kind === "identifier" &&
             normalizeIdentifier(previous.value) === "var"
         ) {
-            add(declared, token.value, value.value);
+            add(declared, token, value.value);
         }
     }
 
@@ -794,21 +805,21 @@ export function scanRslReturnHints(
                 return undefined;
             }
 
-            const types = facts.declared.get(name);
-            const called = facts.calls.get(name);
+            const types = distinctFacts(facts.declared.get(name), start, end);
+            const called = distinctFacts(facts.calls.get(name), start, end);
 
             if (types) {
-                if (types.size !== 1) {
+                if (types.length !== 1) {
                     return undefined;
                 }
 
-                add("type:" + [...types][0]);
+                add("type:" + types[0]);
             } else if (called) {
-                if (called.size !== 1) {
+                if (called.length !== 1) {
                     return undefined;
                 }
 
-                add("call:" + [...called][0]);
+                add("call:" + called[0]);
             } else {
                 /* Имя процедуры без скобок — тоже вызов. */
                 add("call:" + value.value);
@@ -829,6 +840,35 @@ export function scanRslReturnHints(
     }
 
     return hints.size > 0 ? [...hints.values()] : undefined;
+}
+
+/**
+ * Варианты для имени: внутри процедуры, а если там нет — по всему файлу.
+ *
+ * Локальная `rs` у каждой процедуры своя, и присваивания соседних не
+ * должны мешать: в ora_func.mac `rs` присваивают в нескольких Macro, и
+ * по всему файлу у LnGetRecordSet выходило несколько вариантов вместо
+ * одного RsdRecordset. Переменная модуля, которой присваивают где-то
+ * ещё, находится вторым шагом.
+ */
+function distinctFacts(
+    facts: readonly IRslReturnFact[] | undefined,
+    start: number,
+    end: number
+): string[] | undefined {
+    if (!facts || facts.length === 0) {
+        return undefined;
+    }
+
+    const inside = facts.filter(item => item.start >= start && item.start < end);
+    const chosen = inside.length > 0 ? inside : facts;
+    const values = new Map<string, string>();
+
+    for (const item of chosen) {
+        values.set(normalizeIdentifier(item.value), item.value);
+    }
+
+    return [...values.values()];
 }
 
 function optionalHints(

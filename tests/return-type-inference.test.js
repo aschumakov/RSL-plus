@@ -221,6 +221,26 @@ function typeAt(context, text, shift) {
         assert.ok(!snapshot.declarations.some(item => item.name === "CSvc"));
     });
 
+    await test("сводка: присваивание внутри Macro важнее соседних", () => {
+        /* Как LnGetRecordSet в ora_func.mac: rs есть и в соседней процедуре. */
+        const text = [
+            "Macro Query(q)",
+            "  Var rs = NULL;",
+            "  rs = RsdRecordset(q);",
+            "  return rs;",
+            "End;",
+            "Macro Other()",
+            "  Var rs = NULL;",
+            "  rs = TArray();",
+            "End;",
+            ""
+        ].join("\n");
+        const query = extractCompactDeclarations(text).declarations
+            .find(item => item.name === "Query");
+
+        assert.deepStrictEqual(query.returnHints, ["call:RsdRecordset"]);
+    });
+
     await test("закрытие открытого файла сохраняет сводку и класс", () => {
         const index = new WorkspaceIndex();
         const lib = "file:///d:/infer/closed.mac";
