@@ -29,7 +29,7 @@ description: Код RSL — макросы RS-Bank (файлы .mac). Для л�
 
 ## Править
 
-Edit на CP866 откажет, Write и sed файл испортят:
+Edit и Write на файл в CP866 или UTF-16 плагин отклонит, sed файл испортит:
 
 ```bash
 $R mac replace <файл> <<'EOF'

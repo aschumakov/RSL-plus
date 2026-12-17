@@ -1,0 +1,12 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/run.cmd\" hooks/guard-encoding.js", "timeout": 15 }
+        ]
+      }
+    ]
+  }
+}
