@@ -31,6 +31,7 @@ import { decodeRslSourceText } from "../core/textDecoding";
 import { normalizeIdentifier } from "../lexer";
 import { resolveExtensionFile } from "../paths";
 import { RSL_CHECK_EXIT, type IRslCheckOutput } from "./cliOutput";
+import { platformReference } from "./platformReference";
 import { searchRslText } from "./textSearch";
 
 /*
@@ -622,11 +623,28 @@ async function answer(
 ): Promise<IQueryAnswer> {
     switch (args.command) {
         case "def": {
-            const found = definitions(args, catalog, requireName(args, "имя"));
-
-            return args.links
-                ? withLinks(args, catalog, found, session)
+            const name = requireName(args, "имя");
+            const found = definitions(args, catalog, name);
+            const result = args.links
+                ? await withLinks(args, catalog, found, session)
                 : found;
+            /*
+             * Справка по платформе — только если в проекте имени нет:
+             * объявленное в проекте заслоняет встроенное (свой Open).
+             */
+            const platform = result.lines.length > 0 ? [] : platformReference(name);
+
+            return platform.length === 0
+                ? result
+                : {
+                    summary: result.summary.map((line, at) => at > 0
+                        ? line
+                        : line.replace(": не найдено;", ": в проекте не объявлено — имя платформы, справка ниже;")),
+                    lines: [
+                        ...result.lines,
+                        ...platform.map(text => ({ file: "", line: 0, text }))
+                    ]
+                };
         }
         case "symbols":
             return symbols(args, catalog, requireName(args, "подстрока"));
