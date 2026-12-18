@@ -13,7 +13,7 @@ import {
     type IRslLexResult
 } from "./lexer";
 
-export const FORMATTER_REVISION = "split-v5";
+export const FORMATTER_REVISION = "split-v6";
 
 /** Длина строки по умолчанию — та же, что у настройки rslPlus.format.maxLineLength. */
 export const DEFAULT_MAX_LINE_LENGTH = 128;
@@ -42,6 +42,11 @@ interface IContinuationContext {
 
 interface IAssignmentAlignment {
     lineIndex: number;
+    /**
+     * Строки продолжения оператора. Именно список, а не диапазон: между
+     * ними бывают строки многострочного комментария, которые не трогаются.
+     */
+    continuationLines?: number[];
     indentColumn: number;
     lhsEndColumn: number;
     operatorColumn: number;
@@ -82,7 +87,7 @@ export interface IRslFormatOptions {
      * Длина строки, после которой строка разбивается; 0 — не разбивать по длине.
      *
      * Разбивается только то, что разбить можно без догадок: однострочные IF,
-     * WHILE и FOR … END и строковая конкатенация через «+». Строка с двумя и
+     * WHILE и FOR … END, аргументы вызова и строковая конкатенация через «+». Строка с двумя и
      * более такими блоками разбивается при любой длине — читать вложенный блок
      * в одну строку трудно независимо от её длины.
      */
@@ -157,6 +162,14 @@ function formatPass(
     const lineMap: number[] = [];
     const maxLineLength = options.maxLineLength ?? DEFAULT_MAX_LINE_LENGTH;
     let continuation: IContinuationContext | undefined;
+    /*
+     * Колонка выражения справа от «=» в начале текущего оператора. Строка
+     * внутри скобок, кончающаяся на «+», сама «=» не содержит, а продолжение
+     * после неё выравнивается по этому выражению, а не по началу блока.
+     */
+    let statementExpressionColumn: number | undefined;
+    /* Выравнивание «=» оператора, который ещё продолжается. */
+    let statementAlignment: IAssignmentAlignment | undefined;
     let indentLevel = 0;
 
     const processLine = (
@@ -214,7 +227,8 @@ function formatPass(
                 normalizedLine,
                 indentColumn,
                 maxLineLength,
-                !continuesStatement
+                !continuesStatement,
+                parenthesisStack.length > 0
             )
             : undefined;
 
@@ -270,12 +284,31 @@ function formatPass(
         ) {
             parenthesisStack.length = 0;
         }
+        if (!continuesStatement) {
+            const column = findAssignmentExpressionColumn(codeTokens, lineCode);
+
+            statementExpressionColumn = column === undefined
+                ? undefined
+                : indentColumn + column;
+        }
+
         continuation = getNextContinuationContext(
             lineCode,
             codeTokens,
             indentColumn,
-            continuation
+            continuation,
+            continuesStatement ? statementExpressionColumn : undefined
         );
+
+        /*
+         * Продолжения оператора выровнены по его скобкам и выражению: когда
+         * выравнивание «=» сдвинет первую строку, они сдвигаются вместе с ней.
+         */
+        if (continuesStatement && statementAlignment) {
+            (statementAlignment.continuationLines ??= []).push(
+                formatted.length - 1
+            );
+        }
 
         const assignment = getAssignmentAlignment(
             lineCode,
@@ -283,6 +316,10 @@ function formatPass(
             indentColumn,
             formatted.length - 1
         );
+
+        if (!continuesStatement) {
+            statementAlignment = assignment;
+        }
 
         if (assignment) {
             alignments.push(assignment);
@@ -346,6 +383,8 @@ function alignConsecutiveAssignments(
     alignments: readonly IAssignmentAlignment[]
 ): void {
     let group: IAssignmentAlignment[] = [];
+    /* Строки, которые выравниваются сами: их как продолжения не сдвигать. */
+    const aligned = new Set(alignments.map(item => item.lineIndex));
 
     const flushGroup = (): void => {
         if (group.length < 2) {
@@ -373,10 +412,27 @@ function alignConsecutiveAssignments(
 
         for (const item of group) {
             const line = lines[item.lineIndex];
+            const shift = targetOperatorColumn - item.operatorColumn;
+
             lines[item.lineIndex] =
                 line.substring(0, item.lhsEndColumn) +
                 " ".repeat(targetOperatorColumn - item.lhsEndColumn) +
                 line.substring(item.operatorColumn);
+
+            /*
+             * Продолжения правее «=» выровнены по скобкам и выражению этой
+             * строки — они едут вместе с ней. Сдвиг влево (лишние пробелы
+             * перед «=» уже убраны) их не касается: колонки считались по
+             * строке без выравнивания.
+             */
+            for (const next of shift > 0 ? item.continuationLines ?? [] : []) {
+                const continued = lines[next];
+                const indent = continued.length - continued.trimStart().length;
+
+                if (indent > item.operatorColumn && !aligned.has(next)) {
+                    lines[next] = " ".repeat(shift) + continued;
+                }
+            }
         }
 
         group = [];
@@ -708,7 +764,9 @@ function getNextContinuationContext(
     lineCode: string,
     tokens: readonly IRslToken[],
     indentColumn: number,
-    current: IContinuationContext | undefined
+    current: IContinuationContext | undefined,
+    /* Выражение оператора, начатого строками выше: см. statementExpressionColumn. */
+    statementExpressionColumn?: number
 ): IContinuationContext | undefined {
     const code = lineCode.replace(/\s+$/g, "");
 
@@ -737,12 +795,16 @@ function getNextContinuationContext(
 
     const assignmentColumn = findAssignmentExpressionColumn(tokens, code);
 
-    return assignmentColumn === undefined
-        ? undefined
-        : {
-            kind: "assignment",
-            indentColumn: indentColumn + assignmentColumn
-        };
+    if (assignmentColumn === undefined) {
+        return statementExpressionColumn === undefined
+            ? undefined
+            : { kind: "assignment", indentColumn: statementExpressionColumn };
+    }
+
+    return {
+        kind: "assignment",
+        indentColumn: indentColumn + assignmentColumn
+    };
 }
 
 /** Код строки без построчного комментария и его токены — за одно лексирование. */
@@ -928,7 +990,9 @@ function planLineSplit(
     indentColumn: number,
     maxLineLength: number,
     /* Строка начинает оператор: IF в ней можно разбирать. */
-    allowBlocks: boolean
+    allowBlocks: boolean,
+    /* Строка продолжает аргументы скобки, открытой выше. */
+    insideParentheses = false
 ): string[] | undefined {
     const tooLong = maxLineLength > 0 &&
         indentColumn + line.length > maxLineLength;
@@ -937,8 +1001,10 @@ function planLineSplit(
         /\b(?:if|while|for)\b/i.test(line);
     const mayConcatenate = tooLong && line.indexOf("+") >= 0 &&
         /["']/.test(line);
+    const mayHaveArguments = tooLong && line.indexOf(",") >= 0 &&
+        line.indexOf("(") >= 0;
 
-    if (!mayHaveBlocks && !mayConcatenate) {
+    if (!mayHaveBlocks && !mayConcatenate && !mayHaveArguments) {
         return undefined;
     }
 
@@ -965,6 +1031,22 @@ function planLineSplit(
         }
     }
 
+    /*
+     * Аргументы вызова — раньше конкатенации, но только если после переноса
+     * все куски укладываются: иначе длину создаёт строковый литерал, и его
+     * режет конкатенация. Если она ничего не нашла, годится и неполный
+     * перенос аргументов — длинный кусок дорежется следующим кругом.
+     */
+    /* Форма вывода `[###] (a, b)`: ширина шаблона задана, аргументы не трогаем. */
+    const argumentPlan = mayHaveArguments &&
+        !code.some(token => token.kind === "square")
+        ? planArgumentSplit(code, indentColumn, maxLineLength, insideParentheses)
+        : undefined;
+
+    if (argumentPlan?.fits) {
+        return piecesAt(line, tokens, argumentPlan.starts);
+    }
+
     if (mayConcatenate) {
         const starts = planConcatenationSplit(
             line,
@@ -978,7 +1060,294 @@ function planLineSplit(
         }
     }
 
-    return undefined;
+    return argumentPlan
+        ? piecesAt(line, tokens, argumentPlan.starts)
+        : undefined;
+}
+
+/** Скобка вызова со своими аргументами: где начинается каждый. */
+interface IArgumentGroup {
+    /** Номер токена «(»; -1 — скобка открыта строкой выше. */
+    open: number;
+    /** Вложенность: 0 — скобка верхнего уровня строки. */
+    depth: number;
+    /** Номер первого токена каждого аргумента. */
+    starts: number[];
+    /** Номер токена «)»; -1 — скобка закроется в следующих строках. */
+    close: number;
+}
+
+/**
+ * Где резать длинную строку по аргументам вызова.
+ *
+ * Перенос — после запятой между аргументами, продолжение выравнивается по
+ * открытой скобке (это делает общий учёт скобок форматтера). Берётся самая
+ * внешняя скобка, перенос в которой даёт результат; при равной вложенности —
+ * та, что левее.
+ *
+ * Длинные аргументы (от LONG_ARGUMENT_LENGTH символов) — по одному на
+ * строку, если таких хотя бы половина: несколько длинных выражений в одной
+ * строке не читаются. Короткие укладываются по нескольку, строк — столько,
+ * сколько нужно, и ширина строк выравнивается: 15 коротких аргументов дают
+ * три строки по пять, а не две полные и одну с последним аргументом.
+ *
+ * Хвост после закрывающей скобки (`);`, `) == true )`) остаётся на
+ * последней строке и не длиннее LONG_ARGUMENT_LENGTH: вызов, за которым
+ * идёт ещё пол-условия, переносом аргументов не спасти — длинным останется
+ * условие. Строка может не уложиться, только если в ней один аргумент и он
+ * сам длиннее строки: его дорежет следующий круг. `fits` — уложились все.
+ */
+function planArgumentSplit(
+    tokens: readonly IRslToken[],
+    indentColumn: number,
+    maxLineLength: number,
+    insideParentheses: boolean
+): { starts: number[]; fits: boolean } | undefined {
+    const codeEnd = tokens.length > 0 ? tokens[tokens.length - 1].end : 0;
+
+    /* Длинной строку делает только комментарий в конце: код не трогаем. */
+    if (indentColumn + codeEnd <= maxLineLength) {
+        return undefined;
+    }
+
+    const groups = collectArgumentGroups(tokens, insideParentheses);
+
+    groups.sort((left, right) =>
+        left.depth - right.depth || left.open - right.open
+    );
+
+    let fallback: { starts: number[]; fits: boolean } | undefined;
+
+    for (const group of groups) {
+        const plan = planArgumentLines(
+            tokens,
+            group,
+            indentColumn,
+            maxLineLength,
+            codeEnd
+        );
+
+        if (plan?.fits) {
+            return plan;
+        }
+
+        fallback ??= plan;
+    }
+
+    return fallback;
+}
+
+/** С какой длины аргумент считается длинным: см. planArgumentSplit. */
+const LONG_ARGUMENT_LENGTH = 20;
+
+/** Скобки строки, внутри которых есть запятая верхнего для них уровня. */
+function collectArgumentGroups(
+    tokens: readonly IRslToken[],
+    insideParentheses: boolean
+): IArgumentGroup[] {
+    const groups: IArgumentGroup[] = [];
+    /*
+     * Строка продолжает скобку, открытую выше: её запятые верхнего уровня —
+     * аргументы той скобки, и резать надо прежде всего по ним, а не внутри
+     * вложенного вызова. Продолжение выравнивается по началу самой строки.
+     */
+    const outer: IArgumentGroup | undefined = insideParentheses
+        ? { open: -1, depth: -1, starts: [0], close: -1 }
+        : undefined;
+    /* Открытые скобки; у «[» запятые — индексы, не аргументы. */
+    const stack: { raw: string; group?: IArgumentGroup }[] = [];
+
+    for (let index = 0; index < tokens.length; index++) {
+        const token = tokens[index];
+
+        if (token.kind !== "symbol") {
+            continue;
+        }
+
+        if (token.raw === "(" || token.raw === "[") {
+            stack.push({
+                raw: token.raw,
+                group: token.raw === "(" && index + 1 < tokens.length
+                    ? {
+                        open: index,
+                        depth: stack.length,
+                        starts: [index + 1],
+                        close: -1
+                    }
+                    : undefined
+            });
+        } else if (token.raw === ")" || token.raw === "]") {
+            const closed = stack.pop();
+
+            if (!closed) {
+                /* Закрылась скобка строки выше: дальше её аргументов нет. */
+                if (outer && outer.starts.length > 1) {
+                    outer.close = index;
+                    groups.push(outer);
+                }
+
+                return groups;
+            }
+
+            if (closed.group && closed.group.starts.length > 1) {
+                closed.group.close = index;
+                groups.push(closed.group);
+            }
+        } else if (token.raw === "," && index + 1 < tokens.length) {
+            if (stack.length > 0) {
+                stack[stack.length - 1].group?.starts.push(index + 1);
+            } else {
+                outer?.starts.push(index + 1);
+            }
+        }
+    }
+
+    if (outer && outer.starts.length > 1) {
+        groups.push(outer);
+    }
+
+    /* Скобка, не закрытая в этой строке: аргументы продолжаются ниже. */
+    for (const open of stack) {
+        if (open.group && open.group.starts.length > 1) {
+            groups.push(open.group);
+        }
+    }
+
+    return groups;
+}
+
+/**
+ * Раскладка аргументов одной скобки по строкам.
+ *
+ * Сначала — наименьшее число строк при полной ширине, затем наименьшая
+ * ширина, при которой строк не прибавится: она и выравнивает строки.
+ */
+function planArgumentLines(
+    tokens: readonly IRslToken[],
+    group: IArgumentGroup,
+    indentColumn: number,
+    maxLineLength: number,
+    codeEnd: number
+): { starts: number[]; fits: boolean } | undefined {
+    const count = group.starts.length;
+    const begin = group.starts.map(index => tokens[index].start);
+    /* Конец аргумента — его запятая; у последнего — конец кода строки. */
+    const end = group.starts.map((_, at) =>
+        at + 1 < count ? tokens[group.starts[at + 1] - 1].end : codeEnd
+    );
+    const continuationColumn = group.open < 0
+        ? indentColumn
+        : indentColumn + tokens[group.open].start + 1;
+    /*
+     * Перенос по этой скобке строку не спасает, если длинное — то, что до
+     * неё или после неё: условие вокруг вызова, хвост выражения.
+     */
+    const tail = group.close >= 0 ? codeEnd - tokens[group.close].start : 0;
+
+    if (
+        indentColumn + begin[0] > maxLineLength ||
+        tail > LONG_ARGUMENT_LENGTH
+    ) {
+        return undefined;
+    }
+
+    /* Длина самого аргумента: без запятой и без хвоста после «)». */
+    const own = group.starts.map((_, at) =>
+        (at + 1 < count
+            ? tokens[group.starts[at + 1] - 1].start
+            : codeEnd - tail) - begin[at]
+    );
+    /* Не уложившаяся строка из одного аргумента, который длиннее строки. */
+    const overflowAllowed = (at: number): boolean =>
+        continuationColumn + own[at] > maxLineLength;
+    const longCount = own.filter(width => width >= LONG_ARGUMENT_LENGTH).length;
+
+    if (longCount * 2 >= count) {
+        let fits = true;
+
+        for (let at = 0; at < count; at++) {
+            const shift = at === 0
+                ? indentColumn
+                : continuationColumn - begin[at];
+
+            if (shift + end[at] > maxLineLength) {
+                if (!overflowAllowed(at)) {
+                    return undefined;
+                }
+
+                fits = false;
+            }
+        }
+
+        return { starts: group.starts.slice(1), fits };
+    }
+
+    const layout = (
+        limit: number
+    ): { lines: number[]; fits: boolean; usable: boolean } => {
+        const lines: number[] = [];
+        let fits = true;
+        let usable = true;
+        let first = 0;
+
+        while (first < count) {
+            /* Сдвиг: колонка конца аргумента = shift + end[номер]. */
+            const shift = lines.length === 0
+                ? indentColumn
+                : continuationColumn - begin[first];
+            let last = first;
+
+            while (
+                last + 1 < count &&
+                shift + end[last + 1] <= maxLineLength &&
+                end[last + 1] - begin[first] <= limit
+            ) {
+                last++;
+            }
+
+            if (shift + end[last] > maxLineLength) {
+                fits = false;
+                usable &&= last === first && overflowAllowed(first);
+            }
+
+            lines.push(first);
+            first = last + 1;
+        }
+
+        return { lines, fits, usable };
+    };
+
+    const widest = layout(Number.POSITIVE_INFINITY);
+
+    if (widest.lines.length < 2 || !widest.usable) {
+        return undefined;
+    }
+
+    /* Наименьший предел ширины, при котором строк столько же. */
+    let low = 0;
+    let high = codeEnd;
+
+    while (low < high) {
+        const middle = (low + high) >> 1;
+
+        if (layout(middle).lines.length <= widest.lines.length) {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+
+    const balanced = layout(high);
+    const chosen = balanced.lines.length <= widest.lines.length &&
+        balanced.fits === widest.fits &&
+        balanced.usable
+        ? balanced
+        : widest;
+
+    return {
+        starts: chosen.lines.slice(1).map(at => group.starts[at]),
+        fits: chosen.fits
+    };
 }
 
 /** Текст строки, разрезанный перед токенами с этими номерами. */

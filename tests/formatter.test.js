@@ -450,6 +450,102 @@ test("короткий одиночный цикл и пустой цикл ож
     assert.strictEqual(formatTwice(source), source);
 });
 
+test("короткие аргументы укладываются по нескольку, строки равной ширины", () => {
+    assert.strictEqual(
+        formatTwice(
+            lines("SetParams(a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15);"),
+            { maxLineLength: 40 }
+        ),
+        lines(
+            "SetParams(a1, a2, a3, a4, a5, a6,",
+            "          a7, a8, a9, a10, a11,",
+            "          a12, a13, a14, a15);"
+        )
+    );
+});
+
+test("длинные аргументы — по одному на строку", () => {
+    assert.strictEqual(
+        formatTwice(
+            lines("ExecMacroFile(\"CheckCassReport.mac\", \"CreateReportForDate\", MainDlg.RepDate.Value, last);"),
+            { maxLineLength: 60 }
+        ),
+        lines(
+            "ExecMacroFile(\"CheckCassReport.mac\",",
+            "              \"CreateReportForDate\",",
+            "              MainDlg.RepDate.Value,",
+            "              last);"
+        )
+    );
+});
+
+test("строка внутри открытой выше скобки режется по своим запятым", () => {
+    const source = lines(
+        "x = Exec(sql,",
+        "         SqlParam(\":1\", first), SqlParam(\":2\", second), SqlParam(\":3\", third));"
+    );
+
+    assert.strictEqual(formatTwice(source, { maxLineLength: 60 }), lines(
+        "x = Exec(sql,",
+        "         SqlParam(\":1\", first),",
+        "         SqlParam(\":2\", second),",
+        "         SqlParam(\":3\", third));"
+    ));
+});
+
+test("вызов посреди длинного условия и форма вывода по аргументам не режутся", () => {
+    const source = lines(
+        "if ((SubStr(locked, IfThenElse(needKZ, FIRST_FIELD, SECOND_FIELD), 1) == \" \") and (left.Date != right.Date)) x = 1; end;",
+        "[######## ########## ###########################] (first, second, third);"
+    );
+    const once = formatTwice(source, { maxLineLength: 60 });
+
+    assert.ok(
+        once.indexOf("SubStr(locked, IfThenElse(needKZ, FIRST_FIELD, SECOND_FIELD), 1) == \" \"") >= 0,
+        "вызов внутри условия остаётся целым"
+    );
+    assert.ok(once.indexOf("(first, second, third);") >= 0, "форма вывода не тронута");
+});
+
+test("выровненное присваивание сдвигает и свои продолжения", () => {
+    const source = lines(
+        "a = 1;",
+        "longName = Call(first,",
+        "                second);"
+    );
+
+    assert.strictEqual(formatTwice(source), lines(
+        "a        = 1;",
+        "longName = Call(first,",
+        "                second);"
+    ));
+    assert.strictEqual(formatTwice(lines(
+        "longName = 1;",
+        "a = Call(first,",
+        "         second);"
+    )), lines(
+        "longName = 1;",
+        "a        = Call(first,",
+        "                second);"
+    ));
+});
+
+test("продолжение после строки, кончающейся «+» внутри скобок, держит выражение", () => {
+    assert.strictEqual(formatTwice(lines(
+        "macro M()",
+        "nSum = Oramoney(Exec(\"Name\",",
+        "V_MONEY))+",
+        "getBsCardPayout(in_pid);",
+        "end;"
+    )), lines(
+        "macro M()",
+        "   nSum = Oramoney(Exec(\"Name\",",
+        "                        V_MONEY))+",
+        "          getBsCardPayout(in_pid);",
+        "end;"
+    ));
+});
+
 test("IF внутри продолжения выражения не разбивается", () => {
     const source = lines(
         "x = Call(a,",

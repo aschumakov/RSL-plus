@@ -343,7 +343,7 @@ npm install -g ./rsl-plus-1.4.1.tgz
 **Форматирование и ввод**
 
 - `rslPlus.format.keywordCase`, `spaceAroundOperators`, `alignAssignments`, `indentStyle`, `indentSize`, `useEditorConfig`;
-- `rslPlus.format.maxLineLength` — длина строки (128), после которой однострочный `if … end;` и строковая конкатенация через `+` разбиваются; 0 — по длине не разбивать;
+- `rslPlus.format.maxLineLength` — длина строки (128), после которой разбиваются однострочные `if`/`while`/`for … end;`, аргументы длинного вызова (короткие — по нескольку в строку, длинные — по одному) и строковая конкатенация через `+`; 0 — по длине не разбивать;
 - `rslPlus.editor.completeBlocksOnEnter`.
 
 Команда **RSL: Show Language Server Status** показывает, сколько памяти занимают модели, каталог проекта и записи о ссылках — если сервер ведёт себя не так, как вы ожидаете, начинать стоит оттуда.
