@@ -479,6 +479,36 @@ test("длинные аргументы — по одному на строку"
     );
 });
 
+test("вложенный вызов режется снаружи внутрь", () => {
+    assert.strictEqual(
+        formatTwice(
+            lines("sql = ExecSqlSelect(sql, MakeArray (SqlParam (\"a\", PaymentObj.PayerAccount), SqlParam (\"b\", PaymentObj.PayerFIID)), false);"),
+            { maxLineLength: 100 }
+        ),
+        lines(
+            "sql = ExecSqlSelect(sql,",
+            "                    MakeArray (SqlParam (\"a\", PaymentObj.PayerAccount),",
+            "                               SqlParam (\"b\", PaymentObj.PayerFIID)),",
+            "                    false);"
+        )
+    );
+});
+
+test("не уложившийся аргумент — на своей строке, короткие соседи вместе", () => {
+    assert.strictEqual(
+        formatTwice(
+            lines("RunScroll(cmd1, 11, col1, null, Title(\"Монитор переводов\", da0, \"за период\"), 2, true);"),
+            { maxLineLength: 40 }
+        ),
+        lines(
+            "RunScroll(cmd1, 11, col1, null,",
+            "          Title(\"Монитор переводов\",",
+            "                da0, \"за период\"),",
+            "          2, true);"
+        )
+    );
+});
+
 test("строка внутри открытой выше скобки режется по своим запятым", () => {
     const source = lines(
         "x = Exec(sql,",
