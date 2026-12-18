@@ -519,6 +519,14 @@ test("крупные индексы вытесняются по объёму", (
     );
 });
 
+test("незакрытая скобка базы в заголовке класса не даёт класс с именем базы", () => {
+    /* Так выглядит заголовок, пока его набирают: `class (TRsbPanel` без `)`. */
+    const index = indexOf("class (TRsbPanel\n  var x = 1;\n");
+
+    assert.strictEqual(index.classes.get("trsbpanel"), undefined);
+    assert.strictEqual(index.classes.size, 0);
+});
+
 console.log("\nПройдено: " + passed + ", провалено: " + failed);
 
 if (failed > 0) {

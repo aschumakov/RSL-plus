@@ -551,6 +551,37 @@ export function isFullLineComment(
     return /^[ \t]*$/.test(prefix);
 }
 
+/**
+ * Парная закрывающая скобка для «(» в openIndex; пары нет — -1.
+ *
+ * Скобки в строках и комментариях не считаются: это не символы. Прежде
+ * пять копий этой функции по-разному отвечали на незакрытую скобку, и
+ * одна возвращала саму открывающую — заголовок `class (База` при наборе
+ * давал класс с именем базы.
+ */
+export function matchingParenIndex(
+    tokens: readonly IRslToken[],
+    openIndex: number
+): number {
+    let depth = 0;
+
+    for (let index = openIndex; index < tokens.length; index++) {
+        const token = tokens[index];
+
+        if (token.kind !== "symbol") {
+            continue;
+        }
+
+        if (token.raw === "(") {
+            depth++;
+        } else if (token.raw === ")" && --depth === 0) {
+            return index;
+        }
+    }
+
+    return -1;
+}
+
 export function normalizeIdentifier(value: string): string {
     return (value || "").toLowerCase();
 }

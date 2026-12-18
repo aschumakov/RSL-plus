@@ -6,7 +6,7 @@ import {
 import {
     getProcedureCallbackSpec,
     isProcedureCallbackArgument
-} from "../features/procedureCallbackCatalog";
+} from "../language/procedureCallbackCatalog";
 
 /**
  * Как записан вызов.

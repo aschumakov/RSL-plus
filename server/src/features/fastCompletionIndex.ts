@@ -20,6 +20,7 @@ import {
     moduleReferenceKey
 } from "../core/language/moduleName";
 import type { IFastDocumentSnapshot } from "../services/fastDocumentSnapshot";
+import { readClassDeclarationHeader } from "../parsing/classDeclarationHeader";
 
 /**
  * Область видимости: тело Macro, метода или класса.
@@ -936,25 +937,18 @@ function openScope(
     const start = tokens[keywordIndex].start;
     let index = keywordIndex + 1;
 
-    /* Базовый класс в скобках перед именем: class (TRsbPanel) tPanel. */
+    /*
+     * Базовый класс в скобках перед именем: class (TRsbPanel) tPanel. Тот же
+     * разбор, что у полного извлекателя: незакрытую скобку, которую как раз
+     * набирают, прежний свой разбор принимал за имя класса.
+     */
     let baseName = "";
 
-    if (
-        word === "class" &&
-        tokens[index] &&
-        tokens[index].kind === "symbol" &&
-        tokens[index].raw === "("
-    ) {
-        const closing = skipParens(tokens, index);
+    if (word === "class") {
+        const header = readClassDeclarationHeader(tokens, index);
 
-        for (let inside = index + 1; inside < closing; inside++) {
-            if (tokens[inside].kind === "identifier") {
-                baseName = tokens[inside].value;
-                break;
-            }
-        }
-
-        index = closing + 1;
+        baseName = header?.baseClassToken?.value || "";
+        index = header ? header.nameIndex : tokens.length;
     }
 
     const nameToken = tokens[index];
@@ -1106,34 +1100,6 @@ function rememberSignature(
         context.signatures.set(key, [signature]);
     }
 }
-
-function skipParens(
-    tokens: readonly IRslToken[],
-    openIndex: number
-): number {
-    let depth = 0;
-
-    for (let index = openIndex; index < tokens.length; index++) {
-        const token = tokens[index];
-
-        if (token.kind !== "symbol") {
-            continue;
-        }
-
-        if (token.raw === "(") {
-            depth++;
-        } else if (token.raw === ")") {
-            depth--;
-
-            if (depth === 0) {
-                return index;
-            }
-        }
-    }
-
-    return openIndex;
-}
-
 /**
  * Слово, на котором объявление заведомо кончилось.
  *

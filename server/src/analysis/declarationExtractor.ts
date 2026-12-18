@@ -23,6 +23,7 @@ import {
 import {
     lexRsl,
     lowerBoundTokenIndex,
+    matchingParenIndex,
     normalizeIdentifier,
     type IRslToken
 } from "../lexer";
@@ -835,40 +836,10 @@ export function scanRslReturnHints(
             continue;
         }
 
-        let stop = index + 1;
-        let depth = 0;
-
-        for (; stop < tokens.length && tokens[stop].start < end; stop++) {
-            const raw = tokens[stop].raw;
-
-            if (raw === "(" || raw === "[") {
-                depth++;
-            } else if (raw === ")" || raw === "]") {
-                depth--;
-            } else if (depth <= 0 && raw === ";") {
-                break;
-            } else if (
-                depth <= 0 &&
-                tokens[stop].kind === "identifier" &&
-                /^(?:end|else|elif)$/i.test(tokens[stop].value)
-            ) {
-                break;
-            }
-        }
-
-        let head = index + 1;
-        let last = stop - 1;
-        index = stop;
-
-        while (
-            last > head &&
-            tokens[head].raw === "(" &&
-            tokens[last].raw === ")" &&
-            matchingParenthesis(tokens, head) === last
-        ) {
-            head++;
-            last--;
-        }
+        const span = rslReturnValueSpan(tokens, index + 1, end);
+        const head = span.first;
+        const last = span.last;
+        index = span.stop;
 
         if (last < head) {
             continue;
@@ -916,7 +887,7 @@ export function scanRslReturnHints(
 
         if (
             tokens[head + 1].raw === "(" &&
-            matchingParenthesis(tokens, head + 1) === last
+            matchingParenIndex(tokens, head + 1) === last
         ) {
             add("call:" + value.value);
             continue;
@@ -962,25 +933,52 @@ function optionalHints(
 ): { returnHints?: string[] } {
     return hints ? { returnHints: hints } : {};
 }
-
-/** Индекс скобки, закрывающей открытую на from; -1, если её нет. */
-function matchingParenthesis(
+/**
+ * Значение после return: токены first..last без скобок вокруг всего
+ * значения (`return (x);`), stop — где оператор кончился (`;`, END, ELSE,
+ * ELIF или конец процедуры по смещению endOffset). Пустое значение —
+ * last < first. Общий разбор для сводки return и для резолвера.
+ */
+export function rslReturnValueSpan(
     tokens: readonly IRslToken[],
-    from: number
-): number {
+    from: number,
+    endOffset = Number.POSITIVE_INFINITY
+): { first: number; last: number; stop: number } {
+    let stop = from;
     let depth = 0;
 
-    for (let index = from; index < tokens.length; index++) {
-        const raw = tokens[index].raw;
+    for (; stop < tokens.length && tokens[stop].start < endOffset; stop++) {
+        const raw = tokens[stop].raw;
 
-        if (raw === "(") {
+        if (raw === "(" || raw === "[") {
             depth++;
-        } else if (raw === ")" && --depth === 0) {
-            return index;
+        } else if (raw === ")" || raw === "]") {
+            depth--;
+        } else if (depth <= 0 && raw === ";") {
+            break;
+        } else if (
+            depth <= 0 &&
+            tokens[stop].kind === "identifier" &&
+            /^(?:end|else|elif)$/i.test(tokens[stop].value)
+        ) {
+            break;
         }
     }
 
-    return -1;
+    let first = from;
+    let last = stop - 1;
+
+    while (
+        last > first &&
+        tokens[first].raw === "(" &&
+        tokens[last].raw === ")" &&
+        matchingParenIndex(tokens, first) === last
+    ) {
+        first++;
+        last--;
+    }
+
+    return { first, last, stop };
 }
 
 /** Сводка return у каждого Macro без объявленного типа результата. */
@@ -1095,48 +1093,14 @@ function classNamesIn(tokens: readonly IRslToken[]): Set<string> {
             continue;
         }
 
-        let next = nextCodeToken(tokens, index + 1);
+        const header = readClassDeclarationHeader(tokens, index + 1);
 
-        if (next >= 0 && tokens[next].raw === "(") {
-            let depth = 0;
-
-            for (; next < tokens.length; next++) {
-                const raw = tokens[next].raw;
-
-                if (raw === "(") {
-                    depth++;
-                } else if (raw === ")" && --depth === 0) {
-                    break;
-                }
-            }
-
-            next = nextCodeToken(tokens, next + 1);
-        }
-
-        if (next >= 0 && tokens[next].kind === "identifier") {
-            names.add(normalizeIdentifier(tokens[next].value));
+        if (header) {
+            names.add(normalizeIdentifier(header.nameToken.value));
         }
     }
 
     return names;
-}
-
-function nextCodeToken(tokens: readonly IRslToken[], from: number): number {
-    for (let index = from; index < tokens.length; index++) {
-        const kind = tokens[index].kind;
-
-        if (
-            kind !== "whitespace" &&
-            kind !== "newline" &&
-            kind !== "comment" &&
-            kind !== "square" &&
-            kind !== "bom"
-        ) {
-            return index;
-        }
-    }
-
-    return -1;
 }
 
 /** Имя ближайшего объемлющего Macro. */

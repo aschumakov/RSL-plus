@@ -21,7 +21,8 @@ import {
     tokenAtOffset,
     normalizeIdentifier,
     normalizeReferenceIdentifier,
-    lowerBoundTokenIndex
+    lowerBoundTokenIndex,
+    matchingParenIndex
 } from "./lexer";
 import {
     IIndexedModule,
@@ -41,6 +42,7 @@ import type { BuiltinCatalog } from "./builtins/builtinSymbol";
 import type {
     PlatformModuleCatalog
 } from "./builtins/platformModuleCatalog";
+import { rslReturnValueSpan } from "./analysis/declarationExtractor";
 
 export const RSL_BUILTIN_URI = "rsl-builtin:/standard-library";
 
@@ -3054,40 +3056,8 @@ export class RslScopeResolver {
         tokens: readonly IRslToken[],
         from: number
     ): string | undefined {
-        let end = from;
-        let depth = 0;
-
-        for (; end < tokens.length; end++) {
-            const value = tokens[end].value;
-
-            if (value === "(" || value === "[") {
-                depth++;
-            } else if (value === ")" || value === "]") {
-                depth--;
-            } else if (depth === 0 && value === ";") {
-                break;
-            } else if (
-                depth === 0 &&
-                tokens[end].kind === "identifier" &&
-                /^(?:end|else|elif)$/i.test(value)
-            ) {
-                break;
-            }
-        }
-
-        let first = from;
-        let last = end - 1;
-
-        /* return (x); — скобки вокруг всего значения. */
-        while (
-            last > first &&
-            tokens[first].value === "(" &&
-            tokens[last].value === ")" &&
-            closingParenthesis(tokens, first) === last
-        ) {
-            first++;
-            last--;
-        }
+        /* Тот же разбор значения, что у сводки return: rslReturnValueSpan. */
+        const { first, last } = rslReturnValueSpan(tokens, from);
 
         if (last < first) {
             return undefined;
@@ -3115,7 +3085,7 @@ export class RslScopeResolver {
         if (
             head.kind === "identifier" &&
             tokens[first + 1].value === "(" &&
-            closingParenthesis(tokens, first + 1) === last
+            matchingParenIndex(tokens, first + 1) === last
         ) {
             return this.classTypeOrEmpty(
                 uri,
@@ -3871,27 +3841,6 @@ function findTokenIndex(
 
     return -1;
 }
-
-/** Индекс скобки, закрывающей открытую на from; -1, если её нет. */
-function closingParenthesis(
-    tokens: readonly IRslToken[],
-    from: number
-): number {
-    let depth = 0;
-
-    for (let index = from; index < tokens.length; index++) {
-        const value = tokens[index].value;
-
-        if (value === "(") {
-            depth++;
-        } else if (value === ")" && --depth === 0) {
-            return index;
-        }
-    }
-
-    return -1;
-}
-
 function upperBoundByStart(tokens: IRslToken[], start: number): number {
     let left = 0;
     let right = tokens.length;

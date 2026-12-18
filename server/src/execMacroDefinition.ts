@@ -13,7 +13,7 @@ import {
     getProcedureCallbackSpec,
     isPositionalHandlerArgument,
     isProcedureCallbackArgument
-} from "./features/procedureCallbackCatalog";
+} from "./language/procedureCallbackCatalog";
 
 export type DynamicDefinitionKind =
     | "macro"

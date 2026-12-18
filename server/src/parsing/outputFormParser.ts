@@ -1,4 +1,4 @@
-import type { IRslToken } from "../lexer";
+import { matchingParenIndex, type IRslToken } from "../lexer";
 
 /*
  * Документированные символы: l, r, c, a, t, d, m, w, z, f, i, iv.
@@ -234,7 +234,7 @@ function readOutputForm(
         return { form, arguments: [] };
     }
 
-    const closeIndex = findMatchingParen(tokens, openIndex);
+    const closeIndex = matchingParenIndex(tokens, openIndex);
     const close = closeIndex >= 0 ? tokens[closeIndex] : undefined;
     const bodyEnd = closeIndex >= 0 ? closeIndex : tokens.length;
     const argumentTokenGroups = splitArguments(tokens, openIndex + 1, bodyEnd);
@@ -335,10 +335,9 @@ function readDeclarationParameterRange(
         tokens[cursor].kind === "symbol" &&
         tokens[cursor].raw === "("
     ) {
-        cursor = nextDeclarationIndex(
-            tokens,
-            matchingSignificantParen(tokens, cursor) + 1
-        );
+        const closing = matchingParenIndex(tokens, cursor);
+
+        cursor = closing < 0 ? -1 : nextDeclarationIndex(tokens, closing + 1);
     }
 
     if (cursor < 0 || tokens[cursor].kind !== "identifier") {
@@ -355,35 +354,12 @@ function readDeclarationParameterRange(
         return undefined;
     }
 
-    const close = matchingSignificantParen(tokens, open);
+    const close = matchingParenIndex(tokens, open);
 
     return close > open
         ? { start: tokens[open].start, end: tokens[close].end }
         : undefined;
 }
-
-function matchingSignificantParen(
-    tokens: readonly IRslToken[],
-    openIndex: number
-): number {
-    let depth = 0;
-    for (let index = openIndex; index < tokens.length; index++) {
-        const token = tokens[index];
-        if (token.kind !== "symbol") {
-            continue;
-        }
-        if (token.raw === "(") {
-            depth++;
-        } else if (token.raw === ")") {
-            depth--;
-            if (depth === 0) {
-                return index;
-            }
-        }
-    }
-    return openIndex;
-}
-
 function isInlineDeclarationColon(
     tokens: readonly IRslToken[],
     colonIndex: number
@@ -493,32 +469,6 @@ function splitArguments(
     result.push(current);
     return result;
 }
-
-function findMatchingParen(
-    tokens: readonly IRslToken[],
-    openIndex: number
-): number {
-    let depth = 0;
-
-    for (let index = openIndex; index < tokens.length; index++) {
-        const token = tokens[index];
-        if (token.kind !== "symbol") {
-            continue;
-        }
-
-        if (token.raw === "(") {
-            depth++;
-        } else if (token.raw === ")") {
-            depth--;
-            if (depth === 0) {
-                return index;
-            }
-        }
-    }
-
-    return -1;
-}
-
 function nextSignificantIndex(
     tokens: readonly IRslToken[],
     start: number
