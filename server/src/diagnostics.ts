@@ -15,11 +15,11 @@ import {
     CompletionItemKind,
     Diagnostic
 } from "vscode-languageserver";
+import { applyRslRuleSeverity } from "./diagnostics/ruleSeverity";
 import {
-    applyRslRuleSeverity,
     normalizeRslRuleSeverity,
     type RslRuleSeverityMap
-} from "./diagnostics/ruleSeverity";
+} from "./core/diagnosticRules";
 
 import { RslSymbol } from "./symbols/rslSymbol";
 import type {

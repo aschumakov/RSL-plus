@@ -34,8 +34,8 @@ import {
 import {
     getFastCompletionIndex,
     type IFastCompletionIndex
-} from "./fastCompletionIndex";
-import { collectRslClassMembers } from "./fastClassChain";
+} from "../analysis/fastCompletionIndex";
+import { collectRslClassMembers } from "../analysis/fastClassChain";
 import {
     getFastDocumentImports,
     type IFastDocumentSnapshot

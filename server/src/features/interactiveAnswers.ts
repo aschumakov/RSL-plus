@@ -21,18 +21,16 @@ import {
     lookupFastName,
     readRslFastSignature,
     type IFastSignature
-} from "./fastCompletionIndex";
-import { findRslClassDeclaration } from "./fastClassChain";
+} from "../analysis/fastCompletionIndex";
+import { findRslClassDeclaration } from "../analysis/fastClassChain";
 import {
     chainOptions,
     type IRslReference
 } from "./interactiveReferenceResolver";
 import type { IRslInteractiveContext } from "./interactiveContext";
 import { buildRslHoverContent } from "./hoverFormatter";
-import {
-    createSignatureInformation,
-    findRslCallContext
-} from "./signatureHelpProvider";
+import { createSignatureInformation } from "./signatureHelpProvider";
+import { findRslCallContext } from "../analysis/callContext";
 
 /**
  * Ответы по данным текущей версии текста.

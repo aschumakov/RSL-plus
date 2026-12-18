@@ -40,7 +40,7 @@ const { extractCompactDeclarations } =
     require("../server/out/analysis/declarationExtractor");
 const { GetImportedMacroFiles } = require("../server/out/execMacroDefinition");
 const { getFastCompletionIndex } =
-    require("../server/out/features/fastCompletionIndex");
+    require("../server/out/analysis/fastCompletionIndex");
 const { createFastDocumentSnapshot } =
     require("../server/out/services/fastDocumentSnapshot");
 const { collectRslImports } = require("../server/out/features/importModel");

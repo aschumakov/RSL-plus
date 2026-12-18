@@ -18,11 +18,11 @@ import {
     lookupFastName,
     scopeChainAt,
     type IFastSignature
-} from "./fastCompletionIndex";
+} from "../analysis/fastCompletionIndex";
 import {
     findRslClassMember,
     type IRslClassMember
-} from "./fastClassChain";
+} from "../analysis/fastClassChain";
 import type { IRslInteractiveContext } from "./interactiveContext";
 
 /**

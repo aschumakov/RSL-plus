@@ -2,7 +2,7 @@ import type { Diagnostic } from "vscode-languageserver";
 import { DiagnosticSeverity } from "vscode-languageserver";
 
 import type { IRslToken } from "../lexer";
-import { RSL_KNOWN_DIAGNOSTIC_CODES } from "./ruleSeverity";
+import { RSL_KNOWN_DIAGNOSTIC_CODES } from "../core/diagnosticRules";
 
 /**
  * Подавление сообщений комментариями в самом коде.

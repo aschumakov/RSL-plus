@@ -27,7 +27,7 @@ const {
 } = require("../server/out/features/interactiveReferenceResolver");
 const {
     getFastCompletionIndex
-} = require("../server/out/features/fastCompletionIndex");
+} = require("../server/out/analysis/fastCompletionIndex");
 const {
     buildEnhancedRslCodeActions
 } = require("../server/out/features/enhancedCodeActions");

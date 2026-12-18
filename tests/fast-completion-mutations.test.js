@@ -26,7 +26,7 @@ const {
 } = require("../server/out/services/fastDocumentSnapshot");
 const {
     getFastCompletionIndex
-} = require("../server/out/features/fastCompletionIndex");
+} = require("../server/out/analysis/fastCompletionIndex");
 const {
     decodeRslSourceText
 } = require("../server/out/core/textDecoding");

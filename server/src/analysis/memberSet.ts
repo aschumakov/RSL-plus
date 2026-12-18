@@ -5,11 +5,9 @@ import {
     type IRslClassChainOptions,
     type IRslClassLevel,
     type IRslClassMember,
-    findRslMemberInLevel
-} from "../features/fastClassChain";
-import {
+    findRslMemberInLevel,
     buildRslFastOwnClassMembers
-} from "../features/fastCompletionProvider";
+} from "./fastClassChain";
 import {
     isRslDynamicBuiltinClass
 } from "../builtins/standardLibraryData";

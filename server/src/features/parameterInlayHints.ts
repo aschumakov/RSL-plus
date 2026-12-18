@@ -9,7 +9,7 @@ import { positionAtOffset } from "../core/documentPosition";
 import { normalizeIdentifier, type IRslToken } from "../lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule } from "../workspaceIndex";
-import { extractParameterLabels } from "./signatureHelpProvider";
+import { extractParameterLabels } from "../analysis/callContext";
 
 /**
  * Имя параметра рядом с аргументом вызова.

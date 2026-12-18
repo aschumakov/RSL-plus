@@ -4,16 +4,14 @@ import {
     RSL_UNRESOLVED_MEMBER_ACCESS,
     type IRslMemberCompletionState
 } from "./completionCandidates";
-import { CompletionItem, CompletionItemKind } from "vscode-languageserver";
+import { CompletionItem } from "vscode-languageserver";
 
 import {
-    findFastClass,
     getFastCompletionIndex,
     lookupFastName,
     visibleFastItems,
-    type IFastClassInfo,
     type IFastCompletionIndex
-} from "./fastCompletionIndex";
+} from "../analysis/fastCompletionIndex";
 import type { IFastDocumentSnapshot } from "../services/fastDocumentSnapshot";
 import { normalizeIdentifier, type IRslToken, lowerBoundTokenIndex } from "../lexer";
 import { rankCompletionItemsForPrefix } from "./completionRanking";
@@ -100,46 +98,6 @@ export function buildRslFastMemberCompletions(
             ? rankCompletionItemsForPrefix(members, receiver.prefix)
             : members
     };
-}
-
-/** Члены класса, объявленного в этом же файле; undefined, если его здесь нет. */
-export function buildRslFastOwnClassMembers(
-    index: IFastCompletionIndex,
-    className: string,
-    offset: number,
-    /** Запрос стоит внутри наследника этого класса. */
-    friend = false
-): CompletionItem[] | undefined {
-    const own = findFastClass(index, className, offset);
-
-    if (!own) {
-        return undefined;
-    }
-
-    return ownClassItems(own, offset, friend);
-}
-
-function ownClassItems(
-    own: IFastClassInfo,
-    offset: number,
-    friend = false
-): CompletionItem[] {
-    /*
-     * Приватный член виден внутри своего класса и его наследников:
-     * справка называет этот модификатор protected.
-     */
-    const insideOwnClass = friend ||
-        (offset >= own.start && offset <= own.end);
-
-    return own.members
-        .filter(member => insideOwnClass || !member.isPrivate)
-        .map(member => ({
-            label: member.name,
-            kind: member.kind === "macro"
-                ? CompletionItemKind.Method
-                : CompletionItemKind.Field,
-            detail: member.typeName || undefined
-        }));
 }
 
 /**

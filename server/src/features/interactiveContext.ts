@@ -12,7 +12,7 @@ import type {
 import {
     getFastCompletionIndex,
     type IFastCompletionIndex
-} from "./fastCompletionIndex";
+} from "../analysis/fastCompletionIndex";
 
 /**
  * Состояние документа, по которому отвечает интерактивный запрос.

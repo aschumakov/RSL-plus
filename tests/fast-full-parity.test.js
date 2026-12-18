@@ -50,10 +50,10 @@ const {
 } = require("../server/out/features/fastCompletionProvider");
 const {
     getFastCompletionIndex
-} = require("../server/out/features/fastCompletionIndex");
+} = require("../server/out/analysis/fastCompletionIndex");
 const {
     collectRslClassMembers
-} = require("../server/out/features/fastClassChain");
+} = require("../server/out/analysis/fastClassChain");
 const { RslTypeEngine } = require("../server/out/analysis/typeEngine");
 
 let passed = 0;

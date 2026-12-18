@@ -33,7 +33,7 @@ const {
 } = require("../server/out/diagnostics/diagnosticEngine");
 const {
     normalizeRslRuleSeverity
-} = require("../server/out/diagnostics/ruleSeverity");
+} = require("../server/out/core/diagnosticRules");
 const { runRslCli } = require("../server/out/cli/main");
 
 let passed = 0;

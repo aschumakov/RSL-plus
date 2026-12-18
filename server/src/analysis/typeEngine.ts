@@ -4,7 +4,7 @@ import { canonicalTypeName } from "../language/rslLanguageReference";
 import {
     extractParameterLabels,
     findRslCallContext
-} from "../features/signatureHelpProvider";
+} from "./callContext";
 import type {
     IIndexedModule,
     IIndexedSymbol,

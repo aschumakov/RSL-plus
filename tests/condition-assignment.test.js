@@ -38,7 +38,7 @@ const {
 } = require("../server/out/diagnostics/ruleRegistry");
 const {
     RSL_KNOWN_DIAGNOSTIC_CODES
-} = require("../server/out/diagnostics/ruleSeverity");
+} = require("../server/out/core/diagnosticRules");
 
 let passed = 0;
 let failed = 0;

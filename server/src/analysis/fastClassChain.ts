@@ -1,4 +1,4 @@
-import { CompletionItem } from "vscode-languageserver";
+import { CompletionItem, CompletionItemKind } from "vscode-languageserver";
 
 import { normalizeIdentifier } from "../lexer";
 import type { IRslFastClass, RslScopeResolver } from "../scopeResolver";
@@ -9,7 +9,6 @@ import {
     type IFastCompletionIndex,
     type IFastSignature
 } from "./fastCompletionIndex";
-import { buildRslFastOwnClassMembers } from "./fastCompletionProvider";
 
 /**
  * Один обход цепочки наследования для всех быстрых ответов.
@@ -436,4 +435,44 @@ function addUnique(
             items.push(member);
         }
     }
+}
+
+/** Члены класса, объявленного в этом же файле; undefined, если его здесь нет. */
+export function buildRslFastOwnClassMembers(
+    index: IFastCompletionIndex,
+    className: string,
+    offset: number,
+    /** Запрос стоит внутри наследника этого класса. */
+    friend = false
+): CompletionItem[] | undefined {
+    const own = findFastClass(index, className, offset);
+
+    if (!own) {
+        return undefined;
+    }
+
+    return ownClassItems(own, offset, friend);
+}
+
+function ownClassItems(
+    own: IFastClassInfo,
+    offset: number,
+    friend = false
+): CompletionItem[] {
+    /*
+     * Приватный член виден внутри своего класса и его наследников:
+     * справка называет этот модификатор protected.
+     */
+    const insideOwnClass = friend ||
+        (offset >= own.start && offset <= own.end);
+
+    return own.members
+        .filter(member => insideOwnClass || !member.isPrivate)
+        .map(member => ({
+            label: member.name,
+            kind: member.kind === "macro"
+                ? CompletionItemKind.Method
+                : CompletionItemKind.Field,
+            detail: member.typeName || undefined
+        }));
 }

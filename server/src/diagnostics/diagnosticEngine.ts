@@ -31,9 +31,7 @@ import {
     deduplicateDiagnostics,
     positionAt
 } from "./diagnosticFactory";
-import {
-    normalizeRslRuleSeverity
-} from "./ruleSeverity";
+import { normalizeRslRuleSeverity } from "../core/diagnosticRules";
 import {
     finishRslDiagnostics,
     type RslDiagnosticStageObserver

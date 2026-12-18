@@ -70,7 +70,7 @@ import type {
 } from "../services/fastDocumentSnapshot";
 import {
     dropFastCompletionIndex
-} from "./fastCompletionIndex";
+} from "../analysis/fastCompletionIndex";
 import type {
     ParseWaitMode
 } from "../services/documentAnalysisService";

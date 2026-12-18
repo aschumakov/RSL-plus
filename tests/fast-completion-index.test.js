@@ -25,7 +25,7 @@ const {
     getFastCompletionIndex,
     lookupFastName,
     visibleFastItems
-} = require("../server/out/features/fastCompletionIndex");
+} = require("../server/out/analysis/fastCompletionIndex");
 const {
     extractCompactDeclarations
 } = require("../server/out/analysis/declarationExtractor");
