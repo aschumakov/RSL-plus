@@ -15,7 +15,8 @@ import {
     Selection,
     Uri,
     TextEditor,
-    env
+    env,
+    type OutputChannel
 } from "vscode";
 
 import {
@@ -331,6 +332,10 @@ export async function removeLegacyIndexCache(
     ));
 }
 
+/* Окна вывода команд: одно на окно VS Code, а не новое при каждом запуске. */
+let claudeChannel: OutputChannel | undefined;
+let memoryChannel: OutputChannel | undefined;
+
 /** Команда «RSL: Подключить к Claude Code». */
 async function connectClaudeCommand(extensionPath: string): Promise<void> {
     const home = claudePluginHome();
@@ -360,7 +365,8 @@ async function connectClaudeCommand(extensionPath: string): Promise<void> {
         return;
     }
 
-    const channel = window.createOutputChannel("RSL-plus: Claude Code");
+    const channel = claudeChannel ??=
+        window.createOutputChannel("RSL-plus: Claude Code");
     channel.show(true);
     channel.appendLine("claude: " + cli);
 
@@ -628,7 +634,8 @@ export function activate(context: ExtensionContext): void {
 
     context.subscriptions.push(
         commands.registerCommand("rsl.showServerStatus", () => {
-            const channel = window.createOutputChannel("RSL-plus: память");
+            const channel = memoryChannel ??=
+                window.createOutputChannel("RSL-plus: память");
 
             void client.sendRequest("rsl/serverStatus").then(
                 (answer: unknown) => {

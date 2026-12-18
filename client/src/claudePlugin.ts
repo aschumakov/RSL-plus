@@ -23,6 +23,8 @@ import * as path from "path";
 export const RSL_CLAUDE_MARKETPLACE = "rsl-plus";
 export const RSL_CLAUDE_PLUGIN_ID = "rsl-plus@rsl-plus";
 const PARTS = [".claude-plugin", "claude-plugin"];
+/** Манифест с версией плагина, путь от корня каталога. */
+const VERSION_FILE = ["claude-plugin", ".claude-plugin", "plugin.json"];
 
 /** Постоянный каталог плагина; переменная — для тестов. */
 export function claudePluginHome(): string {
@@ -43,7 +45,7 @@ export function claudePluginHome(): string {
 export function claudePluginVersion(root: string): string | undefined {
     try {
         const manifest = JSON.parse(fs.readFileSync(
-            path.join(root, "claude-plugin", ".claude-plugin", "plugin.json"),
+            path.join(root, ...VERSION_FILE),
             "utf8"
         )) as { version?: unknown };
 
@@ -66,10 +68,35 @@ export interface IClaudePluginSync {
  * Claude, run.cmd этого каталога может исполняться, и подменять каталог
  * целиком (переименованием) на Windows нельзя. Лишние файлы прежней версии
  * удаляются. Версия та же — ничего не делается: это проверка одного файла.
+ *
+ * Файл версии пишется последним: если копирование оборвалось (закрыли
+ * VS Code, файл держит антивирус), версия в каталоге остаётся прежней, и
+ * следующий запуск докопирует остальное, а не сочтёт каталог обновлённым.
+ * Запуск расширения и команда подключения в одном окне делят одну
+ * синхронизацию, а не переписывают каталог наперегонки.
  */
-export async function syncClaudePlugin(
+export function syncClaudePlugin(
     source: string,
     home: string = claudePluginHome()
+): Promise<IClaudePluginSync> {
+    const key = path.resolve(home).toLowerCase();
+    const running = runningSyncs.get(key);
+
+    if (running) {
+        return running;
+    }
+
+    const sync = runSync(source, home).finally(() => runningSyncs.delete(key));
+
+    runningSyncs.set(key, sync);
+    return sync;
+}
+
+const runningSyncs = new Map<string, Promise<IClaudePluginSync>>();
+
+async function runSync(
+    source: string,
+    home: string
 ): Promise<IClaudePluginSync> {
     const version = claudePluginVersion(source);
     const previous = claudePluginVersion(home);
@@ -78,14 +105,28 @@ export async function syncClaudePlugin(
         return { changed: false, version, previous };
     }
 
+    const marker = path.join(...VERSION_FILE);
+
     for (const part of PARTS) {
-        await mirror(path.join(source, part), path.join(home, part));
+        await mirror(path.join(source, part), path.join(home, part), [
+            path.resolve(home, marker)
+        ]);
     }
+
+    await fs.promises.copyFile(
+        path.join(source, marker),
+        path.join(home, marker)
+    );
 
     return { changed: true, version, previous };
 }
 
-async function mirror(from: string, to: string): Promise<void> {
+async function mirror(
+    from: string,
+    to: string,
+    /* Эти файлы не пишутся здесь, но и не удаляются как лишние. */
+    deferred: readonly string[] = []
+): Promise<void> {
     await fs.promises.mkdir(to, { recursive: true });
 
     const wanted = new Set<string>();
@@ -96,7 +137,11 @@ async function mirror(from: string, to: string): Promise<void> {
         const target = path.join(to, entry.name);
 
         if (entry.isDirectory()) {
-            await mirror(source, target);
+            await mirror(source, target, deferred);
+            continue;
+        }
+
+        if (deferred.includes(path.resolve(target))) {
             continue;
         }
 

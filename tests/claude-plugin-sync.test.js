@@ -71,6 +71,46 @@ async function testSyncCopiesAndUpdates() {
     console.log("[OK] постоянный каталог плагина следует версии расширения");
 }
 
+async function testInterruptedSyncIsRepaired() {
+    const home = path.join(ROOT, "home-interrupted");
+    const v1 = path.join(ROOT, "ext-int-1.5.0");
+    const v2 = path.join(ROOT, "ext-int-1.5.1");
+    makeSource(v1, "1.5.0");
+    makeSource(v2, "1.5.1");
+    await syncClaudePlugin(v1, home);
+
+    /* Копирование 1.5.1 оборвалось на навыке: каталог навыка — файл. */
+    const skill = path.join(home, "claude-plugin", "skills", "rsl-code");
+    fs.rmSync(skill, { recursive: true, force: true });
+    fs.writeFileSync(skill, "мешает");
+    fs.chmodSync(skill, 0o444);
+
+    await assert.rejects(syncClaudePlugin(v2, home));
+    assert.strictEqual(
+        claudePluginVersion(home),
+        "1.5.0",
+        "версия обновляется только после всех файлов"
+    );
+
+    fs.chmodSync(skill, 0o666);
+    fs.rmSync(skill, { force: true });
+
+    const again = await syncClaudePlugin(v2, home);
+    assert.strictEqual(again.changed, true, "следующий запуск докопирует");
+    assert.strictEqual(
+        fs.readFileSync(path.join(skill, "SKILL.md"), "utf8"),
+        "навык 1.5.1"
+    );
+
+    /* Два одновременных вызова — одна синхронизация. */
+    const v3 = path.join(ROOT, "ext-int-1.5.2");
+    makeSource(v3, "1.5.2");
+    const [left, right] = [syncClaudePlugin(v3, home), syncClaudePlugin(v3, home)];
+    assert.strictEqual(left, right);
+    assert.strictEqual((await left).version, "1.5.2");
+    console.log("[OK] оборванное обновление плагина докопируется, одновременные вызовы делят одно");
+}
+
 function testFindClaude() {
     const appData = path.join(ROOT, "AppData");
     const older = path.join(appData, "Claude", "claude-code", "2.1.9", "a", "claude.exe");
@@ -167,6 +207,7 @@ async function testConnect() {
 
 (async () => {
     await testSyncCopiesAndUpdates();
+    await testInterruptedSyncIsRepaired();
     testFindClaude();
     await testConnect();
 })().catch(error => {
