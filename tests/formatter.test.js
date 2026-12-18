@@ -405,7 +405,8 @@ test("IF без скобок, с and после скобки и с чужим б
     const source = lines(
         "if a == 1 if (b) y; end; end;",
         "if (a) and (b) if (c) y; end; end;",
-        "if (a) while (b) y; end; end;",
+        "if (a) macro M() y; end; end;",
+        "while (a) y; else z; end; if (b) c; end;",
         "if (a) /* c */ if (b) y; end; end;"
     );
     const once = FormatCode(source, 3, {});
@@ -415,6 +416,38 @@ test("IF без скобок, с and после скобки и с чужим б
         source.split("\n").length,
         "число строк не меняется"
     );
+});
+
+test("WHILE и FOR в одной строке разбиваются так же, как IF", () => {
+    assert.strictEqual(
+        formatTwice(lines("while (i < n) if (a[i]) k = k + 1; end; i = i + 1; end;")),
+        lines(
+            "while (i < n)",
+            "   if (a[i])",
+            "      k = k + 1;",
+            "   end;",
+            "   i = i + 1;",
+            "end;"
+        )
+    );
+    assert.strictEqual(
+        formatTwice(lines("For (pian, 1, pNum) pAnyKey = pAnyKey + \" \"; end;"), { maxLineLength: 30 }),
+        lines(
+            "For (pian, 1, pNum)",
+            "   pAnyKey = pAnyKey + \" \";",
+            "end;"
+        )
+    );
+});
+
+test("короткий одиночный цикл и пустой цикл ожидания остаются в одну строку", () => {
+    const source = lines(
+        "WHILE (GetInt(Sum, \"Введите тариф\") != TRUE) end;",
+        "For (pian, 1, pNum) pAnyKey = pAnyKey + \" \"; end;",
+        "Macro OnSetFocus ( Event ) End;"
+    );
+
+    assert.strictEqual(formatTwice(source), source);
 });
 
 test("IF внутри продолжения выражения не разбивается", () => {

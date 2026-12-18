@@ -13,7 +13,7 @@ import {
     type IRslLexResult
 } from "./lexer";
 
-export const FORMATTER_REVISION = "split-v4";
+export const FORMATTER_REVISION = "split-v5";
 
 /** Длина строки по умолчанию — та же, что у настройки rslPlus.format.maxLineLength. */
 export const DEFAULT_MAX_LINE_LENGTH = 128;
@@ -81,10 +81,10 @@ export interface IRslFormatOptions {
     /**
      * Длина строки, после которой строка разбивается; 0 — не разбивать по длине.
      *
-     * Разбивается только то, что разбить можно без догадок: однострочный IF …
-     * END и строковая конкатенация через «+». Строка с двумя и более блоками IF
-     * разбивается при любой длине — читать вложенный IF в одну строку трудно
-     * независимо от её длины.
+     * Разбивается только то, что разбить можно без догадок: однострочные IF,
+     * WHILE и FOR … END и строковая конкатенация через «+». Строка с двумя и
+     * более такими блоками разбивается при любой длине — читать вложенный блок
+     * в одну строку трудно независимо от её длины.
      */
     maxLineLength?: number;
 }
@@ -934,7 +934,7 @@ function planLineSplit(
         indentColumn + line.length > maxLineLength;
     const mayHaveBlocks = allowBlocks &&
         /\bend\b/i.test(line) &&
-        /\bif\b/i.test(line);
+        /\b(?:if|while|for)\b/i.test(line);
     const mayConcatenate = tooLong && line.indexOf("+") >= 0 &&
         /["']/.test(line);
 
@@ -958,9 +958,9 @@ function planLineSplit(
     }
 
     if (mayHaveBlocks) {
-        const blocks = planIfSplit(code);
+        const blocks = planBlockSplit(code);
 
-        if (blocks && (blocks.ifCount >= 2 || tooLong)) {
+        if (blocks && (blocks.blockCount >= 2 || tooLong)) {
             return piecesAt(line, tokens, blocks.starts);
         }
     }
@@ -1005,23 +1005,25 @@ function piecesAt(
 }
 
 /**
- * Где резать строку с однострочными IF … END.
+ * Где резать строку с однострочными IF, WHILE и FOR … END.
  *
- * Строка целиком состоит из законченных IF: каждый, что открылся, здесь же
- * и закрылся, и других блоков в ней нет. Условие — в скобках, и после
- * закрывающей скобки начинается оператор, а не продолжается выражение.
- * Всё прочее — не трогать: без скобок неясно, где кончается условие.
+ * Строка целиком состоит из законченных блоков: каждый, что открылся, здесь
+ * же и закрылся, и MACRO, CLASS и прочих блоков в ней нет. Заголовок — одна
+ * скобка (условие IF и WHILE, `(i, 1, n)` у FOR), и после неё начинается
+ * оператор, а не продолжается выражение. Всё прочее — не трогать: без
+ * скобок неясно, где кончается заголовок. ELIF и ELSE — только внутри IF.
  *
- * Режется перед IF, ELIF, ELSE и END, после условия, после ELSE и после
- * каждой «;» верхнего уровня.
+ * Режется перед IF, WHILE, FOR, ELIF, ELSE и END, после заголовка, после
+ * ELSE и после каждой «;» верхнего уровня.
  */
-function planIfSplit(
+function planBlockSplit(
     tokens: readonly IRslToken[]
-): { starts: number[]; ifCount: number } | undefined {
+): { starts: number[]; blockCount: number } | undefined {
     const starts = new Set<number>();
+    /* Открытые блоки строки, внутренний — последний. */
+    const open: string[] = [];
     let depth = 0;
-    let open = 0;
-    let ifCount = 0;
+    let blockCount = 0;
     let canStart = true;
 
     for (let index = 0; index < tokens.length; index++) {
@@ -1053,11 +1055,11 @@ function planIfSplit(
 
         const word = token.value.toLowerCase();
 
-        if (word === "if" || word === "elif") {
-            if (word === "if") {
-                open++;
-                ifCount++;
-            } else if (open === 0) {
+        if (word === "if" || word === "while" || word === "for" || word === "elif") {
+            if (word !== "elif") {
+                open.push(word);
+                blockCount++;
+            } else if (open[open.length - 1] !== "if") {
                 return undefined;
             }
 
@@ -1075,7 +1077,7 @@ function planIfSplit(
         }
 
         if (word === "else") {
-            if (open === 0) {
+            if (open[open.length - 1] !== "if") {
                 return undefined;
             }
 
@@ -1086,11 +1088,11 @@ function planIfSplit(
         }
 
         if (word === END_KEYWORD) {
-            if (open === 0) {
+            if (open.length === 0) {
                 return undefined;
             }
 
-            open--;
+            open.pop();
             starts.add(index);
 
             if (tokens[index + 1]?.raw !== ";") {
@@ -1111,7 +1113,7 @@ function planIfSplit(
         canStart = false;
     }
 
-    if (open !== 0 || ifCount === 0 || depth !== 0) {
+    if (open.length !== 0 || blockCount === 0 || depth !== 0) {
         return undefined;
     }
 
@@ -1119,7 +1121,7 @@ function planIfSplit(
         starts: [...starts]
             .filter(start => start > 0 && start < tokens.length)
             .sort((left, right) => left - right),
-        ifCount
+        blockCount
     };
 }
 
