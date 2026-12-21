@@ -72,6 +72,7 @@ export const RSL_KNOWN_DIAGNOSTIC_CODES: readonly string[] = [
     "conflicting-import",
     "single-quoted-string",
     "special-name-parameter",
+    "sql-parameter-duplicate",
     "sql-parameter-extra",
     "sql-parameter-missing",
     "sql-parameter-order",

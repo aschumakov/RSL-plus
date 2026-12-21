@@ -74,6 +74,41 @@ test("повторное имя занимает своё место", () => {
     assert.strictEqual(binding("select :1, :1, :2", "1", "2", "3"), undefined);
 });
 
+test("одно имя у двух параметров роняет запрос", () => {
+    assert.strictEqual(binding("select :a || :b", "a", "a"), "duplicate");
+    assert.strictEqual(binding("select :a, :a, :b", "a", "a", "b"), "duplicate");
+    /* Имя, записанное не строкой, повтором не считается. */
+    assert.strictEqual(binding("select :a, :b", undefined, undefined), undefined);
+
+    /* Текст запроса для этого знать не нужно. */
+    assert.deepStrictEqual(codes(
+        "  ExecSql(x, MakeArray(SqlParam(\"a\", 1), SqlParam(\":a\", 2)));"
+    ), ["duplicate"]);
+    /* Ветки исключают друг друга: повтора на деле нет. */
+    assert.deepStrictEqual(codes(
+        "  Var sql = \"select 1 from t where 1 = 1\", p = TArray;",
+        "  if (x == 1)",
+        "    sql = sql + \" and a = :c\";",
+        "    p[p.size] = SqlParam(\"c\", id);",
+        "  end;",
+        "  if (x == 2)",
+        "    sql = sql + \" and b = :c\";",
+        "    p[p.size] = SqlParam(\"c\", id);",
+        "  end;",
+        "  ExecSqlSelect(sql, p);"
+    ), []);
+});
+
+test("нехватка из-за повторного имени объясняется в сообщении", () => {
+    assert.deepStrictEqual(
+        compareSqlBinding(
+            findSqlPlaces("select :a, :a, :b"),
+            [{ name: "a", value: "1" }, { name: "b", value: "2" }]
+        ),
+        { kind: "missing", names: ["b"], taken: 3, given: 2 }
+    );
+});
+
 test("нехватка: массив на месте, null, без массива", () => {
     assert.deepStrictEqual(codes(
         "  ExecSql(\"update t set a = :a where id = :id\",",

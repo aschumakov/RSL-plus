@@ -8,10 +8,14 @@
  *     select :a || :a,  параметр  a="A"          → "AA"
  *     select :a,        параметры a="A", b="B"   → "A"
  *     select :a || :b,  параметр  a="A"          → ошибка
+ *     select :a || :a || :b,  параметры a, b     → ошибка: `b` ушёл во
+ *                                                  второе `:a`
+ *     select :a || :b,  параметры a="1", a="2"   → ошибка
  *
  * То есть повторное имя — отдельное место, но без своего параметра оно
  * берёт значение первого. Лишний параметр в конце ни на что не влияет, а
- * лишний в середине сдвигает все следующие.
+ * лишний в середине сдвигает все следующие. Два параметра с одним именем
+ * роняют запрос, даже когда их ровно столько, сколько мест.
  */
 
 /** Кусок текста, который известен только при выполнении. */
@@ -38,7 +42,15 @@ export interface ISqlParameter {
 
 export type SqlBindingProblem =
     /** Места остались без значения: запрос завершится ошибкой. */
-    | { kind: "missing"; names: readonly string[] }
+    | {
+        kind: "missing";
+        names: readonly string[];
+        /** Мест и параметров, если часть параметров ушла повторным именам. */
+        taken?: number;
+        given?: number;
+    }
+    /** Имя параметра повторяется: запрос завершится ошибкой. */
+    | { kind: "duplicate"; parameter: string }
     /** Значение попадёт не в то место. */
     | { kind: "shifted"; place: string; parameter: string }
     /** Параметры, которым нет места; остальные стоят верно. */
@@ -152,6 +164,14 @@ export function compareSqlBinding(
     places: ISqlPlaces,
     parameters: readonly ISqlParameter[]
 ): SqlBindingProblem | undefined {
+    const duplicate = parameters.find((item, at) => item.name !== undefined &&
+        parameters.findIndex(other => other.name === item.name) < at);
+
+    /* От текста запроса это не зависит. */
+    if (duplicate?.name !== undefined) {
+        return { kind: "duplicate", parameter: duplicate.name };
+    }
+
     if (places.unclear) {
         return undefined;
     }
@@ -176,12 +196,9 @@ export function compareSqlBinding(
     }
 
     if (unbound.length > 0) {
-        return {
-            kind: "missing",
-            names: distinct.length > given
-                ? forgotten(distinct, parameters, given)
-                : unbound
-        };
+        return distinct.length > given
+            ? { kind: "missing", names: forgotten(distinct, parameters, given) }
+            : { kind: "missing", names: unbound, taken: names.length, given };
     }
 
     if (repeated) {

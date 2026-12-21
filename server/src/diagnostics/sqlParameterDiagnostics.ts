@@ -17,11 +17,12 @@ import type { IRslDiagnosticStage } from "./stages";
 /**
  * Параметры, не совпадающие с текстом SQL.
  *
- * Три случая — три кода, чтобы уровень у каждого был свой: нехватка роняет
- * запрос (а при throw = false — молча), сдвиг подставляет чужое значение без
+ * У каждого случая свой код, чтобы уровень был свой: нехватка и повтор имени
+ * роняют запрос (а при throw = false — молча), сдвиг подставляет чужое значение без
  * всякой ошибки, лишний параметр в конце безвреден.
  */
 export const RSL_SQL_PARAMETER_MISSING_CODE = "sql-parameter-missing";
+export const RSL_SQL_PARAMETER_DUPLICATE_CODE = "sql-parameter-duplicate";
 export const RSL_SQL_PARAMETER_ORDER_CODE = "sql-parameter-order";
 export const RSL_SQL_PARAMETER_EXTRA_CODE = "sql-parameter-extra";
 
@@ -67,7 +68,8 @@ export function createSqlParameterStage(
 const RANKS: Record<SqlBindingProblem["kind"], number> = {
     extra: 0,
     shifted: 1,
-    missing: 2
+    missing: 2,
+    duplicate: 2
 };
 
 /**
@@ -105,8 +107,20 @@ function describe(call: ISqlCall, problem: SqlBindingProblem): Diagnostic {
             return createTokenDiagnostic(
                 call.token,
                 DiagnosticSeverity.Warning,
-                missingMessage(problem.names),
+                missingMessage(problem.names) + (problem.taken
+                    ? ". Повторные имена в тексте тоже занимают места: их " +
+                        `${problem.taken}, параметров ${problem.given}`
+                    : ""),
                 RSL_SQL_PARAMETER_MISSING_CODE
+            );
+        case "duplicate":
+            return createTokenDiagnostic(
+                call.token,
+                DiagnosticSeverity.Warning,
+                "Запрос завершится ошибкой: параметр " +
+                    `"${problem.parameter}" передан дважды, имена в SqlParam ` +
+                    "должны различаться",
+                RSL_SQL_PARAMETER_DUPLICATE_CODE
             );
         case "shifted":
             return createTokenDiagnostic(
