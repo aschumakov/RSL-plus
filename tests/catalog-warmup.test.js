@@ -356,7 +356,7 @@ test("переименование правит ExecMacroFile и не трога
         .join(project.directory, "library.mac")
         .split(path.sep)
         .join("/");
-    const edits = buildRslFileRenameEdit(environment, [{
+    const edits = await buildRslFileRenameEdit(environment, [{
         oldUri: project.uris["lib.mac"],
         newUri: renamed
     }]);
@@ -406,7 +406,7 @@ test("путь в ссылке сохраняется при переимено�
     service.add(project.all);
     await service.runToCompletion();
 
-    const edits = buildRslFileRenameEdit(
+    const edits = await buildRslFileRenameEdit(
         { index, getDocument: () => undefined, log: () => undefined },
         [{
             oldUri: project.uris["lib.mac"],
@@ -421,8 +421,8 @@ test("путь в ссылке сохраняется при переимено�
     assert.strictEqual(changes.length, 1);
     assert.strictEqual(
         changes[0].newText,
-        "\"sub\\library.mac\"",
-        "каталог в ссылке остался: " + JSON.stringify(changes[0].newText)
+        "\"sub\\\\library.mac\"",
+        "каталог и двойной слеш остались как написаны: " + JSON.stringify(changes[0].newText)
     );
 
     fs.rmSync(project.directory, {

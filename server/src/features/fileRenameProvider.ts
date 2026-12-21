@@ -1,4 +1,4 @@
-import * as fs from "fs";
+import * as fs from "fs/promises";
 import * as path from "path";
 import { fileURLToPath } from "url";
 
@@ -12,8 +12,10 @@ import {
     type IImportDefinitionTarget,
     type IRslMacroFileReference
 } from "../execMacroDefinition";
-import { lexRsl, normalizeIdentifier, type IRslToken } from "../lexer";
+import { lexRsl, type IRslToken } from "../lexer";
 import { rangeAtOffsets } from "../core/documentPosition";
+import { decodeRslModulePath, rslModuleBaseName } from "../core/language/moduleName";
+import { sameUri } from "../core/identity/uriKey";
 import type { WorkspaceIndex } from "../workspaceIndex";
 
 /** Текст файла и, если они уже есть, токены и начала строк той же версии. */
@@ -24,12 +26,16 @@ interface IRenameSource {
 }
 
 /**
- * Переименование macro-файла: правки ссылок на него.
+ * Переименование и перенос macro-файла: правки ссылок на него.
  *
  * Меняются только однозначно разрешённые ссылки:
  *
  *   Import lib;                     — имя модуля;
  *   ExecMacroFile("lib.mac", …)     — имя файла строкой.
+ *
+ * Ссылка разрешается в файл тем же способом, что и везде: одноимённый файл из
+ * другого каталога — другой файл, и ссылки на него не трогаются. Имя, которое
+ * подходит нескольким файлам, тоже остаётся как есть: чья это ссылка, неизвестно.
  *
  * Динамически собранная строка не трогается: её значение известно только во
  * время выполнения, и подставлять туда новое имя — гадание.
@@ -52,43 +58,52 @@ export interface IRslRenameEnvironment {
     log?(message: string): void;
 }
 
-export function buildRslFileRenameEdit(
+export async function buildRslFileRenameEdit(
     environment: IRslRenameEnvironment,
-    renames: readonly IRslFileRename[]
-): WorkspaceEdit | null {
+    renames: readonly IRslFileRename[],
+    isCancelled: () => boolean = () => false
+): Promise<WorkspaceEdit | null> {
     const changes: Record<string, TextEdit[]> = {};
 
     for (const rename of renames) {
         const oldName = moduleNameOf(rename.oldUri);
         const newName = moduleNameOf(rename.newUri);
 
-        if (!oldName || !newName || oldName === newName) {
+        if (!oldName || !newName || rename.oldUri === rename.newUri) {
             continue;
         }
 
-        for (const uri of candidateUris(environment, oldName)) {
-            if (uri === rename.oldUri) {
-                continue;
+        const uris = candidateUris(environment, oldName);
+
+        for (let from = 0; from < uris.length; from += READ_BATCH) {
+            const batch = uris.slice(from, from + READ_BATCH);
+            const sources = await Promise.all(
+                batch.map(uri => readSource(environment, uri))
+            );
+
+            if (isCancelled()) {
+                return null;
             }
 
-            const source = readSource(environment, uri);
+            sources.forEach((source, at) => {
+                const edits = source
+                    ? renameEditsIn(source, environment.index, rename)
+                    : [];
 
-            if (!source) {
-                continue;
-            }
+                if (edits.length > 0) {
+                    const uri = batch[at];
 
-            const edits = renameEditsIn(source, oldName, newName);
-
-            if (edits.length === 0) {
-                continue;
-            }
-
-            changes[uri] = (changes[uri] || []).concat(edits);
+                    changes[uri] = (changes[uri] || []).concat(edits);
+                }
+            });
         }
     }
 
     return Object.keys(changes).length > 0 ? { changes } : null;
 }
+
+/* Файлы-кандидаты читаются пачками, чтобы не открывать тысячи сразу. */
+const READ_BATCH = 16;
 
 /**
  * Файлы, которые стоит проверить.
@@ -106,7 +121,8 @@ function candidateUris(
     oldName: string
 ): string[] {
     const result = new Set(
-        environment.index.catalog.modulesReferencing(oldName)
+        environment.index.catalog.importersByBaseName(oldName)
+            .flatMap(([, uris]) => uris)
     );
     const fileName = oldName.toLowerCase() + ".mac";
 
@@ -170,10 +186,10 @@ function moduleNameOf(uri: string): string {
  * Токены берутся только к своему тексту: модель отстающей версии сюда не
  * годится, поэтому сравнивается сам текст, а не номер версии.
  */
-function readSource(
+async function readSource(
     environment: IRslRenameEnvironment,
     uri: string
-): IRenameSource | undefined {
+): Promise<IRenameSource | undefined> {
     const document = environment.getDocument(uri);
     const module = environment.index.getModule(uri);
 
@@ -195,7 +211,7 @@ function readSource(
 
     try {
         return {
-            text: decodeRslSourceText(fs.readFileSync(fileURLToPath(uri)))
+            text: decodeRslSourceText(await fs.readFile(fileURLToPath(uri)))
         };
     } catch (error) {
         environment.log?.(
@@ -216,8 +232,8 @@ function readSource(
  */
 function renameEditsIn(
     source: IRenameSource,
-    oldName: string,
-    newName: string
+    index: WorkspaceIndex,
+    rename: IRslFileRename
 ): TextEdit[] {
     /* Готовые токены той же версии, иначе — лексируем сами. */
     const lex = source.tokens && source.lineStarts
@@ -225,14 +241,13 @@ function renameEditsIn(
         : lexRsl(source.text, { includeTrivia: true });
     const tokens = source.tokens || lex!.tokens;
     const lineStarts = source.lineStarts || lex!.lineStarts;
-    const wanted = normalizeIdentifier(oldName);
     const edits: TextEdit[] = [];
 
     /* Строковые ссылки: только первый аргумент ExecMacroFile. */
     for (const reference of GetMacroFileReferencesFromTokens(
         tokens as IRslToken[]
     )) {
-        const edit = fileReferenceEdit(reference, oldName, newName);
+        const edit = fileReferenceEdit(reference, index, rename);
 
         if (edit) {
             edits.push(edit);
@@ -254,8 +269,8 @@ function renameEditsIn(
             source.text,
             lineStarts,
             target,
-            wanted,
-            newName
+            index,
+            rename
         );
 
         if (edit) {
@@ -266,79 +281,136 @@ function renameEditsIn(
     return edits;
 }
 
-/**
- * Правка имени модуля в директиве Import.
- *
- * Меняется только само имя: путь, расширение и кавычки остаются как написаны.
- * Диапазон имени даёт общий разбор — в него кавычки не входят, поэтому
- * `Import "sub/lib.mac";` превращается в `Import "sub/other.mac";`, а не
- * теряет путь.
- */
+/** Имя, которое в Import пишется без кавычек. */
+const PLAIN_NAME = /^[A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*$/u;
+
+/** Правка имени модуля в директиве Import: кавычки остаются как написаны. */
 function importNameEdit(
     text: string,
     lineStarts: readonly number[],
     target: IImportDefinitionTarget,
-    wantedName: string,
-    newName: string
+    index: WorkspaceIndex,
+    rename: IRslFileRename
 ): TextEdit | undefined {
     const written = text.slice(target.nameStart, target.nameEnd);
-    const separator = Math.max(
-        written.lastIndexOf("/"),
-        written.lastIndexOf("\\")
-    );
-    const directory = written.slice(0, separator + 1);
-    const fileName = written.slice(separator + 1);
-    const dot = fileName.lastIndexOf(".");
-    const stem = dot < 0 ? fileName : fileName.slice(0, dot);
-    const extension = dot < 0 ? "" : fileName.slice(dot);
+    const next = renamedReference(written, index, rename);
 
-    if (normalizeIdentifier(stem) !== wantedName) {
+    if (next === undefined) {
         return undefined;
     }
+
+    const quoted = /["']/u.test(text.charAt(target.nameStart - 1));
+    /* `Import lib;` → `Import "my-lib.mac";`: без кавычек такое не прочтётся. */
+    const needsQuotes = !quoted &&
+        PLAIN_NAME.test(moduleNameOf(rename.oldUri)) &&
+        !PLAIN_NAME.test(moduleNameOf(rename.newUri));
 
     return TextEdit.replace(
         rangeAtOffsets(lineStarts, target.nameStart, target.nameEnd),
-        directory + newName + extension
+        needsQuotes
+            ? "\"" + next.replace(/\.mac$/iu, "") + ".mac\""
+            : next
     );
+}
+
+/** Правка строковой ссылки на файл. */
+function fileReferenceEdit(
+    reference: IRslMacroFileReference,
+    index: WorkspaceIndex,
+    rename: IRslFileRename
+): TextEdit | undefined {
+    const token = reference.token;
+    const next = renamedReference(token.raw.slice(1, -1), index, rename);
+
+    return next === undefined
+        ? undefined
+        : {
+            range: {
+                start: { line: token.line, character: token.character },
+                end: { line: token.endLine, character: token.endCharacter }
+            },
+            newText: token.raw[0] + next + token.raw[0]
+        };
 }
 
 /**
- * Правка строковой ссылки на файл.
+ * Ссылка в новом написании; undefined — она не про этот файл или уже верна.
  *
- * Меняется только имя файла; путь, расширение, кавычки и написание
- * остального остаются как были — редактор покажет эту правку в
- * предварительном просмотре, и она обязана быть предсказуемой.
+ * Меняются имя и та часть записанного пути, которая совпадает с каталогом
+ * файла. Разделители, расширение и начало пути остаются как написаны: в
+ * `"..\\user\\loans\\x.mac"` начало — путь установки, в проекте его нет.
  */
-function fileReferenceEdit(
-    reference: IRslMacroFileReference,
-    oldName: string,
-    newName: string
-): TextEdit | undefined {
-    const value = reference.value;
-    const separator = Math.max(
-        value.lastIndexOf("/"),
-        value.lastIndexOf("\\")
-    );
-    const directory = value.slice(0, separator + 1);
-    const fileName = value.slice(separator + 1);
-    const dot = fileName.lastIndexOf(".");
-    const stem = dot < 0 ? fileName : fileName.slice(0, dot);
-    const extension = dot < 0 ? "" : fileName.slice(dot);
+function renamedReference(
+    written: string,
+    index: WorkspaceIndex,
+    rename: IRslFileRename
+): string | undefined {
+    const resolution = index.resolveWorkspaceFile(decodeRslModulePath(written));
 
-    if (normalizeIdentifier(stem) !== normalizeIdentifier(oldName)) {
+    const oldName = moduleNameOf(rename.oldUri);
+    const newName = moduleNameOf(rename.newUri);
+
+    /* «Не найдено» — состав проекта ещё не обойдён: судить остаётся по имени. */
+    if (resolution.kind === "resolved"
+        ? !sameUri(resolution.value, rename.oldUri)
+        : resolution.kind === "ambiguous" ||
+            rslModuleBaseName(written) !== oldName.toLowerCase()) {
         return undefined;
     }
 
-    const token = reference.token;
-    const quote = token.raw[0];
+    const at = Math.max(written.lastIndexOf("/"), written.lastIndexOf("\\")) + 1;
+    const extension = /\.mac\s*$/iu.exec(written)?.[0] || "";
+    const next = movedDirectory(written.slice(0, at), rename) + (
+        /* Файл только перенесли: имя остаётся как написано. */
+        oldName === newName
+            ? written.slice(at, written.length - extension.length)
+            : newName
+    ) + extension;
 
-    return {
-        range: {
-            start: { line: token.line, character: token.character },
-            end: { line: token.endLine, character: token.endCharacter }
-        },
-        newText: quote + directory + newName + extension + quote
-    };
+    return next === written ? undefined : next;
 }
 
+/** Записанный каталог ссылки после переноса файла. */
+function movedDirectory(written: string, rename: IRslFileRename): string {
+    const names = written.split(/[\\/]+/u).slice(0, -1);
+    const oldPath = directoriesOf(rename.oldUri);
+    const newPath = directoriesOf(rename.newUri);
+    let matched = 0;
 
+    while (
+        matched < names.length &&
+        matched < oldPath.length &&
+        names[names.length - 1 - matched].toLowerCase() ===
+            oldPath[oldPath.length - 1 - matched].toLowerCase()
+    ) {
+        matched++;
+    }
+
+    if (matched === 0) {
+        return written;
+    }
+
+    const base = oldPath.slice(0, oldPath.length - matched);
+    const inside = base.every((name, at) =>
+        name.toLowerCase() === newPath[at]?.toLowerCase());
+    const moved = inside
+        ? newPath.slice(base.length)
+        /* Файл ушёл из общего каталога: пишется столько же уровней. */
+        : newPath.slice(-matched);
+
+    if (moved.join("/").toLowerCase() ===
+        names.slice(-matched).join("/").toLowerCase()) {
+        return written;
+    }
+
+    const separator = /[\\/]+/u.exec(written)?.[0] || "/";
+
+    return [...names.slice(0, -matched), ...moved]
+        .map(name => name + separator)
+        .join("");
+}
+
+/** Каталоги файла от корня диска. */
+function directoriesOf(uri: string): string[] {
+    return path.dirname(fileURLToPath(uri)).split(/[\\/]+/u).filter(Boolean);
+}

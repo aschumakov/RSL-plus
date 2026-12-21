@@ -80,6 +80,15 @@ const PHASED_ANALYSIS_MIN_CHARS = 100_000;
 const MAX_PHASE_CHECKPOINTS = 2;
 
 /*
+ * Одиночная правка — вставка, отмена, быстрое исправление — склейки не ждёт:
+ * склеивать её не с чем, а ошибка исчезает на 50 мс раньше. Правка, перед
+ * которой меньше паузы набора прошла другая, — это набор: он склеивается
+ * полной задержкой, и лишний разбор на серию выходит один.
+ */
+const SINGLE_CHANGE_MS = 40;
+const TYPING_PAUSE_MS = 300;
+
+/*
  * Порция сборки модели.
  *
  * Восемь миллисекунд — это половина кадра при 60 Гц: за такую задержку
@@ -218,6 +227,7 @@ export class DocumentAnalysisService {
     private fastSnapshots = new Map<string, IFastDocumentSnapshot>();
     private openedVersions = new Map<string, number>();
     private changeDebounceMs: number;
+    private lastChangeAt = Number.NEGATIVE_INFINITY;
     private slowParseLogMs: number;
     private initialParseDelayMs: number;
     /** Отсрочка разбора вкладки, которую покинули, не дождавшись debounce. */
@@ -456,7 +466,13 @@ export class DocumentAnalysisService {
          */
         this.options.invalidateProviderCaches(document.uri);
         if (document.uri === this.activeDocumentUri) {
-            this.scheduleWithDelay(document, this.changeDebounceMs);
+            const now = this.clock.now();
+            const typing = now - this.lastChangeAt < TYPING_PAUSE_MS;
+
+            this.lastChangeAt = now;
+            this.scheduleWithDelay(document, typing
+                ? this.changeDebounceMs
+                : Math.min(this.changeDebounceMs, SINGLE_CHANGE_MS));
         }
     }
 

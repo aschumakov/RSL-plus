@@ -1,11 +1,18 @@
 import {
     CodeActionKind,
+    CompletionItemKind,
     type TextEdit,
     type WorkspaceEdit
 } from "vscode-languageserver";
 
 import { LITERAL_KEYWORDS, WORD_OPERATORS } from "../language/rslLanguageReference";
-import { normalizeIdentifier, type IRslToken , tokenIndexAtOffset } from "../lexer";
+import {
+    lowerBoundTokenIndex,
+    normalizeIdentifier,
+    tokenIndexAtOffset,
+    type IRslToken
+} from "../lexer";
+import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";
 import {
     freeRslName,
@@ -22,6 +29,7 @@ import {
     rslStatementAround,
     rslTokensIn,
     startsRslLine,
+    RSL_HEADER_WORDS,
     RSL_STATEMENT_WORDS
 } from "./refactorScope";
 
@@ -86,8 +94,10 @@ function looksLikeExpression(tokens: readonly IRslToken[]): boolean {
                 }
             } else if (token.raw === ";" || token.raw === "@") {
                 return false;
-            } else if (token.raw === "=" && depth === 0) {
-                /* Присваивание — оператор, а не выражение. */
+            } else if (
+                (token.raw === "=" || token.raw === ",") && depth === 0
+            ) {
+                /* Присваивание и список имён — не выражение. */
                 return false;
             }
 
@@ -325,24 +335,16 @@ function prepareInlineVariable(
         return undefined;
     }
 
-    const references = rslReferencesTo(module, procedure, name).filter(token =>
-        token.start < declaration.statement.start ||
-        token.start >= declaration.statement.end);
+    const references = rslReferencesTo(module, procedure, name).filter(index =>
+        tokens[index].start < declaration.statement.start ||
+        tokens[index].start >= declaration.statement.end);
 
     if (references.length === 0) {
         return undefined;
     }
 
-    /*
-     * Присваивание тому же имени где-то ещё делает подстановку неверной:
-     * значение переменной к моменту чтения уже другое.
-     */
-    if (references.some(token => isAssignmentTarget(tokens, token))) {
-        return undefined;
-    }
-
-    /* Передача по ссылке пишет в переменную мимо нас. */
-    if (references.some(token => isReferenceArgument(tokens, token))) {
+    /* Запись в переменную где-то ещё: к моменту чтения значение уже другое. */
+    if (references.some(index => isWritten(tokens, index))) {
         return undefined;
     }
 
@@ -356,11 +358,9 @@ function prepareInlineVariable(
         return undefined;
     }
 
-    /*
-     * Значение с вызовом или индексом подставляется только в одно место:
-     * иначе побочное действие повторится столько раз, сколько было чтений.
-     */
-    if (references.length > 1 && !isPureValue(valueTokens)) {
+    if (!keepsValue(
+        module, procedure, valueTokens, declaration.statement.end, references
+    )) {
         return undefined;
     }
 
@@ -368,7 +368,7 @@ function prepareInlineVariable(
         statement: declaration.statement,
         value: declaration.value,
         parenthesize: valueTokens.length > 1,
-        references,
+        references: references.map(index => tokens[index]),
         name
     };
 }
@@ -381,21 +381,23 @@ function prepareInlineVariable(
  */
 function findDeclaration(
     module: IIndexedModule,
-    procedure: { range: { start: number; end: number } },
+    procedure: RslSymbol,
     name: string
 ): { statement: { start: number; end: number }; value: { start: number; end: number } } | undefined {
     const tokens = module.syntax.tokens;
     const wanted = normalizeIdentifier(name);
     let found;
 
-    for (let index = 0; index + 3 < tokens.length; index++) {
+    for (
+        let index = lowerBoundTokenIndex(tokens, procedure.range.start);
+        index + 3 < tokens.length && tokens[index].end <= procedure.range.end;
+        index++
+    ) {
         const word = tokens[index];
 
         if (
             word.kind !== "identifier" ||
             normalizeIdentifier(word.value) !== "var" ||
-            word.start < procedure.range.start ||
-            word.end > procedure.range.end ||
             tokens[index + 1].kind !== "identifier" ||
             normalizeIdentifier(tokens[index + 1].value) !== wanted ||
             tokens[index + 2].kind !== "symbol" ||
@@ -442,26 +444,178 @@ function findDeclaration(
     return found;
 }
 
-/** Стоит ли имя слева от знака присваивания. */
-function isAssignmentTarget(
-    tokens: readonly IRslToken[],
-    token: IRslToken
-): boolean {
-    const at = tokens.indexOf(token);
-    const next = tokens[at + 1];
+/**
+ * Меняет ли это место переменную: присваивание, `@имя`, счётчик цикла,
+ * встроенная функция ввода — `GetInt(id)` пишет в переменную и без `@`.
+ */
+function isWritten(tokens: readonly IRslToken[], index: number): boolean {
+    const word = (at: number): string => tokens[at]?.kind === "identifier"
+        ? normalizeIdentifier(tokens[at].value)
+        : "";
 
-    return !!next && next.kind === "symbol" && next.raw === "=";
+    if (
+        isSymbol(tokens[index + 1], "=") ||
+        isSymbol(tokens[index - 1], "@")
+    ) {
+        return true;
+    }
+
+    const open = word(index - 1) === "var" ? index - 2 : index - 1;
+
+    if (isSymbol(tokens[open], "(") && word(open - 1) === "for") {
+        return true;
+    }
+
+    /* Ввод пишет в первый аргумент, GetParm и ReadBlob — во второй. */
+    for (let at = index - 1; at > 0 && !isSymbol(tokens[at], ";"); at--) {
+        if (isSymbol(tokens[at], "(")) {
+            return WRITING_BUILTINS.has(word(at - 1));
+        }
+    }
+
+    return false;
 }
 
-/** Передаётся ли имя по ссылке: `@value`. */
-function isReferenceArgument(
-    tokens: readonly IRslToken[],
-    token: IRslToken
-): boolean {
-    const at = tokens.indexOf(token);
-    const previous = tokens[at - 1];
+const WRITING_BUILTINS = new Set([
+    "getint", "getdouble", "getmoney", "getnumeric", "getstring",
+    "getstringr", "gettime", "getdate", "getparm", "readblob"
+]);
 
-    return !!previous && previous.kind === "symbol" && previous.raw === "@";
+function isSymbol(token: IRslToken | undefined, raw: string): boolean {
+    return token?.kind === "symbol" && token.raw === raw;
+}
+
+/**
+ * Будет ли значение, посчитанное в месте чтения, тем же самым.
+ *
+ * Просматривается код от объявления до последнего чтения, а если между ними
+ * начался цикл — до конца процедуры: изменение ниже по тексту в цикле
+ * случается и до чтения. Отказ — при любом из этих:
+ *
+ *   чтение вне блока объявления, выше него или во вложенной процедуре;
+ *   запись в переменную, из которой посчитано значение;
+ *   вызов, который мог изменить не местную переменную;
+ *   значение с вызовом, индексом или обращением к члену — если чтение не
+ *   одно или до него успевает выполниться что-то ещё.
+ */
+function keepsValue(
+    module: IIndexedModule,
+    procedure: RslSymbol,
+    value: readonly IRslToken[],
+    from: number,
+    references: readonly number[]
+): boolean {
+    const tokens = module.syntax.tokens;
+    const first = lowerBoundTokenIndex(tokens, from);
+    const last = references[references.length - 1];
+    const names = new Set(
+        value
+            .filter((token, at) => token.kind === "identifier" &&
+                !WORD_OPERATOR_SET.has(normalizeIdentifier(token.value)) &&
+                !isSymbol(value[at - 1], "."))
+            .map(token => normalizeIdentifier(token.value))
+    );
+    const pure = isPureValue(value);
+    const callsMatter = [...names].some(name =>
+        !isLocalName(module, procedure, name));
+
+    if (references[0] < first || (!pure && references.length > 1)) {
+        return false;
+    }
+
+    /* Открытые скобки: true — скобка вызова, он выполнится на закрывающей. */
+    const brackets: boolean[] = [];
+    let depth = 0;
+    let loop = false;
+
+    for (
+        let at = first;
+        at < tokens.length && tokens[at].end <= procedure.range.end &&
+            (at <= last || loop);
+        at++
+    ) {
+        const token = tokens[at];
+
+        if (token.kind === "symbol") {
+            if (token.raw === "(" || token.raw === "[") {
+                const before = tokens[at - 1];
+
+                brackets.push(
+                    token.raw === "(" && before?.kind === "identifier" &&
+                    !WORD_OPERATOR_SET.has(normalizeIdentifier(before.value)) &&
+                    !RSL_STATEMENT_WORDS.has(normalizeIdentifier(before.value))
+                );
+            } else if (token.raw === ")" || token.raw === "]") {
+                if (brackets.pop() && callsMatter) {
+                    return false;
+                }
+
+                if (!pure) {
+                    return false;
+                }
+            } else if (token.raw === ";" && !pure) {
+                return false;
+            }
+
+            continue;
+        }
+
+        if (token.kind !== "identifier" || isSymbol(tokens[at - 1], ".")) {
+            continue;
+        }
+
+        const word = normalizeIdentifier(token.value);
+
+        if (names.has(word) && isWritten(tokens, at)) {
+            return false;
+        }
+
+        if (word === "while" || word === "for") {
+            loop = true;
+        }
+
+        if (at > last) {
+            continue;
+        }
+
+        if (word === "macro" || word === "class" || word === "onerror") {
+            return false;
+        }
+
+        if (RSL_HEADER_WORDS.has(word) && word !== "elif") {
+            depth++;
+        } else if (word === "end") {
+            depth--;
+        }
+
+        if (
+            depth < 0 ||
+            (depth === 0 && (word === "else" || word === "elif")) ||
+            /* Чтение в цикле или за `and`: выполнится не ровно один раз. */
+            (!pure && (loop || word === "and" || word === "or"))
+        ) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/** Меняет ли имя только эта процедура: её переменная, параметр, константа. */
+function isLocalName(
+    module: IIndexedModule,
+    procedure: RslSymbol,
+    name: string
+): boolean {
+    const has = (symbol: RslSymbol): boolean =>
+        normalizeIdentifier(symbol.name) === name;
+
+    return LITERAL_SET.has(name) ||
+        module.symbolTree.children.some(symbol =>
+            symbol.kind === CompletionItemKind.Constant && has(symbol)) ||
+        (procedure.children.some(has) &&
+            /* Вложенная процедура видит и меняет переменные внешней. */
+            !procedure.children.some(symbol => symbol.isContainer));
 }
 
 /** Значение без вызовов, индексов и обращений к членам. */

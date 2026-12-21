@@ -5,7 +5,11 @@ import {
     KEYWORDS,
     STATEMENT_KEYWORDS
 } from "../language/rslLanguageReference";
-import { normalizeIdentifier, type IRslToken } from "../lexer";
+import {
+    lowerBoundTokenIndex,
+    normalizeIdentifier,
+    type IRslToken
+} from "../lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";
 
@@ -107,7 +111,17 @@ export function rslTokensIn(
     start: number,
     end: number
 ): IRslToken[] {
-    return tokens.filter(token => token.start >= start && token.end <= end);
+    const result: IRslToken[] = [];
+
+    for (let at = lowerBoundTokenIndex(tokens, start); at < tokens.length; at++) {
+        if (tokens[at].end > end) {
+            break;
+        }
+
+        result.push(tokens[at]);
+    }
+
+    return result;
 }
 
 /**
@@ -221,7 +235,7 @@ export function startsRslLine(
 }
 
 /**
- * Ссылки на имя внутри процедуры.
+ * Ссылки на имя внутри процедуры: номера токенов.
  *
  * Обращение к члену объекта — `document.status` — сюда не попадает: это другое
  * имя, живущее в другом месте.
@@ -230,18 +244,20 @@ export function rslReferencesTo(
     module: IIndexedModule,
     procedure: RslSymbol,
     name: string
-): IRslToken[] {
+): number[] {
     const wanted = normalizeIdentifier(name);
     const tokens = module.syntax.tokens;
-    const result: IRslToken[] = [];
+    const result: number[] = [];
 
-    for (let index = 0; index < tokens.length; index++) {
+    for (
+        let index = lowerBoundTokenIndex(tokens, procedure.range.start);
+        index < tokens.length && tokens[index].end <= procedure.range.end;
+        index++
+    ) {
         const token = tokens[index];
 
         if (
             token.kind !== "identifier" ||
-            token.start < procedure.range.start ||
-            token.end > procedure.range.end ||
             normalizeIdentifier(token.value) !== wanted
         ) {
             continue;
@@ -258,7 +274,7 @@ export function rslReferencesTo(
             continue;
         }
 
-        result.push(token);
+        result.push(index);
     }
 
     return result;

@@ -352,6 +352,7 @@ test("Rename отказывается от имени, занятого в то�
     ]);
     const conflict = newName => findRslRenameConflict(
         context.module,
+        context.index,
         context.resolver,
         context.source.indexOf("alpha = 1"),
         newName
@@ -375,6 +376,7 @@ test("Rename не мешает там, где конфликта нет", () => 
     ]);
     const conflict = newName => findRslRenameConflict(
         context.module,
+        context.index,
         context.resolver,
         context.source.indexOf("alpha = 1"),
         newName

@@ -229,6 +229,48 @@ test("подсказки считаются только для видимых �
     );
 });
 
+test("вызов, начатый выше экрана, подписывает видимые аргументы", () => {
+    const visible = hints([
+        "Macro Send(document, count, silent)",
+        "End;",
+        "Macro Test()",
+        "  Send(",
+        "    10,",
+        "    20,",
+        "    30",
+        "  );",
+        "End;"
+    ], {
+        start: { line: 5, character: 0 },
+        end: { line: 5, character: 6 }
+    });
+
+    assert.deepStrictEqual(
+        visible.map(hint => hint.line + " " + hint.label),
+        ["6 count:"]
+    );
+});
+
+test("незакрытые скобки не заставляют читать файл до конца", () => {
+    /* Прежде каждая такая скобка искала пару до конца файла: квадрат. */
+    const body = [];
+
+    for (let index = 0; index < 20000; index++) {
+        body.push("  Foo(" + index);
+    }
+
+    const started = process.hrtime.bigint();
+
+    assert.deepStrictEqual(hints(["Macro Test()", ...body, "End;"], {
+        start: { line: 0, character: 0 },
+        end: { line: 20001, character: 0 }
+    }), []);
+    assert.ok(
+        Number(process.hrtime.bigint() - started) / 1e6 < 5000,
+        "время обязано расти вместе с файлом, а не с его квадратом"
+    );
+});
+
 if (failed > 0) {
     console.error(`\nПройдено: ${passed}\nОшибок: ${failed}`);
     process.exitCode = 1;

@@ -1026,29 +1026,6 @@ export class WorkspaceCatalog {
             .flatMap(uri => byUri.get(uri) || []);
     }
 
-    /**
-     * Файлы, ссылающиеся на macro-файл: Import или строка с именем.
-     *
-     * Ответ по каталогу, а не чтением проекта: переименование файла
-     * должно предлагать правки сразу, а не после обхода тысяч файлов.
-     */
-    modulesReferencing(moduleName: string): string[] {
-        const wanted = normalizeIdentifier(moduleName);
-        const result: string[] = [];
-
-        for (const module of this.modules.values()) {
-            const imported = module.imports.some(
-                name => normalizeIdentifier(name) === wanted
-            );
-
-            if (imported) {
-                result.push(module.uri);
-            }
-        }
-
-        return result.sort();
-    }
-
     /** Файлы, экспортирующие имя: кандидаты для адресной загрузки. */
     modulesExporting(name: string): string[] {
         return [

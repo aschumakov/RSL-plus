@@ -1389,6 +1389,29 @@ export class RslScopeResolver {
         className: string,
         imports: readonly string[]
     ): IRslFastClass | undefined {
+        const find = (): IRslFastClass | undefined =>
+            this.searchFastClass(uri, className, imports);
+
+        /*
+         * Одни и те же классы файл спрашивает на каждом обращении через точку,
+         * а поиск обходит всё, что видно через Import. Запомнить можно ответ
+         * по разобранным Import; по свежим, из набираемого текста, — нельзя.
+         */
+        return imports === this.index.getModule(uri)?.imports
+            ? this.state.remember(
+                uri,
+                "fastClass:" + normalizeIdentifier(className),
+                IMPORT_CONTEXT_STATE_DEPENDS,
+                find
+            )
+            : find();
+    }
+
+    private searchFastClass(
+        uri: string,
+        className: string,
+        imports: readonly string[]
+    ): IRslFastClass | undefined {
         /*
          * Обход начинается со СВЕЖЕГО списка Import, а не с того, что лежит в
          * разобранной модели документа: она отстаёт на правку, и только что
@@ -1518,8 +1541,8 @@ export class RslScopeResolver {
 
         const wanted = normalizeIdentifier(className);
         const symbol = module.symbolTree.children.find(item =>
-            normalizeIdentifier(item.name) === wanted &&
-            item.kind === CompletionItemKind.Class
+            item.kind === CompletionItemKind.Class &&
+            normalizeIdentifier(item.name) === wanted
         );
 
         return symbol ? { symbol, moduleUri: uri } : undefined;
@@ -1550,8 +1573,8 @@ export class RslScopeResolver {
             }
 
             const symbol = module.symbolTree.children.find(item =>
-                normalizeIdentifier(item.name) === wanted &&
-                item.kind === CompletionItemKind.Class
+                item.kind === CompletionItemKind.Class &&
+                normalizeIdentifier(item.name) === wanted
             );
 
             if (symbol) {

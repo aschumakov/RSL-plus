@@ -1680,14 +1680,15 @@ connection.onInitialized(() => {
      * поэтому VS Code показывает предварительный просмотр и умеет
      * отменить всё вместе.
      */
-    connection.workspace.onWillRenameFiles(event =>
+    connection.workspace.onWillRenameFiles((event, token) =>
         buildRslFileRenameEdit(
             {
                 index: workspaceIndex,
                 getDocument: uri => documents.get(uri),
                 log: logMessage
             },
-            event.files
+            event.files,
+            () => token.isCancellationRequested
         ));
 });
 

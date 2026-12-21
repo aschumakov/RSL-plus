@@ -110,6 +110,34 @@ function withProject(name, action) {
     });
 }
 
+withProject("состав проекта — как в редакторе: служебные каталоги и .rslplus.json", async project => {
+    const write = (name, text) => {
+        fs.mkdirSync(path.dirname(path.join(project.root, name)), { recursive: true });
+        fs.writeFileSync(path.join(project.root, name), text, "utf8");
+    };
+
+    write("backup/old.mac", "Macro OnlyHere()\nEnd;\n");
+    write("legacy/x.mac", "Macro OnlyHere()\nEnd;\n");
+    write("src/y.mac", "Macro OnlyHere()\nEnd;\n");
+
+    const files = async () => (await run(project, "def", "OnlyHere"))
+        .stdout.map(line => line.split(":")[0]);
+
+    assert.deepStrictEqual(await files(), ["legacy/x.mac", "src/y.mac"]);
+
+    write(".rslplus.json", '{ "exclude": ["legacy/**"] }');
+    assert.deepStrictEqual(await files(), ["src/y.mac"]);
+
+    write(".rslplus.json", '{ "excludes": [] }');
+
+    const broken = await run(project, "def", "OnlyHere");
+
+    assert.ok(
+        broken.stderr.some(line => /Неизвестное поле: excludes/u.test(line)),
+        broken.stderr.join("\n")
+    );
+});
+
 withProject("def: путь, строка и сигнатура — и без индекса", async project => {
     const result = await run(project, "def", "helper");
 

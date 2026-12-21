@@ -216,6 +216,65 @@ test("из многострочного объявления элемент вы
     );
 });
 
+test("соседние лишние элементы вырезаются без пересечений", () => {
+    const list = names => "Import\n  " + names.join(",\n  ") + ";\n";
+    const all = ["a", "b", "c", "d"];
+
+    /* Все сочетания лишних: последние, первые, вразбивку. */
+    for (let mask = 1; mask < 15; mask++) {
+        const kept = all.filter((_, at) => !(mask & (1 << at)));
+        const removed = all.filter((_, at) => mask & (1 << at));
+
+        assert.strictEqual(
+            plan(list(all), { remove: new Set(removed) }),
+            list(kept),
+            "убирались " + removed
+        );
+    }
+});
+
+test("комментарий между лишними элементами правок не ломает", () => {
+    assert.strictEqual(
+        plan(
+            "Import\n  a,\n  b, /* зачем */\n  c;\n",
+            { remove: new Set(["b", "c"]) }
+        ),
+        "Import\n  a,\n  b, /* зачем */\n  c;\n"
+    );
+});
+
+/* ── Порядок загрузки ───────────────────────────────────────────────────── */
+
+const DOUBLED = {
+    "file:///d:/org/zlib.mac": "Macro Same()\nEnd;\n",
+    "file:///d:/org/alib.mac": "Import deep;\nMacro Other()\nEnd;\n",
+    "file:///d:/org/deep.mac": "Macro Same()\nEnd;\n",
+    "file:///d:/org/mid.mac": "Macro Third()\nEnd;\n"
+};
+
+test("сортировка не меняет порядок одноимённых функций", () => {
+    /* Same объявлена в zlib и в deep, а deep приходит через alib. */
+    const source = "Import zlib;\nImport mid;\nImport alib;\nImport mid;\n";
+    const sorted = run(source, RSL_IMPORT_ACTION_KINDS.sort, DOUBLED);
+
+    assert.strictEqual(
+        sorted.text,
+        "Import zlib;\nImport mid;\nImport alib;\n",
+        "повтор убирается, порядок остаётся"
+    );
+});
+
+test("сортировка работает, когда порядок одноимённых не меняется", () => {
+    assert.strictEqual(
+        run(
+            "Import mid;\nImport alib;\nImport zlib;\n",
+            RSL_IMPORT_ACTION_KINDS.sort,
+            DOUBLED
+        ).text,
+        "Import alib;\nImport mid;\nImport zlib;\n"
+    );
+});
+
 test("комментарий перед точкой с запятой сохраняется", () => {
     const source = [
         "import ExchangeInter /*, \"rstrfunc.mac\"*/;",

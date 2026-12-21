@@ -6,7 +6,14 @@ import type {
     RslReferenceShardStore
 } from "../analysis/referenceShards";
 import { isReservedWord } from "../language/rslLanguageReference";
-import { RSL_BUILTIN_URI, type RslScopeResolver } from "../scopeResolver";
+import { sameUri } from "../core/identity/uriKey";
+import { uriFileName } from "../core/uriFileName";
+import { normalizeIdentifier, lowerBoundTokenIndex } from "../lexer";
+import {
+    getScopeChain,
+    RSL_BUILTIN_URI,
+    type RslScopeResolver
+} from "../scopeResolver";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 
@@ -96,6 +103,7 @@ export async function buildRslRenameEdit(
  */
 export function findRslRenameConflict(
     module: IIndexedModule,
+    index: WorkspaceIndex,
     resolver: RslScopeResolver,
     offset: number,
     newName: string
@@ -120,16 +128,165 @@ export function findRslRenameConflict(
             : "Обычное имя не может стать общесистемной спецпеременной";
     }
 
-    const scope = findDeclaringScope(module.symbolTree, target.symbol);
-    const normalized = newName.toLowerCase();
-    const taken = (scope || module.symbolTree).children.find(child =>
-        child !== target.symbol &&
-        child.name.toLowerCase() === normalized
-    );
+    /* Область ищется там, где символ объявлен, а не там, где нажали F2. */
+    const owner = sameUri(target.uri, module.uri)
+        ? module
+        : index.getModule(target.uri);
 
-    return taken
-        ? `В этой же области уже объявлено имя ${taken.name}`
-        : undefined;
+    if (!owner) {
+        return undefined;
+    }
+
+    const scope = findDeclaringScope(owner.symbolTree, target.symbol) ||
+        owner.symbolTree;
+    const taken = declaredIn(scope, newName, target.symbol);
+
+    if (taken) {
+        return owner === module
+            ? `В этой же области уже объявлено имя ${taken.name}`
+            : `Имя ${taken.name} уже объявлено в ${uriFileName(owner.uri)}`;
+    }
+
+    return scope === owner.symbolTree || owner !== module
+        ? undefined
+        : capturedName(module, resolver, scope, newName);
+}
+
+/**
+ * Местное имя закрыло бы внешнее, которым эта же область уже пользуется.
+ *
+ * `Var total;` нельзя назвать Calc, если рядом вызывают функцию Calc.
+ */
+function capturedName(
+    module: IIndexedModule,
+    resolver: RslScopeResolver,
+    scope: RslSymbol,
+    newName: string
+): string | undefined {
+    const wanted = normalizeIdentifier(newName);
+    const tokens = module.syntax.tokens;
+
+    for (
+        let at = lowerBoundTokenIndex(tokens, scope.range.start);
+        at < tokens.length && tokens[at].start < scope.range.end;
+        at++
+    ) {
+        const token = tokens[at];
+
+        if (
+            token.kind !== "identifier" ||
+            normalizeIdentifier(token.value) !== wanted ||
+            isMemberAccess(module, token.start)
+        ) {
+            continue;
+        }
+
+        const used = resolver.resolveAt(
+            module.uri,
+            module.symbolTree,
+            token.start
+        );
+
+        if (used && !(
+            sameUri(used.uri, module.uri) &&
+            used.symbol.range.start >= scope.range.start &&
+            used.symbol.range.end <= scope.range.end
+        )) {
+            return `Имя ${newName} здесь уже используется: ` +
+                `строка ${token.line + 1}, объявлено вне этой области`;
+        }
+    }
+
+    return undefined;
+}
+
+/**
+ * Место, где новое имя попало бы на чужое местное объявление.
+ *
+ * Функцию из одного файла вызывают в другом, а там рядом уже есть переменная
+ * с новым именем: после переименования вызов достался бы ей. Читаются только
+ * файлы, где новое имя вообще встречается, — остальные отсеивает индекс.
+ */
+export async function findRslUsageConflict(
+    index: WorkspaceIndex,
+    referenceIndex: ReferenceIndex,
+    declarationUri: string,
+    edit: WorkspaceEdit,
+    newName: string,
+    isCancelled: () => boolean = () => false
+): Promise<string | undefined> {
+    const changes = edit.changes || {};
+    const closed: string[] = [];
+    const check = (uri: string, module: IIndexedModule): string | undefined => {
+        for (const { range: { start } } of changes[uri]) {
+            const offset = module.lex.lineStarts[start.line] + start.character;
+
+            if (isMemberAccess(module, offset)) {
+                continue;
+            }
+
+            const [root, ...inner] = getScopeChain(module.symbolTree, offset);
+            const taken = (sameUri(uri, declarationUri) ? inner : [root, ...inner])
+                .map(scope => declaredIn(scope, newName))
+                .find(Boolean);
+
+            if (taken) {
+                return `Имя ${taken.name} уже объявлено там, где символ ` +
+                    `используется: ${uriFileName(uri)}, строка ${start.line + 1}`;
+            }
+        }
+
+        return undefined;
+    };
+
+    for (const uri of Object.keys(changes)) {
+        const module = index.getModule(uri);
+
+        if (!module?.isOpen) {
+            closed.push(uri);
+            continue;
+        }
+
+        const conflict = check(uri, module);
+
+        if (conflict) {
+            return conflict;
+        }
+    }
+
+    for (const { uri, source } of await referenceIndex.findCandidates(
+        normalizeIdentifier(newName),
+        closed,
+        isCancelled
+    )) {
+        const conflict = index.withTransientOpenModule(
+            uri,
+            source,
+            module => check(uri, module)
+        );
+
+        if (conflict) {
+            return conflict;
+        }
+    }
+
+    return undefined;
+}
+
+function declaredIn(
+    scope: RslSymbol,
+    name: string,
+    except?: RslSymbol
+): RslSymbol | undefined {
+    const wanted = normalizeIdentifier(name);
+
+    return scope.children.find(child =>
+        child !== except && normalizeIdentifier(child.name) === wanted);
+}
+
+/** `document.status`: имя после точки местным объявлением не закрывается. */
+function isMemberAccess(module: IIndexedModule, offset: number): boolean {
+    return /\.\s*$/u.test(module.source.slice(Math.max(0, offset - 80), offset));
 }
 
 /** Область, в которой символ объявлен непосредственно. */

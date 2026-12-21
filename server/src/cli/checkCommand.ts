@@ -5,11 +5,11 @@ import type { Diagnostic } from "vscode-languageserver";
 
 import {
     isInsideContext,
-    relativeRslPath,
     RslProjectAnalysis,
     RslUnreadableFileError,
     type IRslAnalyzedFile
 } from "../analysis/projectAnalysis";
+import { readRslProjectConfig } from "../config/projectConfig";
 import { readRslProjectSettings } from "../core/projectSettingsFile";
 import type { IRslDiagnosticSettings } from "../interfaces";
 
@@ -176,6 +176,17 @@ export function loadRslCheckSettings(
     const candidate = explicit
         ? path.resolve(args.contextRoot, args.configPath as string)
         : path.join(args.contextRoot, "rsl-plus.json");
+
+    /* Состав проекта с опечаткой в настройке был бы молча не тем. */
+    const composition = readRslProjectConfig([args.contextRoot]);
+
+    for (const problem of composition.problems) {
+        output.stderr(composition.filePath + ": " + problem);
+    }
+
+    if (composition.problems.length > 0) {
+        return { ok: false };
+    }
 
     /* Разбор общий с сервером: см. core/projectSettingsFile. */
     const read = readRslProjectSettings(candidate, args.contextRoot);
@@ -501,6 +512,3 @@ function isDirectory(target: string): boolean {
         return false;
     }
 }
-
-/** Путь относительно контекста: экспортируется для тестов и стенда. */
-export { relativeRslPath };

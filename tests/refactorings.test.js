@@ -269,6 +269,47 @@ check(
     null
 );
 
+/* Значение обязано остаться тем же: иначе подстановка меняет расчёт. */
+
+for (const [name, body] of [
+    ["переменную из значения изменили", "  Var [saved] = a;\n  a = 0;\n  return saved + 1;\n"],
+    ["переменную передали по ссылке", "  Var [saved] = a;\n  Fill(@a);\n  return saved + 1;\n"],
+    ["переменную прочитали с экрана", "  Var [saved] = a;\n  GetInt(a, \"Сумма\");\n  return saved + 1;\n"],
+    ["переменная — счётчик цикла", "  Var [saved] = a;\n  for (a, 1, 3)\n    Log(saved + 1);\n  end;\n"],
+    ["изменение ниже чтения, но в цикле", "  Var [saved] = a;\n  while (b)\n    Log(saved + 1);\n    a = a + 1;\n  end;\n"],
+    ["чтение вне блока, где переменная объявлена", "  if (b)\n    Var [saved] = a;\n  end;\n  return saved + 1;\n"],
+    ["чтение в другой ветке", "  if (b)\n    Var [saved] = a;\n  else\n    Log(saved + 1);\n  end;\n"],
+    ["вызов мог изменить общую переменную", "  Var [saved] = common;\n  Reset();\n  return saved + 1;\n"],
+    ["вызов переехал бы через другой оператор", "  Var [saved] = Calc(a);\n  Reset();\n  return saved + 1;\n"],
+    ["вызов переехал бы за другой вызов", "  Var [saved] = Calc(a);\n  Log(Reset(), saved + 1);\n"],
+    ["вызов повторялся бы в цикле", "  Var [saved] = Calc(a);\n  while (saved > b)\n    b = b + 1;\n  end;\n"],
+    ["вызов выполнялся бы не всегда", "  Var [saved] = Calc(a);\n  if (b and saved)\n    Log(1);\n  end;\n"],
+    ["список переменных", "  Var [saved] = a, other;\n  Log(saved + 1);\n"]
+]) {
+    check(
+        "подстановка не предлагается: " + name,
+        "inlineVariable",
+        "Var common = 1;\nMacro Run(a, b)\n" + body + "End;\n",
+        null
+    );
+}
+
+check(
+    "вызов подставляется в следующий оператор",
+    "inlineVariable",
+    "Macro Run(a)\n  Var [sum] = Calc(a);\n  Log(sum, 1);\nEnd;\n",
+    "Macro Run(a)\n  Log((Calc(a)), 1);\nEnd;\n"
+);
+
+check(
+    "местное значение переживает чужие вызовы и цикл",
+    "inlineVariable",
+    "Macro Run(a, b)\n  Var [sum] = a + 1;\n  Reset(b);\n" +
+        "  while (b)\n    Log(sum);\n    b = b - 1;\n  end;\nEnd;\n",
+    "Macro Run(a, b)\n  Reset(b);\n" +
+        "  while (b)\n    Log((a + 1));\n    b = b - 1;\n  end;\nEnd;\n"
+);
+
 /* ── Extract Macro ──────────────────────────────────────────────────────── */
 
 check(

@@ -107,8 +107,8 @@ function documentSource(body, padding, withoutHelper) {
     ];
 
     for (let index = 0; index < padding; index++) {
-        /* Наполнение без объявлений: иначе лимит Problems съедает случай. */
-        lines.push(`  result = ${index} + 1;`);
+        /* Наполнение без замечаний: иначе лимит Problems съедает случай. */
+        lines.push(`  result = result + ${index};`);
     }
 
     lines.push("End;", "");
@@ -119,8 +119,8 @@ function documentSource(body, padding, withoutHelper) {
 /**
  * Стенд из настоящих служб сервера: анализ, движок, координатор.
  *
- * Сроки — производственные, без ускорений: склейка правок 90 мс и все
- * прочие задержки такие же, как у сервера. Иначе замер говорил бы о стенде,
+ * Сроки — производственные, без ускорений: склейка правок и все прочие
+ * задержки такие же, как у сервера. Иначе замер говорил бы о стенде,
  * а не о том, что видит пользователь.
  */
 function createStand() {
@@ -233,16 +233,23 @@ function hasCode(diagnostics, code) {
     return (diagnostics || []).some(item => item.code === code);
 }
 
+/** Последняя публикация ЭТОЙ версии документа: прежние о ней не говорят. */
+function lastPublication(stand) {
+    return stand.publications
+        .filter(item => item.version === stand.document.version)
+        .pop();
+}
+
 /** Ждёт публикацию, в которой ошибки уже нет. */
 async function waitForClean(stand, code, budgetMs) {
     const started = process.hrtime.bigint();
     const deadline = Date.now() + budgetMs;
 
     for (;;) {
-        const last = stand.publications[stand.publications.length - 1];
+        const last = lastPublication(stand);
 
         if (last && !hasCode(last.diagnostics, code)) {
-            return Number(process.hrtime.bigint() - started) / 1e6;
+            return Number(last.at - started) / 1e6;
         }
 
         if (Date.now() > deadline) {
@@ -258,7 +265,7 @@ async function waitForCode(stand, code, budgetMs) {
     const deadline = Date.now() + budgetMs;
 
     for (;;) {
-        if (stand.publications.some(item => hasCode(item.diagnostics, code))) {
+        if (hasCode(lastPublication(stand)?.diagnostics, code)) {
             return true;
         }
 
@@ -270,19 +277,18 @@ async function waitForCode(stand, code, budgetMs) {
     }
 }
 
+/* Не дождались — это худший ответ, а не отсутствие ответа. */
 function percentile(values, share) {
-    const usable = values.filter(value => Number.isFinite(value));
-
-    if (usable.length === 0) {
+    if (values.length === 0) {
         return Number.POSITIVE_INFINITY;
     }
 
-    const sorted = [...usable].sort((first, second) => first - second);
+    const sorted = [...values].sort((first, second) => first - second);
 
     return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))];
 }
 
-function show(name, values, appeared, target) {
+function show(name, values, target) {
     const p50 = percentile(values, 0.5);
     const p95 = percentile(values, 0.95);
     const verdict = Number.isFinite(p95) && p95 <= target
@@ -290,23 +296,27 @@ function show(name, values, appeared, target) {
         : "  (цель ≤ " + target + " мс — НЕТ)";
 
     console.log("  " + name.padEnd(28) +
-        (appeared ? "" : "ошибка не появилась, ") +
         "p50 " + p50.toFixed(0) + ", p95 " + p95.toFixed(0) +
         ", максимум " + percentile(values, 1).toFixed(0) + " мс" + verdict);
 }
 
-const RUNS = 5;
+const RUNS = Number(process.env.RSL_BENCH_RUNS || 12);
 
 async function measureCase(item, padding, label) {
     const times = [];
     const phases = [];
-    let appeared = false;
-    let flicker = false;
+    let missing = 0;
+    let flicker = 0;
 
     for (let run = 0; run < RUNS; run++) {
         const stand = createStand();
         stand.open(documentSource(item.broken, padding, item.withoutHelper));
-        appeared = await waitForCode(stand, item.code, 4000) || appeared;
+
+        /* Нет исходной ошибки — исправлять нечего, время такого не считается. */
+        if (!await waitForCode(stand, item.code, 4000)) {
+            missing++;
+            continue;
+        }
 
         const before = stand.publications.length;
         stand.change(documentSource(item.fixed, padding, item.withoutHelper));
@@ -326,7 +336,8 @@ async function measureCase(item, padding, label) {
             if (!present) {
                 cleaned = true;
             } else if (cleaned) {
-                flicker = true;
+                flicker++;
+                break;
             }
         }
 
@@ -336,7 +347,6 @@ async function measureCase(item, padding, label) {
     show(
         item.name + " (" + label + ")",
         times,
-        appeared,
         item.phase === "local" ? 150 : 300
     );
 
@@ -356,9 +366,13 @@ async function measureCase(item, padding, label) {
         " мс, последняя " + median("lastPublication") +
         " мс, публикаций " + median("publications"));
 
-    if (flicker) {
-        console.log("    ВНИМАНИЕ: ошибка исчезала и появлялась снова");
-    }
+    const report = (count, text) => count > 0 &&
+        console.log("    ВНИМАНИЕ: " + text + " — " + count + " из " + RUNS);
+
+    report(missing, "исходная ошибка не появилась");
+    report(times.filter(value => !Number.isFinite(value)).length,
+        "ошибка не исчезла за отведённое время");
+    report(flicker, "ошибка исчезала и появлялась снова");
 }
 
 (async () => {

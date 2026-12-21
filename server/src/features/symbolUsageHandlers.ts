@@ -28,6 +28,7 @@ import { buildRslDocumentHighlights } from "./documentHighlights";
 import {
     buildRslRenameEdit,
     findRslRenameConflict,
+    findRslUsageConflict,
     prepareRslRename,
     type IRslPrepareRenameResult
 } from "./renameProvider";
@@ -247,6 +248,7 @@ export function createRslSymbolUsageHandlers(
              */
             const conflict = findRslRenameConflict(
                 model,
+                environment.index,
                 environment.resolver,
                 offset,
                 params.newName
@@ -256,16 +258,40 @@ export function createRslSymbolUsageHandlers(
                 throw new ResponseError(ErrorCodes.InvalidRequest, conflict);
             }
 
-            return buildRslRenameEdit(
+            const isCancelled = (): boolean =>
+                cancellationToken.isCancellationRequested;
+            const edit = await buildRslRenameEdit(
                 model,
                 environment.index,
                 environment.resolver,
                 environment.referenceIndex,
                 offset,
                 params.newName,
-                () => cancellationToken.isCancellationRequested,
+                isCancelled,
                 environment.referenceShards
             );
+            const target = environment.resolver.resolveAt(
+                model.uri,
+                model.symbolTree,
+                offset
+            );
+            const usageConflict = edit && target && await findRslUsageConflict(
+                environment.index,
+                environment.referenceIndex,
+                target.uri,
+                edit,
+                params.newName,
+                isCancelled
+            );
+
+            if (usageConflict) {
+                throw new ResponseError(
+                    ErrorCodes.InvalidRequest,
+                    usageConflict
+                );
+            }
+
+            return isCancelled() ? null : edit;
         }
     };
 }

@@ -17,6 +17,7 @@ import {
     writeRslIndexManifest,
     normalizeRslProjectRoot
 } from "../core/indexDirectory";
+import { readRslProjectConfig } from "../config/projectConfig";
 import { readRslProjectSettings } from "../core/projectSettingsFile";
 import { readEditorLibraryPaths } from "../core/editorSettingsFile";
 import { canonicalRslRoot } from "../core/rslFiles";
@@ -579,6 +580,12 @@ export async function runRslQuery(
         args.contextRoot,
         args.indexDirectory
     );
+
+    const composition = readRslProjectConfig([args.contextRoot]);
+
+    for (const problem of composition.problems) {
+        output.stderr("rsl-plus: " + composition.filePath + ": " + problem);
+    }
 
     try {
         if (command === "index") {

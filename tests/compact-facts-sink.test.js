@@ -98,17 +98,18 @@ test("достройка каталога кормит индекс ссылок
         await new Promise(resolve => {
             warmup.add(uris);
 
+            const finish = () => {
+                clearInterval(timer);
+                clearTimeout(guard);
+                resolve();
+            };
             const timer = setInterval(() => {
                 if (sink.stats.scans >= uris.length) {
-                    clearInterval(timer);
-                    resolve();
+                    finish();
                 }
             }, 20);
-
-            setTimeout(() => {
-                clearInterval(timer);
-                resolve();
-            }, 60000);
+            /* Снимается вместе с опросом: иначе процесс ждал бы его минуту. */
+            const guard = setTimeout(finish, 60000);
         });
 
         warmup.stop();

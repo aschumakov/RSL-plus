@@ -5,10 +5,8 @@ import { findRslReferencesInWorkspace } from "./references";
 import type { ReferenceIndex } from "./referenceIndex";
 import type { RslReferenceShardStore } from "./referenceShards";
 import * as fs from "fs";
-import {
-    collectRslMacFiles,
-    relativeRslPath
-} from "../core/rslFiles";
+import { collectRslMacFiles } from "../config/projectFiles";
+import { relativeRslPath } from "../core/rslFiles";
 import * as path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 
@@ -635,7 +633,3 @@ function sortDiagnostics(diagnostics: Diagnostic[]): Diagnostic[] {
         compare(String(left.code ?? ""), String(right.code ?? "")) ||
         compare(left.message, right.message));
 }
-
-/** Все .mac в контексте: только имена, без чтения содержимого. */
-
-export { collectRslMacFiles, relativeRslPath };

@@ -6,7 +6,11 @@ import {
 } from "vscode-languageserver";
 
 import { positionAtOffset } from "../core/documentPosition";
-import { normalizeIdentifier, type IRslToken } from "../lexer";
+import {
+    lowerBoundTokenIndex,
+    normalizeIdentifier,
+    type IRslToken
+} from "../lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule } from "../workspaceIndex";
 import { extractParameterLabels } from "../analysis/callContext";
@@ -58,33 +62,21 @@ export function buildRslParameterInlayHints(
     const result: InlayHint[] = [];
     let calls = 0;
 
-    for (
-        let index = firstTokenAt(tokens, from);
-        index < tokens.length && tokens[index].start < to;
-        index++
-    ) {
-        if (calls >= MAX_CALLS || isCancelled()) {
+    for (const call of callsAround(tokens, from, to)) {
+        if (calls++ >= MAX_CALLS || isCancelled()) {
             break;
         }
 
-        const call = readCall(tokens, index);
-
-        if (!call) {
-            continue;
-        }
-
-        calls++;
-        appendCallHints(module, resolver, tokens, call, result);
-        /* Вложенные вызовы разбираются своим шагом цикла. */
+        appendCallHints(module, resolver, tokens, call, from, to, result);
     }
 
-    return result;
+    return result.sort((left, right) =>
+        left.position.line - right.position.line ||
+        left.position.character - right.position.character);
 }
 
 interface IRslCallSite {
     callee: IRslToken;
-    /** Индекс токена «(». */
-    open: number;
     /** Индексы первых токенов аргументов. */
     arguments: number[];
     /**
@@ -94,81 +86,98 @@ interface IRslCallSite {
      * несколько: у второго подсказка стоит в конце, а не в начале.
      */
     ends: number[];
-    /** Есть ли аргумент без закрывающей скобки: такой вызов пропускается. */
-    closed: boolean;
 }
 
-/** Вызов, начинающийся с этого токена, если он тут есть. */
-function readCall(
-    tokens: readonly IRslToken[],
-    index: number
-): IRslCallSite | undefined {
-    const callee = tokens[index];
-    const open = tokens[index + 1];
+/** Открытая скобка: вызов, если перед ней имя, иначе просто группа. */
+interface IRslOpenBracket {
+    callee?: IRslToken;
+    starts: number[];
+    ends: number[];
+}
 
-    if (
-        callee.kind !== "identifier" ||
-        !open ||
-        open.kind !== "symbol" ||
-        open.raw !== "("
+/**
+ * Вызовы, задевающие видимый участок.
+ *
+ * Вызов бывает длиннее экрана: начало прокручено вверх, а видны его аргументы.
+ * Поэтому обход идёт от начала предложения, в котором начинается участок, и
+ * до конца того, которым он кончается. Проход один на все вложенные скобки, а
+ * точка с запятой закрывает недописанные: незакрытая скобка не заставляет
+ * читать файл до конца.
+ */
+function* callsAround(
+    tokens: readonly IRslToken[],
+    from: number,
+    to: number
+): Generator<IRslCallSite> {
+    let index = lowerBoundTokenIndex(tokens, from);
+    let open: IRslOpenBracket[] = [];
+
+    for (
+        let left = MAX_LOOK_BACK;
+        left > 0 && index > 0 && !isSymbol(tokens[index - 1], ";");
+        left--
     ) {
-        return undefined;
+        index--;
     }
 
-    const starts: number[] = [];
-    const ends: number[] = [];
-    let depth = 0;
+    for (
+        ;
+        index < tokens.length && (tokens[index].start < to || open.length > 0);
+        index++
+    ) {
+        const token = tokens[index];
 
-    /* Аргумент закрывается тем, что стоит перед разделителем. */
-    const closeArgument = (cursor: number): void => {
-        if (starts.length > ends.length) {
-            ends.push(cursor - 1);
-        }
-    };
-
-    for (let cursor = index + 1; cursor < tokens.length; cursor++) {
-        const token = tokens[cursor];
-
-        if (token.kind === "symbol" && OPENING.has(token.raw)) {
-            depth++;
-
-            if (depth === 1 && isArgumentStart(tokens, cursor + 1)) {
-                starts.push(cursor + 1);
-            }
-
+        if (token.kind !== "symbol") {
             continue;
         }
 
-        if (token.kind === "symbol" && CLOSING.has(token.raw)) {
-            depth--;
+        const current = open[open.length - 1];
 
-            if (depth === 0) {
-                closeArgument(cursor);
+        if (OPENING.has(token.raw)) {
+            const before = tokens[index - 1];
 
-                return {
-                    callee,
-                    open: index + 1,
-                    arguments: starts,
-                    ends,
-                    closed: token.raw === ")"
+            open.push({
+                callee: token.raw === "(" && before?.kind === "identifier"
+                    ? before
+                    : undefined,
+                starts: isArgumentStart(tokens, index + 1) ? [index + 1] : [],
+                ends: []
+            });
+        } else if (token.raw === ";") {
+            open = [];
+        } else if (current && token.raw === ",") {
+            closeArgument(current, index);
+
+            if (isArgumentStart(tokens, index + 1)) {
+                current.starts.push(index + 1);
+            }
+        } else if (current && CLOSING.has(token.raw)) {
+            closeArgument(current, index);
+            open.pop();
+
+            if (current.callee && token.raw === ")" && token.end > from) {
+                yield {
+                    callee: current.callee,
+                    arguments: current.starts,
+                    ends: current.ends
                 };
             }
-
-            continue;
-        }
-
-        if (depth === 1 && token.kind === "symbol" && token.raw === ",") {
-            closeArgument(cursor);
-
-            if (isArgumentStart(tokens, cursor + 1)) {
-                starts.push(cursor + 1);
-            }
-
-            continue;
         }
     }
+}
 
-    return undefined;
+/* Дальше предложения без точек с запятой не бывает: так выглядят данные. */
+const MAX_LOOK_BACK = 5000;
+
+/** Аргумент закрывается тем, что стоит перед разделителем. */
+function closeArgument(bracket: IRslOpenBracket, index: number): void {
+    if (bracket.starts.length > bracket.ends.length) {
+        bracket.ends.push(index - 1);
+    }
+}
+
+function isSymbol(token: IRslToken | undefined, raw: string): boolean {
+    return token?.kind === "symbol" && token.raw === raw;
 }
 
 const OPENING = new Set(["(", "[", "{"]);
@@ -190,9 +199,13 @@ function appendCallHints(
     resolver: RslScopeResolver,
     tokens: readonly IRslToken[],
     call: IRslCallSite,
+    from: number,
+    to: number,
     result: InlayHint[]
 ): void {
-    if (!call.closed || call.arguments.length === 0) {
+    /* Имя разрешается, только если хоть один аргумент на экране. */
+    if (!call.arguments.some((start, at) =>
+        tokens[call.ends[at]].end >= from && tokens[start].start < to)) {
         return;
     }
 
@@ -246,6 +259,12 @@ function appendCallHints(
          * подсказка живёт поверх него.
          */
         const trailing = closing.line > opening.line;
+        const at = trailing ? last.end : argument.start;
+
+        /* Аргумент виден частью, а место подсказки — за краем экрана. */
+        if (at < from || at >= to) {
+            continue;
+        }
 
         result.push({
             position: trailing ? closing : opening,
@@ -322,23 +341,6 @@ function isObvious(
     }
 
     return last === normalized;
-}
-
-function firstTokenAt(tokens: readonly IRslToken[], offset: number): number {
-    let low = 0;
-    let high = tokens.length;
-
-    while (low < high) {
-        const middle = (low + high) >> 1;
-
-        if (tokens[middle].end < offset) {
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
-    }
-
-    return low;
 }
 
 function offsetOfLine(

@@ -22,9 +22,15 @@ const {
 let passed = 0;
 let failed = 0;
 
+const tests = [];
+
 function test(name, action) {
+    tests.push([name, action]);
+}
+
+async function runTest(name, action) {
     try {
-        action();
+        await action();
         passed++;
         console.log("[OK] " + name);
     } catch (error) {
@@ -77,8 +83,8 @@ function environment() {
     };
 }
 
-test("Import и строка с именем файла переименовываются", () => {
-    const edit = buildRslFileRenameEdit(environment(), [{
+test("Import и строка с именем файла переименовываются", async () => {
+    const edit = await buildRslFileRenameEdit(environment(), [{
         oldUri: LIB,
         newUri: "file:///d:/rename/helpers.mac"
     }]);
@@ -98,8 +104,8 @@ test("Import и строка с именем файла переименовыв
     assert.strictEqual(importEdit.range.start.line, 0);
 });
 
-test("похожее имя и комментарий не трогаются", () => {
-    const edit = buildRslFileRenameEdit(environment(), [{
+test("похожее имя и комментарий не трогаются", async () => {
+    const edit = await buildRslFileRenameEdit(environment(), [{
         oldUri: LIB,
         newUri: "file:///d:/rename/helpers.mac"
     }]);
@@ -119,8 +125,8 @@ test("похожее имя и комментарий не трогаются", 
     );
 });
 
-test("файл без ссылок правок не получает", () => {
-    const edit = buildRslFileRenameEdit(environment(), [{
+test("файл без ссылок правок не получает", async () => {
+    const edit = await buildRslFileRenameEdit(environment(), [{
         oldUri: LIB,
         newUri: "file:///d:/rename/helpers.mac"
     }]);
@@ -128,8 +134,8 @@ test("файл без ссылок правок не получает", () => {
     assert.ok(!edit.changes[OTHER], "в other.mac менять нечего");
 });
 
-test("переименование без смены имени ничего не меняет", () => {
-    const edit = buildRslFileRenameEdit(environment(), [{
+test("переименование без смены имени ничего не меняет", async () => {
+    const edit = await buildRslFileRenameEdit(environment(), [{
         oldUri: LIB,
         newUri: "file:///d:/rename/nested/lib.mac"
     }]);
@@ -137,9 +143,15 @@ test("переименование без смены имени ничего н�
     assert.strictEqual(edit, null, "имя модуля не изменилось");
 });
 
-if (failed > 0) {
-    console.error(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-    process.exitCode = 1;
-} else {
-    console.log(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-}
+(async () => {
+    for (const [name, action] of tests) {
+        await runTest(name, action);
+    }
+
+    if (failed > 0) {
+        console.error(`\nПройдено: ${passed}\nОшибок: ${failed}`);
+        process.exitCode = 1;
+    } else {
+        console.log(`\nПройдено: ${passed}\nОшибок: ${failed}`);
+    }
+})();

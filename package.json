@@ -47,11 +47,11 @@
          },
          {
             "id": "fchanges",
-            "extensions": [
-               ".txt"
-            ],
             "filenames": [
                "fchanges"
+            ],
+            "filenamePatterns": [
+               "fchanges*.txt"
             ],
             "configuration": "./language-configuration.json"
          }

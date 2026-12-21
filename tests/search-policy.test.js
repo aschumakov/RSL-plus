@@ -43,6 +43,9 @@ const {
 } = require("../server/out/indexing/workspaceModuleResolver");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 
+/** Корень диска этой платформы с прямым слешем: `D:/` или `/`. */
+const ROOT = path.resolve("/").replace(/\\/gu, "/");
+
 let passed = 0;
 let failed = 0;
 const tests = [];
@@ -86,7 +89,7 @@ function workspace(files) {
 }
 
 test("без настройки корни прежние", () => {
-    const policy = createRslSearchPolicy(["D:/project"], config());
+    const policy = createRslSearchPolicy([ROOT + "project"], config());
 
     assert.deepStrictEqual(
         policy.searchRoots.map(item => path.basename(item)),
@@ -96,7 +99,7 @@ test("без настройки корни прежние", () => {
 
 test("moduleRoots заменяют корень, а не добавляются к нему", () => {
     const policy = createRslSearchPolicy(
-        ["D:/project"],
+        [ROOT + "project"],
         config({ moduleRoots: ["macro"] })
     );
 
@@ -109,7 +112,7 @@ test("moduleRoots заменяют корень, а не добавляются 
 
 test("stubPaths добавляют отдельный корень", () => {
     const policy = createRslSearchPolicy(
-        ["D:/project"],
+        [ROOT + "project"],
         config({ moduleRoots: ["macro"], stubPaths: ["stubs"] })
     );
 
@@ -121,7 +124,7 @@ test("stubPaths добавляют отдельный корень", () => {
 
 test("повторяющиеся корни схлопываются", () => {
     assert.deepStrictEqual(
-        collapseRoots(["D:/a", "D:/a", "D:/a/"]).length,
+        collapseRoots([ROOT + "a", ROOT + "a", ROOT + "a/"]).length,
         1
     );
 });
@@ -129,31 +132,36 @@ test("повторяющиеся корни схлопываются", () => {
 test("вложенные корни схлопываются", () => {
     /* Вложенный корень означал бы второй обход тех же файлов. */
     assert.deepStrictEqual(
-        collapseRoots(["D:/a/b", "D:/a"]).map(item => path.basename(item)),
+        collapseRoots([ROOT + "a/b", ROOT + "a"]).map(item => path.basename(item)),
         ["a"]
     );
 });
 
 test("разделитель пути значения не имеет", () => {
     const policy = createRslSearchPolicy(
-        ["D:\\project"],
-        config({ exclude: ["legacy/**"] })
+        [ROOT + "project"],
+        config({ exclude: ["legacy/**", "old\\deep/**"] })
     );
 
-    assert.ok(policy.isExcluded("D:\\project\\legacy\\good.mac"));
-    assert.ok(policy.isExcluded("D:/project/legacy/good.mac"));
+    assert.ok(policy.isExcluded(ROOT + "project/legacy/good.mac"));
+    assert.ok(policy.isExcluded(ROOT + "project/old/deep/good.mac"));
+
+    /* Обратный слеш в пути файла — разделитель только в Windows. */
+    if (process.platform === "win32") {
+        assert.ok(policy.isExcluded("D:\\project\\legacy\\good.mac"));
+    }
 });
 
 test("шаблоны *, ? и ** работают в политике", () => {
     const policy = createRslSearchPolicy(
-        ["D:/project"],
+        [ROOT + "project"],
         config({ exclude: ["archive/**", "*.bak.mac", "tmp?.mac"] })
     );
 
-    assert.ok(policy.isExcluded("D:/project/archive/2020/a.mac"));
-    assert.ok(policy.isExcluded("D:/project/lib.bak.mac"));
-    assert.ok(policy.isExcluded("D:/project/tmp1.mac"));
-    assert.ok(!policy.isExcluded("D:/project/macro/lib.mac"));
+    assert.ok(policy.isExcluded(ROOT + "project/archive/2020/a.mac"));
+    assert.ok(policy.isExcluded(ROOT + "project/lib.bak.mac"));
+    assert.ok(policy.isExcluded(ROOT + "project/tmp1.mac"));
+    assert.ok(!policy.isExcluded(ROOT + "project/macro/lib.mac"));
 });
 
 test("корень внутри каталога с системным именем не прячется", () => {
@@ -161,30 +169,30 @@ test("корень внутри каталога с системным имен�
      * Проект вполне может лежать в каталоге с именем build или dist. Смотреть
      * сегменты выше корня значило бы спрятать его целиком.
      */
-    const policy = createRslSearchPolicy(["D:/build/project"], config());
+    const policy = createRslSearchPolicy([ROOT + "build/project"], config());
 
-    assert.ok(!policy.isExcluded("D:/build/project/macro/lib.mac"));
-    assert.ok(!policy.isExcluded("D:/build/project/lib.mac"));
+    assert.ok(!policy.isExcluded(ROOT + "build/project/macro/lib.mac"));
+    assert.ok(!policy.isExcluded(ROOT + "build/project/lib.mac"));
     assert.ok(
-        policy.isExcluded("D:/build/project/dist/lib.mac"),
+        policy.isExcluded(ROOT + "build/project/dist/lib.mac"),
         "а ниже корня системное правило по-прежнему действует"
     );
 });
 
 test("исключается и сам служебный каталог", () => {
-    const policy = createRslSearchPolicy(["D:/project"], config());
+    const policy = createRslSearchPolicy([ROOT + "project"], config());
 
     assert.ok(
-        policy.isExcluded("D:/project/node_modules"),
+        policy.isExcluded(ROOT + "project/node_modules"),
         "обход не должен в него заходить"
     );
 });
 
 test("системное исключение действует на любом уровне", () => {
-    const policy = createRslSearchPolicy(["D:/project"], config());
+    const policy = createRslSearchPolicy([ROOT + "project"], config());
 
     assert.ok(
-        policy.isExcluded("D:/project/sub/node_modules/lib.mac"),
+        policy.isExcluded(ROOT + "project/sub/node_modules/lib.mac"),
         "служебные каталоги не обходятся независимо от настройки"
     );
 });

@@ -29,6 +29,8 @@ import { rangeInModule } from "../core/documentPosition";
 export interface IRslOrganizeImportsPlan {
     /** Отсортировать элементы и объявления, убрать повторы. */
     sort?: boolean;
+    /** Только убрать повторы: порядок загрузки модулей от этого не меняется. */
+    dedupe?: boolean;
     /** Убрать элементы этих модулей; ключи — importKey. */
     remove?: ReadonlySet<string>;
     /** Добавить эти модули; текст пишется как есть. */
@@ -67,7 +69,7 @@ export function planRslImports(
      */
     for (const declaration of declarations) {
         for (const item of declaration.items) {
-            if (plan.sort && seen.has(item.key)) {
+            if ((plan.sort || plan.dedupe) && seen.has(item.key)) {
                 item.key = DUPLICATE;
             } else {
                 seen.add(item.key);
@@ -136,14 +138,14 @@ function cutItems(
     declaration: IRslImportDeclaration,
     plan: IRslOrganizeImportsPlan
 ): TextEdit[] {
-    const dropped = declaration.items.filter(item =>
-        !keptItems([item], plan).length);
+    const items = declaration.items;
+    const dropped = items.map(item => !keptItems([item], plan).length);
 
-    if (dropped.length === 0) {
+    if (!dropped.includes(true)) {
         return [];
     }
 
-    if (dropped.length === declaration.items.length) {
+    if (!dropped.includes(false)) {
         return declaration.semicolon < 0
             ? []
             : [{
@@ -158,18 +160,46 @@ function cutItems(
 
     const edits: TextEdit[] = [];
 
-    for (const item of dropped) {
-        const at = declaration.items.indexOf(item);
-        const next = declaration.items[at + 1];
-        /* Элемент уносит следующую за ним запятую, последний — предыдущую. */
-        const from = next ? item.start : declaration.items[at - 1].end;
-        const to = next ? next.start : item.end;
-
+    const cut = (from: number, to: number): boolean => {
         if (hasComment(module, from, to)) {
-            continue;
+            return false;
         }
 
         edits.push({ range: rangeInModule(module, from, to), newText: "" });
+
+        return true;
+    };
+
+    /*
+     * Соседние лишние элементы вырезаются одним куском: порознь последний
+     * забирал бы запятую, которую уже забрал предпоследний, и редактор
+     * отклонял бы пересекающиеся правки.
+     */
+    for (let first = 0; first < items.length; first++) {
+        if (!dropped[first]) {
+            continue;
+        }
+
+        let last = first;
+
+        while (dropped[last + 1]) {
+            last++;
+        }
+
+        const next = items[last + 1];
+
+        /* Кусок уносит запятую за собой, а в конце списка — перед собой. */
+        if (!cut(
+            next ? items[first].start : items[first - 1].end,
+            next ? next.start : items[last].end
+        )) {
+            /* Внутри комментарий: по одному, кроме последнего в списке. */
+            for (let at = first; at <= last && items[at + 1]; at++) {
+                cut(items[at].start, items[at + 1].start);
+            }
+        }
+
+        first = last;
     }
 
     return edits;
@@ -310,7 +340,9 @@ function keptItems(
 }
 
 function removing(plan: IRslOrganizeImportsPlan): boolean {
-    return !!plan.sort || !!(plan.remove && plan.remove.size > 0);
+    return !!plan.sort ||
+        !!plan.dedupe ||
+        !!(plan.remove && plan.remove.size > 0);
 }
 
 function sortItems(items: readonly IRslImportItem[]): IRslImportItem[] {

@@ -38,9 +38,15 @@ const {
 let passed = 0;
 let failed = 0;
 
+const tests = [];
+
 function test(name, action) {
+    tests.push([name, action]);
+}
+
+async function runTest(name, action) {
     try {
-        action();
+        await action();
         passed++;
         console.log("[OK] " + name);
     } catch (error) {
@@ -55,7 +61,7 @@ const OLD = "file:///d:/rename/lib.mac";
 const NEW = "file:///d:/rename/other.mac";
 
 /** Правки в файле-пользователе при переименовании lib.mac -> other.mac. */
-function renameWith(source, options = {}) {
+async function renameWith(source, options = {}) {
     const counter = options.count;
     const index = new WorkspaceIndex();
 
@@ -78,7 +84,7 @@ function renameWith(source, options = {}) {
     index.catalog.record(module);
 
     const stop = counter ? counter() : undefined;
-    const edit = buildRslFileRenameEdit(
+    const edit = await buildRslFileRenameEdit(
         {
             index,
             getDocument: uri => documents.get(uri),
@@ -115,67 +121,67 @@ function apply(source, edits) {
 
 const TAIL = "\nMacro Run()\n  return LibOne();\nEnd;\n";
 
-test("Import lib;", () => {
+test("Import lib;", async () => {
     assert.strictEqual(
-        renameWith("Import lib;" + TAIL).text,
+        (await renameWith("Import lib;" + TAIL)).text,
         "Import other;" + TAIL
     );
 });
 
-test('Import "lib.mac";', () => {
+test('Import "lib.mac";', async () => {
     /* Прежняя машина состояний строковую форму не видела вовсе. */
     assert.strictEqual(
-        renameWith('Import "lib.mac";' + TAIL).text,
+        (await renameWith('Import "lib.mac";' + TAIL)).text,
         'Import "other.mac";' + TAIL
     );
 });
 
-test("Import с путём", () => {
+test("Import с путём", async () => {
     assert.strictEqual(
-        renameWith('Import "sub/lib.mac";' + TAIL).text,
+        (await renameWith('Import "sub/lib.mac";' + TAIL)).text,
         'Import "sub/other.mac";' + TAIL,
         "путь обязан сохраниться"
     );
 });
 
-test("несколько имён в одной директиве", () => {
+test("несколько имён в одной директиве", async () => {
     assert.strictEqual(
-        renameWith("Import alpha, lib, beta;" + TAIL).text,
+        (await renameWith("Import alpha, lib, beta;" + TAIL)).text,
         "Import alpha, other, beta;" + TAIL,
         "соседние имена трогать нельзя"
     );
 });
 
-test("ExecMacroFile", () => {
+test("ExecMacroFile", async () => {
     const source = 'Macro Run()\n  return ExecMacroFile("lib.mac", "Go");\nEnd;\n';
 
     assert.strictEqual(
-        renameWith(source).text,
+        (await renameWith(source)).text,
         'Macro Run()\n  return ExecMacroFile("other.mac", "Go");\nEnd;\n'
     );
 });
 
-test("обычная строка ссылкой не считается", () => {
+test("обычная строка ссылкой не считается", async () => {
     const source = 'Macro Run()\n  MsgBox("lib.mac");\nEnd;\n';
 
     assert.deepStrictEqual(
-        renameWith(source).edits,
+        (await renameWith(source)).edits,
         [],
         "текст сообщения при переименовании файла не меняется"
     );
 });
 
-test("похожее имя не трогается", () => {
+test("похожее имя не трогается", async () => {
     const source = "Import library;" + TAIL;
 
     assert.deepStrictEqual(
-        renameWith(source).edits,
+        (await renameWith(source)).edits,
         [],
         "library — другое имя"
     );
 });
 
-test("несохранённые правки открытого документа учитываются", () => {
+test("несохранённые правки открытого документа учитываются", async () => {
     /*
      * В индексе одна версия текста, в редакторе другая: правки обязаны
      * считаться по той, что видит пользователь.
@@ -191,7 +197,7 @@ test("несохранённые правки открытого докумен�
     index.catalog.record(index.updateOpenModule(USER, saved, 1));
 
     const unsaved = '// новая строка\n' + saved;
-    const edit = buildRslFileRenameEdit(
+    const edit = await buildRslFileRenameEdit(
         {
             index,
             getDocument: uri => uri === USER
@@ -209,7 +215,7 @@ test("несохранённые правки открытого докумен�
     );
 });
 
-test("разобранный документ не лексируется второй раз", () => {
+test("разобранный документ не лексируется второй раз", async () => {
     const source = 'Import "lib.mac";' + TAIL;
     let calls = 0;
     /* Считаются только вызовы ВНУТРИ построения правок. */
@@ -226,7 +232,7 @@ test("разобранный документ не лексируется вто
             lexerModule.lexRsl = original;
         };
     };
-    const result = renameWith(source, { open: true, count });
+    const result = await renameWith(source, { open: true, count });
 
     assert.strictEqual(
         result.text,
@@ -240,12 +246,18 @@ test("разобранный документ не лексируется вто
     );
 });
 
-console.log(
-    failed === 0
-        ? "\nПройдено: " + passed
-        : "\nПройдено: " + passed + ", провалено: " + failed
-);
+(async () => {
+    for (const [name, action] of tests) {
+        await runTest(name, action);
+    }
 
-if (failed > 0) {
-    process.exitCode = 1;
-}
+    console.log(
+        failed === 0
+            ? "\nПройдено: " + passed
+            : "\nПройдено: " + passed + ", провалено: " + failed
+    );
+
+    if (failed > 0) {
+        process.exitCode = 1;
+    }
+})();

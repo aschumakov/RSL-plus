@@ -19,6 +19,7 @@ import { normalizeIdentifier } from "../lexer";
 import { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import { collectRslImports, importKey } from "./importModel";
+import { importOrderIsSafe } from "./importOrder";
 import { planRslImports } from "./organizeImports";
 import {
     singleFileEdit,
@@ -32,8 +33,9 @@ import {
  * Разделены намеренно. «Удалить лишние» — единственное из четырёх, что может
  * убрать нужное: признак «не используется» держится на том, что все модули
  * файла разобраны. «Добавить недостающие» ничего не ломает, но меняет
- * зависимости файла. Сортировка не меняет смысла вовсе. Складывать всё это в
- * одну кнопку значит заставлять соглашаться на удаление ради сортировки.
+ * зависимости файла. Сортировка переставляет модули, только если это не меняет
+ * сработавшее объявление, — см. importOrder. Складывать всё это в одну кнопку
+ * значит заставлять соглашаться на удаление ради сортировки.
  *
  * Полное действие носит вид source.organizeImports: его вызывает и команда
  * редактора, и codeActionsOnSave. Остальные три лежат под своими видами, чтобы
@@ -204,7 +206,15 @@ function edit(
     context: IRslRefactorContext,
     plan: Parameters<typeof planRslImports>[1]
 ): WorkspaceEdit | undefined {
-    const edits = planRslImports(context.module, plan);
+    let edits = planRslImports(context.module, plan);
+
+    if (plan.sort &&
+        !importOrderIsSafe(context.module, context.index, edits)) {
+        edits = planRslImports(
+            context.module,
+            { ...plan, sort: false, dedupe: true }
+        );
+    }
 
     return edits.length > 0 ? singleFileEdit(context.module, edits) : undefined;
 }

@@ -6,7 +6,8 @@ import {
     extractCompactDeclarations,
     type IRslDeclarationDescriptor
 } from "../analysis/declarationExtractor";
-import { canonicalRslRoot, collectRslMacFiles, relativeRslPath } from "../core/rslFiles";
+import { collectRslMacFiles } from "../config/projectFiles";
+import { canonicalRslRoot, relativeRslPath } from "../core/rslFiles";
 import {
     readRslIndexManifest,
     RSL_INDEX_FILES,
