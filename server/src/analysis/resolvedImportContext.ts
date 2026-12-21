@@ -100,10 +100,11 @@ export interface IRslResolvedImportContextOptions {
  * их столько же, сколько директив, и каждый идёт по уже прочитанным моделям.
  */
 export function resolveRslImportContext(
-    index: WorkspaceIndex,
+    workspace: WorkspaceIndex,
     uri: string,
     options: IRslResolvedImportContextOptions = {}
 ): IRslResolvedImportContext {
+    const index = rememberResolutions(workspace);
     const platform = options.platformModules;
     const written = options.seedImports || index.getModule(uri)?.imports || [];
     const visiblePlatform = new Set<string>();
@@ -207,9 +208,45 @@ export function resolveRslImportContext(
     };
 }
 
+/** То, что расчёту нужно от индекса проекта. */
+type ImportContextIndex = Pick<
+    WorkspaceIndex,
+    "getModule" | "importedModule" | "resolveWorkspaceFile" |
+    "workspaceFilesReady"
+>;
+
+/**
+ * Индекс на один расчёт: имя превращается в файл один раз.
+ *
+ * Цепочки соседних Import почти целиком совпадают, и каждая проходится
+ * отдельно — без этого одно имя искалось столько раз, сколько в файле Import.
+ */
+function rememberResolutions(index: WorkspaceIndex): ImportContextIndex {
+    const known = new Map<
+        string,
+        ReturnType<WorkspaceIndex["resolveWorkspaceFile"]>
+    >();
+
+    return {
+        workspaceFilesReady: index.workspaceFilesReady,
+        getModule: uri => index.getModule(uri),
+        importedModule: name => index.importedModule(name),
+        resolveWorkspaceFile: name => {
+            let found = known.get(name);
+
+            if (!found) {
+                found = index.resolveWorkspaceFile(name);
+                known.set(name, found);
+            }
+
+            return found;
+        }
+    };
+}
+
 /** Прямой Import: куда он ведёт и всё ли за ним видно. */
 function describeDirectImport(
-    index: WorkspaceIndex,
+    index: ImportContextIndex,
     name: string,
     platform: PlatformModuleCatalog | undefined,
     visiblePlatform: Set<string>

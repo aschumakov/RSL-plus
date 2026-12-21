@@ -167,6 +167,23 @@ async function run() {
         );
     });
 
+    await test("одиночная правка разбирается раньше, чем набор", async () => {
+        const harness = createHarness();
+
+        await harness.clock.advance(1000);
+        harness.type();
+        const single = await harness.settle(1);
+
+        await harness.clock.advance(1000);
+        harness.type();
+        await harness.clock.advance(10);
+        harness.type();
+        const typing = await harness.settle();
+
+        assert.strictEqual(single, 40);
+        assert.strictEqual(typing, DEBOUNCE_MS);
+    });
+
     await test("запрос по ходу набора не приближает разбор", async () => {
         const harness = createHarness();
         const document = harness.type();

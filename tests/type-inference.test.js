@@ -340,6 +340,61 @@ test("объявленный тип параметра читается", () => 
     );
 });
 
+/* Тип присваивания запоминается: ответ не должен ни устареть, ни зависеть от порядка. */
+const LIB = "file:///d:/infer/lib.mac";
+const libReturning = type => [
+    "Class A", "End;", "Class B", "End;",
+    "Macro Make(): " + type, "End;", ""
+].join("\n");
+
+test("тип из присваивания меняется вместе с модулем из Import", () => {
+    const index = new WorkspaceIndex();
+    const source = "Import lib;\nMacro T()\n  f = Make();\n  f.Run();\nEnd;\n";
+
+    index.registerWorkspaceFiles([MAIN, LIB]);
+    index.updateExternalModule(LIB, libReturning("A"), 1);
+    index.updateOpenModule(MAIN, source, 1);
+
+    const engine = new RslTypeEngine(index, new RslScopeResolver(index));
+    const at = source.indexOf("f.Run");
+
+    assert.strictEqual(engine.typeOfSymbolAt(MAIN, at), "A");
+    index.updateExternalModule(LIB, libReturning("B"), 2);
+    assert.strictEqual(engine.typeOfSymbolAt(MAIN, at), "B");
+});
+
+test("тип в цикле присваиваний не зависит от порядка вопросов", () => {
+    const source = [
+        "Class Node",
+        "  Macro Next(): Node", "  End;",
+        "End;",
+        "Macro T()",
+        "  a = Node();",
+        "  while (a.Next())",
+        "    b = a.Next();",
+        "    a = b.Next();",
+        "  end;",
+        "  c = b.Next();",
+        "  c.Next();",
+        "End;", ""
+    ].join("\n");
+    const offsets = [...source.matchAll(/\b[abc](?=\.)/gu)].map(m => m.index);
+    const index = new WorkspaceIndex();
+    index.updateOpenModule(MAIN, source, 1);
+    const fresh = () => new RslTypeEngine(index, new RslScopeResolver(index));
+    const expected = offsets.map(at => fresh().typeOfSymbolAt(MAIN, at));
+
+    for (const order of [offsets, [...offsets].reverse()]) {
+        const engine = fresh();
+        const answers = new Map(order.map(at =>
+            [at, engine.typeOfSymbolAt(MAIN, at)]));
+
+        assert.deepStrictEqual(offsets.map(at => answers.get(at)), expected);
+    }
+
+    assert.ok(expected.includes("Node"), expected.join());
+});
+
 if (failed > 0) {
     process.exitCode = 1;
 }

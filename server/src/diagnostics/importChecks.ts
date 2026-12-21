@@ -5,7 +5,6 @@ import type {
 } from "../builtins/platformModuleCatalog";
 import {
     isRslDirectImportComplete,
-    resolveRslImportContext,
     type IRslDirectImport
 } from "../analysis/resolvedImportContext";
 import {
@@ -196,11 +195,7 @@ export function createUnusedImportStage(
              * `Import PTInter` выглядит ненайденным файлом, а не
              * прикладным модулем, и полнота считается не про то.
              */
-            context = prepareUnusedImports(
-                module,
-                index,
-                resolver.platformModuleCatalog
-            );
+            context = prepareUnusedImports(module, index, resolver);
         }
 
         cursor = scanImportUsage(
@@ -271,20 +266,19 @@ function insideImport(
 export function prepareUnusedImports(
     module: IIndexedModule,
     index: WorkspaceIndex,
-    platformModules?: PlatformModuleCatalog
+    resolver: RslScopeResolver
 ): IUnusedImportContext {
+    const platformModules = resolver.platformModuleCatalog;
     const references = GetImportDefinitionTargetsFromTokens(module.lex.tokens);
     const dynamicMacroNames = GetDynamicMacroReferencesFromTokens(module.lex.tokens);
     const importInfos: IUnusedImportContext["importInfos"] = [];
 
     /*
      * Полнота считается отдельно для каждого прямого Import: см.
-     * resolveRslImportContext. Соседний непрозрачный Import на вывод про
+     * getResolvedImportContext. Соседний непрозрачный Import на вывод про
      * этот влиять не должен.
      */
-    const context = resolveRslImportContext(index, module.uri, {
-        platformModules
-    });
+    const context = resolver.getResolvedImportContext(module.uri);
     /*
      * Ключ — каноническая идентичность модуля, а не написание: ссылка даёт
      * `beta.mac`, директива `beta`, и это один и тот же модуль.

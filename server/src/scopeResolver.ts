@@ -156,6 +156,26 @@ const ACCEPT_CLASS = (symbol: RslSymbol): boolean =>
  * заданы константами модуля, поэтому ссылка — устойчивый ключ; переменные в
  * замыкании фильтров не участвуют.
  */
+/** Разрешённые имена по самой внутренней области, где о них спросили. */
+type ScopeNames = Map<
+    RslSymbol | undefined,
+    Map<string, IResolutionCacheEntry>
+>;
+
+function namesOfScope(
+    cache: ScopeNames,
+    scope: RslSymbol | undefined
+): Map<string, IResolutionCacheEntry> {
+    let names = cache.get(scope);
+
+    if (!names) {
+        names = new Map();
+        cache.set(scope, names);
+    }
+
+    return names;
+}
+
 const acceptTags = new WeakMap<(symbol: RslSymbol) => boolean, string>();
 let acceptTagCounter = 0;
 
@@ -285,7 +305,7 @@ export class RslScopeResolver {
      */
     private namesByModule = new WeakMap<IIndexedModule, {
         stamp: IRslHotStamp;
-        byKey: Map<string, IResolutionCacheEntry>;
+        byScope: ScopeNames;
     }>();
     /**
      * Предки класса: ключи всех его баз по цепочке.
@@ -296,6 +316,19 @@ export class RslScopeResolver {
      * пройти её столько раз, сколько в классе членов.
      */
     private ancestorsByClass = new WeakMap<RslSymbol, ReadonlySet<string>>();
+    /**
+     * Тип присваивания: его спрашивает каждое обращение к переменной ниже.
+     *
+     * Запоминается, только если расчёт не упёрся в защиту от цикла: такой
+     * ответ верен лишь для того, кто этот расчёт начал.
+     */
+    private assignedTypes = new WeakMap<IConstructorAssignment, {
+        stamp: IRslHotStamp;
+        returnInference: boolean;
+        typeName: string;
+    }>();
+    /** Сколько раз расчёт типа оборвала защита от цикла. */
+    private guardHits = 0;
     /** Присваивания, тип которых сейчас вычисляется: защита от цикла. */
     private memberTypeGuard = new Set<IConstructorAssignment>();
     /**
@@ -747,10 +780,11 @@ export class RslScopeResolver {
          * подсветки.
          */
         const cache = this.nameResolutionCache(uri);
-        const key = cache
-            ? this.resolutionKey(chain, referenceName, accept)
-            : "";
-        const entry = cache?.get(key);
+        const names = cache && namesOfScope(cache, chain[chain.length - 1]);
+        const key = accept === ACCEPT_ANY
+            ? referenceName
+            : `${acceptTag(accept)}|${referenceName}`;
+        const entry = names?.get(key);
 
         if (entry && offset >= entry.from && offset <= entry.to) {
             this.resolutionCacheHits++;
@@ -767,8 +801,8 @@ export class RslScopeResolver {
             chain
         );
 
-        if (cache) {
-            cache.set(key, {
+        if (names) {
+            names.set(key, {
                 ...this.resolutionValidity(chain, referenceName, offset),
                 resolved
             });
@@ -951,17 +985,6 @@ export class RslScopeResolver {
         return { from, to };
     }
 
-    /** Ключ кэша: область, имя и род принимаемых символов. */
-    private resolutionKey(
-        chain: readonly RslSymbol[],
-        referenceName: string,
-        accept: (symbol: RslSymbol) => boolean
-    ): string {
-        const innermost = chain[chain.length - 1];
-        return `${innermost ? innermost.id : "root"}|${referenceName}|` +
-            `${accept === ACCEPT_ANY ? "any" : acceptTag(accept)}`;
-    }
-
     /**
      * Кэш разрешения имён этого модуля.
      *
@@ -971,7 +994,7 @@ export class RslScopeResolver {
      */
     private nameResolutionCache(
         uri: string
-    ): Map<string, IResolutionCacheEntry> | undefined {
+    ): ScopeNames | undefined {
         const module = this.index.getModule(uri);
 
         if (!module) {
@@ -992,11 +1015,11 @@ export class RslScopeResolver {
         let cache = this.namesByModule.get(module);
 
         if (!cache || !sameRslHotStamp(cache.stamp, stamp)) {
-            cache = { stamp, byKey: new Map() };
+            cache = { stamp, byScope: new Map() };
             this.namesByModule.set(module, cache);
         }
 
-        return cache.byKey;
+        return cache.byScope;
     }
 
     /**
@@ -2601,6 +2624,41 @@ export class RslScopeResolver {
         tree: RslSymbol,
         assignment: IConstructorAssignment
     ): string {
+        /* Дерево набираемого текста новее модели: ответ по нему не общий. */
+        if (tree !== module.symbolTree) {
+            return this.computeAssignedType(module, tree, assignment);
+        }
+
+        const stamp = this.state.hotStamp(module.uri);
+        const returnInference = this.returnInferenceEnabled;
+        const known = this.assignedTypes.get(assignment);
+
+        if (
+            known && known.returnInference === returnInference &&
+            sameRslHotStamp(known.stamp, stamp)
+        ) {
+            return known.typeName;
+        }
+
+        const guardHits = this.guardHits;
+        const typeName = this.computeAssignedType(module, tree, assignment);
+
+        if (guardHits === this.guardHits) {
+            this.assignedTypes.set(assignment, {
+                stamp,
+                returnInference,
+                typeName
+            });
+        }
+
+        return typeName;
+    }
+
+    private computeAssignedType(
+        module: IIndexedModule,
+        tree: RslSymbol,
+        assignment: IConstructorAssignment
+    ): string {
         if (assignment.member) {
             return this.memberResultType(module, tree, assignment);
         }
@@ -2674,7 +2732,12 @@ export class RslScopeResolver {
     ): string {
         const member = assignment.member;
 
-        if (!member || this.memberTypeGuard.has(assignment)) {
+        if (!member) {
+            return "";
+        }
+
+        if (this.memberTypeGuard.has(assignment)) {
+            this.guardHits++;
             return "";
         }
 
@@ -2746,6 +2809,7 @@ export class RslScopeResolver {
          * присваиваний»: тип просто останется невыведенным.
          */
         if (this.assignmentIndexInProgress.has(module)) {
+            this.guardHits++;
             return EMPTY_ASSIGNMENTS;
         }
         this.assignmentIndexInProgress.add(module);
@@ -2939,9 +3003,13 @@ export class RslScopeResolver {
         if (
             !this.returnInferenceEnabled ||
             (symbol.kind !== CompletionItemKind.Function &&
-                symbol.kind !== CompletionItemKind.Method) ||
-            this.returnTypeGuard.has(symbol)
+                symbol.kind !== CompletionItemKind.Method)
         ) {
+            return "";
+        }
+
+        if (this.returnTypeGuard.has(symbol)) {
+            this.guardHits++;
             return "";
         }
 

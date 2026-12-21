@@ -108,7 +108,7 @@ export function findUnusedRslImports(
     platformModules?: PlatformModuleCatalog
 ): Set<string> {
     const resolver = new RslScopeResolver(index, undefined, platformModules);
-    const context = prepareUnusedImports(module, index, platformModules);
+    const context = prepareUnusedImports(module, index, resolver);
 
     scanImportUsage(module, index, resolver, context);
 
