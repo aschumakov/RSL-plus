@@ -1,3 +1,4 @@
+import { splitRslArguments } from "../core/language/argumentList";
 import {
     cachedSignificantTokens,
     normalizeIdentifier,
@@ -158,70 +159,22 @@ function opensCall(tokens: readonly IRslToken[], index: number): boolean {
     return next?.kind === "symbol" && next.raw === "(";
 }
 
+function argumentTokens(
+    tokens: readonly IRslToken[],
+    openIndex: number
+): IRslToken[][] {
+    return splitRslArguments(tokens, openIndex).arguments
+        .map(item => item.tokens);
+}
+
 /** Сколько аргументов в скобках, открытых на openIndex. */
 export function countCallArguments(
     tokens: readonly IRslToken[],
     openIndex: number
 ): number {
-    const args = readArguments(tokens, openIndex);
+    const args = argumentTokens(tokens, openIndex);
 
     return args.length === 1 && args[0].length === 0 ? 0 : args.length;
-}
-
-/**
- * Аргументы вызова верхнего уровня: по одному списку токенов на аргумент.
- *
- * Вложенные скобки не разделяют аргументы: `Foo(Bar(a, b), c)` — это два
- * аргумента, а не три.
- */
-function readArguments(
-    tokens: readonly IRslToken[],
-    openIndex: number
-): IRslToken[][] {
-    const result: IRslToken[][] = [];
-    let current: IRslToken[] = [];
-    let depth = 0;
-
-    for (let index = openIndex; index < tokens.length; index++) {
-        const token = tokens[index];
-
-        if (token.kind === "symbol") {
-            if (token.raw === "(" || token.raw === "[" || token.raw === "{") {
-                depth++;
-
-                if (depth === 1) {
-                    continue;
-                }
-            } else if (
-                token.raw === ")" || token.raw === "]" || token.raw === "}"
-            ) {
-                depth--;
-
-                if (depth === 0) {
-                    result.push(current);
-
-                    return result;
-                }
-            } else if (token.raw === ";") {
-                /* Незакрытая скобка: дальше уже другое предложение. */
-                break;
-            } else if (token.raw === "," && depth === 1) {
-                result.push(current);
-                current = [];
-                continue;
-            }
-        }
-
-        if (depth >= 1) {
-            current.push(token);
-        }
-    }
-
-    if (current.length > 0) {
-        result.push(current);
-    }
-
-    return result;
 }
 
 /** Строковый литерал, если аргумент — ровно он и ничего больше. */
@@ -249,7 +202,7 @@ function appendDynamicCall(
     kind: RslCallSiteKind,
     result: IRslCallSite[]
 ): void {
-    const args = readArguments(tokens, index + 1);
+    const args = argumentTokens(tokens, index + 1);
 
     if (args.length === 0) {
         return;
@@ -315,7 +268,7 @@ function appendCallbackNames(
     result: IRslCallSite[]
 ): void {
     const word = normalizeIdentifier(tokens[index].value);
-    const args = readArguments(tokens, index + 1);
+    const args = argumentTokens(tokens, index + 1);
 
     for (let at = 0; at < args.length; at++) {
         if (!isProcedureCallbackArgument(word, at)) {

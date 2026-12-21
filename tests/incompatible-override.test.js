@@ -131,6 +131,35 @@ test("совпадающая сигнатура молчит", () => {
     assert.deepStrictEqual(findings(source), []);
 });
 
+test("комментарий и лишняя запятая параметров не прибавляют", () => {
+    const pair = (base, child) => [
+        "Class Base",
+        "  Macro Handle(" + base + ")",
+        "    return document;",
+        "  End;",
+        "End;",
+        "",
+        "Class(Base) Child",
+        "  Macro Handle(" + child + ")",
+        "    return document;",
+        "  End;",
+        "End;",
+        ""
+    ].join("\n");
+
+    for (const written of [
+        "document, // сам документ, черновик, копия\n    options",
+        "document, /* документ, копия */ options",
+        "document, options,"
+    ]) {
+        assert.deepStrictEqual(
+            findings(pair(written, "document, options")),
+            [],
+            "параметров по-прежнему два: " + written
+        );
+    }
+});
+
 test("другая передача по ссылке находится", () => {
     const source = [
         "Class Base",

@@ -301,7 +301,6 @@ function rootMap(roots: readonly string[]): Map<string, string> {
     return new Map(uniqueRoots(roots).map(root => [rootKey(root), root]));
 }
 
-/** Ключ одинаковости корня: регистр значим только для сравнения. */
 /**
  * Слепок настройки: по нему видно, изменилось ли что-то по существу.
  *

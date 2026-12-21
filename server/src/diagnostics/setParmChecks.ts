@@ -1,5 +1,7 @@
 import {
-    IRslToken
+    isTriviaToken,
+    tokenIndexStartingAt,
+    type IRslToken
 } from "../lexer";
 import {
     RSL_BUILTIN_URI,
@@ -15,11 +17,7 @@ import {
     type IDeclarationInfo,
     type ILocalDiagnosticFacts
 } from "./declarationChecks";
-import {
-    isCodeToken,
-    nextCodeTokenIndex,
-    tokenIndexAt
-} from "./diagnosticFactory";
+import { nextCodeTokenIndex } from "./diagnosticFactory";
 
 /*
  * Контракты SetParm.
@@ -260,7 +258,7 @@ export function readSetParmIndex(
     nameStart: number,
     parameterCount: number
 ): ISetParmArgument {
-    let index = tokenIndexAt(tokens, nameStart);
+    let index = tokenIndexStartingAt(tokens, nameStart);
 
     if (index < 0) {
         return { kind: "none" };
@@ -304,7 +302,7 @@ export function readSetParmIndex(
             }
         }
 
-        if (depth >= 1 && isCodeToken(token)) {
+        if (depth >= 1 && !isTriviaToken(token)) {
             argument.push(token);
         }
     }

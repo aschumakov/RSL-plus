@@ -5,6 +5,7 @@ import {
 } from "vscode-languageserver";
 
 import type { IRange } from "../interfaces";
+import { splitRslParameters } from "../core/language/argumentList";
 import { normalizeIdentifier } from "../lexer";
 
 /** Стабильный идентификатор символа внутри модуля. */
@@ -255,15 +256,7 @@ export class RslSymbol {
  * обычный текст, и лишнего режима правки у пользователя не появляется.
  */
 function callSnippet(name: string, parameterText: string): string {
-    const inside = parameterText.trim();
-    const open = inside.indexOf("(");
-    const close = inside.lastIndexOf(")");
-
-    if (open < 0 || close <= open) {
-        return "";
-    }
-
-    const parameters = splitCallParameters(inside.substring(open + 1, close))
+    const parameters = splitRslParameters(parameterText)
         .map(parameterPlaceholderName)
         .filter(value => !!value);
 
@@ -295,35 +288,6 @@ function parameterPlaceholderName(text: string): string {
 
     /* Передача по ссылке пишется как @имя: сама собака в имя не входит. */
     return value.replace(/^@/u, "").trim();
-}
-
-/** Разделение по запятым верхнего уровня. */
-function splitCallParameters(value: string): string[] {
-    const result: string[] = [];
-    let current = "";
-    let depth = 0;
-
-    for (const character of value) {
-        if (character === "(" || character === "[") {
-            depth++;
-        } else if (character === ")" || character === "]") {
-            depth = Math.max(0, depth - 1);
-        }
-
-        if (character === "," && depth === 0) {
-            result.push(current);
-            current = "";
-            continue;
-        }
-
-        current += character;
-    }
-
-    if (current.trim()) {
-        result.push(current);
-    }
-
-    return result;
 }
 
 /**

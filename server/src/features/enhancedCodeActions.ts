@@ -18,7 +18,11 @@ import type { IIndexedModule } from "../workspaceIndex";
 import { RSL_BLOCK_END } from "../language/rslLanguageReference";
 import { applyRslKeywordCase } from "./formatOptions";
 import { offsetInModule, rangeInModule } from "../core/documentPosition";
-import { lowerBoundTokenIndex } from "../lexer";
+import {
+    isTriviaToken,
+    lowerBoundTokenIndex,
+    type IRslToken
+} from "../lexer";
 
 interface IDiagnosticData {
     start?: number;
@@ -278,16 +282,11 @@ function findUnclosedBlocks(module: IIndexedModule): number[] {
 }
 
 function nextSignificant(
-    tokens: readonly { kind: string }[],
+    tokens: readonly IRslToken[],
     index: number
 ): number {
     for (let at = index + 1; at < tokens.length; at++) {
-        const kind = tokens[at].kind;
-
-        if (
-            kind !== "whitespace" && kind !== "newline" &&
-            kind !== "comment" && kind !== "bom"
-        ) {
+        if (!isTriviaToken(tokens[at])) {
             return at;
         }
     }
@@ -296,16 +295,11 @@ function nextSignificant(
 }
 
 function previousSignificant(
-    tokens: readonly { kind: string }[],
+    tokens: readonly IRslToken[],
     index: number
 ): number {
     for (let at = index - 1; at >= 0; at--) {
-        const kind = tokens[at].kind;
-
-        if (
-            kind !== "whitespace" && kind !== "newline" &&
-            kind !== "comment" && kind !== "bom"
-        ) {
+        if (!isTriviaToken(tokens[at])) {
             return at;
         }
     }
@@ -530,12 +524,7 @@ function findDeclarationSemicolon(
             continue;
         }
 
-        if (
-            token.kind === "whitespace" ||
-            token.kind === "newline" ||
-            token.kind === "comment" ||
-            token.kind === "bom"
-        ) {
+        if (isTriviaToken(token)) {
             continue;
         }
 
@@ -589,4 +578,3 @@ function includeFollowingNewline(source: string, end: number): number {
 
     return end;
 }
-

@@ -10,7 +10,7 @@ import {
     BRANCH_KEYWORDS,
     END_KEYWORD
 } from "../language/rslLanguageReference";
-import { normalizeIdentifier, type IRslToken } from "../lexer";
+import { isTriviaToken, normalizeIdentifier, type IRslToken } from "../lexer";
 import type { IIndexedModule } from "../workspaceIndex";
 
 /**
@@ -55,8 +55,7 @@ export function createUnreachableCodeScanner(
     return {
         step(token: IRslToken): void {
 
-            if (token.kind === "comment" || token.kind === "whitespace" ||
-                token.kind === "newline" || token.kind === "bom") {
+            if (isTriviaToken(token)) {
                 return;
             }
 

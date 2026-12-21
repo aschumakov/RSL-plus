@@ -7,7 +7,12 @@ import {
     isRslSystemConstant,
     isRslType
 } from "../language/rslLanguageReference";
-import { normalizeIdentifier, type IRslToken } from "../lexer";
+import {
+    isInlineTriviaToken,
+    isTriviaToken,
+    normalizeIdentifier,
+    type IRslToken
+} from "../lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IRslSyntaxNode } from "../syntaxParser";
 import {
@@ -152,10 +157,7 @@ export function collectOffsetsAfterDot(
     let afterDot = false;
 
     for (const token of tokens) {
-        if (
-            token.kind === "whitespace" || token.kind === "comment" ||
-            token.kind === "bom"
-        ) {
+        if (isInlineTriviaToken(token)) {
             continue;
         }
 
@@ -397,7 +399,7 @@ function nextRslCode(
     index: number
 ): IRslToken | undefined {
     for (let current = index + 1; current < tokens.length; current++) {
-        if (isCodeToken(tokens[current])) {
+        if (!isTriviaToken(tokens[current])) {
             return tokens[current];
         }
     }
@@ -427,19 +429,12 @@ export function previousRslCodeIndex(
     index: number
 ): number {
     for (let current = index - 1; current >= 0; current--) {
-        if (isCodeToken(tokens[current])) {
+        if (!isTriviaToken(tokens[current])) {
             return current;
         }
     }
 
     return -1;
-}
-
-function isCodeToken(token: IRslToken): boolean {
-    return token.kind !== "comment" &&
-        token.kind !== "whitespace" &&
-        token.kind !== "newline" &&
-        token.kind !== "bom";
 }
 
 /**

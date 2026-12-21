@@ -9,6 +9,7 @@ import {
 } from "../language/rslLanguageReference";
 import {
     IRslToken,
+    isTriviaToken,
     lowerBoundTokenIndex,
     normalizeIdentifier,
     type RslSquareKind
@@ -58,23 +59,6 @@ export function countCharacters(value: string): number {
     return count;
 }
 
-export function splitTopLevel(value: string): string[] {
-    const result: string[] = [];
-    let start = 0;
-    let depth = 0;
-    for (let index = 0; index < value.length; index++) {
-        const char = value.charAt(index);
-        if (char === "(" || char === "[" || char === "{") depth++;
-        else if (char === ")" || char === "]" || char === "}") depth--;
-        else if (char === "," && depth === 0) {
-            result.push(value.slice(start, index));
-            start = index + 1;
-        }
-    }
-    result.push(value.slice(start));
-    return result;
-}
-
 export function isSpecialName(value: string): boolean {
     return /^\{[^}\r\n]+\}$/u.test(value);
 }
@@ -98,46 +82,17 @@ export function splitLongStringLiteral(raw: string): string | undefined {
     return parts.map(part => `${quote}${part}${quote}`).join(" +\n");
 }
 
-export function tokenIndexAt(tokens: IRslToken[], offset: number): number {
-    let low = 0;
-    let high = tokens.length - 1;
-
-    while (low <= high) {
-        const middle = (low + high) >>> 1;
-        const start = tokens[middle].start;
-
-        if (start === offset) {
-            return middle;
-        }
-
-        if (start < offset) {
-            low = middle + 1;
-        } else {
-            high = middle - 1;
-        }
-    }
-
-    return -1;
-}
-
 export function nextCodeTokenIndex(
     tokens: IRslToken[],
     index: number
 ): number {
     for (let at = index + 1; at < tokens.length; at++) {
-        if (isCodeToken(tokens[at])) {
+        if (!isTriviaToken(tokens[at])) {
             return at;
         }
     }
 
     return -1;
-}
-
-export function isCodeToken(token: IRslToken): boolean {
-    return token.kind !== "whitespace" &&
-        token.kind !== "newline" &&
-        token.kind !== "comment" &&
-        token.kind !== "bom";
 }
 
 export function someTokenInRange(

@@ -198,11 +198,6 @@ export class WorkspaceModuleLoader {
         this.applyIndexingMode();
     }
 
-    /** Совместимость со старым API. */
-    setBackgroundIndexingEnabled(enabled: boolean): void {
-        this.setIndexingMode(enabled ? "full" : "activeImports");
-    }
-
     startBackgroundIndexing(): void {
         if (this.indexingMode === "activeImports") {
             return;

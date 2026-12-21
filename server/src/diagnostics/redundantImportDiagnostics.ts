@@ -10,9 +10,9 @@ import {
     type IImportDefinitionTarget
 } from "../execMacroDefinition";
 import { moduleIdOf } from "../core/identity/uriKey";
-import { normalizeIdentifier } from "../lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule } from "../workspaceIndex";
+import { findDoubledNames } from "./doubledNames";
 
 /**
  * Import модуля, который уже приходит через другой Import этого файла.
@@ -98,9 +98,11 @@ export function findRedundantImports(
          * тогда удаление могло бы сменить сработавшее объявление.
          */
         if (!earlier) {
-            doubled = doubled || modulesWithDoubledNames(
-                resolver,
-                direct.map(value => value.reachable)
+            doubled = doubled || new Set(
+                [...findDoubledNames(modulesOf(
+                    resolver,
+                    direct.map(value => value.reachable)
+                )).values()].flat().map(value => value.module.uri)
             );
 
             if ([...item.reachable].some(uri => doubled?.has(uri))) {
@@ -117,36 +119,13 @@ export function findRedundantImports(
     return result;
 }
 
-/** Модули, чьё публичное имя объявлено ещё в одном видимом модуле. */
-function modulesWithDoubledNames(
+function modulesOf(
     resolver: RslScopeResolver,
     reachable: readonly ReadonlySet<string>[]
-): ReadonlySet<string> {
-    const owners = new Map<string, string>();
-    const result = new Set<string>();
-
-    for (const uri of new Set(reachable.flatMap(item => [...item]))) {
-        const symbols = resolver.workspaceIndex.getModule(uri)
-            ?.symbolTree.children || [];
-
-        for (const symbol of symbols) {
-            if (symbol.isPrivate) {
-                continue;
-            }
-
-            const name = normalizeIdentifier(symbol.name);
-            const owner = owners.get(name);
-
-            if (owner === undefined) {
-                owners.set(name, uri);
-            } else if (owner !== uri) {
-                result.add(owner);
-                result.add(uri);
-            }
-        }
-    }
-
-    return result;
+): IIndexedModule[] {
+    return [...new Set(reachable.flatMap(item => [...item]))]
+        .map(uri => resolver.workspaceIndex.getModule(uri))
+        .filter((item): item is IIndexedModule => item !== undefined);
 }
 
 export function buildRedundantImportDiagnostics(

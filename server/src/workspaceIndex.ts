@@ -88,13 +88,13 @@ interface IImportContext {
     completionItems?: CompletionItem[];
 }
 
+/** Больше подключающих — файл общий, и перечислять их незачем. */
+export const RSL_MAX_LISTED_IMPORTERS = 50;
+
 /**
  * Координатор независимых индексов. Он не хранит собственные копии каталогов,
  * символов или Import-рёбер и отвечает только за атомарное обновление модели.
  */
-/** Больше подключающих — файл общий, и перечислять их незачем. */
-export const RSL_MAX_LISTED_IMPORTERS = 50;
-
 export class WorkspaceIndex {
     private readonly files = new FileCatalog();
     private readonly modules = new ModuleStore();
@@ -320,7 +320,6 @@ export class WorkspaceIndex {
         this.markPinnedStale();
     }
 
-    /** Сколько раз замыкание перестраивалось целиком; для проверок и лога. */
     /** Счётчики интерфейсов: сколько межфайловой работы не сделано. */
     get interfaceCounters(): {
         modules: number;
@@ -339,6 +338,7 @@ export class WorkspaceIndex {
         return this.modules.get(uri)?.interfaceRevision ?? 0;
     }
 
+    /** Сколько раз замыкание перестраивалось целиком; для проверок и лога. */
     get pinnedRebuilds(): number {
         this.ensurePinnedModules();
 
@@ -768,9 +768,6 @@ export class WorkspaceIndex {
     getOpenModules(): IIndexedModule[] {
         return this.modules.values().filter(module => module.isOpen);
     }
-    getImportNames(uri: string): string[] {
-        return this.modules.get(uri)?.imports.slice() || [];
-    }
     getImportedModules(uri: string): IIndexedModule[] {
         return this.importsEnabled
             ? this.contextModules(this.getImportContext(uri))
@@ -936,58 +933,6 @@ export class WorkspaceIndex {
             .sort((left, right) =>
                 (order.get(left.uri) ?? 0) - (order.get(right.uri) ?? 0));
     }
-    /**
-     * Неподключённые символы, чьё имя начинается с prefix.
-     *
-     * Отдельно от findUnimportedSymbols: тот перебирает и копирует все символы
-     * проекта, а Auto Import спрашивают на каждую нажатую букву.
-     */
-    findUnimportedSymbolsByPrefix(
-        uri: string,
-        prefix: string,
-        limit: number
-    ): IIndexedSymbol[] {
-        const imported = new Set(
-            this.getImportedModules(uri).map(item => item.uri)
-        );
-        imported.add(uri);
-        const result: IIndexedSymbol[] = [];
-        /*
-         * Повторные объявления одного имени в одном модуле — один кандидат.
-         *
-         * Отбор идёт здесь, а не у вызывающего: иначе число найденного и
-         * признак «нашлось больше, чем поместилось» считались бы по списку с
-         * повторами, и результат зависел бы от предела.
-         */
-        const seen = new Set<string>();
-
-        /*
-         * Запрашивается с запасом: часть найденного отсеется как приватное,
-         * как уже подключённое или как повтор, а вернуть надо ровно столько,
-         * сколько просили.
-         */
-        for (const item of this.symbols.findByPrefix(prefix, limit * 4)) {
-            if (item.symbol.isPrivate || imported.has(item.uri)) {
-                continue;
-            }
-
-            const key = normalizeName(item.symbol.name) + " " + item.uri;
-
-            if (seen.has(key)) {
-                continue;
-            }
-
-            seen.add(key);
-            result.push(item);
-
-            if (result.length >= limit) {
-                break;
-            }
-        }
-
-        return result;
-    }
-
     findUnimportedSymbols(uri: string, name?: string): IIndexedSymbol[] {
         const imported = new Set(this.getImportedModules(uri).map(item => item.uri));
         imported.add(uri);
@@ -1116,11 +1061,10 @@ export class WorkspaceIndex {
     getImportersKey(uri: string): string {
         const importers = new Set(this.imports.dependents(uri));
 
-        for (const reference of this.catalogValue.importReferencesForBaseName(
+        for (const [, found] of this.catalogValue.importersByBaseName(
             moduleBaseNameOfUri(uri)
         )) {
-            this.catalogValue.importersOfReference(reference)
-                .forEach(value => importers.add(value));
+            found.forEach(value => importers.add(value));
         }
 
         importers.delete(uri);

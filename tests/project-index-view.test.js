@@ -264,6 +264,27 @@ test("зависимые различают одноимённые модули"
     );
 });
 
+test("зависимые находятся и у файла с кириллицей в имени", () => {
+    const index = new WorkspaceIndex();
+    /* Редактор присылает URI закодированным. */
+    const report = encodeURI("file:///d:/view/отчёт 1.mac");
+    const user = "file:///d:/view/user.mac";
+
+    index.registerWorkspaceFiles([report, user]);
+    /* Подключающий известен только каталогу: в память он не загружен. */
+    index.catalog.recordDeclarations({
+        uri: user,
+        version: 1,
+        declarations: [],
+        imports: ["отчёт 1.mac"]
+    });
+
+    assert.deepStrictEqual(
+        new RslProjectIndexView(index).dependentsOf(report),
+        [{ uri: user, ambiguous: false }]
+    );
+});
+
 test("неоднозначная ссылка помечается, а не прячется", () => {
     const index = new WorkspaceIndex();
     const one = "file:///d:/view/a/cards.mac";

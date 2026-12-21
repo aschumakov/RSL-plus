@@ -203,41 +203,68 @@ export function createUnusedImportStage(
             );
         }
 
-        const tokens = module.lex.tokens;
-        let processed = 0;
+        cursor = scanImportUsage(
+            module, index, resolver, context, cursor, shouldYield
+        );
 
-        while (cursor < tokens.length) {
-            const token = tokens[cursor];
-            const candidate = token.kind === "identifier" &&
-                context.allPublicNames.has(
-                    normalizeIdentifier(token.value)
-                ) &&
-                !context.references.some(reference =>
-                    reference.start <= token.start && token.end <= reference.end
-                );
-
-            if (
-                candidate
-                    ? shouldYield?.() === true
-                    : budgetExpired(processed, shouldYield)
-            ) {
-                return true;
-            }
-
-            if (candidate) {
-                markUsedImport(module, index, resolver, token, context);
-            } else if (token.kind === "identifier") {
-                notePlatformName(module, resolver, cursor, context);
-            }
-
-            cursor++;
-            processed++;
+        if (cursor < module.lex.tokens.length) {
+            return true;
         }
 
         reportUnusedImports(module, index, context, result);
 
         return false;
     };
+}
+
+/**
+ * Какие Import оправданы именами файла.
+ *
+ * Возвращает, до какого токена дошёл: число токенов — просмотрено всё.
+ * Обход один на предупреждение и на действие «удалить неиспользуемые», иначе
+ * они назвали бы разное.
+ */
+export function scanImportUsage(
+    module: IIndexedModule,
+    index: WorkspaceIndex,
+    resolver: RslScopeResolver,
+    context: IUnusedImportContext,
+    from = 0,
+    shouldYield?: () => boolean
+): number {
+    const tokens = module.lex.tokens;
+
+    for (let cursor = from; cursor < tokens.length; cursor++) {
+        const token = tokens[cursor];
+        const imported = token.kind === "identifier" &&
+            context.allPublicNames.has(normalizeIdentifier(token.value)) &&
+            !insideImport(token, context);
+
+        if (
+            imported
+                ? shouldYield?.() === true
+                : budgetExpired(cursor - from, shouldYield)
+        ) {
+            return cursor;
+        }
+
+        if (imported) {
+            markUsedImport(module, index, resolver, token, context);
+        } else if (token.kind === "identifier") {
+            notePlatformName(module, resolver, cursor, context);
+        }
+    }
+
+    return tokens.length;
+}
+
+/** Имя модуля в самом Import использованием не считается. */
+function insideImport(
+    token: IRslToken,
+    context: IUnusedImportContext
+): boolean {
+    return context.references.some(reference =>
+        reference.start <= token.start && token.end <= reference.end);
 }
 
 /** Что импортировано и какие имена оттуда видны: считается один раз. */
@@ -348,7 +375,7 @@ export function prepareUnusedImports(
  * CTInter, который подключает utils. Среди объявлений файлов проекта такого
  * имени нет, и Import выглядел неиспользуемым.
  */
-export function notePlatformName(
+function notePlatformName(
     module: IIndexedModule,
     resolver: RslScopeResolver,
     tokenIndex: number,
@@ -363,7 +390,7 @@ export function notePlatformName(
 
     const owners = context.platformModules.modulesDeclaring(name);
 
-    if (owners.length === 0) {
+    if (owners.length === 0 || insideImport(token, context)) {
         return;
     }
 
@@ -380,7 +407,7 @@ export function notePlatformName(
 }
 
 /** Одна ссылка: из какого импортированного модуля пришло это имя. */
-export function markUsedImport(
+function markUsedImport(
     module: IIndexedModule,
     index: WorkspaceIndex,
     resolver: RslScopeResolver,

@@ -1281,7 +1281,7 @@ function scanParameters(
                 visibility: "local",
                 isProperty: false,
                 isConstant: false,
-                /* Как у разбора по дереву: см. createCallable. */
+                /* Как у разбора по дереву: см. variableDescriptor. */
                 isParameter: true,
                 start: token.start,
                 end: token.end,

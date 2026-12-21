@@ -66,7 +66,6 @@ export class RslReferenceGraphService {
      */
     private held: Array<() => void> | undefined = [];
     private touched = new Set<UriKey>();
-    /** Чего подсчёт не смог прочитать: просить второй раз незачем. */
     /** Прочитанные обходом: их дату и хэш git спрашивают при записи. */
     private readonly unidentified = new Set<string>();
     private worker: Worker | undefined;

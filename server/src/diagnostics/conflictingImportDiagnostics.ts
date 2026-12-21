@@ -16,6 +16,7 @@ import { lexRsl, normalizeIdentifier, type IRslToken } from "../lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import { createImportDiagnostic } from "./diagnosticFactory";
+import { findDoubledNames } from "./doubledNames";
 
 /**
  * Две одноимённые функции сошлись в одном файле через его Import.
@@ -60,7 +61,12 @@ export function buildConflictingImportDiagnostics(
     const direct = context.directImports
         .filter(item => item.certainUris.size > 0);
     const visible = visibleModules(module, index, direct);
-    const doubled = doubledFunctions(module, visible);
+    const doubled = findDoubledNames(visible, symbol =>
+        symbol.kind === CompletionItemKind.Function);
+
+    /* Своё объявление сильнее любого из импортированных. */
+    module.symbolTree.children.forEach(symbol =>
+        doubled.delete(normalizeIdentifier(symbol.name)));
 
     if (doubled.size === 0) {
         return [];
@@ -187,50 +193,6 @@ function visibleModules(
     return [...uris]
         .map(uri => index.getModule(uri))
         .filter((item): item is IIndexedModule => item !== undefined);
-}
-
-/** Публичные функции, объявленные больше чем в одном видимом модуле. */
-function doubledFunctions(
-    module: IIndexedModule,
-    visible: readonly IIndexedModule[]
-): Map<string, { module: IIndexedModule; name: string }[]> {
-    const first = new Map<string, { module: IIndexedModule; name: string }>();
-    const doubled = new Map<
-        string,
-        { module: IIndexedModule; name: string }[]
-    >();
-
-    for (const item of visible) {
-        for (const symbol of item.symbolTree.children) {
-            if (
-                symbol.kind !== CompletionItemKind.Function ||
-                symbol.isPrivate
-            ) {
-                continue;
-            }
-
-            const name = normalizeIdentifier(symbol.name);
-            const known = first.get(name);
-
-            if (!known) {
-                first.set(name, { module: item, name: symbol.name });
-                continue;
-            }
-
-            const list = doubled.get(name) || [known];
-
-            if (!list.some(value => value.module === item)) {
-                list.push({ module: item, name: symbol.name });
-                doubled.set(name, list);
-            }
-        }
-    }
-
-    /* Своё объявление сильнее любого из импортированных. */
-    module.symbolTree.children.forEach(symbol =>
-        doubled.delete(normalizeIdentifier(symbol.name)));
-
-    return doubled;
 }
 
 /**

@@ -1,4 +1,5 @@
-import { matchingParenIndex, type IRslToken } from "../lexer";
+import { splitRslArguments } from "../core/language/argumentList";
+import { isTriviaToken, matchingParenIndex, type IRslToken } from "../lexer";
 
 /*
  * Документированные символы: l, r, c, a, t, d, m, w, z, f, i, iv.
@@ -134,7 +135,7 @@ function computeOutputFormAnalysis(
             continue;
         }
 
-        if (isTrivia(token) || token.kind === "comment") {
+        if (isTriviaToken(token)) {
             continue;
         }
 
@@ -236,8 +237,9 @@ function readOutputForm(
 
     const closeIndex = matchingParenIndex(tokens, openIndex);
     const close = closeIndex >= 0 ? tokens[closeIndex] : undefined;
-    const bodyEnd = closeIndex >= 0 ? closeIndex : tokens.length;
-    const argumentTokenGroups = splitArguments(tokens, openIndex + 1, bodyEnd);
+    const argumentTokenGroups = splitRslArguments(tokens, openIndex)
+        .arguments
+        .map(item => item.tokens.filter(token => !isTriviaToken(token)));
 
     return {
         form,
@@ -300,8 +302,7 @@ function nextDeclarationIndex(
         const token = tokens[index];
 
         if (
-            !isTrivia(token) &&
-            token.kind !== "comment" &&
+            !isTriviaToken(token) &&
             token.kind !== "square"
         ) {
             return index;
@@ -367,7 +368,7 @@ function isInlineDeclarationColon(
     let depth = 0;
     for (let index = colonIndex - 1; index >= 0; index--) {
         const token = tokens[index];
-        if (isTrivia(token) || token.kind === "comment") {
+        if (isTriviaToken(token)) {
             continue;
         }
         if (token.kind === "symbol") {
@@ -427,65 +428,17 @@ function collectSpecifiers(tokens: readonly IRslToken[]): IRslFormatSpecifier[] 
     return result;
 }
 
-function splitArguments(
-    tokens: readonly IRslToken[],
-    start: number,
-    end: number
-): IRslToken[][] {
-    const result: IRslToken[][] = [];
-    let current: IRslToken[] = [];
-    let parenthesisDepth = 0;
-    let bracketDepth = 0;
-
-    for (let index = start; index < end; index++) {
-        const token = tokens[index];
-        if (isTrivia(token) || token.kind === "comment") {
-            continue;
-        }
-
-        if (token.kind === "symbol") {
-            if (token.raw === "(") {
-                parenthesisDepth++;
-            } else if (token.raw === ")") {
-                parenthesisDepth = Math.max(0, parenthesisDepth - 1);
-            } else if (token.raw === "[") {
-                bracketDepth++;
-            } else if (token.raw === "]") {
-                bracketDepth = Math.max(0, bracketDepth - 1);
-            } else if (
-                token.raw === "," &&
-                parenthesisDepth === 0 &&
-                bracketDepth === 0
-            ) {
-                result.push(current);
-                current = [];
-                continue;
-            }
-        }
-
-        current.push(token);
-    }
-
-    result.push(current);
-    return result;
-}
 function nextSignificantIndex(
     tokens: readonly IRslToken[],
     start: number
 ): number {
     for (let index = start; index < tokens.length; index++) {
-        if (!isTrivia(tokens[index]) && tokens[index].kind !== "comment") {
+        if (!isTriviaToken(tokens[index])) {
             return index;
         }
     }
 
     return -1;
-}
-
-function isTrivia(token: IRslToken): boolean {
-    return token.kind === "whitespace" ||
-        token.kind === "newline" ||
-        token.kind === "bom";
 }
 
 export function getFormatSpecifierAt(

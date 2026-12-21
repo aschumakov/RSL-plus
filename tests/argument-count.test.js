@@ -113,6 +113,34 @@ test("верный и неполный вызов молчат", () => {
     );
 });
 
+test("запятая индекса и комментария аргументов не прибавляет", () => {
+    assert.deepStrictEqual(
+        findings(body(["  Target(data[1, 2], 2, 3);"])),
+        [],
+        "запятая в индексе массива аргументы не разделяет"
+    );
+
+    const source = [
+        "Macro Noted(first, // первый, главный",
+        "            second)",
+        "  return first + second;",
+        "End;",
+        "",
+        "Macro Run()",
+        "  Noted(1, 2, 3);",
+        "  return 1;",
+        "End;",
+        ""
+    ].join("\n");
+    const found = findings(source);
+
+    assert.strictEqual(found.length, 1, "лишний аргумент виден");
+    assert.ok(
+        found[0].message.includes("объявлено 2"),
+        "слова комментария — не параметры: " + found[0].message
+    );
+});
+
 test("процедура без параметров не проверяется", () => {
     const source = [
         "Macro Entry()",

@@ -9,6 +9,7 @@ import {
 
 import {
     IRslToken,
+    isTriviaToken,
     lexRsl,
     type IRslLexResult
 } from "./lexer";
@@ -726,10 +727,7 @@ function endsStatement(tokens: readonly IRslToken[]): boolean {
     for (let index = tokens.length - 1; index >= 0; index--) {
         const token = tokens[index];
 
-        if (
-            token.kind === "whitespace" || token.kind === "newline" ||
-            token.kind === "comment" || token.kind === "bom"
-        ) {
+        if (isTriviaToken(token)) {
             continue;
         }
 

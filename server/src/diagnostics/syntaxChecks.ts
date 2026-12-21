@@ -2,6 +2,12 @@ import {
     GetImportDefinitionTargetsFromTokens
 } from "../execMacroDefinition";
 import {
+    countRslParameters,
+    splitRslArguments,
+    splitRslParameters,
+    type IRslArgument
+} from "../core/language/argumentList";
+import {
     BLOCK_START_KEYWORDS,
     DECLARATION_KEYWORDS,
     DECLARATION_MODIFIERS,
@@ -42,7 +48,6 @@ import {
     isClosedString,
     isSpecialName,
     splitLongStringLiteral,
-    splitTopLevel,
     walkScopes
 } from "./diagnosticFactory";
 
@@ -293,8 +298,11 @@ export function addReferenceArgumentDiagnostics(
         if (references.size === 0) {
             continue;
         }
-        for (const argument of callArguments(tokens, index + 1)) {
-            if (!references.has(argument.index) || argument.tokens.length === 0) {
+        for (const [at, argument] of givenArguments(
+            tokens,
+            index + 1
+        ).entries()) {
+            if (!references.has(at) || argument.tokens.length === 0) {
                 continue;
             }
             const first = argument.tokens[0];
@@ -304,7 +312,7 @@ export function addReferenceArgumentDiagnostics(
             result.push(createTokenDiagnostic(
                 first,
                 DiagnosticSeverity.Error,
-                `Параметр ${argument.index + 1} передаётся по ссылке; ` +
+                `Параметр ${at + 1} передаётся по ссылке; ` +
                     "перед аргументом требуется @",
                 "missing-reference-argument"
             ));
@@ -413,7 +421,7 @@ export function addArgumentCountDiagnostics(
         addExtraArgumentDiagnostic(
             callee,
             resolved,
-            callArguments(tokens, index + 1).length,
+            givenArguments(tokens, index + 1).length,
             result
         );
     }
@@ -445,7 +453,7 @@ function addExtraArgumentDiagnostic(
         return;
     }
 
-    const declared = countParameters(text);
+    const declared = countRslParameters(text);
 
     /*
      * Процедура без параметров не проверяется.
@@ -468,64 +476,30 @@ function addExtraArgumentDiagnostic(
     ));
 }
 
-/** Сколько параметров в списке; -1 — разобрать не удалось. */
-function countParameters(parameterText: string): number {
-    const body = parameterText
-        .trim()
-        .replace(/^\(/u, "")
-        .replace(/\)$/u, "")
-        /* Комментарии внутри списка параметров в проекте не редкость. */
-        .replace(/\/\*[\s\S]*?\*\//gu, " ")
-        .trim();
+/**
+ * Переданные аргументы. Недописанный вызов не судят: его ещё набирают.
+ *
+ * Пустой хвост не считается: `F()` и `F(a,)` передают ноль и один аргумент.
+ */
+function givenArguments(
+    tokens: readonly IRslToken[],
+    openIndex: number
+): IRslArgument[] {
+    const list = splitRslArguments(tokens, openIndex);
+    const given = list.closed ? list.arguments : [];
 
-    if (!body) {
-        return 0;
-    }
-
-    return splitTopLevel(body).filter(item => item.trim().length > 0).length;
+    return given.length > 0 && given[given.length - 1].tokens.length === 0
+        ? given.slice(0, -1)
+        : given;
 }
 
 export function referenceParameterIndexes(parameterText: string): Set<number> {
-    const body = parameterText.trim().replace(/^\(/u, "").replace(/\)$/u, "");
     const result = new Set<number>();
-    splitTopLevel(body).forEach((parameter, index) => {
+    splitRslParameters(parameterText).forEach((parameter, index) => {
         if (/(?:^|:)\s*@/u.test(parameter)) {
             result.add(index);
         }
     });
-    return result;
-}
-
-export function callArguments(
-    tokens: readonly IRslToken[],
-    openIndex: number
-): Array<{ index: number; tokens: IRslToken[] }> {
-    const result: Array<{ index: number; tokens: IRslToken[] }> = [];
-    let current: IRslToken[] = [];
-    let depth = 0;
-    for (let index = openIndex + 1; index < tokens.length; index++) {
-        const token = tokens[index];
-        if (token.kind === "symbol" && token.raw === "(") {
-            depth++;
-        } else if (token.kind === "symbol" && token.raw === ")") {
-            if (depth === 0) {
-                if (current.length > 0) {
-                    result.push({ index: result.length, tokens: current });
-                }
-                break;
-            }
-            depth--;
-        } else if (
-            token.kind === "symbol" &&
-            token.raw === "," &&
-            depth === 0
-        ) {
-            result.push({ index: result.length, tokens: current });
-            current = [];
-            continue;
-        }
-        current.push(token);
-    }
     return result;
 }
 

@@ -65,10 +65,6 @@ export class RslSettingsService {
         this.documentSettings.delete(resource);
     }
 
-    clearAll(): void {
-        this.documentSettings.clear();
-    }
-
     getWorkspaceSnapshot(): IRslSettings {
         return cloneSettings(this.workspaceSettings);
     }

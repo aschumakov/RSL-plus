@@ -1,5 +1,6 @@
 import { CompletionItemKind } from "vscode-languageserver";
 
+import { splitRslParameters } from "../core/language/argumentList";
 import { canonicalTypeName } from "../language/rslLanguageReference";
 import {
     extractParameterLabels,
@@ -10,7 +11,7 @@ import type {
     IIndexedSymbol,
     WorkspaceIndex
 } from "../workspaceIndex";
-import type { IRslToken } from "../lexer";
+import { isTriviaToken, type IRslToken } from "../lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import {
     sameRslHotStamp,
@@ -81,34 +82,10 @@ export class RslTypeEngine {
         { stamp: IRslHotStamp; values: Map<string, string> }
     >();
 
-    /**
-     * Попадания, промахи и сбросы.
-     *
-     * Нужны стенду отменённой работы. Разницу здесь видно не
-     * секундомером, а тем, сколько ответов НЕ пришлось считать заново:
-     * правка тела импортированного модуля обязана давать ноль сбросов.
-     */
-    private hitCount = 0;
-    private missCount = 0;
-    private resetCount = 0;
-
     constructor(
         private readonly index: WorkspaceIndex,
         private readonly resolver: RslScopeResolver
     ) {}
-
-    /** Счётчики запомненных ответов; для стендов и лога. */
-    get cacheCounters(): {
-        hits: number;
-        misses: number;
-        resets: number;
-    } {
-        return {
-            hits: this.hitCount,
-            misses: this.missCount,
-            resets: this.resetCount
-        };
-    }
 
     /**
      * Тип объявления.
@@ -398,15 +375,6 @@ export class RslTypeEngine {
     }
 
     /**
-     * Тип переменной слева от присваивания, если курсор справа от него.
-     *
-     * Тип берётся выведенный, а не только объявленный. Ранжирование по нему
-     * не проверка типов, а догадка о том, чего хочет пользователь: если
-     * переменной уже присваивали TBFile, кандидаты, дающие TBFile, уместно
-     * показать первыми. Ничего допустимого это не прячет — совпадение по типу
-     * ПОДНИМАЕТ кандидата, а не отбрасывает остальных (см. typeRank).
-     */
-    /**
      * Тип символа в этой позиции — значением, а не строкой.
      *
      * Строка несла одно сведение, имя; всё прочее каждый потребитель
@@ -418,15 +386,6 @@ export class RslTypeEngine {
             this.typed(this.typeOfSymbolAt(uri, offset)),
             offset
         );
-    }
-
-    /** Тип выражения в этих границах — значением. */
-    resolveExpressionType(
-        uri: string,
-        start: number,
-        end: number
-    ): IRslResolvedType {
-        return this.typed(this.typeOfExpression(uri, start, end));
     }
 
     /**
@@ -633,6 +592,15 @@ export class RslTypeEngine {
             : rslUnknownType();
     }
 
+    /**
+     * Тип переменной слева от присваивания, если курсор справа от него.
+     *
+     * Тип берётся выведенный, а не только объявленный. Ранжирование по нему
+     * не проверка типов, а догадка о том, чего хочет пользователь: если
+     * переменной уже присваивали TBFile, кандидаты, дающие TBFile, уместно
+     * показать первыми. Ничего допустимого это не прячет — совпадение по типу
+     * ПОДНИМАЕТ кандидата, а не отбрасывает остальных (см. typeRank).
+     */
     private assignmentTargetType(
         module: IIndexedModule,
         offset: number
@@ -684,10 +652,6 @@ export class RslTypeEngine {
              * Окружение изменилось: прежние ответы к нему не относятся.
              * Сбрасывается запись ЭТОГО документа, а не весь слой.
              */
-            if (entry) {
-                this.resetCount++;
-            }
-
             entry = { stamp, values: new Map() };
             this.byModule.set(module, entry);
         }
@@ -703,12 +667,8 @@ export class RslTypeEngine {
         const known = entry.values.get(key);
 
         if (known !== undefined) {
-            this.hitCount++;
-
             return known;
         }
-
-        this.missCount++;
 
         const value = compute();
 
@@ -734,7 +694,7 @@ export function parameterTypeAt(
     argumentIndex: number
 ): string {
     const labels = symbol.parameterText
-        ? splitParameterText(symbol.parameterText)
+        ? splitRslParameters(symbol.parameterText)
         : extractParameterLabels(symbol);
     const label = labels[argumentIndex];
 
@@ -747,55 +707,6 @@ export function parameterTypeAt(
     return colon < 0
         ? ""
         : canonicalTypeName(label.substring(colon + 1).trim());
-}
-
-/**
- * Параметры из подписи объявления: `(a: String, b)` -> два элемента.
- *
- * Запятые внутри вложенных скобок не разделяют параметры.
- */
-function splitParameterText(text: string): string[] {
-    const open = text.indexOf("(");
-    const close = text.lastIndexOf(")");
-
-    if (open < 0 || close <= open) {
-        return [];
-    }
-
-    const result: string[] = [];
-    let current = "";
-    let depth = 0;
-
-    for (let at = open + 1; at < close; at++) {
-        const character = text.charAt(at);
-
-        if (character === "(" || character === "[") {
-            depth++;
-        } else if (character === ")" || character === "]") {
-            depth = Math.max(0, depth - 1);
-        }
-
-        if (character === "," && depth === 0) {
-            result.push(current.trim());
-            current = "";
-            continue;
-        }
-
-        current += character;
-    }
-
-    if (current.trim()) {
-        result.push(current.trim());
-    }
-
-    return result;
-}
-
-function isMeaningful(token: IRslToken): boolean {
-    return token.kind !== "whitespace" &&
-        token.kind !== "newline" &&
-        token.kind !== "comment" &&
-        token.kind !== "bom";
 }
 
 function significantTokensWithin(
@@ -814,7 +725,7 @@ function significantTokensWithin(
             break;
         }
 
-        if (isMeaningful(token)) {
+        if (!isTriviaToken(token)) {
             result.push(token);
         }
     }
@@ -829,7 +740,7 @@ function lastSignificantBefore(
     for (let index = tokens.length - 1; index >= 0; index--) {
         const token = tokens[index];
 
-        if (token.end <= offset && isMeaningful(token)) {
+        if (token.end <= offset && !isTriviaToken(token)) {
             return index;
         }
     }
@@ -842,7 +753,7 @@ function previousSignificant(
     index: number
 ): IRslToken | undefined {
     for (let at = index - 1; at >= 0; at--) {
-        if (isMeaningful(tokens[at])) {
+        if (!isTriviaToken(tokens[at])) {
             return tokens[at];
         }
     }

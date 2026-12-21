@@ -427,11 +427,29 @@ export function createSignificantTokenFilter(
 
 /** Один и тот же критерий значимости для обоих способов фильтрации. */
 function isSignificantToken(token: IRslToken): boolean {
-    return token.kind !== "whitespace" &&
-        token.kind !== "newline" &&
-        token.kind !== "comment" &&
-        token.kind !== "square" &&
-        token.kind !== "bom";
+    return token.kind !== "square" && !isTriviaToken(token);
+}
+
+/** Пробел, перевод строки, комментарий или BOM: кода здесь нет. */
+export function isTriviaToken(token: IRslToken): boolean {
+    return token.kind === "newline" || isInlineTriviaToken(token);
+}
+
+/**
+ * То же, но перевод строки — граница.
+ *
+ * Обращение через точку не переживает конец строки: недописанное `obj.`
+ * иначе забирало бы следующее слово, хоть END, как имя члена.
+ */
+export function isInlineTriviaToken(token: IRslToken): boolean {
+    return token.kind === "whitespace" ||
+        token.kind === "comment" ||
+        token.kind === "bom";
+}
+
+/** Токены, участвующие в разборе: одни на полный и на частичный. */
+export function syntaxTokens(tokens: readonly IRslToken[]): IRslToken[] {
+    return tokens.filter(token => !isTriviaToken(token));
 }
 
 export function codeTokens(tokens: IRslToken[]): IRslToken[] {
@@ -524,6 +542,16 @@ export function lowerBoundTokenIndex(
     }
 
     return low;
+}
+
+/** Номер токена, начинающегося ровно в этом смещении; -1 — такого нет. */
+export function tokenIndexStartingAt(
+    tokens: readonly IRslToken[],
+    start: number
+): number {
+    const at = lowerBoundTokenIndex(tokens, start);
+
+    return tokens[at]?.start === start ? at : -1;
 }
 
 export function tokenAtOffset(
@@ -826,15 +854,6 @@ const CONDITION_KEYWORDS = new Set([
     "if", "elif", "elseif", "while", "for", "with", "until"
 ]);
 
-/**
- * Конец текстового блока `[ … ]`.
- *
- * Блок кончается той скобкой, которая закрывает предложение: за ней идёт `;`
- * или список подстановок `(…)`. Прочие `]` внутри — часть текста: в экранных
- * формах ими помечают поля, `│27.1 Договор  [#]`. Раньше блок обрывался на
- * первой же скобке, и остаток формы разбирался как код — со всеми
- * вытекающими замечаниями о синтаксисе в тексте документа.
- */
 /**
  * Конец текстового блока `[ … ]` — один просмотр вперёд.
  *

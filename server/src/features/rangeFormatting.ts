@@ -7,6 +7,7 @@ import type { TextDocument } from "vscode-languageserver-textdocument";
 
 import { formatRslText, type IRslFormatOptions } from "../format";
 import {
+    isTriviaToken,
     normalizeIdentifier,
     type IRslLexResult,
     type IRslToken
@@ -41,14 +42,6 @@ export interface IRangeFormattingOptions {
      * весь документ — медленно, зато тем же текстом.
      */
     blockStartLines?: readonly number[];
-    /**
-     * Токены текущей версии.
-     *
-     * По ним проверяется, что перед выделением не осталось открытых блоков:
-     * только тогда форматтер подходит к контрольной точке с нулевым отступом и
-     * кусок даёт тот же текст, что весь документ. Иначе — и когда токенов нет —
-     * форматируется весь документ: медленно, зато тем же текстом.
-     */
     /**
      * Разбор текущей версии целиком.
      *
@@ -213,10 +206,7 @@ function openBlocksBefore(
             continue;
         }
 
-        if (
-            token.kind === "whitespace" ||
-            token.kind === "comment" || token.kind === "bom"
-        ) {
+        if (isTriviaToken(token)) {
             continue;
         }
 

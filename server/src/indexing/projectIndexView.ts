@@ -1,7 +1,6 @@
 import type { CompletionItemKind } from "vscode-languageserver";
 
 import { normalizeIdentifier } from "../lexer";
-import { rslModuleBaseName } from "../core/language/moduleName";
 import { moduleBaseNameOfUri, sameUri, uriKey } from "../core/identity/uriKey";
 import { rslSymbolRef, type IRslSymbolRef } from "../symbols/symbolRef";
 import type { RslSymbol } from "../symbols/rslSymbol";
@@ -111,11 +110,6 @@ export class RslProjectIndexView {
      */
     resolveModule(reference: string): ModuleResolution<string> {
         return this.index.resolveWorkspaceFile(reference);
-    }
-
-    /** Подробная модель модуля, если она в памяти. */
-    loadedModule(uri: string): IIndexedModule | undefined {
-        return this.index.getModule(uri);
     }
 
     /**
@@ -233,8 +227,8 @@ export class RslProjectIndexView {
         const result = new Map<string, boolean>();
         const catalog = this.index.catalog;
 
-        for (const reference of catalog.importReferencesForBaseName(
-            rslModuleBaseName(uri)
+        for (const [reference, importers] of catalog.importersByBaseName(
+            moduleBaseNameOfUri(uri)
         )) {
             const resolved = this.resolveModule(reference);
             const resolvedHere = resolved.kind === "resolved" &&
@@ -246,7 +240,7 @@ export class RslProjectIndexView {
                 continue;
             }
 
-            for (const importer of catalog.importersOfReference(reference)) {
+            for (const importer of importers) {
                 if (sameUri(importer, uri)) {
                     continue;
                 }

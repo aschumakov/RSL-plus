@@ -264,27 +264,22 @@ export class WorkspaceCatalog {
     }
 
     /**
-     * Написания Import, которые могли бы разрешиться в этот файл.
+     * Написания Import, которые могли бы разрешиться в этот файл, и кто так
+     * его подключает.
      *
-     * Кто из них действительно в него разрешается, решает тот же каталог
-     * файлов, что и обычное разрешение имён: здесь только сужение
-     * перебора по базовому имени.
+     * Ведёт ли написание действительно в него, решает тот же каталог файлов,
+     * что и обычное разрешение имён: здесь только сужение перебора по
+     * базовому имени.
      */
-    importReferencesForBaseName(baseName: string): string[] {
-        const spellings = this.referencesByBaseName.get(
-            rslModuleBaseName(baseName)
-        );
-
-        return spellings ? [...spellings] : [];
-    }
-
-    /** Кто подключает ссылку с этим написанием. */
-    importersOfReference(reference: string): string[] {
-        const importers = this.importersByReference.get(
-            normalizeModuleName(reference)
-        );
-
-        return importers ? [...importers] : [];
+    importersByBaseName(baseName: string): [string, string[]][] {
+        return [
+            ...this.referencesByBaseName.get(rslModuleBaseName(baseName)) || []
+        ].map(reference => [
+            reference,
+            [...this.importersByReference.get(
+                normalizeModuleName(reference)
+            ) || []]
+        ]);
     }
 
     private attachExports(uri: string, exports: ReadonlySet<string>): void {
@@ -335,30 +330,6 @@ export class WorkspaceCatalog {
         }
     }
 
-    /**
-     * Строковые ссылки на файлы модулей.
-     *
-     * Отдельный вход, а не часть record: их знает только тот, кто читал
-     * текст файла целиком, — фоновая достройка каталога.
-     */
-    recordFileReferences(uri: string, names: ReadonlySet<string>): void {
-        const previous = this.modules.get(uri);
-
-        /*
-         * Прежние ссылки снимаются по списку самого файла, а не обходом
-         * всей карты: обход стоил бы столько же на каждую правку любого
-         * файла, сколько сама достройка каталога.
-         */
-        this.detachFileReferences(uri, previous?.fileReferences);
-        this.attachFileReferences(uri, names);
-
-        if (previous) {
-            this.modules.set(uri, { ...previous, fileReferences: names });
-        }
-
-        this.revisionValue++;
-    }
-
     private attachFileReferences(
         uri: string,
         names: ReadonlySet<string> | undefined
@@ -404,15 +375,6 @@ export class WorkspaceCatalog {
     }
 
     /**
-     * Состав файла по дескрипторам компактного сканера.
-     *
-     * Отдельный вход, а не record: у компактного сканера нет ни дерева
-     * символов, ни начал строк, зато у каждого дескриптора есть точная
-     * строка и колонка. Раньше такие файлы попадали в каталог с
-     * lineStarts = [0], и символ с третьей строки открывался как символ
-     * первой.
-     */
-    /**
      * Записать состав файла порциями, уступая поток между ними.
      *
      * Нужно ровно одному месту — переносу сохранённого каталога, — и только
@@ -426,9 +388,6 @@ export class WorkspaceCatalog {
      * идентификатор модуля общие для всех порций. Разложить это на отдельные
      * вызовы записи нельзя — одинаковые объявления по разные стороны границы
      * порции получали бы один и тот же symbolId.
-     */
-    /**
-     * То же, что recordDeclarations, но порциями — и с видимым промежутком.
      *
      * Между порциями поток отдаётся: иначе один крупный файл занимает его
      * целиком. Поэтому запрос может прийти в середину, и вот что он увидит:
@@ -446,9 +405,6 @@ export class WorkspaceCatalog {
      * Делать промежуток невидимым — значит собирать второй экземпляр индекса
      * имён и подменять его целиком; на файле с 50 000 символов это заметная
      * память ради состояния, которое живёт миллисекунды.
-     */
-    /**
-     * Записать крупный файл порциями, уступая поток между ними.
      *
      * `isCurrent` спрашивается после каждой уступки: за время уступки
      * файл могли открыть, и живая модель записывает свой, более свежий
@@ -608,6 +564,15 @@ export class WorkspaceCatalog {
         return built;
     }
 
+    /**
+     * Состав файла по дескрипторам компактного сканера.
+     *
+     * Отдельный вход, а не record: у компактного сканера нет ни дерева
+     * символов, ни начал строк, зато у каждого дескриптора есть точная
+     * строка и колонка. Раньше такие файлы попадали в каталог с
+     * lineStarts = [0], и символ с третьей строки открывался как символ
+     * первой.
+     */
     recordDeclarations(source: {
         uri: string;
         version: number;
@@ -652,7 +617,7 @@ export class WorkspaceCatalog {
     }): IRslCatalogSymbol[] {
         /*
          * Ссылки на файлы живут своей записью и переживают перезапись
-         * объявлений: их приносит recordFileReferences, а не разбор модуля.
+         * объявлений: их знает только тот, кто читал файл целиком.
          */
         const references = record.fileReferences ||
             this.modules.get(record.uri)?.fileReferences;
@@ -1067,37 +1032,6 @@ export class WorkspaceCatalog {
      * Ответ по каталогу, а не чтением проекта: переименование файла
      * должно предлагать правки сразу, а не после обхода тысяч файлов.
      */
-    /**
-     * Кто подключает этот модуль — по всему каталогу проекта.
-     *
-     * Отличается от modulesReferencing тем, что сравнивает БАЗОВОЕ имя:
-     * `Import "sub/lib.mac"` и `Import lib` подключают один модуль.
-     * Отвечает каталог, а не граф загруженных модулей: при обычном
-     * режиме индексации значительная часть проекта не загружена, а
-     * состав Import каталог знает про все прочитанные файлы.
-     */
-    modulesImportingModule(moduleName: string): string[] {
-        const wanted = rslModuleBaseName(moduleName);
-
-        if (!wanted) {
-            return [];
-        }
-
-        const result: string[] = [];
-
-        for (const module of this.modules.values()) {
-            const imports = module.imports.some(
-                name => rslModuleBaseName(name) === wanted
-            );
-
-            if (imports) {
-                result.push(module.uri);
-            }
-        }
-
-        return result.sort();
-    }
-
     modulesReferencing(moduleName: string): string[] {
         const wanted = normalizeIdentifier(moduleName);
         const result: string[] = [];

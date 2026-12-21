@@ -133,7 +133,6 @@ export {
     filePathKey,
     moduleIdOf,
     moduleIdOfUri,
-    sameModuleId,
     samePath,
     sameUri,
     uriKey as getUriIdentity,

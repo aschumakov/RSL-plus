@@ -1,4 +1,4 @@
-import type { IRslToken } from "../lexer";
+import { isTriviaToken, type IRslToken } from "../lexer";
 
 export interface IClassDeclarationHeader {
     /** Имя объявляемого класса после необязательной секции наследования. */
@@ -94,20 +94,11 @@ function skipBalancedParentheses(
 function skipTrivia(tokens: readonly IRslToken[], startIndex: number): number {
     let index = startIndex;
 
-    while (index < tokens.length && isTrivia(tokens[index])) {
+    while (index < tokens.length && isTriviaToken(tokens[index])) {
         index++;
     }
 
     return index;
-}
-
-function isTrivia(token: IRslToken | undefined): boolean {
-    return !!token && (
-        token.kind === "whitespace" ||
-        token.kind === "newline" ||
-        token.kind === "comment" ||
-        token.kind === "bom"
-    );
 }
 
 function isStatementBoundary(token: IRslToken | undefined): boolean {

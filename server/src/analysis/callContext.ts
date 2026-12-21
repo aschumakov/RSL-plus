@@ -1,5 +1,9 @@
-import type { IRslToken } from "../lexer";
-import { lowerBoundTokenIndex } from "../lexer";
+import { splitRslParameters } from "../core/language/argumentList";
+import {
+    isTriviaToken,
+    lowerBoundTokenIndex,
+    type IRslToken
+} from "../lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 
 /*
@@ -18,7 +22,7 @@ export interface ICallContext {
  * Вызов и номер аргумента по потоку токенов.
  *
  * Полной модели для этого не нужно, поэтому подсказка параметров умеет
- * отвечать и до её готовности: см. buildRslFastSignatureHelp.
+ * отвечать и до её готовности: см. buildRslReferenceSignatureHelp.
  */
 export function findRslCallContext(
     allTokens: readonly IRslToken[],
@@ -85,11 +89,7 @@ export function findRslCallContext(
 
 /** Токены, из которых состоит вызов: без пробелов, комментариев и блоков. */
 function isCallToken(token: IRslToken): boolean {
-    return token.kind !== "whitespace" &&
-        token.kind !== "newline" &&
-        token.kind !== "comment" &&
-        token.kind !== "bom" &&
-        token.kind !== "square";
+    return token.kind !== "square" && !isTriviaToken(token);
 }
 
 function previousCallToken(
@@ -184,46 +184,6 @@ export function extractParameterLabels(symbol: RslSymbol): string[] {
         return [];
     }
 
-    return splitParameters(detail.substring(open + 1, close));
-}
-
-function splitParameters(value: string): string[] {
-    const result: string[] = [];
-    let current = "";
-    let depth = 0;
-    let quote = "";
-
-    for (const character of value) {
-        if (quote) {
-            current += character;
-            if (character === quote) {
-                quote = "";
-            }
-            continue;
-        }
-
-        if (character === "'" || character === "\"") {
-            quote = character;
-            current += character;
-        } else if (character === "(" || character === "[" || character === "{") {
-            depth++;
-            current += character;
-        } else if (character === ")" || character === "]" || character === "}") {
-            depth = Math.max(0, depth - 1);
-            current += character;
-        } else if (character === "," && depth === 0) {
-            if (current.trim()) {
-                result.push(current.trim());
-            }
-            current = "";
-        } else {
-            current += character;
-        }
-    }
-
-    if (current.trim()) {
-        result.push(current.trim());
-    }
-
-    return result;
+    return splitRslParameters(detail.substring(open + 1, close))
+        .filter(item => item.length > 0);
 }

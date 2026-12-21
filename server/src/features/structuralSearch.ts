@@ -1,4 +1,8 @@
 import {
+    splitRslArguments,
+    type IRslArgument
+} from "../core/language/argumentList";
+import {
     cachedSignificantTokens,
     normalizeIdentifier,
     type IRslToken
@@ -75,7 +79,7 @@ export function parseRslStructuralPattern(
         return { problem: "После имени ожидается открывающая скобка" };
     }
 
-    const groups = splitArguments(tokens, 1);
+    const groups = closedArguments(tokens, 1);
 
     if (!groups) {
         return { problem: "Скобка не закрыта" };
@@ -151,7 +155,7 @@ export function findRslStructuralMatches(
             continue;
         }
 
-        const groups = splitArguments(tokens, index + 1);
+        const groups = closedArguments(tokens, index + 1);
 
         if (!groups) {
             continue;
@@ -178,7 +182,7 @@ export function findRslStructuralMatches(
 /** Сопоставление списков аргументов; undefined — не совпало. */
 function matchArguments(
     expected: readonly IRslPatternArgument[],
-    actual: readonly IRslArgumentGroup[],
+    actual: readonly IRslArgument[],
     source: string
 ): Record<string, string> | undefined {
     const bindings: Record<string, string> = {};
@@ -281,79 +285,18 @@ function sameTokens(
  * выбрасывал бы его молча. Обрамляющие пробелы снимаются — они
  * принадлежат не аргументу, а его расположению в строке.
  */
-function textOf(group: IRslArgumentGroup, source: string): string {
+function textOf(group: IRslArgument, source: string): string {
     return source.slice(group.start, group.end).trim();
 }
 
-/**
- * Аргументы верхнего уровня: вложенные скобки их не разделяют.
- *
- * Кроме токенов группа помнит НАПИСАННЫЙ участок — от разделителя до
- * разделителя. Он нужен замене: комментарий внутри аргумента значимым
- * токеном не считается, и текст «от первого до последнего значимого»
- * молча выбрасывал бы его.
- */
-interface IRslArgumentGroup {
-    tokens: IRslToken[];
-    /** Границы написанного участка между разделителями. */
-    start: number;
-    end: number;
-}
-
-function splitArguments(
+/** Аргументы вызова; undefined — скобка не закрыта. */
+function closedArguments(
     tokens: readonly IRslToken[],
     openIndex: number
-): IRslArgumentGroup[] | undefined {
-    const result: IRslArgumentGroup[] = [];
-    let current: IRslToken[] = [];
-    let from = tokens[openIndex] ? tokens[openIndex].end : 0;
-    let depth = 0;
+): IRslArgument[] | undefined {
+    const list = splitRslArguments(tokens, openIndex);
 
-    for (let index = openIndex; index < tokens.length; index++) {
-        const token = tokens[index];
-
-        if (token.kind === "symbol") {
-            if (token.raw === "(" || token.raw === "[" || token.raw === "{") {
-                depth++;
-
-                if (depth === 1) {
-                    from = token.end;
-                    continue;
-                }
-            } else if (
-                token.raw === ")" || token.raw === "]" || token.raw === "}"
-            ) {
-                depth--;
-
-                if (depth === 0) {
-                    result.push({
-                        tokens: current,
-                        start: from,
-                        end: token.start
-                    });
-
-                    return result;
-                }
-            } else if (token.raw === "," && depth === 1) {
-                result.push({
-                    tokens: current,
-                    start: from,
-                    end: token.start
-                });
-                current = [];
-                from = token.end;
-                continue;
-            } else if (token.raw === ";") {
-                return undefined;
-            }
-        }
-
-        if (depth >= 1) {
-            current.push(token);
-        }
-    }
-
-    return undefined;
+    return list.closed ? list.arguments : undefined;
 }
 
 function closingToken(

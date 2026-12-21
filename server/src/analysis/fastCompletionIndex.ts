@@ -12,7 +12,9 @@ import {
 } from "../language/rslLanguageReference";
 import {
     cachedSignificantTokens,
+    isTriviaToken,
     normalizeIdentifier,
+    tokenIndexStartingAt,
     type IRslToken
 } from "../lexer";
 import {
@@ -114,7 +116,7 @@ export function readRslFastSignature(
     index: IFastCompletionIndex,
     signature: IFastSignature
 ): { parameters: string[]; returnType: string } {
-    const openIndex = tokenIndexAtOffset(
+    const openIndex = tokenIndexStartingAt(
         index.tokens,
         signature.parametersStart
     );
@@ -184,7 +186,7 @@ function readReturnType(
 ): string {
     let index = closingIndex + 1;
 
-    while (index < tokens.length && isTrivia(tokens[index])) {
+    while (index < tokens.length && isTriviaToken(tokens[index])) {
         index++;
     }
 
@@ -195,43 +197,6 @@ function readReturnType(
     }
 
     return writtenTypeName(tokens, index);
-}
-
-function isTrivia(token: IRslToken): boolean {
-    return token.kind === "whitespace" ||
-        token.kind === "newline" ||
-        token.kind === "comment" ||
-        token.kind === "bom";
-}
-
-/** Индекс токена, начинающегося ровно в этом смещении. */
-function tokenIndexAtOffset(
-    tokens: readonly IRslToken[],
-    offset: number
-): number {
-    if (offset < 0) {
-        return -1;
-    }
-
-    let low = 0;
-    let high = tokens.length - 1;
-
-    while (low <= high) {
-        const middle = (low + high) >>> 1;
-        const start = tokens[middle].start;
-
-        if (start === offset) {
-            return middle;
-        }
-
-        if (start < offset) {
-            low = middle + 1;
-        } else {
-            high = middle - 1;
-        }
-    }
-
-    return -1;
 }
 
 /** Что известно об имени в этой точке. */
@@ -1180,7 +1145,7 @@ function nextSignificantIndex(
 ): number {
     let index = from;
 
-    while (index < tokens.length && isTrivia(tokens[index])) {
+    while (index < tokens.length && isTriviaToken(tokens[index])) {
         index++;
     }
 

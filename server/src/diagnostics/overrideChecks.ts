@@ -4,6 +4,7 @@ import {
     type Diagnostic
 } from "vscode-languageserver";
 
+import { countRslParameters } from "../core/language/argumentList";
 import { normalizeIdentifier } from "../lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
@@ -26,35 +27,6 @@ import { referenceParameterIndexes } from "./syntaxChecks";
  * параметров. Одноимённых классов в проверенном проекте хватает, и увести
  * сравнение к чужому классу хуже, чем ничего не сказать.
  */
-
-/** Сколько параметров в списке; -1 — разобрать не удалось. */
-function countParameters(parameterText: string): number {
-    const body = parameterText
-        .trim()
-        .replace(/^\(/u, "")
-        .replace(/\)$/u, "")
-        .replace(/\/\*[\s\S]*?\*\//gu, " ")
-        .trim();
-
-    if (!body) {
-        return 0;
-    }
-
-    let depth = 0;
-    let count = 1;
-
-    for (const character of body) {
-        if (character === "(" || character === "[") {
-            depth++;
-        } else if (character === ")" || character === "]") {
-            depth--;
-        } else if (character === "," && depth === 0) {
-            count++;
-        }
-    }
-
-    return count;
-}
 
 /** Методы символа класса по нормализованному имени. */
 function methodsOf(owner: RslSymbol): Map<string, RslSymbol> {
@@ -170,8 +142,8 @@ export function addOverrideDiagnostics(
                 continue;
             }
 
-            const ownCount = countParameters(own);
-            const parentCount = countParameters(theirs);
+            const ownCount = countRslParameters(own);
+            const parentCount = countRslParameters(theirs);
 
             if (ownCount !== parentCount) {
                 result.push(methodDiagnostic(

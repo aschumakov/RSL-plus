@@ -2,7 +2,12 @@ import { DiagnosticSeverity, type Diagnostic } from "vscode-languageserver";
 
 import { createTokenDiagnostic } from "./diagnosticFactory";
 import { isRslKeyword } from "../language/rslLanguageReference";
-import { normalizeIdentifier, type IRslToken } from "../lexer";
+import {
+    lowerBoundTokenIndex,
+    normalizeIdentifier,
+    syntaxTokens,
+    type IRslToken
+} from "../lexer";
 import type { IRslSyntaxNode } from "../syntaxParser";
 import type { IIndexedModule } from "../workspaceIndex";
 
@@ -101,7 +106,11 @@ function conditionTokens(
     const inside: IRslToken[] = [];
     let depth = 0;
 
-    for (let at = firstTokenAt(tokens, node.start); at < tokens.length; at++) {
+    for (
+        let at = lowerBoundTokenIndex(tokens, node.start);
+        at < tokens.length;
+        at++
+    ) {
         const token = tokens[at];
 
         if (token.start >= node.end) {
@@ -162,10 +171,7 @@ const COMPARISONS = new Set(["==", "!=", "<", ">", "<=", ">="]);
 function suspiciousAssignments(
     condition: readonly IRslToken[]
 ): IRslToken[] {
-    const code = condition.filter(token =>
-        token.kind !== "whitespace" && token.kind !== "newline" &&
-        token.kind !== "comment"
-    );
+    const code = syntaxTokens(condition);
     const result: IRslToken[] = [];
     /* Открытые скобки: чем они открыты и что в них присвоено. */
     const groups: { intended: boolean; found: IRslToken[] }[] = [];
@@ -206,22 +212,4 @@ function suspiciousAssignments(
 
 function isComparison(token: IRslToken | undefined): boolean {
     return token?.kind === "symbol" && COMPARISONS.has(token.raw);
-}
-
-/** Первый токен, начинающийся не раньше смещения. */
-function firstTokenAt(tokens: readonly IRslToken[], offset: number): number {
-    let low = 0;
-    let high = tokens.length;
-
-    while (low < high) {
-        const middle = (low + high) >> 1;
-
-        if (tokens[middle].start < offset) {
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
-    }
-
-    return low;
 }

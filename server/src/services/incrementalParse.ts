@@ -1,4 +1,10 @@
-import { lexRsl, type IRslLexResult, type IRslToken } from "../lexer";
+import {
+    lexRsl,
+    lowerBoundTokenIndex,
+    syntaxTokens,
+    type IRslLexResult,
+    type IRslToken
+} from "../lexer";
 import type { IRslChangedSpan } from "./documentChangeLog";
 import {
     parseRslSyntax,
@@ -430,7 +436,7 @@ function withLazyTokens(
         enumerable: true,
         get() {
             if (!cached) {
-                cached = significantTokens(parse.lex.tokens);
+                cached = syntaxTokens(parse.lex.tokens);
             }
 
             return cached;
@@ -501,7 +507,7 @@ function tokensInRange(
     end: number
 ): IRslToken[] {
     const result: IRslToken[] = [];
-    let index = lowerBound(tokens, start);
+    let index = lowerBoundTokenIndex(tokens, start);
 
     for (; index < tokens.length; index++) {
         const token = tokens[index];
@@ -516,24 +522,6 @@ function tokensInRange(
     }
 
     return result;
-}
-
-/** Первый токен, который начинается не раньше offset. */
-function lowerBound(tokens: readonly IRslToken[], offset: number): number {
-    let low = 0;
-    let high = tokens.length;
-
-    while (low < high) {
-        const middle = (low + high) >> 1;
-
-        if (tokens[middle].start < offset) {
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
-    }
-
-    return low;
 }
 
 /**
@@ -554,7 +542,7 @@ function createTokenCursor(
 
     return (start, kind) => {
         if (position >= tokens.length || tokens[position].start > start) {
-            position = lowerBound(tokens, start);
+            position = lowerBoundTokenIndex(tokens, start);
         }
 
         while (position < tokens.length && tokens[position].start < start) {
@@ -699,24 +687,6 @@ function spliceDiagnostics(
 
     result.push(...replacement);
     result.sort((left, right) => left.start - right.start);
-
-    return result;
-}
-
-/** Токены, участвующие в разборе: как их отбирает parseRslSyntax. */
-function significantTokens(tokens: readonly IRslToken[]): IRslToken[] {
-    const result: IRslToken[] = [];
-
-    for (const token of tokens) {
-        if (
-            token.kind !== "whitespace" &&
-            token.kind !== "newline" &&
-            token.kind !== "comment" &&
-            token.kind !== "bom"
-        ) {
-            result.push(token);
-        }
-    }
 
     return result;
 }

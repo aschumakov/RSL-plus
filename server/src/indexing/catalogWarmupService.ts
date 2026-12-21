@@ -117,8 +117,6 @@ export class RslCatalogWarmupService {
     private suspended = false;
     private done = 0;
     private skipped = 0;
-    /** Сколько файлов не читалось: их состав уже был сохранён. */
-    private reused = 0;
     private total = 0;
     private readonly clock: IRslClock;
 
@@ -261,12 +259,6 @@ export class RslCatalogWarmupService {
     }
 
     /**
-     * Одна порция: запросы уходят в worker, ответы пишутся в каталог.
-     *
-     * Бюджет считается по работе на основном потоке — записи в каталог, — а не
-     * по ожиданию worker: ожидание поток не занимает.
-     */
-    /**
      * Порция обхода, и только одна разом.
      *
      * Обход запускается и по таймеру, и явным ожиданием. Две порции сразу не
@@ -284,6 +276,12 @@ export class RslCatalogWarmupService {
         return this.current;
     }
 
+    /**
+     * Одна порция: запросы уходят в worker, ответы пишутся в каталог.
+     *
+     * Бюджет считается по работе на основном потоке — записи в каталог, — а не
+     * по ожиданию worker: ожидание поток не занимает.
+     */
     private async processChunk(budgetMs: number): Promise<void> {
         this.running = true;
 
@@ -327,11 +325,6 @@ export class RslCatalogWarmupService {
         }
     }
 
-    /** Сколько файлов обход не читал: их состав взят из сохранённого. */
-    get reusedFiles(): number {
-        return this.reused;
-    }
-
     private async readSafely(
         uri: string
     ): Promise<ICompactModuleResponse | undefined> {
@@ -343,8 +336,6 @@ export class RslCatalogWarmupService {
          * весь проект: на проверенном проекте это 6165 файлов и 104 МБ.
          */
         if (this.options.store && await this.options.store.isUnchanged(uri)) {
-            this.reused++;
-
             return undefined;
         }
 

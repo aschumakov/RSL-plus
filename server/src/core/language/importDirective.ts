@@ -30,12 +30,6 @@ export function isRslImportWord(
 }
 
 /**
- * Начинает ли слово Import директиву в этом месте.
- *
- * Передаётся предыдущий ЗНАЧИМЫЙ токен — пробелы и комментарии между ним и
- * словом Import значения не имеют.
- */
-/**
  * Слова, после которых Import — объявляемое имя, а не директива.
  *
  * `Var Import = 1;` объявляет переменную. Список тот же, что у объявлений:
@@ -68,6 +62,12 @@ const OPERAND_SYMBOLS = new Set([
     ",", "(", "["
 ]);
 
+/**
+ * Начинает ли слово Import директиву в этом месте.
+ *
+ * Передаётся предыдущий ЗНАЧИМЫЙ токен — пробелы и комментарии между ним и
+ * словом Import значения не имеют.
+ */
 export function startsRslImportDirective(
     previous: { kind: string; raw: string; value: string } | undefined,
     next?: { kind: string; raw: string } | undefined

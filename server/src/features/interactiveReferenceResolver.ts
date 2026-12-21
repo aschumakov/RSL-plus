@@ -1,4 +1,3 @@
-import { findRslChainDot } from "../analysis/accessChain";
 import {
     getRslMemberSet,
     isProvenRslMemberSet,
@@ -7,7 +6,13 @@ import {
 import { countRslOwnClasses } from "../analysis/ownClasses";
 import { CompletionItemKind } from "vscode-languageserver";
 
-import { normalizeIdentifier, type IRslToken, lowerBoundTokenIndex } from "../lexer";
+import {
+    isInlineTriviaToken,
+    isTriviaToken,
+    lowerBoundTokenIndex,
+    normalizeIdentifier,
+    type IRslToken
+} from "../lexer";
 import {
     findRslImportedSymbols
 } from "../analysis/importedSymbolLookup";
@@ -98,16 +103,30 @@ export function resolveRslReference(
      * вроде `cmd.Execute().MoveNext`. Искать такое имя среди обычных —
      * ошибка: оно не имя области видимости, а член чужого класса, и ответ
      * получился бы про постороннее объявление. Тип результата вызова знает
-     * модель, ей и отвечать.
+     * модель, ей и отвечать. Туда же — обращение, перенесённое на другую
+     * строку: недописанное ли это `obj.`, решает полный разбор.
      */
-    if (findRslChainDot(context.tokens, token.start + 1) >= 0) {
+    if (followsDot(context.tokens, token)) {
         return { kind: "needs-model" };
     }
 
     return resolveName(context, index, token);
 }
 
-/** Имя перед точкой, стоящей непосредственно перед токеном. */
+/** Стоит ли перед именем точка — пусть и на другой строке. */
+function followsDot(tokens: readonly IRslToken[], member: IRslToken): boolean {
+    let index = lowerBoundTokenIndex(tokens, member.start) - 1;
+
+    while (index >= 0 && isTriviaToken(tokens[index])) {
+        index--;
+    }
+
+    const dot = tokens[index];
+
+    return dot !== undefined && dot.kind === "symbol" && dot.raw === ".";
+}
+
+/** Имя перед точкой той же строки, стоящей перед токеном. */
 export function findRslReceiverBefore(
     tokens: readonly IRslToken[],
     member: IRslToken
@@ -118,7 +137,7 @@ export function findRslReceiverBefore(
      */
     let index = lowerBoundTokenIndex(tokens, member.start) - 1;
     const skip = (): void => {
-        while (index >= 0 && isTrivia(tokens[index])) {
+        while (index >= 0 && isInlineTriviaToken(tokens[index])) {
             index--;
         }
     };
@@ -367,10 +386,4 @@ export function chainOptions(
             className
         ) > 1
     };
-}
-
-function isTrivia(token: IRslToken): boolean {
-    return token.kind === "whitespace" ||
-        token.kind === "comment" ||
-        token.kind === "bom";
 }

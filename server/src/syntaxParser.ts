@@ -3,7 +3,8 @@ import {
     IRslLexResult,
     IRslToken,
     lexRsl,
-    normalizeIdentifier
+    normalizeIdentifier,
+    syntaxTokens
 } from "./lexer";
 import {
     BLOCK_BOUNDARY_KEYWORDS,
@@ -163,12 +164,7 @@ export function parseRslSyntax(
     const lex = lexResult || lexRsl(text, {
         includeTrivia: options?.includeTrivia !== false
     });
-    const tokens = lex.tokens.filter(token =>
-        token.kind !== "whitespace" &&
-        token.kind !== "newline" &&
-        token.kind !== "comment" &&
-        token.kind !== "bom"
-    );
+    const tokens = syntaxTokens(lex.tokens);
     const parser = new Parser(
         tokens,
         text,

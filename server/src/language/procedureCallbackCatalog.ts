@@ -1,4 +1,4 @@
-import type { IRslToken } from "../lexer";
+import { syntaxTokens, type IRslToken } from "../lexer";
 
 /**
  * Описания параметров, в которых стандартная библиотека RSL принимает
@@ -65,12 +65,7 @@ export function isPositionalHandlerArgument(
 export function callbackNameFromArgument(
     tokens: readonly IRslToken[]
 ): string | undefined {
-    const meaningful = tokens.filter(token =>
-        token.kind !== "whitespace" &&
-        token.kind !== "newline" &&
-        token.kind !== "comment" &&
-        token.kind !== "bom"
-    );
+    const meaningful = syntaxTokens(tokens);
 
     if (meaningful.length === 1) {
         const token = meaningful[0];

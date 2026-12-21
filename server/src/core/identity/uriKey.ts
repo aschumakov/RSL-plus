@@ -185,11 +185,6 @@ export function moduleIdOfUri(uri: string): ModuleId {
     return moduleIdOf(slash < 0 ? normalized : normalized.slice(slash + 1));
 }
 
-/** Один ли это модуль по написанию ссылок. */
-export function sameModuleId(left: string, right: string): boolean {
-    return moduleIdOf(left) === moduleIdOf(right);
-}
-
 /**
  * Базовое имя модуля-файла: `.../sub/lib.mac` -> `lib`.
  *

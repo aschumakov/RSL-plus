@@ -9,9 +9,8 @@ import {
 } from "../analysis/resolvedImportContext";
 import {
     findUnusedImportInfos,
-    markUsedImport,
-    notePlatformName,
-    prepareUnusedImports
+    prepareUnusedImports,
+    scanImportUsage
 } from "../diagnostics/importChecks";
 import { findRedundantImports } from "../diagnostics/redundantImportDiagnostics";
 import { GetImportDefinitionTargetsFromTokens } from "../execMacroDefinition";
@@ -109,21 +108,7 @@ export function findUnusedRslImports(
     const resolver = new RslScopeResolver(index, undefined, platformModules);
     const context = prepareUnusedImports(module, index, platformModules);
 
-    module.lex.tokens.forEach((token, tokenIndex) => {
-        if (
-            token.kind !== "identifier" ||
-            context.references.some(reference =>
-                reference.start <= token.start && token.end <= reference.end)
-        ) {
-            return;
-        }
-
-        if (context.allPublicNames.has(normalizeIdentifier(token.value))) {
-            markUsedImport(module, index, resolver, token, context);
-        } else {
-            notePlatformName(module, resolver, tokenIndex, context);
-        }
-    });
+    scanImportUsage(module, index, resolver, context);
 
     return new Set(
         findUnusedImportInfos(module, index, context)

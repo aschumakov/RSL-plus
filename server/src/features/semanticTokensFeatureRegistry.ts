@@ -60,7 +60,6 @@ export interface ISemanticTokensFeatureEnvironment {
  */
 const REFRESH_COALESCE_MS = 300;
 
-/** Владеет semantic-token lifecycle, resultId и delta-кэшем. */
 /**
  * От чего зависит раскраска.
  *
@@ -75,6 +74,7 @@ const SEMANTIC_TOKENS_DEPENDS = {
     platform: true
 } as const;
 
+/** Владеет semantic-token lifecycle, resultId и delta-кэшем. */
 export class SemanticTokensFeatureRegistry {
     private static readonly MAX_CACHED_DOCUMENTS = 4;
     /** Сколько документов держит кэш: для отчёта о памяти. */

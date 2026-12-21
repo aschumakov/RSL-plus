@@ -92,6 +92,12 @@ const MAIN_SOURCE = [
     "  Var f = thing.Secret;",
     "  Var g = thing.Missing(1);",
     "  Var h = thing.LibField;",
+    "  Var i = thing",
+    "    .Shared(1);",
+    "  Var j = thing.",
+    "    Twice(1);",
+    "  Var k = thing",
+    "    .Open(1);",
     "End;",
     ""
 ].join("\n");
@@ -322,6 +328,36 @@ bothWays(
             "переход по несуществующему члену уводил бы в чужой файл " +
                 "(модель готова: " + modelReady + ")"
         );
+    }
+);
+
+bothWays(
+    "обращение, перенесённое на другую строку, остаётся обращением",
+    async (current, modelReady) => {
+        const ready = " (модель готова: " + modelReady + ")";
+
+        for (const marker of ["    .Shar", "    Twi"]) {
+            assert.strictEqual(
+                targetOf(await request(current, "definition", marker)),
+                "нет ответа",
+                "у TLocal нет такого члена, а одноимённая процедура к " +
+                    "объекту отношения не имеет: " + marker + ready
+            );
+        }
+
+        /* Без модели отвечать нечем: недописанное `obj.` выглядит так же. */
+        const before = current.parses;
+        const answer = await request(current, "definition", "    .Ope");
+
+        if (modelReady) {
+            assert.strictEqual(
+                targetOf(answer),
+                MAIN + ":" + lineOf("  Macro Open"),
+                "метод находится и через перенос строки"
+            );
+        } else {
+            assert.ok(current.parses > before, "вопрос передан разбору");
+        }
     }
 );
 

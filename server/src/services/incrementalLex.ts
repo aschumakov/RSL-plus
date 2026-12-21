@@ -1,5 +1,6 @@
 import {
     lexRsl,
+    lowerBoundTokenIndex,
     type IRslLexResult,
     type IRslToken,
     type RslTokenKind
@@ -323,7 +324,7 @@ function findLineWindow(
     const tokens = previousLex.tokens;
 
     /* Первый токен строки: двоичный поиск по возрастающему start. */
-    const firstIndex = lowerBound(tokens, start);
+    const firstIndex = lowerBoundTokenIndex(tokens, start);
     let lastIndex = firstIndex - 1;
     let textEnd = previousText.length;
     let end = previousText.length;
@@ -512,24 +513,6 @@ function findLineIndex(
     return candidate;
 }
 
-/** Первый индекс токена с start >= offset. */
-function lowerBound(tokens: readonly IRslToken[], offset: number): number {
-    let low = 0;
-    let high = tokens.length;
-
-    while (low < high) {
-        const middle = (low + high) >>> 1;
-
-        if (tokens[middle].start < offset) {
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
-    }
-
-    return low;
-}
-
 /*
  * Сколько символов сверять по обе стороны участка.
  *
@@ -642,4 +625,3 @@ function commonSuffixLength(left: string, right: string, max: number): number {
 
     return index;
 }
-
