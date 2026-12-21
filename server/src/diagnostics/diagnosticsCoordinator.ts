@@ -348,6 +348,19 @@ export class DiagnosticsCoordinator {
         }
     }
 
+    /**
+     * Состав проекта обойдён: молчавшие до этого проверки могут ответить.
+     *
+     * Локальной фазе состав проекта в ключ не входит, а «переменная не
+     * объявлена» до конца обхода не считается. Если Import файла ведут
+     * только в RSM и DLM, замыкание после обхода не меняется, и другого
+     * повода пересчитать не было бы.
+     */
+    workspaceReady(): void {
+        this.localKeys.clear();
+        this.refreshAll();
+    }
+
     getCached(uri: string): readonly Diagnostic[] | undefined {
         const result = this.combine(uri);
         return result.length > 0 || this.localCache.has(uri) || this.workspaceCache.has(uri)
@@ -490,16 +503,7 @@ export class DiagnosticsCoordinator {
 
         this.staleLocal.delete(uri);
 
-        if (this.workspaceResultIsStale(uri)) {
-            /*
-             * Межфайловые находки прошлого текста показывать нельзя, а
-             * публиковать список без них — значит погасить подчёркивание и
-             * зажечь его снова. Публикация ждёт пересчёта.
-             */
-            this.holdForWorkspace(uri);
-        } else {
-            await this.publishWhenStillActive(uri);
-        }
+        await this.publishWhenStillActive(uri);
 
         if (state.settings.imports.enabled) {
             this.options.onImports(uri, state.module.imports);
@@ -643,6 +647,19 @@ export class DiagnosticsCoordinator {
 
     private async publishWhenStillActive(uri: string): Promise<void> {
         await yieldToEventLoop();
+
+        /*
+         * Проверяется после возврата управления, а не до: за это время мог
+         * дочитаться Import. Межфайловые находки прошлых условий показывать
+         * нельзя, а публиковать список без них — значит погасить
+         * подчёркивание и зажечь его снова. Публикация ждёт пересчёта.
+         */
+        if (this.isActive(uri) && this.workspaceResultIsStale(uri)) {
+            this.holdForWorkspace(uri);
+
+            return;
+        }
+
         this.publishCombined(uri);
     }
 
@@ -1055,27 +1072,41 @@ export class DiagnosticsCoordinator {
             : this.index.getImportClosureKey(uri);
     }
 
-    /** Есть ли межфайловый результат, посчитанный по прошлому тексту. */
+    /** Есть ли межфайловый результат, посчитанный по прошлому состоянию. */
     private workspaceResultIsStale(uri: string): boolean {
         const entry = this.workspaceCache.get(uri);
         const current = this.index.getModule(uri)?.source;
 
-        return entry !== undefined &&
-            current !== undefined &&
-            current !== entry.source &&
-            entry.diagnostics.length > 0;
+        if (!entry || current === undefined || entry.diagnostics.length === 0) {
+            return false;
+        }
+
+        /*
+         * Текст прежний, а условия сменились: дочитался Import, пополнился
+         * каталог. Опубликовать сейчас — значит погасить находки
+         * устаревших лент и через мгновение зажечь их снова.
+         */
+        return current !== entry.source ||
+            (this.currentWorkspaceLanes(uri)?.stale.length ?? 0) > 0;
     }
 
     /**
      * Отложить публикацию до пересчёта межфайловой фазы.
      *
-     * Пересчёт запускается немедленно, а не по обычной задержке: его и ждут.
-     * Если он не успел за отведённый срок — был отменён, файл покинут, поток
+     * После правки пересчёт запускается немедленно, а не по обычной
+     * задержке: его и ждут. Когда текст прежний, а дочитался Import, спешить
+     * незачем: за ним обычно идут следующие, и пересчёт на каждый был бы
+     * лишней работой. Показанное остаётся на экране до обычного срока. Если он не успел за отведённый срок — был отменён, файл покинут, поток
      * занят — список выходит без межфайловых находок: лучше их отсутствие,
      * чем неверная подсказка.
      */
     private holdForWorkspace(uri: string): void {
-        this.scheduleWorkspace(uri, 0);
+        const edited = this.workspaceCache.get(uri)?.source !==
+            this.index.getModule(uri)?.source;
+
+        if (edited || !this.workspaceTimers.has(uri)) {
+            this.scheduleWorkspace(uri, edited ? 0 : undefined);
+        }
 
         if (this.workspaceHolds.has(uri)) {
             return;
@@ -1084,7 +1115,7 @@ export class DiagnosticsCoordinator {
         this.workspaceHolds.set(uri, this.clock.setTimeout(() => {
             this.workspaceHolds.delete(uri);
             this.publishCombined(uri);
-        }, WORKSPACE_HOLD_MS));
+        }, WORKSPACE_HOLD_MS + (edited ? 0 : this.workspaceMaxWaitMs)));
     }
 
     private releaseHold(uri: string): void {

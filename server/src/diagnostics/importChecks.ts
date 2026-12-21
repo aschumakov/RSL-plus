@@ -1,10 +1,12 @@
-import { moduleIdOf } from "../core/identity/uriKey";
+import { moduleIdOf, uriKey } from "../core/identity/uriKey";
+import { RslProjectIndexView } from "../indexing/projectIndexView";
 import type {
     PlatformModuleCatalog
 } from "../builtins/platformModuleCatalog";
 import {
     isRslDirectImportComplete,
-    resolveRslImportContext
+    resolveRslImportContext,
+    type IRslDirectImport
 } from "../analysis/resolvedImportContext";
 import {
     GetDynamicMacroReferencesFromTokens,
@@ -20,6 +22,7 @@ import {
 } from "../scopeResolver";
 import {
     IIndexedModule,
+    RSL_MAX_LISTED_IMPORTERS,
     WorkspaceIndex
 } from "../workspaceIndex";
 import {
@@ -156,6 +159,10 @@ export interface IUnusedImportContext {
     }>;
     allPublicNames: Set<string>;
     usedImportedUris: Set<string>;
+    directImports: readonly IRslDirectImport[];
+    platformModules?: PlatformModuleCatalog;
+    /** Имена прикладных модулей, встреченные в файле, и чьи они. */
+    platformNames: Map<string, readonly string[]>;
 }
 
 /**
@@ -219,13 +226,15 @@ export function createUnusedImportStage(
 
             if (candidate) {
                 markUsedImport(module, index, resolver, token, context);
+            } else if (token.kind === "identifier") {
+                notePlatformName(module, resolver, cursor, context);
             }
 
             cursor++;
             processed++;
         }
 
-        reportUnusedImports(module, context, result);
+        reportUnusedImports(module, index, context, result);
 
         return false;
     };
@@ -321,7 +330,53 @@ export function prepareUnusedImports(
             .forEach(resolved => usedImportedUris.add(resolved.uri));
     });
 
-    return { references, importInfos, allPublicNames, usedImportedUris };
+    return {
+        references,
+        importInfos,
+        allPublicNames,
+        usedImportedUris,
+        directImports: context.directImports,
+        platformModules,
+        platformNames: new Map()
+    };
+}
+
+/**
+ * Запомнить имя прикладного модуля, которым файл пользуется.
+ *
+ * Прикладной модуль приходит и по цепочке: `Import utils` открывает имена
+ * CTInter, который подключает utils. Среди объявлений файлов проекта такого
+ * имени нет, и Import выглядел неиспользуемым.
+ */
+export function notePlatformName(
+    module: IIndexedModule,
+    resolver: RslScopeResolver,
+    tokenIndex: number,
+    context: IUnusedImportContext
+): void {
+    const token = module.lex.tokens[tokenIndex];
+    const name = normalizeIdentifier(token.value);
+
+    if (!context.platformModules || context.platformNames.has(name)) {
+        return;
+    }
+
+    const owners = context.platformModules.modulesDeclaring(name);
+
+    if (owners.length === 0) {
+        return;
+    }
+
+    /* Член объекта и своё объявление к прикладному модулю не относятся. */
+    if (
+        module.lex.tokens[tokenIndex - 1]?.raw === "." ||
+        resolver.resolveAt(module.uri, module.symbolTree, token.start)
+            ?.uri === module.uri
+    ) {
+        return;
+    }
+
+    context.platformNames.set(name, owners);
 }
 
 /** Одна ссылка: из какого импортированного модуля пришло это имя. */
@@ -353,15 +408,19 @@ export function markUsedImport(
     }
 }
 
-/** Итог обхода: какие Import остались невостребованными. */
-export function reportUnusedImports(
+/**
+ * Import, без которых файл и все, кто его подключает, обойдутся.
+ *
+ * Один ответ на двоих: предупреждение в Problems и действие «удалить
+ * неиспользуемые Import» обязаны называть одно и то же.
+ */
+export function findUnusedImportInfos(
     module: IIndexedModule,
-    context: IUnusedImportContext,
-    result: Diagnostic[]
-): void {
+    index: WorkspaceIndex,
+    context: IUnusedImportContext
+): IUnusedImportContext["importInfos"] {
     const { importInfos, usedImportedUris } = context;
-
-    importInfos.forEach(info => {
+    const candidates = importInfos.filter(info => {
         /*
          * Контекст этого Import неполон: часть его цепочки ещё не
          * прочитана, неоднозначна или непрозрачна. Имя, которым он
@@ -370,21 +429,123 @@ export function reportUnusedImports(
          * каждого Import полнота своя.
          */
         if (!info.complete) {
-            return;
+            return false;
         }
 
         /* Модуль без публичных объявлений может импортироваться ради side effects. */
         if (info.publicNames.size === 0) {
-            return;
+            return false;
         }
 
-        const used = Array.from(info.closureUris)
+        return !Array.from(info.closureUris)
             .some(uri => usedImportedUris.has(uri));
+    });
 
-        if (used) {
-            return;
+    if (candidates.length === 0) {
+        return candidates;
+    }
+
+    const directOf = new Map(context.directImports.map(item =>
+        [moduleIdOf(item.name) as string, item]));
+    const importOf = (
+        info: IUnusedImportContext["importInfos"][number]
+    ): IRslDirectImport | undefined => directOf.get(
+        moduleIdOf(info.reference.moduleName) as string
+    );
+    const doubtful = new Set(candidates.map(importOf));
+    const staying = new Set<string>();
+
+    context.directImports
+        .filter(item => !doubtful.has(item))
+        .forEach(item => item.platformModules.forEach(name =>
+            staying.add(normalizeIdentifier(name))));
+
+    /* Прикладные модули, которые без сомнительных Import пропали бы. */
+    const needed = new Set<string>();
+
+    context.platformNames.forEach(owners => {
+        const keys = owners.map(normalizeIdentifier);
+
+        if (!keys.some(key => staying.has(key))) {
+            keys.forEach(key => needed.add(key));
+        }
+    });
+
+    return candidates.filter(info => {
+        const direct = importOf(info);
+
+        return direct?.uri !== undefined &&
+            ![...direct.platformModules].some(name =>
+                needed.has(normalizeIdentifier(name))) &&
+            !importersNeedImport(index, module.uri, direct.uri);
+    });
+}
+
+/**
+ * Потеряет ли модуль кто-то из тех, кто подключает этот файл.
+ *
+ * Имена видны по всей цепочке, поэтому Import бывает нужен не самому файлу, а
+ * тем, кто его подключил. Пользуются ли они этими именами, без чтения их
+ * текста не узнать, поэтому хватает того, что другого пути к модулю у них
+ * нет.
+ *
+ * Общий модуль вроде utils не проверяется вовсе: его Import и есть стартовый
+ * набор для остальных, и убирать из него нечего.
+ */
+function importersNeedImport(
+    index: WorkspaceIndex,
+    uri: string,
+    importedUri: string
+): boolean {
+    const view = new RslProjectIndexView(index);
+    const importers = view.dependentsOf(uri);
+
+    if (importers.length > RSL_MAX_LISTED_IMPORTERS) {
+        return true;
+    }
+
+    return importers.some(importer => {
+        const seen = new Set<string>([uriKey(importer.uri)]);
+        const queue = [importer.uri];
+
+        for (const current of queue) {
+            for (const name of view.importsOf(current)) {
+                const target = view.resolveModule(name);
+
+                if (target.kind !== "resolved") {
+                    continue;
+                }
+
+                const key = uriKey(target.value);
+
+                if (key === uriKey(importedUri)) {
+                    if (uriKey(current) === uriKey(uri)) {
+                        /* Тот самый Import, который хотят убрать. */
+                        continue;
+                    }
+
+                    return false;
+                }
+
+                if (!seen.has(key)) {
+                    seen.add(key);
+                    queue.push(target.value);
+                }
+            }
         }
 
+        return true;
+    });
+}
+
+/** Итог обхода: какие Import остались невостребованными. */
+export function reportUnusedImports(
+    module: IIndexedModule,
+    index: WorkspaceIndex,
+    context: IUnusedImportContext,
+    result: Diagnostic[]
+): void {
+    findUnusedImportInfos(module, index, context).forEach(info => {
         result.push(createImportDiagnostic(
             module,
             info.reference,

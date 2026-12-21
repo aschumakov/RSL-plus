@@ -43,7 +43,7 @@ const {
 const {
     dropFastCompletionIndex,
     getFastCompletionIndex
-} = require(path.join(OUT, "features", "fastCompletionIndex"));
+} = require(path.join(OUT, "analysis", "fastCompletionIndex"));
 const {
     buildLocalRslDiagnosticsChunked
 } = require(path.join(OUT, "diagnostics"));

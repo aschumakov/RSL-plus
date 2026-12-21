@@ -69,6 +69,7 @@ export const RSL_KNOWN_DIAGNOSTIC_CODES: readonly string[] = [
     "unclosed-comment",
     "platform-module-not-imported",
     "condition-assignment",
+    "conflicting-import",
     "single-quoted-string",
     "special-name-parameter",
     "unclosed-square-block",

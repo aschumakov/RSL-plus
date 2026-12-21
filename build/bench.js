@@ -44,7 +44,7 @@ const {
 const {
     dropFastCompletionIndex,
     getFastCompletionIndex
-} = require(path.join(OUT, "features", "fastCompletionIndex"));
+} = require(path.join(OUT, "analysis", "fastCompletionIndex"));
 const {
     buildRslFastCompletions,
     buildRslFastMemberCompletions

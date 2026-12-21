@@ -51,6 +51,14 @@ export interface IRslImportClosureOptions {
      * Для потребителей, которым нужен только первый уровень.
      */
     directOnly?: boolean;
+    /**
+     * Не заходить в модули с неоднозначным именем.
+     *
+     * Обычно берётся первый кандидат: лучше догадка, чем тысячи «имя не
+     * найдено». Но вывод «этот файл точно приходит сюда» на догадке не
+     * построить.
+     */
+    skipAmbiguous?: boolean;
     /** Прервать обход: он бывает длинным на больших цепочках. */
     isCancelled?(): boolean;
     /**
@@ -130,6 +138,10 @@ export function collectRslImportClosure(
              */
             if (resolution.kind === "ambiguous") {
                 ambiguous.push(name);
+
+                if (options.skipAmbiguous) {
+                    continue;
+                }
             }
 
             const target = resolution.kind === "resolved"

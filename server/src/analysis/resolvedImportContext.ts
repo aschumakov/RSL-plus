@@ -50,6 +50,20 @@ export interface IRslDirectImport {
      * моделям, и его неполнота видна по completeness, а не по размеру.
      */
     closureUris: ReadonlySet<string>;
+    /**
+     * То же без догадок: файлы, до которых ведут только однозначные имена.
+     *
+     * Нужно выводам «этот модуль точно приходит через тот»: в closureUris
+     * у неоднозначного имени стоит первый кандидат, а не проверенный факт.
+     */
+    certainUris: ReadonlySet<string>;
+    /**
+     * Прикладные модули платформы, чьи имена открывает этот Import.
+     *
+     * Они доходят и по цепочке: файл пишет `Import utils`, а пользуется
+     * CheckObjAttrPresence из CTInter, который подключает utils.
+     */
+    platformModules: ReadonlySet<string>;
     /** Полнота ЭТОГО Import: см. пример в описании модуля. */
     completeness: RslImportContextCompleteness;
 }
@@ -209,13 +223,17 @@ function describeDirectImport(
          */
         const pendingPlatform = new Set<string>();
         const opaque = new Set<string>();
+        const platformModules = new Set<string>();
 
         collectPlatformState(platform, name, pendingPlatform, opaque);
+        addPlatformModule(platform, name, platformModules);
 
         return {
             name,
             kind: "platform",
             closureUris: EMPTY,
+            certainUris: EMPTY,
+            platformModules,
             completeness: pendingPlatform.size > 0
                 ? "loading"
                 : opaque.size > 0
@@ -235,6 +253,8 @@ function describeDirectImport(
             name,
             kind: "ambiguous",
             closureUris: EMPTY,
+            certainUris: EMPTY,
+            platformModules: EMPTY,
             completeness: "ambiguous"
         };
     }
@@ -260,6 +280,8 @@ function describeDirectImport(
             name,
             kind: "missing",
             closureUris: EMPTY,
+            certainUris: EMPTY,
+            platformModules: EMPTY,
             completeness: "opaque"
         };
     }
@@ -276,11 +298,14 @@ function describeDirectImport(
             kind: "workspace",
             uri,
             closureUris: EMPTY,
+            certainUris: EMPTY,
+            platformModules: EMPTY,
             completeness: "loading"
         };
     }
 
     const closureUris = new Set<string>([uri]);
+    const platformModules = new Set<string>();
     let completeness: RslImportContextCompleteness = "complete";
     const weaken = (next: RslImportContextCompleteness): void => {
         if (rank(next) > rank(completeness)) {
@@ -324,6 +349,8 @@ function describeDirectImport(
                 weaken("opaque");
             }
 
+            addPlatformModule(platform, importName, platformModules);
+
             return true;
         }
     });
@@ -333,7 +360,24 @@ function describeDirectImport(
     closure.ambiguous.forEach(() => weaken("ambiguous"));
     closure.missing.forEach(() => weaken("opaque"));
 
-    return { name, kind: "workspace", uri, closureUris, completeness };
+    return {
+        name,
+        kind: "workspace",
+        uri,
+        closureUris,
+        certainUris: closure.ambiguous.length === 0
+            ? closureUris
+            : new Set([
+                uri,
+                ...collectRslImportClosure(index, uri, {
+                    skipAmbiguous: true,
+                    skipName: importName =>
+                        platform?.knowsModule(importName) === true
+                }).modules.map(item => item.uri)
+            ]),
+        platformModules,
+        completeness
+    };
 }
 
 /**

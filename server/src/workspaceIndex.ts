@@ -92,6 +92,9 @@ interface IImportContext {
  * Координатор независимых индексов. Он не хранит собственные копии каталогов,
  * символов или Import-рёбер и отвечает только за атомарное обновление модели.
  */
+/** Больше подключающих — файл общий, и перечислять их незачем. */
+export const RSL_MAX_LISTED_IMPORTERS = 50;
+
 export class WorkspaceIndex {
     private readonly files = new FileCatalog();
     private readonly modules = new ModuleStore();
@@ -182,6 +185,8 @@ export class WorkspaceIndex {
      */
     private workspaceFilesRevisionValue = 0;
     private pinnedRebuildCount = 0;
+    /** Состав закреплённых устарел: см. markPinnedStale. */
+    private pinnedStale = false;
     /**
      * Номер последнего выданного интерфейса и счётчики.
      *
@@ -312,7 +317,7 @@ export class WorkspaceIndex {
 
         module.isOpen = false;
         /* Закрытый документ больше никого не удерживает. */
-        this.refreshPinnedModules();
+        this.markPinnedStale();
     }
 
     /** Сколько раз замыкание перестраивалось целиком; для проверок и лога. */
@@ -335,6 +340,8 @@ export class WorkspaceIndex {
     }
 
     get pinnedRebuilds(): number {
+        this.ensurePinnedModules();
+
         return this.pinnedRebuildCount;
     }
 
@@ -346,14 +353,12 @@ export class WorkspaceIndex {
      * разрешились: их загрузка расширит закрепление.
      */
     private refreshPinnedModules(): void {
+        this.pinnedStale = false;
         this.pinnedRebuildCount++;
         this.pinnedModules.clear();
         this.pinnedWantedNames.clear();
 
         if (!this.importsEnabled) {
-            /* Закреплять нечего, но освободившееся обязано вытесниться. */
-            this.enforceExternalLimits();
-
             return;
         }
 
@@ -396,18 +401,35 @@ export class WorkspaceIndex {
                 queue.push(imported.uri);
             }
         }
+    }
 
-        /*
-         * Закрепление изменилось — пределы пересчитываются здесь.
-         *
-         * Закрытие документа снимает закрепление именно через этот метод, и
-         * без пересчёта проект остаётся над пределом до следующего чтения.
-         */
+    /**
+     * Закрепление устарело: пересчитать его, когда оно понадобится.
+     *
+     * Нужно оно только вытеснению, а оно начинается за пределом. Прежде
+     * замыкание обходилось заново после каждого прочитанного Import: на
+     * файле с сотней зависимостей — сотня обходов подряд, и ни один ответ
+     * не спрашивали.
+     *
+     * Пределы проверяются сразу: закрытие документа снимает закрепление
+     * именно здесь, и без проверки проект остался бы над пределом до
+     * следующего чтения.
+     */
+    private markPinnedStale(): void {
+        this.pinnedStale = true;
         this.enforceExternalLimits();
+    }
+
+    private ensurePinnedModules(): void {
+        if (this.pinnedStale) {
+            this.refreshPinnedModules();
+        }
     }
 
     /** Сколько модулей закреплено: для отчёта о памяти и для тестов. */
     get pinnedModuleCount(): number {
+        this.ensurePinnedModules();
+
         return this.pinnedModules.size;
     }
 
@@ -1084,6 +1106,32 @@ export class WorkspaceIndex {
     }
     getDependents(uri: string): string[] { return this.imports.dependents(uri); }
     /**
+     * Кто подключает этот файл и что подключают они сами — одной строкой.
+     *
+     * По базовому имени, без разрешения ссылок: ключу достаточно меняться
+     * всякий раз, когда ответ мог измениться. У общего модуля вроде utils
+     * подключающих сотни, и перечислять их незачем: сам вопрос «нужен ли его
+     * Import кому-то ещё» решён их числом.
+     */
+    getImportersKey(uri: string): string {
+        const importers = new Set(this.imports.dependents(uri));
+
+        for (const reference of this.catalogValue.importReferencesForBaseName(
+            moduleBaseNameOfUri(uri)
+        )) {
+            this.catalogValue.importersOfReference(reference)
+                .forEach(value => importers.add(value));
+        }
+
+        importers.delete(uri);
+
+        return importers.size > RSL_MAX_LISTED_IMPORTERS
+            ? "many"
+            : [...importers].sort().map(value => value + "=" +
+                (this.modules.get(value)?.imports ??
+                    this.catalogValue.importsOf(value)).join(",")).join("|");
+    }
+    /**
      * Все файлы, чьё Import-замыкание содержит uri, — транзитивно.
      *
      * getDependents отвечает только про прямую зависимость: в цепочке
@@ -1108,7 +1156,7 @@ export class WorkspaceIndex {
          * остаётся закреплённым и держит проект над пределом. Включение —
          * построить новое сразу, а не ждать следующей правки документа.
          */
-        this.refreshPinnedModules();
+        this.markPinnedStale();
         this.revisionValue++;
     }
 
@@ -1279,15 +1327,19 @@ export class WorkspaceIndex {
         const importsChanged = !sameImportSet(previous?.imports, module.imports);
         const openChanged = (previous?.isOpen === true) !== isOpen;
 
-        if (
+        /*
+         * Уже устаревшему закреплению новый повод не нужен: его состав всё
+         * равно посчитают заново, а спрашивать прежний незачем.
+         */
+        if (!this.pinnedStale && (
             openChanged ||
             (isOpen && importsChanged) ||
             /* У закреплённого модуля появились новые зависимости. */
             (this.pinnedModules.has(uri) && importsChanged) ||
             /* Загрузился модуль, которого замыканию не хватало. */
             this.pinnedWantedNames.has(moduleBaseNameOfUri(uri))
-        ) {
-            this.refreshPinnedModules();
+        )) {
+            this.markPinnedStale();
         }
 
         this.revisionValue++;
@@ -1343,6 +1395,7 @@ export class WorkspaceIndex {
             this.externalBytes > this.maxExternalBytes
         ) {
             if (!queue) {
+                this.ensurePinnedModules();
                 queue = this.externalModuleOrder.keysOldestFirst();
             }
 

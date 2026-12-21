@@ -50,6 +50,8 @@ export interface IRslSemanticDependencies {
     closure?: boolean;
     /** Состав проекта и публичные имена его модулей. */
     catalog?: boolean;
+    /** Кто подключает этот файл: см. WorkspaceIndex.getImportersKey. */
+    importers?: boolean;
     /** Состав файлов проекта: от него зависит, разрешится ли имя вообще. */
     workspace?: boolean;
     /** Каталог прикладных модулей платформы. */
@@ -70,6 +72,8 @@ export interface IRslSemanticStateSource {
     closureKey(uri: string): string;
     /** Ревизия каталога проекта. */
     catalogRevision(): number;
+    /** Ключ файлов, которые подключают этот. */
+    importersKey(uri: string): string;
     /** Ревизия состава файлов проекта. */
     workspaceRevision(): number;
     /** Ревизия каталога прикладных модулей платформы. */
@@ -168,6 +172,10 @@ export class RslSemanticState {
 
         if (depends.catalog) {
             parts.catalog = String(this.source.catalogRevision());
+        }
+
+        if (depends.importers) {
+            parts.importers = this.source.importersKey(uri);
         }
 
         if (depends.workspace) {
@@ -306,6 +314,7 @@ export class RslSemanticState {
             depends.imports ? this.source.importsKey(uri) : MISSING,
             depends.closure ? this.source.closureKey(uri) : MISSING,
             depends.catalog ? this.source.catalogRevision() : MISSING,
+            depends.importers ? this.source.importersKey(uri) : MISSING,
             depends.workspace ? this.source.workspaceRevision() : MISSING,
             depends.platform ? this.source.platformRevision() : MISSING,
             depends.semantic ? this.source.semanticRevision(uri) : MISSING,
@@ -325,6 +334,7 @@ export function mergeRslSemanticDependencies(
         result.imports = result.imports || part.imports;
         result.closure = result.closure || part.closure;
         result.catalog = result.catalog || part.catalog;
+        result.importers = result.importers || part.importers;
         result.workspace = result.workspace || part.workspace;
         result.platform = result.platform || part.platform;
         result.semantic = result.semantic || part.semantic;

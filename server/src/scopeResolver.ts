@@ -337,6 +337,7 @@ export class RslScopeResolver {
             importsKey: uri => this.index.getDeclaredImportsKey(uri),
             closureKey: uri => this.index.getImportedClosureKey(uri),
             catalogRevision: () => this.index.catalog?.revision ?? 0,
+            importersKey: uri => this.index.getImportersKey(uri),
             workspaceRevision: () =>
                 this.index.workspaceFilesRevision,
             platformRevision: () => this.platformModules?.revision ?? 0,

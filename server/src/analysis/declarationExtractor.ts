@@ -235,6 +235,7 @@ const BLOCK_START = new Set(BLOCK_START_KEYWORDS);
 const BRANCH = new Set(BRANCH_KEYWORDS);
 const DECLARATION_KEYWORDS = new Set(DECLARATION_KEYWORD_LIST);
 const MODIFIERS = new Set(DECLARATION_MODIFIERS);
+const COMMENT_TEXT = /\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/gu;
 
 /**
  * Однопроходный scanner для закрытых импортируемых модулей.
@@ -378,7 +379,17 @@ export function extractCompactDeclarations(
 
         if (MODIFIERS.has(keyword)) {
             modifier = keyword;
-            const next = nextIdentifier(tokens, index + 1, token.line);
+            /*
+             * Объявление бывает и на следующей строке: `private`, а под
+             * ним `Macro A()`. Слово с другой строки годится, только если
+             * оно само начинает объявление, — иначе это уже новая
+             * инструкция.
+             */
+            const below = tokens[index + 1];
+            const next = below?.kind === "identifier" &&
+                DECLARATION_KEYWORDS.has(normalizeIdentifier(below.value))
+                ? { token: below, index: index + 1 }
+                : nextIdentifier(tokens, index + 1, token.line);
             if (!next) {
                 canStartStatement = false;
                 continue;
@@ -474,7 +485,7 @@ export function extractCompactDeclarations(
             if (descriptor) {
                 addDescriptor(rootSymbols, container?.descriptor, descriptor);
             } else if (nameInfo && options.includeDetails) {
-                const parameterRange = findParameterRange(tokens, nameInfo.index);
+                const parameterRange = findParameterRange(text, tokens, nameInfo.index);
 
                 hidden.push({
                     kind: keyword,
@@ -1138,7 +1149,7 @@ function createCallableDescriptor(
     baseClassName: string | undefined,
     includeParameters: boolean
 ): IRslDeclarationDescriptor {
-    const parameterRange = findParameterRange(tokens, nameIndex);
+    const parameterRange = findParameterRange(source, tokens, nameIndex);
     return {
         kind: keyword === "class" ? "class" : "macro",
         name: nameToken.value,
@@ -1456,8 +1467,18 @@ function scanInitializerValue(
  *
  * — и у метода без параметров появлялся один. Полный разбор файла смотрит
  * так же, см. parseMacro.
+ *
+ * Между именем и скобкой бывает печатная форма, и тогда в скобках стоят
+ * значения для неё:
+ *
+ *     Macro Itogo
+ *     [ Итого: #  # ]
+ *     (Itog1:a, Itog2:a);
+ *
+ * В списке токенов формы нет, поэтому смотрим сам текст.
  */
 function findParameterRange(
+    source: string,
     tokens: IRslToken[],
     nameIndex: number
 ): {
@@ -1470,7 +1491,13 @@ function findParameterRange(
     const startIndex = nameIndex + 1;
     const opening = tokens[startIndex];
 
-    if (opening?.kind !== "symbol" || opening.raw !== "(") {
+    if (
+        opening?.kind !== "symbol" ||
+        opening.raw !== "(" ||
+        source.substring(tokens[nameIndex].end, opening.start)
+            .replace(COMMENT_TEXT, "")
+            .includes("[")
+    ) {
         return undefined;
     }
 

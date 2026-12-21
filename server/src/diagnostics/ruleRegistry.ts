@@ -423,6 +423,9 @@ export const RSL_DIAGNOSTIC_RULES: readonly IRslDiagnosticRule[] = [
          * переменную может объявлять импортированный модуль. Поэтому её лента
          * кэша отдельная — дочитанный Import обнуляет её, но не трогает
          * проверки, зависящие только от текста.
+         *
+         * До конца обхода проекта проверка молчит, а пересчёт после него
+         * просит сервер: см. DiagnosticsCoordinator.workspaceReady.
          */
         id: "undeclaredAssignments",
         phase: "local",
@@ -468,11 +471,31 @@ export const RSL_DIAGNOSTIC_RULES: readonly IRslDiagnosticRule[] = [
         produces: true
     },
     {
+        /*
+         * Одноимённые функции из двух Import: настройка общая с
+         * неоднозначными ссылками — вопрос тот же, только вызывает имя
+         * не этот файл, а один из подключённых.
+         */
+        id: "conflictingImports",
+        phase: "workspace",
+        settings: ["ambiguousReferences"],
+        requires: [],
+        depends: WITH_IMPORTS,
+        cache: "file",
+        resumable: false,
+        produces: true
+    },
+    {
+        /*
+         * Import бывает нужен не самому файлу, а тем, кто его подключает.
+         * Весь каталог для этого брать нельзя: он меняется всё время, пока
+         * идёт фоновая индексация, и находка мигала бы вместе с ним.
+         */
         id: "unusedImports",
         phase: "workspace",
         settings: ["unusedImports"],
         requires: ["importReferences"],
-        depends: WITH_IMPORTS,
+        depends: { ...WITH_IMPORTS, importers: true },
         cache: "file",
         resumable: true,
         produces: true
@@ -683,6 +706,7 @@ function laneId(depends: IRslSemanticDependencies): string {
         "imports",
         "closure",
         "catalog",
+        "importers",
         "workspace",
         "platform",
         "semantic",

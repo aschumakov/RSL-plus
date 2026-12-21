@@ -122,6 +122,12 @@ import {
 } from "./diagnostics/stages";
 import { addOverrideDiagnostics } from "./diagnostics/overrideChecks";
 import {
+    buildConflictingImportDiagnostics
+} from "./diagnostics/conflictingImportDiagnostics";
+import {
+    hasPendingRslImports
+} from "./diagnostics/undeclaredAssignmentDiagnostics";
+import {
     buildRslPlatformModuleDiagnostics
 } from "./diagnostics/platformModuleDiagnostics";
 import {
@@ -1013,6 +1019,16 @@ function planWorkspaceRslDiagnostics(
             () => addAmbiguousReferenceDiagnostics(module, index, result)
         ],
         [
+            "conflictingImports",
+            options.ambiguousReferences,
+            () => {
+                result.push(...buildConflictingImportDiagnostics(
+                    module,
+                    resolver
+                ));
+            }
+        ],
+        [
             "unusedImports",
             options.unusedImports,
             createUnusedImportStage(module, index, resolver, result)
@@ -1039,6 +1055,11 @@ function planWorkspaceRslDiagnostics(
             "platformModules",
             options.unknownVariables !== "off",
             () => {
+                /* Имена ещё дочитываются: см. isRslImportContextPending. */
+                if (hasPendingRslImports(resolver, module.uri)) {
+                    return;
+                }
+
                 result.push(...buildRslPlatformModuleDiagnostics(
                     module,
                     resolver,
@@ -1059,6 +1080,11 @@ function planWorkspaceRslDiagnostics(
             "specialVariables",
             options.unknownSpecialVariables !== "off",
             () => {
+                /* Имена ещё дочитываются: см. isRslImportContextPending. */
+                if (hasPendingRslImports(resolver, module.uri)) {
+                    return;
+                }
+
                 result.push(...buildSpecialVariableDiagnostics(
                     module,
                     resolver,
@@ -1080,6 +1106,11 @@ function planWorkspaceRslDiagnostics(
                 options.unknownMembers) &&
                 !options.unknownVariablesAuditFile,
             isCancelled => {
+                /* Имена ещё дочитываются: см. isRslImportContextPending. */
+                if (hasPendingRslImports(resolver, module.uri)) {
+                    return;
+                }
+
                 result.push(...buildUnknownVariableDiagnostics(
                     module,
                     resolver,

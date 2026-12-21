@@ -2,6 +2,9 @@
 
 const assert = require("assert");
 const {
+  rslWorkspaceLanes
+} = require("../server/out/diagnostics/ruleRegistry");
+const {
   planActiveDocumentDiagnostics,
   planUpdatedDiagnostics,
   resolveActiveDocumentUri
@@ -463,7 +466,9 @@ async function testTwoWavePublicationIsStable() {
   }
 
   await tick(500);
-  const workspaceRuns = phases.filter(item => item === "workspace").length;
+  /* Один пересчёт обращается к движку по разу на каждую ленту проверок. */
+  const workspaceRuns = phases.filter(item => item === "workspace").length /
+    rslWorkspaceLanes().length;
   assert.ok(
     workspaceRuns >= 1,
     "Вторая волна обязана состояться"

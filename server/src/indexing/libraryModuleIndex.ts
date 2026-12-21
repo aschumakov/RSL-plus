@@ -65,12 +65,28 @@ interface IRslLibraryRoot {
     files: number;
 }
 
+function sameItems(
+    left: readonly string[],
+    right: readonly string[]
+): boolean {
+    return left.length === right.length &&
+        left.every((item, at) => item === right[at]);
+}
+
 export class RslLibraryModuleIndex {
     private roots = new Map<string, IRslLibraryRoot>();
     private answers = new Map<string, string | undefined>();
     private stats = { scans: 0, files: 0, hits: 0, misses: 0, yields: 0 };
     /** Файлы, пришедшие из библиотек: см. remember. */
     private fromLibrary = new Set<UriKey>();
+
+    private order: {
+        temporary: string | undefined;
+        paths: readonly string[];
+        roots: readonly string[];
+        order: readonly string[];
+        key: string;
+    } | undefined;
 
     constructor(private options: IRslLibraryModuleIndexOptions) {}
 
@@ -97,7 +113,7 @@ export class RslLibraryModuleIndex {
          * Ключ включает порядок поиска: он меняется от настройки и от того,
          * какой файл открыт, и ответ на то же имя при другом порядке другой.
          */
-        const key = order.join("\u0000") + "\u0000" + target;
+        const key = (this.order?.key ?? "") + target;
         const known = this.answers.get(key);
 
         if (known !== undefined || this.answers.has(key)) {
@@ -176,10 +192,47 @@ export class RslLibraryModuleIndex {
         };
     }
 
-    /** Каталог открытого вне проекта файла идёт первым. */
+    /**
+     * Порядок поиска и его ключ.
+     *
+     * Спрашивают его на каждое имя Import, а меняется он вместе с
+     * настройкой, корнями проекта или открытым файлом. Сверяются сами
+     * значения: список могли поправить и на месте.
+     */
     private searchOrder(): readonly string[] {
         const temporary = this.options.temporaryRoot?.();
-        const configured = this.options.paths()
+        const paths = this.options.paths();
+        const roots = this.options.workspaceRoots?.() || [];
+        const known = this.order;
+
+        if (
+            known &&
+            known.temporary === temporary &&
+            sameItems(known.paths, paths) &&
+            sameItems(known.roots, roots)
+        ) {
+            return known.order;
+        }
+
+        const order = this.buildSearchOrder(temporary, paths);
+
+        this.order = {
+            temporary,
+            paths: [...paths],
+            roots: [...roots],
+            order,
+            key: order.join("\u0000") + "\u0000"
+        };
+
+        return order;
+    }
+
+    /** Каталог открытого вне проекта файла идёт первым. */
+    private buildSearchOrder(
+        temporary: string | undefined,
+        paths: readonly string[]
+    ): readonly string[] {
+        const configured = paths
             .filter(item => !this.coveredByWorkspace(item));
 
         if (!temporary) {

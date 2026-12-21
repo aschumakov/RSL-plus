@@ -153,6 +153,63 @@ async function poll(action, accept) {
     return last;
 }
 
+/**
+ * Файл, открытый без папки проекта.
+ *
+ * Обходить нечего, и состав проекта известен сразу. Без этого Import из папки
+ * библиотеки не читался бы никогда, а проверки имён молчали бы, ожидая его.
+ */
+async function testFileWithoutFolder(library, indexDirectory) {
+    const server = startServer(indexDirectory);
+
+    try {
+        await server.request("initialize", {
+            processId: process.pid,
+            rootUri: null,
+            workspaceFolders: null,
+            initializationOptions: {
+                initialSettings: {
+                    imports: { libraryPaths: [library] },
+                    diagnostics: { unknownVariables: "strict" }
+                }
+            },
+            capabilities: { textDocument: { publishDiagnostics: {} } }
+        });
+        server.send({ method: "initialized", params: {} });
+        server.send({
+            method: "textDocument/didOpen",
+            params: {
+                textDocument: {
+                    uri: pathToFileURL(path.join(library, "..", "lone.mac")).href,
+                    languageId: "rsl",
+                    version: 1,
+                    text: "Import delivery;\nMacro Run()\n" +
+                        "  FromDelivery();\n  NoSuchName();\nEnd;\n"
+                }
+            }
+        });
+
+        const unknown = await poll(
+            async () => server.notifications
+                .filter(item =>
+                    item.method === "textDocument/publishDiagnostics")
+                .flatMap(item => item.params.diagnostics)
+                .filter(item => item.code === "unknown-variable")
+                .map(item => item.message),
+            found => found.length > 0
+        );
+
+        assert.ok(
+            unknown.length > 0 &&
+                unknown.every(text => text.includes("NoSuchName")),
+            "без папки проекта: " + JSON.stringify(unknown)
+        );
+        console.log("[OK] файл без папки: Import библиотеки и проверка имён");
+    } finally {
+        server.proc.kill();
+    }
+}
+
 (async () => {
     const { root, library } = createProject();
     const indexDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-generic-index-"));
@@ -305,6 +362,8 @@ async function poll(action, accept) {
             "didChange полным текстом: " + JSON.stringify(changed.result)
         );
         console.log("[OK] didChange полным текстом CP866 — текст с диска");
+
+        await testFileWithoutFolder(library, indexDirectory);
     } catch (error) {
         failed = true;
         console.error("[FAIL] сторонний клиент LSP");
@@ -319,6 +378,6 @@ async function poll(action, accept) {
     if (failed) {
         process.exitCode = 1;
     } else {
-        console.log("\nПройдено: 4");
+        console.log("\nПройдено: 7");
     }
 })();

@@ -8,9 +8,13 @@ import {
     resolveRslImportContext
 } from "../analysis/resolvedImportContext";
 import {
+    findUnusedImportInfos,
     markUsedImport,
+    notePlatformName,
     prepareUnusedImports
 } from "../diagnostics/importChecks";
+import { findRedundantImports } from "../diagnostics/redundantImportDiagnostics";
+import { GetImportDefinitionTargetsFromTokens } from "../execMacroDefinition";
 import { KEYWORDS } from "../language/rslLanguageReference";
 import { normalizeIdentifier } from "../lexer";
 import { RslScopeResolver } from "../scopeResolver";
@@ -24,7 +28,7 @@ import {
 } from "./refactorRegistry";
 
 /**
- * Четыре действия над секцией Import.
+ * Пять действий над секцией Import.
  *
  * Разделены намеренно. «Удалить лишние» — единственное из четырёх, что может
  * убрать нужное: признак «не используется» держится на том, что все модули
@@ -40,6 +44,7 @@ import {
 export const RSL_IMPORT_ACTION_KINDS = {
     sort: "source.rsl.imports.sort",
     removeUnused: "source.rsl.imports.removeUnused",
+    removeRedundant: "source.rsl.imports.removeRedundant",
     addMissing: "source.rsl.imports.addMissing",
     all: CodeActionKind.SourceOrganizeImports
 };
@@ -104,36 +109,26 @@ export function findUnusedRslImports(
     const resolver = new RslScopeResolver(index, undefined, platformModules);
     const context = prepareUnusedImports(module, index, platformModules);
 
-    for (const token of module.lex.tokens) {
+    module.lex.tokens.forEach((token, tokenIndex) => {
         if (
             token.kind !== "identifier" ||
-            !context.allPublicNames.has(normalizeIdentifier(token.value)) ||
             context.references.some(reference =>
                 reference.start <= token.start && token.end <= reference.end)
         ) {
-            continue;
+            return;
         }
 
-        markUsedImport(module, index, resolver, token, context);
-    }
-
-    const unused = new Set<string>();
-
-    for (const info of context.importInfos) {
-        /* Модуль без публичных объявлений подключают ради побочного действия. */
-        if (info.publicNames.size === 0) {
-            continue;
+        if (context.allPublicNames.has(normalizeIdentifier(token.value))) {
+            markUsedImport(module, index, resolver, token, context);
+        } else {
+            notePlatformName(module, resolver, tokenIndex, context);
         }
+    });
 
-        const used = [...info.closureUris].some(uri =>
-            context.usedImportedUris.has(uri));
-
-        if (!used) {
-            unused.add(importKey(info.reference.moduleName));
-        }
-    }
-
-    return unused;
+    return new Set(
+        findUnusedImportInfos(module, index, context)
+            .map(info => importKey(info.reference.moduleName))
+    );
 }
 
 /**
@@ -259,6 +254,71 @@ export const removeUnusedImportsRefactor: IRslRefactor = {
     }
 };
 
+/**
+ * «Убрать все Import, приходящие через другие».
+ *
+ * Полноты контекста не ждёт: лишним Import делает доказанный путь к модулю, а
+ * ненайденный сосед этого пути не отменяет. См. findRedundantImports.
+ */
+export const removeRedundantImportsRefactor: IRslRefactor = {
+    id: "imports.removeRedundant",
+    kind: RSL_IMPORT_ACTION_KINDS.removeRedundant,
+    applies: context => collectRslImports(context.module).length > 1
+        ? [{ title: "RSL: убрать Import, приходящие через другие модули" }]
+        : [],
+    resolve: removeRedundantImports
+};
+
+/**
+ * То же с лампочки: на подсказке redundant-import предлагается убрать сразу
+ * все такие Import файла, когда их больше одного.
+ *
+ * Дешёвая проверка идёт первой: курсор обязан стоять на имени модуля.
+ */
+export const removeRedundantImportsFixRefactor: IRslRefactor = {
+    id: "imports.removeRedundantFix",
+    kind: CodeActionKind.QuickFix,
+    applies: context => {
+        const inside = (range: { start: number; end: number }): boolean =>
+            range.start <= context.start && context.start <= range.end;
+
+        if (!context.index.areImportsEnabled ||
+            !GetImportDefinitionTargetsFromTokens(context.module.lex.tokens)
+                .some(inside)) {
+            return [];
+        }
+
+        const found = findRedundantImports(
+            context.module,
+            new RslScopeResolver(context.index)
+        );
+
+        return found.length > 1 && found.some(item => inside(item.reference))
+            ? [{ title: `Удалить все такие Import в файле (${found.length})` }]
+            : [];
+    },
+    resolve: removeRedundantImports
+};
+
+function removeRedundantImports(
+    context: IRslRefactorContext
+): WorkspaceEdit | undefined {
+    const remove = redundantImportKeys(context);
+
+    return remove.size > 0 ? edit(context, { remove }) : undefined;
+}
+
+function redundantImportKeys(context: IRslRefactorContext): Set<string> {
+    return context.index.areImportsEnabled
+        ? new Set(
+            findRedundantImports(
+                context.module,
+                new RslScopeResolver(context.index)
+            ).map(item => importKey(item.reference.moduleName))
+        )
+        : new Set();
+}
+
 export const addMissingImportsRefactor: IRslRefactor = {
     id: "imports.addMissing",
     kind: RSL_IMPORT_ACTION_KINDS.addMissing,
@@ -311,5 +371,7 @@ export const RSL_IMPORT_REFACTORS: readonly IRslRefactor[] = [
     organizeImportsRefactor,
     sortImportsRefactor,
     removeUnusedImportsRefactor,
+    removeRedundantImportsRefactor,
+    removeRedundantImportsFixRefactor,
     addMissingImportsRefactor
 ];

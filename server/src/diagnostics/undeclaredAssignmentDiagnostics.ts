@@ -4,6 +4,7 @@ import {
     DiagnosticSeverity
 } from "vscode-languageserver";
 
+import { isRslImportContextPending } from "../analysis/importContextState";
 import {
     createWorkSlice,
     type IRslWorkSlice
@@ -181,10 +182,12 @@ export function hasPendingRslImports(
     resolver: RslScopeResolver,
     uri: string
 ): boolean {
-    const state = resolver.getImportContextState(uri);
+    const imports = resolver.workspaceIndex.getModule(uri)?.imports;
 
-    return state.pending.length > 0 ||
-        state.pendingPlatformModules.length > 0;
+    return isRslImportContextPending(
+        resolver.getImportContextState(uri),
+        imports !== undefined && imports.length > 0
+    );
 }
 
 export function collectRslUndeclaredAssignments(

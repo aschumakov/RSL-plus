@@ -574,6 +574,7 @@ const workspaceDiscovery = new WorkspaceFileDiscoveryService({
          * внутри проекта: по такой отдельный указатель не строится.
          */
         workspaceIndex.setWorkspaceRoots(workspaceDiscovery.rootPaths());
+        diagnosticsCoordinator.workspaceReady();
         schedulePrewarmLibraries();
         /*
          * Сначала сохранённый состав, потом обход. Порядок важен: иначе обход
@@ -715,8 +716,26 @@ connection.onNotification("clientReady", () => {
     clientReady = true;
     /* По умолчанию загружается только транзитивная цепочка Import открытых файлов. */
     notifyModuleCount(true);
-    workspaceDiscovery.schedule();
+    startWorkspaceDiscovery();
 });
+
+/**
+ * Обход проекта; без папки обходить нечего, и состав известен сразу — пуст.
+ *
+ * Иначе файл, открытый сам по себе, ждал бы обхода всегда: Import из папок
+ * библиотек не читались бы, а проверки имён молчали.
+ */
+function startWorkspaceDiscovery(): void {
+    if (workspaceDiscovery.rootPaths().length > 0) {
+        workspaceDiscovery.schedule();
+
+        return;
+    }
+
+    moduleLoader.registerWorkspaceFiles([]);
+    diagnosticsCoordinator.workspaceReady();
+    schedulePrewarmLibraries();
+}
 
 connection.onNotification(
     "activeDocumentChanged",
@@ -992,7 +1011,7 @@ function updateIndexManifest(verified: boolean): void {
  * шлются: он о них не знает.
  */
 function startWithoutEditorClient(): void {
-    workspaceDiscovery.schedule();
+    startWorkspaceDiscovery();
 }
 
 function applyProjectSettingsFile(): void {
@@ -1329,6 +1348,7 @@ connection.onInitialize((params: InitializeParams) => {
                     CodeActionKind.SourceOrganizeImports,
                     RSL_IMPORT_ACTION_KINDS.sort,
                     RSL_IMPORT_ACTION_KINDS.removeUnused,
+                    RSL_IMPORT_ACTION_KINDS.removeRedundant,
                     RSL_IMPORT_ACTION_KINDS.addMissing,
                     CodeActionKind.SourceFixAll,
                     `${CodeActionKind.SourceFixAll}.rsl`

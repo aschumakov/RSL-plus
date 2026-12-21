@@ -225,6 +225,7 @@ test("объединение наборов", () => {
         imports: undefined,
         closure: true,
         catalog: undefined,
+        importers: undefined,
         workspace: undefined,
         platform: undefined,
         semantic: undefined,

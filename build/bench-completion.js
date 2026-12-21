@@ -42,7 +42,7 @@ const {
 } = require(path.join(OUT, "services", "fastDocumentSnapshot"));
 const {
     dropFastCompletionIndex
-} = require(path.join(OUT, "features", "fastCompletionIndex"));
+} = require(path.join(OUT, "analysis", "fastCompletionIndex"));
 const {
     buildLocalRslDiagnosticsChunked
 } = require(path.join(OUT, "diagnostics"));

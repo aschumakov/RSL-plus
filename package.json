@@ -470,7 +470,7 @@
                "scope": "resource",
                "type": "boolean",
                "default": true,
-               "description": "Предупреждать о неиспользуемых известных модулях."
+               "description": "Предупреждать об Import, который не нужен ни этому файлу, ни тем, кто его подключает."
             },
             "rslPlus.diagnostics.debugBreak": {
                "scope": "resource",
@@ -542,7 +542,7 @@
                "scope": "resource",
                "type": "boolean",
                "default": true,
-               "description": "Проверять неоднозначные ссылки из импортированных модулей."
+               "description": "Проверять неоднозначные ссылки из импортированных модулей и одноимённые функции двух Import, которые вызывает третий модуль."
             },
             "rslPlus.diagnostics.redundantImports": {
                "scope": "resource",

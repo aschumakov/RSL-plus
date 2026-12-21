@@ -192,6 +192,7 @@ async function platform() {
 }
 
 async function createShowStand() {
+    const published = [];
     const catalog = await platform();
     const index = new WorkspaceIndex();
 
@@ -222,7 +223,7 @@ async function createShowStand() {
         diagnostics: { unknownVariables: "warning" }
     });
     const coordinator = new DiagnosticsCoordinator(
-        { sendDiagnostics: () => undefined },
+        { sendDiagnostics: value => published.push(value) },
         {
             get: uri => documents.get(uri),
             all: () => [...documents.values()]
@@ -244,6 +245,7 @@ async function createShowStand() {
         index,
         clock,
         coordinator,
+        published,
         /** Коды того, что показали бы прямо сейчас. */
         shown(uri) {
             return (coordinator.getCached(uri) || [])
@@ -293,6 +295,43 @@ test("запись в каталог не уносит с экрана нахо�
         !after.includes("platform-module-not-imported"),
         "а устаревшая — не показываться: " + after.join(", ")
     );
+});
+
+test("дочитанный модуль не гасит показанную находку", async () => {
+    /*
+     * Локальная фаза заканчивается раньше межфайловой. Опубликуй она свой
+     * список сразу — находка устаревшей ленты погасла бы и через мгновение
+     * загорелась снова.
+     */
+    const stand = await createShowStand();
+    const has = item => item.diagnostics.some(value =>
+        value.code === "platform-module-not-imported");
+
+    stand.coordinator.setActiveDocument(SHOWN_FIRST);
+    stand.coordinator.scheduleLocal(SHOWN_FIRST, 0);
+    stand.coordinator.scheduleWorkspace(SHOWN_FIRST, 0);
+    await stand.clock.advance(4000);
+
+    const before = stand.published.length;
+
+    assert.ok(has(stand.published[before - 1]), "находка показана");
+
+    for (let step = 1; step <= 4; step++) {
+        stand.index.updateExternalModule(
+            LIB, LIB_SOURCE + `Macro Extra${step}()\nEnd;\n`, step + 1);
+        stand.coordinator.scheduleLocal(SHOWN_FIRST, 0);
+        stand.coordinator.scheduleWorkspace(SHOWN_FIRST);
+        await stand.clock.advance(200);
+    }
+    await stand.clock.advance(4000);
+
+    assert.ok(
+        stand.published.slice(before)
+            .filter(item => item.uri === SHOWN_FIRST).every(has),
+        "ни одна публикация не выходит без неё"
+    );
+    assert.ok(
+        stand.shown(SHOWN_FIRST).includes("platform-module-not-imported"));
 });
 
 test("правка файла убирает с экрана обе ленты", async () => {
@@ -377,15 +416,23 @@ test("ленты межфайловой фазы разделены по зав�
         "и есть проверки, которым он не нужен"
     );
     assert.ok(
-        withoutCatalog[0].rules.includes("unusedImports"),
-        "unusedImports каталога не читает"
+        withoutCatalog[0].rules.includes("redundantImports"),
+        "redundantImports каталога не читает"
     );
     assert.ok(
         withCatalog[0].rules.includes("unknownVariables"),
         "а unknownVariables читает"
     );
+
+    const unused = lanes.find(lane => lane.rules.includes("unusedImports"));
+
     assert.ok(
-        withoutCatalog[0].rules.includes("importReferences"),
+        !unused.depends.catalog && unused.depends.importers,
+        "unusedImports смотрит на подключающих, а не на весь каталог: " +
+            "иначе находка мигала бы, пока идёт фоновая индексация"
+    );
+    assert.ok(
+        unused.rules.includes("importReferences"),
         "подготовка попадает в ленту, которая её требует"
     );
 });
