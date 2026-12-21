@@ -102,6 +102,14 @@ test("подпись приватного Macro интерфейс не меня
     );
 });
 
+test("приватный член класса в интерфейс входит", () => {
+    /* Он виден наследнику из другого файла: в RSL private — это protected. */
+    assert.notStrictEqual(
+        print(BASE.replace("  Var Code", "  Private Var Extra;\n  Var Code")),
+        print(BASE)
+    );
+});
+
 test("порядок Import значения не имеет", () => {
     assert.strictEqual(
         print("Import beta, alpha;\n" + BASE.replace("Import shared;\n", "")),

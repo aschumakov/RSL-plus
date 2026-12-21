@@ -885,7 +885,13 @@ function* publicDeclarations(
 
         for (const member of declaration.children) {
             if (!member.isParameter) {
-                yield { file, declaration: member, container: declaration };
+                yield {
+                    file,
+                    declaration: member,
+                    container: declaration,
+                    /* Приватный член виден только наследникам класса. */
+                    hidden: member.visibility !== "public" || undefined
+                };
             }
         }
     }
@@ -944,6 +950,8 @@ function findDefinitions(
         (!args.kind || item.declaration.kind === args.kind);
     const visible: IFoundDeclaration[] = [];
     const hidden: IFoundDeclaration[] = [];
+    /* Приватные члены классов из Import: нужны, только если другого нет. */
+    const inherited: IFoundDeclaration[] = [];
 
     for (const file of scope) {
         /* Файлы по Import читаются свежими: индекс им не нужен. */
@@ -968,12 +976,19 @@ function findDefinitions(
 
         if (record) {
             for (const item of collect()) {
-                (item.hidden ? hidden : visible).push(item);
+                (!item.hidden ? visible : withHidden ? hidden : inherited)
+                    .push(item);
             }
         }
     }
 
-    return own ? [...hidden, ...visible] : [...visible, ...hidden];
+    if (!own) {
+        return [...visible, ...hidden];
+    }
+
+    return hidden.length + visible.length > 0
+        ? [...hidden, ...visible]
+        : inherited;
 }
 
 /** Текст объявления с номерами строк: чтобы не читать файл вторым шагом. */

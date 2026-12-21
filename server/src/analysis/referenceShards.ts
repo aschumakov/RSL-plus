@@ -131,8 +131,10 @@ export interface IRslReferenceShardStats {
  * Записи версии 1 не мигрируются: их тождество собрано из положения
  * объявления, и восстановить по нему номер нечем. Они отбрасываются, а
  * новые появятся при первом же запросе.
+ *
+ * 4: обращения к приватным членам базы из другого файла.
  */
-const SHARD_VERSION = 3;
+const SHARD_VERSION = 4;
 const DEFAULT_BUCKETS = 64;
 const SAVE_DEBOUNCE_MS = 3000;
 

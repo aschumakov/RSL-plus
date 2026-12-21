@@ -145,11 +145,6 @@ export function getRslMemberSet(
             weaken(own.completeness, own.reason);
         }
 
-        const hidden = hiddenPrivateMembers(level, options);
-
-        if (hidden) {
-            weaken("partial", hidden);
-        }
     }
 
     if (levels.length === 0) {
@@ -308,35 +303,6 @@ function sourceOfLevel(
     return options.isLibraryUri?.(value.moduleUri)
         ? "library"
         : "workspace";
-}
-
-/**
- * Приватные члены уровня, которых в модели нет; причина или пусто.
- *
- * Сводка закрытого файла хранит только экспорт, приватных членов
- * класса в ней нет вовсе. Снаружи класса это ничему не мешает —
- * приватный член там и так недоступен. А вот внутри наследника он
- * доступен (справка называет модификатор protected), и состав такой
- * базы известен не целиком: утверждать «нет такого члена» по ней
- * нельзя. В корпусе таких наследований 2517, и без этой оговорки
- * каждое из них рисковало получить ложное «нет члена».
- *
- * Свой файл сюда не попадает: его модель полная, приватные на месте.
- */
-function hiddenPrivateMembers(
-    level: IRslClassLevel,
-    options: IRslMemberSetOptions
-): string | undefined {
-    if (level.kind === "own" || level.friend !== true) {
-        return undefined;
-    }
-
-    const moduleUri = level.value.moduleUri;
-
-    return moduleUri && moduleUri !== options.uri
-        ? "приватные члены класса «" + level.value.symbol.name +
-            "» лежат в другом файле и в его сводке не хранятся"
-        : undefined;
 }
 
 /**

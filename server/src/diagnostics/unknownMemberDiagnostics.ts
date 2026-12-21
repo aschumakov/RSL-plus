@@ -1,8 +1,11 @@
+import { CompletionItemKind } from "vscode-languageserver";
+
 import {
     countRslOwnClasses,
     rslEnclosingClassKey
 } from "../analysis/ownClasses";
 import { normalizeIdentifier, type IRslToken } from "../lexer";
+import { isRslVariableSymbol } from "./nameCheckScopes";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule } from "../workspaceIndex";
 import {
@@ -157,9 +160,22 @@ export function createRslMemberChecker(
             return declared === undefined || declared === targetUri;
         });
 
-        projectDerivedByClass.set(key, derived);
+        /*
+         * Каталог знает файлы проекта, а наследник бывает и в библиотеке:
+         * SPFirst и его SPFirstDoc лежат в одном модуле поставки. Такие
+         * модули видны через Import — смотрим и в них.
+         */
+        const known = derived || resolver.workspaceIndex
+            .getImportedModules(module.uri)
+            .some(imported => imported.symbolTree.children.some(symbol =>
+                symbol.kind === CompletionItemKind.Class &&
+                symbol.baseClassNames.some(base =>
+                    normalizeIdentifier(base) ===
+                        normalizeIdentifier(set.className))));
 
-        return derived;
+        projectDerivedByClass.set(key, known);
+
+        return known;
     };
 
     const chainOptions = (offset: number): IRslMemberSetOptions => ({
@@ -410,8 +426,9 @@ function hasExplicitReceiverType(
         receiver.start
     );
 
+    /* Переменная бывает объявлена и в подключённом модуле. */
     return !!resolved &&
-        resolved.uri === module.uri &&
+        isRslVariableSymbol(resolved.symbol) &&
         !resolved.symbol.isTypeVariant &&
         !!resolved.symbol.typeName &&
         normalizeIdentifier(resolved.symbol.typeName) !== "variant";

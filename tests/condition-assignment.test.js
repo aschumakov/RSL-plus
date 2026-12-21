@@ -67,7 +67,8 @@ test("присваивание в условии находится", () => {
     for (const line of [
         "  if (i = 0)",
         "  if (x = Func())",
-        "  if ((x = Func()) > 0)"
+        "  if ((x = 1) and (y == 2))",
+        "  if (not (x = Func()))"
     ]) {
         const answer = check([line, "  end;"]);
 
@@ -87,6 +88,25 @@ test("присваивание в условии находится", () => {
         );
         /* Уровень — предупреждение: язык такое допускает. */
         assert.strictEqual(answer.found[0].severity, 2);
+    }
+});
+
+/*
+ * Результат присваивания тут же сравнивают или передают в вызов: заменить
+ * `=` на `==` здесь нельзя, и описки в таком коде нет.
+ */
+test("задуманное присваивание описки не изображает", () => {
+    for (const line of [
+        "  if ((x = Func()) > 0)",
+        "  if (0 != (x = Func()))",
+        "  while ((x = Func()) == 0)",
+        "  if (Check(key = Func(\"party\")))"
+    ]) {
+        assert.deepStrictEqual(
+            check([line, "  end;"]).found.map(item => item.message),
+            [],
+            line
+        );
     }
 });
 

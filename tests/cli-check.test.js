@@ -523,6 +523,37 @@ test("отсутствующая и неоднозначная зависимо�
     }
 });
 
+test("из неоднозначного Import берётся первый файл, как в редакторе", async () => {
+    const project = await createProject({
+        "one/globals.mac": "Var SharedFlag;\n",
+        "two/globals.mac": "Var SharedFlag;\n",
+        "src/main.mac": [
+            "Import globals;",
+            "Macro Run()",
+            "  Var own = 0;",
+            "  SharedFlag = own;",
+            "  return own;",
+            "End;",
+            ""
+        ].join("\n")
+    });
+
+    try {
+        const result = run([
+            "check", "--context", project, "--format", "jsonl", "src/main.mac"
+        ]);
+
+        assert.ok(
+            !result.stdout.join("\n").includes("undeclared-variable"),
+            result.stdout.join("\n")
+        );
+    } finally {
+        await fs.promises.rm(project, {
+            recursive: true, force: true, maxRetries: 20, retryDelay: 25
+        });
+    }
+});
+
 test("объявление зависимости влияет на диагностику проверяемого файла", async () => {
     const withDependency = await createProject({
         "globals.mac": "Var SharedFlag;\n",

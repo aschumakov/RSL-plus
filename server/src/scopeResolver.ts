@@ -2232,7 +2232,20 @@ export class RslScopeResolver {
                 continue;
             }
 
-            const last = upperBoundAssignmentOffset(assignments, offset) - 1;
+            let last = upperBoundAssignmentOffset(assignments, offset) - 1;
+
+            /* В `FD = Doc(FD.Kind)` справа ещё прежнее значение FD. */
+            if (
+                last >= 0 &&
+                isInsideAssignedValue(
+                    module.syntax.tokens,
+                    assignments[last].offset,
+                    offset
+                )
+            ) {
+                last--;
+            }
+
             const typeName = this.reachingAssignedType(
                 module,
                 tree,
@@ -3841,7 +3854,7 @@ function findTokenIndex(
 
     return -1;
 }
-function upperBoundByStart(tokens: IRslToken[], start: number): number {
+function upperBoundByStart(tokens: readonly IRslToken[], start: number): number {
     let left = 0;
     let right = tokens.length;
 
@@ -3856,6 +3869,49 @@ function upperBoundByStart(tokens: IRslToken[], start: number): number {
     }
 
     return left;
+}
+
+/**
+ * Стоит ли точка внутри значения, которое присваивает `имя = значение`.
+ *
+ * Значение кончается точкой с запятой или скобкой, открытой до него: в
+ * `if ((rs = F()) and rs.MoveNext())` второе rs — уже новое.
+ */
+function isInsideAssignedValue(
+    tokens: readonly IRslToken[],
+    target: number,
+    offset: number
+): boolean {
+    let depth = 0;
+
+    for (
+        let at = upperBoundByStart(tokens, target);
+        at < tokens.length;
+        at++
+    ) {
+        const token = tokens[at];
+
+        if (token.start >= offset) {
+            return depth >= 0 && token.start > target &&
+                tokens[at - 1].start > target;
+        }
+
+        if (token.kind !== "symbol") {
+            continue;
+        }
+
+        if (token.raw === "(" || token.raw === "[") {
+            depth++;
+        } else if (token.raw === ")" || token.raw === "]") {
+            if (--depth < 0) {
+                return false;
+            }
+        } else if (token.raw === ";") {
+            return false;
+        }
+    }
+
+    return false;
 }
 
 function upperBoundAssignmentOffset(

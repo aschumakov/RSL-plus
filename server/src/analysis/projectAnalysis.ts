@@ -25,6 +25,7 @@ import { packRslGraphPlace, type IRslGraphLinks } from "./referenceGraph";
 import { extractCompactDeclarations } from "./declarationExtractor";
 import { RslDiagnosticEngine } from "../diagnostics/diagnosticEngine";
 import type { IRslDiagnosticSettings } from "../interfaces";
+import { pickDeterministicCandidate } from "../indexing/moduleNames";
 import { RslScopeResolver } from "../scopeResolver";
 import { WorkspaceIndex } from "../workspaceIndex";
 import { PlatformModuleCatalog } from "../builtins/platformModuleCatalog";
@@ -432,19 +433,32 @@ export class RslProjectAnalysis {
             for (const name of current.imports) {
                 const resolution = this.index.resolveWorkspaceFile(name);
 
-                if (resolution.kind !== "resolved") {
-                    /* Нет файла или их несколько: это состояние контекста. */
+                if (resolution.kind === "missing") {
+                    /* Файла нет: это состояние контекста. */
                     continue;
                 }
 
-                if (this.loaded.has(resolution.value)) {
+                /*
+                 * Кандидатов несколько — читается первый, тот же, что у
+                 * загрузчика редактора и у обхода Import. Без него командная
+                 * строка объявляла неопределёнными все имена модуля, а в
+                 * редакторе на том же файле их не было.
+                 */
+                const target = resolution.kind === "resolved"
+                    ? resolution.value
+                    : pickDeterministicCandidate(
+                        resolution.candidates,
+                        candidate => candidate
+                    );
+
+                if (this.loaded.has(target)) {
                     continue;
                 }
 
-                this.loaded.add(resolution.value);
+                this.loaded.add(target);
 
-                if (this.loadDependency(resolution.value)) {
-                    queue.push(resolution.value);
+                if (this.loadDependency(target)) {
+                    queue.push(target);
                 }
             }
         }

@@ -187,14 +187,15 @@ function withoutCallableParameters(
         ? []
         : symbol.children
             /*
-             * Непубличное во внешнюю сводку не входит.
-             *
-             * Из другого файла такие имена не видны, и компактное сканирование
-             * их не собирает: см. includePrivate. Оставить их значило бы
-             * показать соседнему файлу то, чего он видеть не должен, — и
-             * заодно держать в памяти лишнее.
+             * Непубличное во внешнюю сводку не входит — кроме приватных
+             * членов класса: их видит наследник из другого файла. Правило
+             * то же, что у компактного сканирования: иначе состав файла
+             * зависел бы от того, открывали его или нет.
              */
-            .filter(child => !child.isPrivate)
+            .filter(child => !child.isPrivate || (
+                symbol.kind === CompletionItemKind.Class &&
+                child.visibility === "private"
+            ))
             .map(child => withoutCallableParameters(
                 child,
                 source,

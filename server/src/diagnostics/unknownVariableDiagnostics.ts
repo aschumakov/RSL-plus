@@ -18,6 +18,7 @@ import {
     collectRslFileRecordRanges,
     collectRslImportRanges,
     createRslAssignmentCheckFacts,
+    enclosingRslClassScope,
     isInsideRslImport,
     isInsideVarScope,
     isRslDeclaredVariableName,
@@ -34,7 +35,9 @@ import {
     createRslMemberChecker,
     type IRslMemberFinding
 } from "./unknownMemberDiagnostics";
+import { rslClassAncestry } from "./undeclaredAssignmentDiagnostics";
 import type { RslScopeResolver } from "../scopeResolver";
+import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";
 
 /**
@@ -272,6 +275,8 @@ function* unknownVariableSteps(
      */
     let importIndex = 0;
     let fileIndex = 0;
+    /* Все ли базы класса видны: спрашивается на каждую находку в нём. */
+    const knownAncestry = new Map<RslSymbol, boolean>();
 
     for (let index = 0; index < tokens.length; index++) {
         if (index % CANCEL_CHECK_INTERVAL === 0 && index > 0) {
@@ -357,8 +362,37 @@ function* unknownVariableSteps(
             }
         }
 
+        /*
+         * Имя даёт ядро, или его модуль известен справке. О втором говорит
+         * platform-module-not-imported — и говорит точнее: называет модуль.
+         */
+        if (
+            resolver.platformModuleCatalog?.isKernelName(token.value) ||
+            resolver.platformModuleCatalog
+                ?.modulesDeclaring(token.value).length === 1
+        ) {
+            continue;
+        }
+
         if (resolver.resolveAt(module.uri, module.symbolTree, token.start)) {
             continue;
+        }
+
+        const enclosing = facts && enclosingRslClassScope(facts, token.start);
+
+        if (enclosing) {
+            let basesKnown = knownAncestry.get(enclosing);
+
+            if (basesKnown === undefined) {
+                basesKnown = rslClassAncestry(module, resolver, enclosing)
+                    .complete;
+                knownAncestry.set(enclosing, basesKnown);
+            }
+
+            /* База не видна: имя может быть унаследовано от неё. */
+            if (!basesKnown) {
+                continue;
+            }
         }
 
         result.push({

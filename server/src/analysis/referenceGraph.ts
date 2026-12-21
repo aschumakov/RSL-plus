@@ -119,7 +119,8 @@ export interface IRslReferenceGraphStats {
 
 /** Цель: файл, объявление; откуда: процедура, строка, место, аргументы. */
 const LINK_FIELDS = 6;
-const GRAPH_VERSION = 2;
+/* 3: обращения к приватным членам базы из другого файла. */
+const GRAPH_VERSION = 3;
 const DEFAULT_BUCKETS = 64;
 const MANIFEST = "graph.json";
 const LENGTH_LIMIT = 255;

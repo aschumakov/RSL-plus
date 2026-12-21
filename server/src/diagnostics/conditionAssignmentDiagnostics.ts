@@ -1,7 +1,8 @@
 import { DiagnosticSeverity, type Diagnostic } from "vscode-languageserver";
 
 import { createTokenDiagnostic } from "./diagnosticFactory";
-import type { IRslToken } from "../lexer";
+import { isRslKeyword } from "../language/rslLanguageReference";
+import { normalizeIdentifier, type IRslToken } from "../lexer";
 import type { IRslSyntaxNode } from "../syntaxParser";
 import type { IIndexedModule } from "../workspaceIndex";
 
@@ -52,19 +53,19 @@ export function buildRslConditionAssignmentDiagnostics(
             return;
         }
 
-        for (const token of conditionTokens(tokens, node)) {
+        for (const token of suspiciousAssignments(
+            conditionTokens(tokens, node)
+        )) {
             if (result.length >= limit) {
                 return;
             }
 
-            if (token.kind === "symbol" && token.raw === "=") {
-                result.push(createTokenDiagnostic(
-                    token,
-                    DiagnosticSeverity.Warning,
-                    MESSAGE,
-                    RSL_CONDITION_ASSIGNMENT_CODE
-                ));
-            }
+            result.push(createTokenDiagnostic(
+                token,
+                DiagnosticSeverity.Warning,
+                MESSAGE,
+                RSL_CONDITION_ASSIGNMENT_CODE
+            ));
         }
     });
 
@@ -85,8 +86,9 @@ function visit(
 /**
  * Токены условия: всё внутри первых скобок оператора, на любой глубине.
  *
- * Глубина важна: `if ((x = Func()) > 0)` — присваивание там во вложенных
- * скобках, и остановиться на верхнем уровне значило бы его не заметить.
+ * Глубина важна: в `if ((x = 1) and (y == 2))` присваивание стоит во
+ * вложенных скобках, и остановиться на верхнем уровне значило бы его не
+ * заметить. Какие из них задуманы, решает suspiciousAssignments.
  *
  * Границы берутся у самого оператора: у `IfStatement` его span включает и
  * ветви `elif`, поэтому считается ПЕРВАЯ сбалансированная группа после
@@ -143,6 +145,67 @@ function conditionTokens(
     }
 
     return inside;
+}
+
+/** Сравнения: рядом с ними присваивание в скобках — это `(x = F()) > 0`. */
+const COMPARISONS = new Set(["==", "!=", "<", ">", "<=", ">="]);
+
+/**
+ * Присваивания, похожие на описку.
+ *
+ * Два вида задуманы заведомо, и заменить в них `=` на `==` нельзя без потери
+ * смысла: присваивание в своих скобках, результат которого тут же сравнивают
+ * — `(x = F()) > 0`, — и присваивание в аргументе вызова —
+ * `ListPt(key = TRecHandler("party"))`. На проекте банка на них приходилась
+ * половина сообщений правила.
+ */
+function suspiciousAssignments(
+    condition: readonly IRslToken[]
+): IRslToken[] {
+    const code = condition.filter(token =>
+        token.kind !== "whitespace" && token.kind !== "newline" &&
+        token.kind !== "comment"
+    );
+    const result: IRslToken[] = [];
+    /* Открытые скобки: чем они открыты и что в них присвоено. */
+    const groups: { intended: boolean; found: IRslToken[] }[] = [];
+    let current = { intended: false, found: result };
+
+    code.forEach((token, at) => {
+        if (token.kind !== "symbol") {
+            return;
+        }
+
+        if (token.raw === "(") {
+            const before = code[at - 1];
+
+            groups.push(current);
+            current = {
+                intended: before !== undefined && (
+                    (before.kind === "identifier" &&
+                        !isRslKeyword(normalizeIdentifier(before.value))) ||
+                    isComparison(before)
+                ),
+                found: []
+            };
+        } else if (token.raw === ")") {
+            const closed = current;
+
+            current = groups.pop() || { intended: false, found: result };
+
+            if (!closed.intended && !isComparison(code[at + 1])) {
+                current.found.push(...closed.found);
+            }
+        } else if (token.raw === "=") {
+            current.found.push(token);
+        }
+    });
+
+    return result.sort((left, right) => left.start - right.start);
+}
+
+function isComparison(token: IRslToken | undefined): boolean {
+    return token?.kind === "symbol" && COMPARISONS.has(token.raw);
 }
 
 /** Первый токен, начинающийся не раньше смещения. */

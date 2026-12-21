@@ -112,7 +112,11 @@ export function checkRslUndeclaredAssignment(
 ): IRslUnknownVariableFinding | undefined {
     const name = normalizeIdentifier(token.value);
 
-    if (isRslDeclaredVariableName(facts, token.start, name)) {
+    if (
+        isRslDeclaredVariableName(facts, token.start, name) ||
+        /* OC_RESULT и подобные: переменную заводит ядро, макрос отвечает. */
+        resolver.platformModuleCatalog?.isKernelVariable(name)
+    ) {
         return undefined;
     }
 
@@ -346,43 +350,60 @@ function hasInheritedField(
     from: RslSymbol,
     name: string
 ): boolean {
-    let current: IRslFastClass | undefined = {
-        symbol: from,
-        moduleUri: module.uri
-    };
+    const chain = rslClassAncestry(module, resolver, from);
+
+    return !chain.complete || chain.classes.some(symbol =>
+        symbol.children.some(child =>
+            isRslVariableSymbol(child) &&
+            normalizeIdentifier(child.name) === name
+        )
+    );
+}
+
+/**
+ * Класс вместе со всеми базами и ответ, все ли базы нашлись.
+ *
+ * Спрашивают обе проверки имён. Когда база не видна — её файла в проекте нет
+ * или это приватный класс чужого файла, — унаследованным может оказаться
+ * любое имя, и вывод «не объявлено» по такому классу недоказуем.
+ */
+export function rslClassAncestry(
+    module: IIndexedModule,
+    resolver: RslScopeResolver,
+    from: RslSymbol
+): { classes: readonly RslSymbol[]; complete: boolean } {
+    const queue: IRslFastClass[] = [{ symbol: from, moduleUri: module.uri }];
     /* Наследование в разбираемом файле бывает и circular. */
     const seen = new Set<RslSymbol>();
+    let complete = true;
 
-    while (current && !seen.has(current.symbol)) {
+    for (let at = 0; at < queue.length; at++) {
+        const current = queue[at];
+
+        if (seen.has(current.symbol)) {
+            continue;
+        }
+
         seen.add(current.symbol);
 
-        if (
-            current.symbol.children.some(child =>
-                isRslVariableSymbol(child) &&
-                normalizeIdentifier(child.name) === name
-            )
-        ) {
-            return true;
+        for (const baseName of current.symbol.baseClassNames) {
+            if (!baseName) {
+                continue;
+            }
+
+            const base = resolver.findFastBaseClass(
+                current,
+                baseName,
+                module.imports
+            );
+
+            if (base) {
+                queue.push(base);
+            } else {
+                complete = false;
+            }
         }
-
-        const baseName = current.symbol.baseClassName;
-
-        if (!baseName) {
-            return false;
-        }
-
-        const base: IRslFastClass | undefined = resolver.findFastBaseClass(
-            current,
-            baseName,
-            module.imports
-        );
-
-        if (!base) {
-            return true;
-        }
-
-        current = base;
     }
 
-    return false;
+    return { classes: [...seen], complete };
 }

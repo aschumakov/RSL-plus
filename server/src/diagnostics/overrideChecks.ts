@@ -155,7 +155,11 @@ export function addOverrideDiagnostics(
 
             const parent = inherited.get(normalizeIdentifier(method.name));
 
-            if (!parent) {
+            /*
+             * Приватный метод базы — её внутреннее дело: через базовый тип
+             * его никто снаружи не зовёт, и сверять подпись не с чем.
+             */
+            if (!parent || parent.isPrivate) {
                 continue;
             }
 

@@ -29,9 +29,10 @@ const TESTS_DIRECTORY = __dirname;
  * Сколько процессов идёт разом.
  *
  * Больше половины ядер брать незачем: тесты и сами внутри уходят в worker
- * потоки, а последовательная группа после них требует тишины.
+ * потоки, а последовательная группа после них требует тишины. На занятой
+ * машине число убавляет RSL_TEST_WORKERS.
  */
-const PARALLEL_WORKERS = Math.max(
+const PARALLEL_WORKERS = Number(process.env.RSL_TEST_WORKERS) || Math.max(
     2,
     Math.min(6, Math.floor(require("os").cpus().length / 2))
 );

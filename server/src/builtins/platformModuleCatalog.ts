@@ -183,6 +183,8 @@ const SUPPORTED_VERSION = 3;
  * выключает только его.
  */
 const SYMBOL_OWNERS_VERSION = 1;
+/** Версия списка имён ядра (build/kernel-names.js). */
+const KERNEL_NAMES_VERSION = 1;
 const DIRECTORY = "platform-modules";
 
 /**
@@ -215,6 +217,10 @@ export class PlatformModuleCatalog {
      * сработает: 312 КБ данных не повод ломать остальной каталог.
      */
     private symbolOwners = new Map<string, readonly string[]>();
+    /** Имена ядра без модуля: см. isKernelName. */
+    private kernelNames: ReadonlySet<string> = new Set();
+    /** Те из них, которым макрос присваивает значение. */
+    private kernelVariables: ReadonlySet<string> = new Set();
     private loaded = new Map<string, ILoadedModule>();
     private failedModules = new Set<string>();
     /** Незавершённые чтения: второй запрос того же модуля их переиспользует. */
@@ -543,6 +549,24 @@ export class PlatformModuleCatalog {
     }
 
     /**
+     * Даёт ли имя само ядро RS-Bank.
+     *
+     * Справка описывает не всё: константы вида LEG_KIND_DL_TICK и процедуры
+     * вроде SelectDate в ней не названы, а макросы поставки пользуются ими
+     * без объявления и без Import. Список собран по самой поставке, см.
+     * build/kernel-names.js. Модуль у такого имени неизвестен, поэтому и
+     * подсказать нечего — но и ошибкой оно не является.
+     */
+    isKernelName(name: string): boolean {
+        return this.kernelNames.has(normalizeIdentifier(name));
+    }
+
+    /** Глобальная переменная ядра: макрос возвращает через неё ответ. */
+    isKernelVariable(name: string): boolean {
+        return this.kernelVariables.has(normalizeIdentifier(name));
+    }
+
+    /**
      * Синхронное чтение индекса и состава модулей — для командной строки.
      *
      * Сервер читает каталог асинхронно, чтобы не держать поток. Командной
@@ -604,16 +628,36 @@ export class PlatformModuleCatalog {
         }
     }
 
+    private applyKernelNames(text: string): void {
+        const parsed = JSON.parse(text) as {
+            version?: number;
+            names?: string[];
+            variables?: string[];
+        };
+
+        if (parsed.version !== KERNEL_NAMES_VERSION) {
+            return;
+        }
+
+        const variables = (parsed.variables || []).map(normalizeIdentifier);
+
+        this.kernelVariables = new Set(variables);
+        this.kernelNames = new Set([
+            ...(parsed.names || []).map(normalizeIdentifier),
+            ...variables
+        ]);
+    }
+
     private async loadIndex(): Promise<void> {
         const texts = new Map<string, string>();
         const directory = this.directory();
 
         /*
-         * Оба файла читаются заранее, разбор — общим синхронным кодом.
-         * Указателя имён может не быть: он производный, и без него работает
-         * всё, кроме одной проверки.
+         * Файлы читаются заранее, разбор — общим синхронным кодом.
+         * Указателя имён и списка ядра может не быть: без них работает всё,
+         * кроме одной проверки у каждого.
          */
-        for (const name of ["index.json", "symbols.json"]) {
+        for (const name of ["index.json", "symbols.json", "kernel.json"]) {
             const filePath = path.join(directory, name);
 
             try {
@@ -672,6 +716,14 @@ export class PlatformModuleCatalog {
             );
         } catch (_error) {
             /* Указателя нет — это не поломка: см. loadIndex. */
+        }
+
+        try {
+            this.applyKernelNames(
+                read(path.join(this.directory(), "kernel.json"))
+            );
+        } catch (_error) {
+            /* Списка нет — это тоже не поломка. */
         }
 
         this.revisionValue++;

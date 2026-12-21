@@ -1,3 +1,5 @@
+import { CompletionItemKind } from "vscode-languageserver";
+
 import { moduleIdOf } from "../core/identity/uriKey";
 import type { IRslModuleModel } from "../moduleModel";
 
@@ -120,9 +122,17 @@ export function computeRslModuleInterface(
     mix("imports", ITEM_MARK);
 
     let declarationCount = 0;
-    const append = (symbol: RslSymbol, level: number): void => {
-        if (symbol.isPrivate) {
-            /* Непубличное снаружи не видно вовсе — ни само, ни его члены. */
+    const append = (
+        symbol: RslSymbol,
+        level: number,
+        member = false
+    ): void => {
+        if (symbol.isPrivate && !(member && symbol.visibility === "private")) {
+            /*
+             * Непубличное снаружи не видно вовсе — ни само, ни его члены.
+             * Исключение — приватный член класса: он доступен наследнику,
+             * и его правка меняет проверки в файле наследника.
+             */
             return;
         }
 
@@ -158,7 +168,7 @@ export function computeRslModuleInterface(
             mix(symbol.returnClass.baseClassName, FIELD_MARK);
 
             for (const member of symbol.returnClass.children) {
-                append(member, level + 2);
+                append(member, level + 2, true);
             }
         }
 
@@ -171,7 +181,7 @@ export function computeRslModuleInterface(
                 break;
             }
 
-            append(child, level + 1);
+            append(child, level + 1, symbol.kind === CompletionItemKind.Class);
         }
     };
 

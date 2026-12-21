@@ -22,6 +22,7 @@ import {
     isRslSpecialVariableReference,
     isRslSystemSpecialVariableName
 } from "../systemSpecialVariables";
+import type { IRslSyntaxNode } from "../syntaxParser";
 import {
     IIndexedModule,
     WorkspaceIndex
@@ -848,6 +849,36 @@ export function addUseBeforeDeclarationDiagnostic(
     };
 }
 
+/** Начала имён в скобках OnError; считаются один раз на модель файла. */
+function onErrorNameStarts(module: IIndexedModule): ReadonlySet<number> {
+    const root = module.syntax.root;
+    let starts = onErrorStartsByRoot.get(root);
+
+    if (!starts) {
+        const found = new Set<number>();
+        const visit = (node: IRslSyntaxNode): void => {
+            for (const child of node.children) {
+                if (
+                    child.kind === "VariableDeclarator" &&
+                    child.variableRole === "onerror"
+                ) {
+                    found.add(child.start);
+                }
+
+                visit(child);
+            }
+        };
+
+        visit(root);
+        starts = found;
+        onErrorStartsByRoot.set(root, starts);
+    }
+
+    return starts;
+}
+
+const onErrorStartsByRoot = new WeakMap<object, ReadonlySet<number>>();
+
 /** Повторные имена внутри одной области видимости. */
 export function addDuplicateDeclarationDiagnostics(
     module: IIndexedModule,
@@ -855,11 +886,17 @@ export function addDuplicateDeclarationDiagnostics(
     result: Diagnostic[]
 ): void {
     const byName = new Map<string, RslSymbol[]>();
+    const errorNames = onErrorNameStarts(module);
 
     for (const child of scope.children) {
         const name = normalizeIdentifier(child.name);
 
-        if (!name) {
+        /*
+         * Имя в OnError(err) — не объявление, а место для объекта ошибки.
+         * Справка разрешает оба варианта: переменная может быть объявлена
+         * через VAR, а может и не быть.
+         */
+        if (!name || errorNames.has(child.selectionRange.start)) {
             continue;
         }
 

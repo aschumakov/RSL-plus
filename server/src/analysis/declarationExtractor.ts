@@ -417,7 +417,19 @@ export function extractCompactDeclarations(
         const insideMacro = blocks.some(frame => frame.keyword === "macro");
         const currentClass = findCurrentClass(blocks);
         const privateModifier = modifier === "private" || modifier === "local";
-        const isExternal = options.includePrivate === true || !privateModifier;
+        /*
+         * Приватный член класса наружу попадает — со своей видимостью.
+         *
+         * В RSL приватное закрыто от чужих, но не от наследников, а наследник
+         * часто живёт в другом файле. Без этих членов в сводке строгий режим
+         * объявлял унаследованное поле неопределённым. От посторонних их
+         * закрывает visibility: см. canAccessPrivateMembers. Приватное имя
+         * модуля и LOCAL не видны никому снаружи и в сводку не входят.
+         */
+        const isInheritable = modifier === "private" && !insideMacro &&
+            currentClass !== undefined;
+        const isExternal = options.includePrivate === true ||
+            !privateModifier || isInheritable;
 
         if (keyword === "macro" || keyword === "class") {
             const classHeader = keyword === "class"
@@ -1433,6 +1445,18 @@ function scanInitializerValue(
         : value || undefined;
 }
 
+/**
+ * Скобки с параметрами: только те, что стоят сразу за именем.
+ *
+ * Скобки у MACRO и CLASS необязательны. Поиск первой попавшейся скобки
+ * принимал за параметры условие из тела:
+ *
+ *     Macro moveLast
+ *         if ( DataBack.Size == 0 )
+ *
+ * — и у метода без параметров появлялся один. Полный разбор файла смотрит
+ * так же, см. parseMacro.
+ */
 function findParameterRange(
     tokens: IRslToken[],
     nameIndex: number
@@ -1442,37 +1466,34 @@ function findParameterRange(
     startIndex: number;
     endIndex: number;
 } | undefined {
-    const nameToken = tokens[nameIndex];
-    let depth = 0;
-    let start = -1;
-    let startIndex = -1;
+    /* Пробелов и комментариев в списке нет: см. codeTokensOnly. */
+    const startIndex = nameIndex + 1;
+    const opening = tokens[startIndex];
 
-    for (let index = nameIndex + 1; index < tokens.length; index++) {
+    if (opening?.kind !== "symbol" || opening.raw !== "(") {
+        return undefined;
+    }
+
+    let depth = 0;
+
+    for (let index = startIndex; index < tokens.length; index++) {
         const token = tokens[index];
-        if (token.line > nameToken.line + 20 && start < 0) {
-            return undefined;
-        }
+
         if (token.kind !== "symbol") {
             continue;
         }
         if (token.raw === "(") {
-            if (start < 0) {
-                start = token.start;
-                startIndex = index;
-            }
             depth++;
         } else if (token.raw === ")" && depth > 0) {
             depth--;
             if (depth === 0) {
                 return {
-                    start,
+                    start: opening.start,
                     end: token.end,
                     startIndex,
                     endIndex: index
                 };
             }
-        } else if (token.raw === ";" && start < 0) {
-            return undefined;
         }
     }
     return undefined;
@@ -1848,13 +1869,26 @@ class SyntaxDeclarationExtractor {
         }
     }
 
+    /**
+     * Не входит ли объявление во внешний состав.
+     *
+     * Приватный член класса входит: его видит наследник из другого файла.
+     */
+    private isHidden(
+        visibility: RslSymbolVisibility,
+        container: IRslDeclarationDescriptor | undefined
+    ): boolean {
+        return this.externalOnly && visibility !== "public" &&
+            !(visibility === "private" && container?.kind === "class");
+    }
+
     private addVariables(
         target: IRslDeclarationDescriptor[],
         node: IRslSyntaxNode,
         container: IRslDeclarationDescriptor | undefined
     ): void {
         const visibility = nodeVisibility(node);
-        if (this.externalOnly && visibility !== "public") {
+        if (this.isHidden(visibility, container)) {
             return;
         }
         const isProperty = container?.kind === "class" &&
@@ -1890,7 +1924,7 @@ class SyntaxDeclarationExtractor {
         container: IRslDeclarationDescriptor | undefined
     ): void {
         const visibility = nodeVisibility(node);
-        if (!node.name || (this.externalOnly && visibility !== "public")) {
+        if (!node.name || this.isHidden(visibility, container)) {
             return;
         }
         this.append(target, container, this.variableDescriptor(
@@ -1908,7 +1942,7 @@ class SyntaxDeclarationExtractor {
         isClass: boolean
     ): void {
         const visibility = nodeVisibility(node);
-        if (!node.name || (this.externalOnly && visibility !== "public")) {
+        if (!node.name || this.isHidden(visibility, container)) {
             return;
         }
         const nameToken = this.findNameToken(node);
