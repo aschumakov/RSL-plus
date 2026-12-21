@@ -1,6 +1,6 @@
 {
   "name": "rsl-plus",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "RSL (макросы RS-Bank, .mac): языковой сервер RSL-plus для перехода, ссылок и символов и навык rsl-code — поиск по индексу, чтение и правка файлов в CP866, проверка правок.",
   "author": {
     "name": "AChumakov"

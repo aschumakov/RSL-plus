@@ -306,14 +306,14 @@ code --install-extension AChumakov.rsl-plus
 Из собранного VSIX:
 
 ```bash
-code --install-extension rsl-plus-1.4.1.vsix
+code --install-extension rsl-plus-1.4.2.vsix
 ```
 
 Команда `rsl-plus` живёт отдельным пакетом npm — расширение из Marketplace её в `PATH` не добавляет. Собрать и поставить пакет из репозитория:
 
 ```bash
 npm pack
-npm install -g ./rsl-plus-1.4.1.tgz
+npm install -g ./rsl-plus-1.4.2.tgz
 ```
 
 ## Настройки
