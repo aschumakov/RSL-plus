@@ -6,6 +6,7 @@ import type { IIndexedModule } from "../workspaceIndex";
 import type { RslReferenceGraph } from "../analysis/referenceGraph";
 import { positionAtOffset } from "../core/documentPosition";
 import { uriKey } from "../core/identity/uriKey";
+import { isRslMemberName } from "./refactorScope";
 
 /**
  * Строка над объявлением: сколько раз его используют.
@@ -69,14 +70,7 @@ function occurrencesByName(
             continue;
         }
 
-        const previous = tokens[index - 1];
-
-        if (
-            previous &&
-            previous.kind === "symbol" &&
-            previous.raw === "." &&
-            previous.end === token.start
-        ) {
+        if (isRslMemberName(tokens, index)) {
             continue;
         }
 

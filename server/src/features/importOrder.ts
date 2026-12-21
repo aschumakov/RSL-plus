@@ -15,6 +15,9 @@ import { importKey } from "./importModel";
  * имя объявлено в двух модулях, от порядка зависит, какое из них сработает.
  * Поэтому у таких модулей взаимный порядок загрузки обязан остаться прежним.
  *
+ * Добавленный модуль обязан загрузиться после прежних: иначе его функция
+ * перехватит вызовы, которые шли в одноимённую из уже подключённого.
+ *
  * Не доказано — значит нельзя: пока Import дочитываются или имя модуля ведёт
  * в несколько файлов, порядок не трогаем.
  */
@@ -23,17 +26,21 @@ export function importOrderIsSafe(
     index: WorkspaceIndex,
     edits: readonly TextEdit[]
 ): boolean {
-    const before = importKeysOf(module.source);
-    const after = importKeysOf(TextDocument.applyEdits(
+    const names = importNamesOf(module.source);
+    const nextNames = importNamesOf(TextDocument.applyEdits(
         TextDocument.create(module.uri, "rsl", 0, module.source),
         [...edits]
     ));
+    const before = [...names.keys()];
+    const after = [...nextNames.keys()];
 
     if (sameOrder(before, after)) {
         return true;
     }
 
-    const context = resolveRslImportContext(index, module.uri);
+    const context = resolveRslImportContext(index, module.uri, {
+        seedImports: [...new Map([...names, ...nextNames]).values()]
+    });
     const closures = new Map(context.directImports.map(item =>
         [importKey(item.name), item.closureUris]));
 
@@ -44,7 +51,7 @@ export function importOrderIsSafe(
 
     const old = loadOrder(before, closures);
     const next = loadOrder(after, closures);
-    const modules = [...old.keys()]
+    const modules = [...new Set([...old.keys(), ...next.keys()])]
         .map(uri => index.getModule(uri))
         .filter((item): item is IIndexedModule => item !== undefined);
 
@@ -99,8 +106,17 @@ function sameRelativeOrder(
     const [a, b, c, d] =
         [old.get(left), old.get(right), next.get(left), next.get(right)];
 
-    if (!a || !b || !c || !d) {
+    if (!a && !b) {
+        /* Оба новые: прежних вызовов у них нет. */
+        return true;
+    }
+
+    if (!c || !d) {
         return false;
+    }
+
+    if (!a || !b) {
+        return a ? c.at < d.at : d.at < c.at;
     }
 
     return a.at === b.at || c.at === d.at
@@ -108,11 +124,21 @@ function sameRelativeOrder(
         : a.at < b.at === c.at < d.at;
 }
 
-function importKeysOf(source: string): string[] {
-    return [...new Set(
-        GetImportDefinitionTargetsFromTokens(lexRsl(source).tokens)
-            .map(item => importKey(item.moduleName))
-    )];
+/** Имена модулей по порядку директив: ключ → как написано. */
+function importNamesOf(source: string): Map<string, string> {
+    const result = new Map<string, string>();
+
+    for (const { moduleName } of GetImportDefinitionTargetsFromTokens(
+        lexRsl(source).tokens
+    )) {
+        const key = importKey(moduleName);
+
+        if (!result.has(key)) {
+            result.set(key, moduleName);
+        }
+    }
+
+    return result;
 }
 
 function sameOrder(left: readonly string[], right: readonly string[]): boolean {

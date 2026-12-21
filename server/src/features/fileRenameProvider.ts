@@ -14,8 +14,13 @@ import {
 } from "../execMacroDefinition";
 import { lexRsl, type IRslToken } from "../lexer";
 import { rangeAtOffsets } from "../core/documentPosition";
-import { decodeRslModulePath, rslModuleBaseName } from "../core/language/moduleName";
-import { sameUri } from "../core/identity/uriKey";
+import {
+    decodeRslModulePath,
+    normalizeModuleName,
+    rslModuleBaseName
+} from "../core/language/moduleName";
+import { sameUri, uriPathKey } from "../core/identity/uriKey";
+import { uriFileName } from "../core/uriFileName";
 import type { WorkspaceIndex } from "../workspaceIndex";
 
 /** Текст файла и, если они уже есть, токены и начала строк той же версии. */
@@ -36,6 +41,8 @@ interface IRenameSource {
  * Ссылка разрешается в файл тем же способом, что и везде: одноимённый файл из
  * другого каталога — другой файл, и ссылки на него не трогаются. Имя, которое
  * подходит нескольким файлам, тоже остаётся как есть: чья это ссылка, неизвестно.
+ * То же с новым именем: если его уже носит другой файл, правка молча увела бы
+ * ссылку туда. Ссылка на пропавший файл видна сразу, а на чужой — нет.
  *
  * Динамически собранная строка не трогается: её значение известно только во
  * время выполнения, и подставлять туда новое имя — гадание.
@@ -56,6 +63,16 @@ export interface IRslRenameEnvironment {
     /** Открытые документы: их текст берётся из редактора, а не с диска. */
     getDocument(uri: string): TextDocument | undefined;
     log?(message: string): void;
+    /** Сообщить пользователю, что часть ссылок не исправлена. */
+    warn?(message: string): void;
+}
+
+/** Переименование вместе с тем, что для правки ссылок нужно выяснить раз. */
+interface IRenameTask extends IRslFileRename {
+    /** Другие файлы проекта с новым именем. */
+    namesakes: readonly string[];
+    /** Сколько ссылок осталось без правки из-за них. */
+    skipped: number;
 }
 
 export async function buildRslFileRenameEdit(
@@ -73,6 +90,11 @@ export async function buildRslFileRenameEdit(
             continue;
         }
 
+        const task: IRenameTask = {
+            ...rename,
+            namesakes: namesakesOf(environment.index, newName, renames),
+            skipped: 0
+        };
         const uris = candidateUris(environment, oldName);
 
         for (let from = 0; from < uris.length; from += READ_BATCH) {
@@ -87,7 +109,7 @@ export async function buildRslFileRenameEdit(
 
             sources.forEach((source, at) => {
                 const edits = source
-                    ? renameEditsIn(source, environment.index, rename)
+                    ? renameEditsIn(source, environment.index, task)
                     : [];
 
                 if (edits.length > 0) {
@@ -97,9 +119,37 @@ export async function buildRslFileRenameEdit(
                 }
             });
         }
+
+        if (task.skipped > 0) {
+            environment.warn?.(
+                `Ссылки на ${uriFileName(rename.oldUri)} не исправлены ` +
+                    `(${task.skipped}): имя ${uriFileName(rename.newUri)} уже ` +
+                    `носит ${task.namesakes.map(decodedPath).join(", ")}`
+            );
+        }
     }
 
     return Object.keys(changes).length > 0 ? { changes } : null;
+}
+
+/** Файлы проекта, которые уже носят новое имя и сами не переименовываются. */
+function namesakesOf(
+    index: WorkspaceIndex,
+    newName: string,
+    renames: readonly IRslFileRename[]
+): string[] {
+    const found = index.resolveWorkspaceFile(newName);
+    const uris = found.kind === "ambiguous"
+        ? found.candidates
+        : found.kind === "resolved" ? [found.value] : [];
+
+    /* Одноимённый файл поставки не мешает: проект ищется первым. */
+    return uris.filter(uri => index.hasWorkspaceFile(uri) && !renames.some(
+        item => sameUri(uri, item.oldUri) || sameUri(uri, item.newUri)));
+}
+
+function decodedPath(uri: string): string {
+    return fileURLToPath(uri);
 }
 
 /* Файлы-кандидаты читаются пачками, чтобы не открывать тысячи сразу. */
@@ -233,7 +283,7 @@ async function readSource(
 function renameEditsIn(
     source: IRenameSource,
     index: WorkspaceIndex,
-    rename: IRslFileRename
+    rename: IRenameTask
 ): TextEdit[] {
     /* Готовые токены той же версии, иначе — лексируем сами. */
     const lex = source.tokens && source.lineStarts
@@ -290,7 +340,7 @@ function importNameEdit(
     lineStarts: readonly number[],
     target: IImportDefinitionTarget,
     index: WorkspaceIndex,
-    rename: IRslFileRename
+    rename: IRenameTask
 ): TextEdit | undefined {
     const written = text.slice(target.nameStart, target.nameEnd);
     const next = renamedReference(written, index, rename);
@@ -317,7 +367,7 @@ function importNameEdit(
 function fileReferenceEdit(
     reference: IRslMacroFileReference,
     index: WorkspaceIndex,
-    rename: IRslFileRename
+    rename: IRenameTask
 ): TextEdit | undefined {
     const token = reference.token;
     const next = renamedReference(token.raw.slice(1, -1), index, rename);
@@ -343,7 +393,7 @@ function fileReferenceEdit(
 function renamedReference(
     written: string,
     index: WorkspaceIndex,
-    rename: IRslFileRename
+    rename: IRenameTask
 ): string | undefined {
     const resolution = index.resolveWorkspaceFile(decodeRslModulePath(written));
 
@@ -354,7 +404,8 @@ function renamedReference(
     if (resolution.kind === "resolved"
         ? !sameUri(resolution.value, rename.oldUri)
         : resolution.kind === "ambiguous" ||
-            rslModuleBaseName(written) !== oldName.toLowerCase()) {
+            rslModuleBaseName(written) !== oldName.toLowerCase() ||
+            !sameLastDirectory(written, rename.oldUri)) {
         return undefined;
     }
 
@@ -367,7 +418,33 @@ function renamedReference(
             : newName
     ) + extension;
 
-    return next === written ? undefined : next;
+    if (next === written) {
+        return undefined;
+    }
+
+    if (leadsElsewhere(next, rename)) {
+        rename.skipped++;
+        return undefined;
+    }
+
+    return next;
+}
+
+/** Записан ли в ссылке тот же каталог, где лежит файл; без каталога — да. */
+function sameLastDirectory(written: string, uri: string): boolean {
+    const directory = written.split(/[\\/]+/u).slice(0, -1).pop();
+
+    return !directory || /^\.*$/u.test(directory) ||
+        directory.toLowerCase() === directoriesOf(uri).pop()?.toLowerCase();
+}
+
+/** Подойдёт ли новая ссылка другому файлу с тем же именем. */
+function leadsElsewhere(next: string, rename: IRenameTask): boolean {
+    const target = "/" + normalizeModuleName(decodeRslModulePath(next));
+    const fits = (uri: string): boolean => uriPathKey(uri).endsWith(target);
+
+    return rename.namesakes.length > 0 &&
+        (rename.namesakes.some(fits) || !fits(rename.newUri));
 }
 
 /** Записанный каталог ссылки после переноса файла. */

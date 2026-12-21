@@ -21,6 +21,7 @@ import {
 } from "./refactorRegistry";
 import {
     enclosingRslProcedure,
+    isRslMemberName,
     rslNamesInScope,
     rslTokensIn,
     startsRslLine
@@ -413,12 +414,7 @@ function classify(
         const previous = tokens[index - 1];
         const next = tokens[index + 1];
 
-        if (
-            previous &&
-            previous.kind === "symbol" &&
-            previous.raw === "." &&
-            previous.end === token.start
-        ) {
+        if (isRslMemberName(tokens, index)) {
             /* Член объекта — другое имя. */
             continue;
         }

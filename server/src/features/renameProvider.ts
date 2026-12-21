@@ -128,6 +128,11 @@ export function findRslRenameConflict(
             : "Обычное имя не может стать общесистемной спецпеременной";
     }
 
+    if (sameName(target.symbol.name, newName)) {
+        /* Меняется только регистр: имя для RSL то же самое. */
+        return undefined;
+    }
+
     /* Область ищется там, где символ объявлен, а не там, где нажали F2. */
     const owner = sameUri(target.uri, module.uri)
         ? module
@@ -218,10 +223,15 @@ export async function findRslUsageConflict(
     const changes = edit.changes || {};
     const closed: string[] = [];
     const check = (uri: string, module: IIndexedModule): string | undefined => {
-        for (const { range: { start } } of changes[uri]) {
+        for (const { range: { start, end } } of changes[uri]) {
             const offset = module.lex.lineStarts[start.line] + start.character;
+            const written = module.source.slice(
+                offset,
+                module.lex.lineStarts[end.line] + end.character
+            );
 
-            if (isMemberAccess(module, offset)) {
+            /* Сменился только регистр — конфликтовать не с чем. */
+            if (sameName(written, newName) || isMemberAccess(module, offset)) {
                 continue;
             }
 
@@ -271,6 +281,10 @@ export async function findRslUsageConflict(
     }
 
     return undefined;
+}
+
+function sameName(left: string, right: string): boolean {
+    return normalizeIdentifier(left) === normalizeIdentifier(right);
 }
 
 function declaredIn(

@@ -10,7 +10,8 @@ import {
  *
  * Текст собирают по частям и в ветках, а массив параметров наполняют
  * отдельно, поэтому процедура проходится по порядку выполнения с памятью о
- * значениях переменных. Ветки дают несколько вариантов; что меняется в цикле,
+ * значениях переменных. Ветки дают несколько вариантов, и каждый помнит, из
+ * какой он ветки: текст из IF с параметрами из ELSE не встретится. Что меняется в цикле,
  * передано в чужую процедуру или пришло параметром, считается неизвестным.
  * Угадывать нельзя: ложное предупреждение здесь дороже пропуска.
  */
@@ -20,20 +21,35 @@ export type SqlParameterList = readonly ISqlParameter[];
 export interface ISqlCall {
     /** Имя вызова: на нём показывается сообщение. */
     token: IRslToken;
-    /** Возможные тексты; неизвестный кусок отмечен UNKNOWN_SQL. */
-    texts: readonly string[];
-    /** Возможные наборы параметров. */
-    lists: readonly SqlParameterList[];
+    /** Текст и параметры, которые могут встретиться вместе. */
+    cases: readonly ISqlCase[];
 }
 
+export interface ISqlCase {
+    /** Неизвестный кусок отмечен UNKNOWN_SQL. */
+    text: string;
+    list: SqlParameterList;
+}
+
+/** Через какую ветку каждого IF прошло выполнение: начало IF → номер. */
+type Arms = ReadonlyMap<number, number>;
+
+interface IVariant<T> {
+    value: T;
+    arms: Arms;
+}
+
+type Texts = readonly IVariant<string>[];
+type Lists = readonly IVariant<SqlParameterList>[];
+
 type Value =
-    | { kind: "text"; texts: readonly string[] }
-    | { kind: "list"; lists: readonly SqlParameterList[] }
+    | { kind: "text"; texts: Texts }
+    | { kind: "list"; lists: Lists }
     | {
         kind: "command";
-        texts: readonly string[];
+        texts: Texts;
         /** undefined — параметры добавлялись неизвестно как. */
-        lists: readonly SqlParameterList[] | undefined;
+        lists: Lists | undefined;
     };
 
 interface IFlow {
@@ -71,7 +87,9 @@ const DECLARATIONS = new Set(["var", "const", "private", "local", "public"]);
 const LONGEST_KEYWORD = "continue".length;
 /** Вариантов больше — считаем значение неизвестным. */
 const MAX_VARIANTS = 24;
-const UNKNOWN: readonly string[] = [UNKNOWN_SQL];
+const NO_ARMS: Arms = new Map();
+const UNKNOWN: Texts = always(UNKNOWN_SQL);
+const NO_PARAMETERS: Lists = always([]);
 
 /** Обход по частям: одна часть — оператор или процедура верхнего уровня. */
 export interface ISqlCallScan {
@@ -243,7 +261,7 @@ class SqlFlow implements ISqlCallScan {
             }
 
             results.push(flow);
-            return { at: at + 1, flow: merge(results) };
+            return { at: at + 1, flow: merge(results, from) };
         }
     }
 
@@ -271,7 +289,10 @@ class SqlFlow implements ISqlCallScan {
 
         const result = this.block(body, inside);
         /* Тело могло не выполниться ни разу. */
-        const flow = merge([before, { ...result.flow, dead: start.dead }]);
+        const flow = merge([before, {
+            values: withoutArmsAfter(from, result.flow.values),
+            dead: start.dead
+        }]);
 
         if (this.broken) {
             /* Сюда попадают и с середины тела, со значениями оттуда. */
@@ -436,7 +457,13 @@ class SqlFlow implements ISqlCallScan {
         const old = flow.values.get(name);
 
         if (old?.kind === "list") {
-            const lists = this.withElement(old.lists, name, from, equals, to);
+            const lists = this.withElement(
+                old.lists,
+                name,
+                [from, to],
+                equals,
+                flow
+            );
 
             this.store(flow, name, lists && { kind: "list", lists });
         } else if (
@@ -446,7 +473,7 @@ class SqlFlow implements ISqlCallScan {
                 kind: "command",
                 texts: this.text(equals + 1, to, flow),
                 /* Остаются ли параметры прежнего текста, неизвестно. */
-                lists: old.lists?.every(list => list.length === 0)
+                lists: old.lists?.every(list => list.value.length === 0)
                     ? old.lists
                     : undefined
             });
@@ -463,17 +490,17 @@ class SqlFlow implements ISqlCallScan {
 
     /** Массив после `params[…] = SqlParam(…)` или `params.size = 0`. */
     private withElement(
-        lists: readonly SqlParameterList[],
+        lists: Lists,
         name: string,
-        from: number,
+        [from, to]: Span,
         equals: number,
-        to: number
-    ): readonly SqlParameterList[] | undefined {
+        flow: IFlow
+    ): Lists | undefined {
         const member = this.symbol(from + 1, ".") ? this.word(from + 2) : "";
 
         if (member === "size") {
             return to === equals + 2 && this.tokens[equals + 1].raw === "0"
-                ? [[]]
+                ? NO_PARAMETERS
                 : undefined;
         }
 
@@ -484,25 +511,25 @@ class SqlFlow implements ISqlCallScan {
         const open = member ? from + 3 : from + 1;
         const index = this.tokens.slice(open + 1, equals - 1)
             .map(token => token.raw.toLowerCase()).join("");
-        const parameter = this.parameter(equals + 1);
+        const parameter = this.parameter(equals + 1, flow);
 
         if (index === name + ".size" || index === `asize(${name})`) {
-            return lists.map(list => [...list, parameter]);
+            return withParameter(lists, parameter);
         }
 
         if (!/^\d{1,3}$/u.test(index)) {
             return undefined;
         }
 
-        return lists.map(list => {
-            const next = [...list];
+        return lists.map(({ value, arms }) => {
+            const next = [...value];
 
             while (next.length < Number(index)) {
                 next.push({ value: "" });
             }
 
             next[Number(index)] = parameter;
-            return next;
+            return { value: next, arms };
         });
     }
 
@@ -535,7 +562,7 @@ class SqlFlow implements ISqlCallScan {
                     this.report(
                         at,
                         this.text(text[0], text[1], flow),
-                        list ? this.list(list[0], list[1], flow) : [[]],
+                        list ? this.list(list[0], list[1], flow) : NO_PARAMETERS,
                         flow
                     );
                 }
@@ -581,11 +608,15 @@ class SqlFlow implements ISqlCallScan {
 
         if (value?.kind === "command" && name === "addparam") {
             /* `AddParam(имя, направление, значение)`. */
-            const parameter = this.named(this.split(at + 2, close), 2);
+            const parameter = this.named(
+                this.split(at + 2, close),
+                2,
+                flow
+            );
 
             flow.values.set(owner, {
                 ...value,
-                lists: value.lists?.map(list => [...list, parameter])
+                lists: value.lists && withParameter(value.lists, parameter)
             });
         } else if (value?.kind === "command" && name === "execute") {
             /* `cmd.Execute(a, b)` передаёт значения сам. */
@@ -619,12 +650,20 @@ class SqlFlow implements ISqlCallScan {
 
     private report(
         at: number,
-        texts: readonly string[],
-        lists: readonly SqlParameterList[] | undefined,
+        texts: Texts,
+        lists: Lists | undefined,
         flow: IFlow
     ): void {
-        if (lists && !flow.dead) {
-            this.calls.push({ token: this.tokens[at], texts, lists });
+        if (!lists || flow.dead) {
+            return;
+        }
+
+        const cases = texts.flatMap(text => lists
+            .filter(list => together(text.arms, list.arms))
+            .map(list => ({ text: text.value, list: list.value })));
+
+        if (cases.length > 0) {
+            this.calls.push({ token: this.tokens[at], cases });
         }
     }
 
@@ -637,8 +676,8 @@ class SqlFlow implements ISqlCallScan {
 
             return {
                 kind: "command",
-                texts: text ? this.text(text[0], text[1], flow) : [""],
-                lists: [[]]
+                texts: text ? this.text(text[0], text[1], flow) : always(""),
+                lists: NO_PARAMETERS
             };
         }
 
@@ -650,7 +689,7 @@ class SqlFlow implements ISqlCallScan {
 
         const texts = this.text(from, to, flow);
 
-        return texts.every(text => text === UNKNOWN_SQL)
+        return texts.every(text => text.value === UNKNOWN_SQL)
             ? undefined
             : { kind: "text", texts };
     }
@@ -660,7 +699,7 @@ class SqlFlow implements ISqlCallScan {
         from: number,
         to: number,
         flow: IFlow
-    ): readonly SqlParameterList[] | undefined {
+    ): Lists | undefined {
         const name = this.word(from);
         const single = to === from + 1;
 
@@ -669,7 +708,7 @@ class SqlFlow implements ISqlCallScan {
             (single && (name === "null" || name === "tarray")) ||
             (name === "tarray" && to === from + 3 && this.isCall(from, to))
         ) {
-            return [[]];
+            return NO_PARAMETERS;
         }
 
         if (single) {
@@ -685,12 +724,12 @@ class SqlFlow implements ISqlCallScan {
         const parts = this.split(from + 2, to - 1);
 
         return parts.every(([first]) => PARAMETERS.has(this.word(first)))
-            ? [parts.map(([first]) => this.parameter(first))]
+            ? always(parts.map(([first]) => this.parameter(first, flow)))
             : undefined;
     }
 
     /** Параметр из `SqlParam("имя", значение, …)`. */
-    private parameter(at: number): ISqlParameter {
+    private parameter(at: number, flow: IFlow): ISqlParameter {
         const close = PARAMETERS.has(this.word(at)) &&
             this.symbol(at + 1, "(")
             ? matchingParenIndex(this.tokens, at + 1)
@@ -698,28 +737,35 @@ class SqlFlow implements ISqlCallScan {
 
         return close < 0
             ? { value: "" }
-            : this.named(this.split(at + 2, close), 1);
+            : this.named(this.split(at + 2, close), 1, flow);
     }
 
-    private named(args: readonly Span[], valueAt: number): ISqlParameter {
-        const name = args[0] && this.tokens[args[0][0]];
+    private named(
+        args: readonly Span[],
+        valueAt: number,
+        flow: IFlow
+    ): ISqlParameter {
+        const names = args[0] ? this.text(args[0][0], args[0][1], flow) : [];
         const value = args[valueAt];
 
         return {
-            name: name?.kind === "string"
-                ? sqlParameterName(name.value) || undefined
+            /* `"p" + i` и имя, разное в разных ветках, неизвестны. */
+            name: names.length === 1 && !names[0].value.includes(UNKNOWN_SQL)
+                ? sqlParameterName(names[0].value) || undefined
                 : undefined,
             /* Значения нет — его зададут потом, и оно ни с чем не совпадёт. */
             value: value
                 ? this.tokens.slice(value[0], value[1])
-                    .map(token => token.raw.toLowerCase()).join(" ")
-                : `${name?.start}`
+                    .map(token => token.kind === "string"
+                        ? token.raw
+                        : token.raw.toLowerCase()).join(" ")
+                : `${args[0]?.[0]}`
         };
     }
 
     /** Возможные значения строкового выражения. */
-    private text(from: number, to: number, flow: IFlow): readonly string[] {
-        const parts: (readonly string[])[] = [];
+    private text(from: number, to: number, flow: IFlow): Texts {
+        const parts: Texts[] = [];
         let start = from;
 
         for (;;) {
@@ -735,7 +781,7 @@ class SqlFlow implements ISqlCallScan {
         }
     }
 
-    private operand(from: number, to: number, flow: IFlow): readonly string[] {
+    private operand(from: number, to: number, flow: IFlow): Texts {
         if (from >= to) {
             return UNKNOWN;
         }
@@ -747,7 +793,7 @@ class SqlFlow implements ISqlCallScan {
             const parts = this.tokens.slice(from, to);
 
             return parts.every(part => part.kind === "string")
-                ? [parts.map(part => part.value).join("")]
+                ? always(parts.map(part => part.value).join(""))
                 : UNKNOWN;
         }
 
@@ -755,7 +801,7 @@ class SqlFlow implements ISqlCallScan {
             const value = flow.values.get(this.word(from));
 
             return token.kind === "number"
-                ? [token.raw]
+                ? always(token.raw)
                 : value?.kind === "text" ? value.texts : UNKNOWN;
         }
 
@@ -861,36 +907,78 @@ function copyOf(flow: IFlow): IFlow {
     return { values: new Map(flow.values), dead: flow.dead };
 }
 
+/** Значение, которое от веток не зависит. */
+function always<T>(value: T): readonly IVariant<T>[] {
+    return [{ value, arms: NO_ARMS }];
+}
+
+/** Могли ли оба значения получиться за один проход. */
+function together(left: Arms, right: Arms): boolean {
+    for (const [branch, arm] of left) {
+        if ((right.get(branch) ?? arm) !== arm) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+function withParameter(lists: Lists, parameter: ISqlParameter): Lists {
+    return lists.map(({ value, arms }) =>
+        ({ value: [...value, parameter], arms }));
+}
+
 /** Все сочетания частей; слишком много — текст неизвестен. */
-function joined(parts: readonly (readonly string[])[]): readonly string[] {
-    let result: readonly string[] = [""];
+function joined(parts: readonly Texts[]): Texts {
+    if (parts.length === 1) {
+        return parts[0];
+    }
+
+    let result: Texts = always("");
 
     for (const part of parts) {
-        result = part.length === 1
-            ? result.map(text => text + part[0])
-            : [...new Set(result.flatMap(text =>
-                part.map(next => text + next)))];
+        const next = variants(result.flatMap(left => part
+            .filter(right => together(left.arms, right.arms))
+            .map(right => ({
+                value: left.value + right.value,
+                arms: right.arms.size === 0
+                    ? left.arms
+                    : new Map([...left.arms, ...right.arms])
+            }))), text => text);
 
-        if (result.length > MAX_VARIANTS) {
+        if (!next || next.length === 0) {
             return UNKNOWN;
         }
+
+        result = next;
     }
 
     return result;
 }
 
-/** Значения после ветвления: из всех веток, до конца которых доходят. */
-function merge(flows: readonly IFlow[]): IFlow {
-    const live = flows.filter(flow => !flow.dead);
+/**
+ * Значения после ветвления: из всех веток, до конца которых доходят.
+ *
+ * `branch` — начало IF: по нему варианты помнят свою ветку.
+ */
+function merge(flows: readonly IFlow[], branch?: number): IFlow {
+    const live = flows
+        .map((flow, arm) => ({ ...flow, arm }))
+        .filter(flow => !flow.dead);
 
-    if (live.length <= 1) {
-        return live[0] || { values: new Map(), dead: true };
+    if (live.length === 0) {
+        return { values: new Map(), dead: true };
+    }
+
+    if (live.length === 1) {
+        return { values: live[0].values, dead: false };
     }
 
     const values = new Map<string, Value>();
 
     for (const name of new Set(live.flatMap(flow => [...flow.values.keys()]))) {
-        const merged = mergeValues(live.map(flow => flow.values.get(name)));
+        const merged = mergeValues(live.map(flow =>
+            [flow.values.get(name), flow.arm] as const), branch);
 
         if (merged) {
             values.set(name, merged);
@@ -901,24 +989,33 @@ function merge(flows: readonly IFlow[]): IFlow {
 }
 
 function mergeValues(
-    values: readonly (Value | undefined)[]
+    values: readonly (readonly [Value | undefined, number])[],
+    branch: number | undefined
 ): Value | undefined {
-    if (values.every(value => value === values[0])) {
-        return values[0];
+    if (values.every(([value]) => value === values[0][0])) {
+        return values[0][0];
     }
 
-    const texts: string[] = [];
-    const lists: SqlParameterList[] = [];
+    const texts: IVariant<string>[] = [];
+    const lists: IVariant<SqlParameterList>[] = [];
     const kinds = new Set<string>();
     let listsKnown = true;
 
-    for (const value of values) {
+    for (const [value, arm] of values) {
+        const mark = <T>({ value: item, arms }: IVariant<T>): IVariant<T> => ({
+            value: item,
+            arms: branch === undefined
+                ? arms
+                : new Map([...arms, [branch, arm]])
+        });
+
         /* Нет значения — в этой ветке текст неизвестен. */
         kinds.add(value?.kind ?? "text");
-        texts.push(...(value && value.kind !== "list" ? value.texts : UNKNOWN));
+        texts.push(...(value && value.kind !== "list" ? value.texts : UNKNOWN)
+            .map(mark));
 
         if (value && value.kind !== "text" && value.lists) {
-            lists.push(...value.lists);
+            lists.push(...value.lists.map(mark));
         } else {
             listsKnown = false;
         }
@@ -942,11 +1039,72 @@ function mergeValues(
         : allLists && { kind: "list", lists: allLists };
 }
 
+/**
+ * Разные варианты; undefined — их слишком много.
+ *
+ * Значение, одинаковое в нескольких ветках, помнит только то, в чём они
+ * сходятся.
+ */
 function variants<T>(
-    items: readonly T[],
+    items: readonly IVariant<T>[],
     keyOf: (item: T) => string
-): readonly T[] | undefined {
-    const unique = new Map(items.map(item => [keyOf(item), item]));
+): readonly IVariant<T>[] | undefined {
+    if (items.length === 1) {
+        return items;
+    }
+
+    const unique = new Map<string, IVariant<T>>();
+
+    for (const { value, arms } of items) {
+        const key = keyOf(value);
+        const known = unique.get(key);
+
+        unique.set(key, {
+            value,
+            arms: known
+                ? new Map([...arms].filter(([branch, arm]) =>
+                    known.arms.get(branch) === arm))
+                : arms
+        });
+    }
 
     return unique.size > MAX_VARIANTS ? undefined : [...unique.values()];
+}
+
+/**
+ * Забыть ветки внутри цикла: на другом проходе ветка могла быть другой, и
+ * текст с параметрами собираются из разных.
+ */
+function withoutArmsAfter(
+    from: number,
+    values: ReadonlyMap<string, Value>
+): Map<string, Value> {
+    const inside = (variant: IVariant<unknown>): boolean =>
+        [...variant.arms.keys()].some(branch => branch > from);
+    const strip = <T>({ value, arms }: IVariant<T>): IVariant<T> => ({
+        value,
+        arms: new Map([...arms].filter(([branch]) => branch <= from))
+    });
+    const result = new Map<string, Value>();
+
+    for (const [name, value] of values) {
+        const texts = value.kind === "list" ? [] : value.texts;
+        const lists = value.kind === "text" ? [] : value.lists || [];
+
+        if (!texts.some(inside) && !lists.some(inside)) {
+            result.set(name, value);
+        } else if (value.kind === "text") {
+            result.set(name, { kind: "text", texts: texts.map(strip) });
+        } else if (value.kind === "list") {
+            result.set(name, { kind: "list", lists: lists.map(strip) });
+        } else {
+            result.set(name, {
+                kind: "command",
+                texts: texts.map(strip),
+                lists: value.lists?.map(strip)
+            });
+        }
+    }
+
+    return result;
 }

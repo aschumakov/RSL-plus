@@ -105,6 +105,83 @@ test("перенос без смены имени правит записанн�
     );
 });
 
+test("новое имя, которое уже носит другой файл, в ссылки не попадает", async () => {
+    const others = ["b/util.mac"];
+    const rename = source =>
+        renameFile(source, "a/lib.mac", "a/util.mac", others);
+
+    /* `Import util;` подошёл бы обоим файлам или чужому. */
+    assert.deepStrictEqual(await rename("Import lib;\n"), []);
+    assert.deepStrictEqual(await rename('Import "x/a/lib.mac";\n'), []);
+    /* С каталогом ссылка однозначна. */
+    assert.deepStrictEqual(
+        await rename('Import "a/lib.mac";\n'),
+        ["a/util.mac"]
+    );
+    /* Каталог переименован целиком: второй файл тоже уходит. */
+    const index = new WorkspaceIndex();
+    const main = ROOT + "main.mac";
+
+    index.registerWorkspaceFiles([main, ROOT + "lib.mac", ROOT + "util.mac"]);
+    index.catalog.record(index.updateOpenModule(main, "Import lib;\n", 1));
+
+    const warnings = [];
+    const edit = await buildRslFileRenameEdit(
+        {
+            index,
+            getDocument: () => undefined,
+            warn: message => warnings.push(message)
+        },
+        [
+            { oldUri: ROOT + "util.mac", newUri: ROOT + "old.mac" },
+            { oldUri: ROOT + "lib.mac", newUri: ROOT + "util.mac" }
+        ]
+    );
+
+    assert.deepStrictEqual(edit.changes[main].map(item => item.newText), ["util"]);
+    assert.deepStrictEqual(warnings, []);
+});
+
+test("об оставленных ссылках сообщается", async () => {
+    const index = new WorkspaceIndex();
+    const main = ROOT + "main.mac";
+    const warnings = [];
+
+    index.registerWorkspaceFiles(
+        [main, ROOT + "a/lib.mac", ROOT + "b/util.mac"]
+    );
+    index.catalog.record(index.updateOpenModule(main, "Import lib;\n", 1));
+
+    assert.strictEqual(await buildRslFileRenameEdit(
+        {
+            index,
+            getDocument: () => undefined,
+            warn: message => warnings.push(message)
+        },
+        [{ oldUri: ROOT + "a/lib.mac", newUri: ROOT + "a/util.mac" }]
+    ), null);
+    assert.strictEqual(warnings.length, 1);
+    assert.match(warnings[0], /lib\.mac.*\(1\).*util\.mac/u);
+});
+
+test("пока состав проекта не обойдён, чужой каталог не трогается", async () => {
+    const index = new WorkspaceIndex();
+    const main = ROOT + "main.mac";
+    const source = 'Import "b/lib.mac";\nImport "a/lib.mac";\nImport "..\\\\a\\\\lib.mac";\n';
+
+    index.catalog.record(index.updateOpenModule(main, source, 1));
+
+    const edit = await buildRslFileRenameEdit(
+        { index, getDocument: () => undefined },
+        [{ oldUri: ROOT + "a/lib.mac", newUri: ROOT + "a/util.mac" }]
+    );
+
+    assert.deepStrictEqual(
+        edit.changes[main].map(item => item.newText),
+        ["a/util.mac", "..\\\\a\\\\util.mac"]
+    );
+});
+
 test("имя, которое без кавычек не прочтётся, берётся в кавычки", async () => {
     assert.deepStrictEqual(
         await renameFile("Import lib;\n", "lib.mac", "my-lib.mac"),
@@ -166,6 +243,16 @@ async function symbolConflict(files, newName, { open = ["main.mac"] } = {}) {
 }
 
 const LIB = "Macro Calc()\nEnd;\nMacro Taken()\nEnd;\n";
+
+test("смена регистра конфликтом не считается", async () => {
+    assert.strictEqual(await symbolConflict({
+        "main.mac": "Macro Run()\n  Var ^total = 1;\n  return total;\nEnd;\n"
+    }, "TOTAL"), undefined);
+    assert.strictEqual(await symbolConflict({
+        "main.mac": "Import lib;\nMacro Run()\n  ^Calc();\nEnd;\n",
+        "lib.mac": LIB
+    }, "CALC", { open: ["main.mac", "lib.mac"] }), undefined);
+});
 
 test("имя проверяется в файле, где символ объявлен", async () => {
     assert.match(

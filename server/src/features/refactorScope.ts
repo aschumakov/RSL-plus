@@ -234,6 +234,16 @@ export function startsRslLine(
     return !module.source.slice(lineStart, offset).trim();
 }
 
+/** `document.status`: имя после точки, в том числе с новой строки. */
+export function isRslMemberName(
+    tokens: readonly IRslToken[],
+    at: number
+): boolean {
+    const previous = tokens[at - 1];
+
+    return previous?.kind === "symbol" && previous.raw === ".";
+}
+
 /**
  * Ссылки на имя внутри процедуры: номера токенов.
  *
@@ -263,18 +273,9 @@ export function rslReferencesTo(
             continue;
         }
 
-        const previous = tokens[index - 1];
-
-        if (
-            previous &&
-            previous.kind === "symbol" &&
-            previous.raw === "." &&
-            previous.end === token.start
-        ) {
-            continue;
+        if (!isRslMemberName(tokens, index)) {
+            result.push(index);
         }
-
-        result.push(index);
     }
 
     return result;

@@ -228,6 +228,13 @@ check(
 );
 
 check(
+    "член объекта с новой строки не подставляется",
+    "inlineVariable",
+    "Macro Run(obj)\n  Var [saved] = 10;\n  return saved + obj.\n    saved;\nEnd;\n",
+    "Macro Run(obj)\n  return 10 + obj.\n    saved;\nEnd;\n"
+);
+
+check(
     "два чтения простого значения",
     "inlineVariable",
     "Macro Run(a)\n  Var sum = a + 1;\n  Log([sum] + sum);\nEnd;\n",

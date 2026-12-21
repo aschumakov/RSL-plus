@@ -264,6 +264,27 @@ test("сортировка не меняет порядок одноимённы
     );
 });
 
+test("добавленный Import не перехватывает уже работающий вызов", () => {
+    const library = {
+        "file:///d:/org/zeta.mac": "Macro Shared()\nEnd;\nMacro Zonly()\nEnd;\n",
+        "file:///d:/org/alpha.mac": "Macro Shared()\nEnd;\nMacro Aonly()\nEnd;\n"
+    };
+    const body = "\nMacro Run()\n  Aonly();\n  Zonly();\n  Shared();\nEnd;\n";
+
+    assert.strictEqual(
+        run("Import zeta;\n" + body, RSL_IMPORT_ACTION_KINDS.all, library).text,
+        "Import zeta;\nImport alpha;\n" + body,
+        "Shared по-прежнему берётся из zeta"
+    );
+
+    library["file:///d:/org/alpha.mac"] = "Macro Aonly()\nEnd;\n";
+    assert.strictEqual(
+        run("Import zeta;\n" + body, RSL_IMPORT_ACTION_KINDS.all, library).text,
+        "Import alpha;\nImport zeta;\n" + body,
+        "общих имён нет — сортировка работает"
+    );
+});
+
 test("сортировка работает, когда порядок одноимённых не меняется", () => {
     assert.strictEqual(
         run(

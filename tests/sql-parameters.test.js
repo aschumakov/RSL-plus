@@ -99,6 +99,71 @@ test("одно имя у двух параметров роняет запрос
     ), []);
 });
 
+test("имя параметра вычисляется целиком", () => {
+    const run = (first, second) => codes(
+        "  Var i = 1;",
+        "  ExecSql(\"select :p1, :p2 from dual\", MakeArray(" +
+            `SqlParam(${first}, 1), SqlParam(${second}, 2)));`
+    );
+
+    assert.deepStrictEqual(run("\"p\" + \"1\"", "\"p\" + \"2\""), []);
+    assert.deepStrictEqual(run("\"p\" + String(x)", "\"p\" + String(id)"), []);
+    assert.deepStrictEqual(run("\"p\" + \"2\"", "\"p1\""), ["order"]);
+    assert.deepStrictEqual(run("\"p\" + \"1\"", "\"p1\""), ["duplicate"]);
+});
+
+test("строковые значения различаются регистром, имена — нет", () => {
+    const run = (first, second) => codes(
+        "  ExecSql(\"select :a, :b from dual\", MakeArray(" +
+            `SqlParam("b", ${first}), SqlParam("a", ${second})));`
+    );
+
+    assert.deepStrictEqual(run("\"a\"", "\"A\""), ["order"]);
+    assert.deepStrictEqual(run("X", "x"), []);
+});
+
+test("текст и массив берутся из одной ветки", () => {
+    const body = (first, second, run = "") => [
+        "  Var sql, p;",
+        "  if (x)",
+        "    sql = \"select :a, :b from dual\";",
+        `    p = MakeArray(${first});`,
+        "  else",
+        "    sql = \"select :b, :a from dual\";",
+        `    p = MakeArray(${second});`,
+        "  end;",
+        run,
+        "  ExecSql(sql, p);"
+    ];
+    const ab = "SqlParam(\"a\", 1), SqlParam(\"b\", 2)";
+    const ba = "SqlParam(\"b\", 2), SqlParam(\"a\", 1)";
+
+    assert.deepStrictEqual(codes(...body(ba, ab)), ["order"]);
+    assert.deepStrictEqual(codes(...body(ab, ba)), []);
+    /* Что добавлено после IF, веток не путает. */
+    assert.deepStrictEqual(
+        codes(...body(ba, ab, "  sql = sql + \" where 1 = 1\";")),
+        ["order"]
+    );
+    /* Хватает одной верной ветки: условие могло быть невыполнимым. */
+    assert.deepStrictEqual(codes(...body(ba, ba)), []);
+});
+
+test("на разных проходах цикла ветки разные", () => {
+    assert.deepStrictEqual(codes(
+        "  Var sql = \"select 1 from dual\", p = null;",
+        "  while (x)",
+        "    if (id)",
+        "      sql = \"select :a from dual\";",
+        "    else",
+        "      p = MakeArray(SqlParam(\"a\", 1), SqlParam(\"b\", 1));",
+        "      p = MakeArray(SqlParam(\"a\", 1));",
+        "    end;",
+        "  end;",
+        "  ExecSqlSelect(sql, p);"
+    ), []);
+});
+
 test("нехватка из-за повторного имени объясняется в сообщении", () => {
     assert.deepStrictEqual(
         compareSqlBinding(

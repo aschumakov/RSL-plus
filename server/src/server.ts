@@ -1685,7 +1685,8 @@ connection.onInitialized(() => {
             {
                 index: workspaceIndex,
                 getDocument: uri => documents.get(uri),
-                log: logMessage
+                log: logMessage,
+                warn: message => connection.window.showWarningMessage(message)
             },
             event.files,
             () => token.isCancellationRequested

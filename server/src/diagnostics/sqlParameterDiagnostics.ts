@@ -73,28 +73,33 @@ const RANKS: Record<SqlBindingProblem["kind"], number> = {
 };
 
 /**
- * Ошибка, только если не сходится ни одно сочетание вариантов.
+ * Ошибка, только если не сходится ни один возможный случай.
  *
- * Текст и параметры меняются в одних и тех же ветках, а связь между ними не
- * отслеживается: одно подошедшее сочетание — уже повод промолчать. Из
- * нескольких проблем называется самая безобидная.
+ * Два IF с одним условием друг о друге не знают, поэтому один подошедший
+ * случай — уже повод промолчать. Из нескольких проблем называется самая
+ * безобидная.
  */
 function problemOf(call: ISqlCall): SqlBindingProblem | undefined {
     let mildest: SqlBindingProblem | undefined;
 
-    for (const text of call.texts) {
-        const places = findSqlPlaces(text);
+    let text: string | undefined;
+    let places = findSqlPlaces("");
 
-        for (const list of call.lists) {
-            const problem = compareSqlBinding(places, list);
+    /* Случаи одного текста идут подряд: разбирается он один раз. */
+    for (const item of call.cases) {
+        if (item.text !== text) {
+            text = item.text;
+            places = findSqlPlaces(text);
+        }
 
-            if (!problem) {
-                return undefined;
-            }
+        const problem = compareSqlBinding(places, item.list);
 
-            if (!mildest || RANKS[problem.kind] < RANKS[mildest.kind]) {
-                mildest = problem;
-            }
+        if (!problem) {
+            return undefined;
+        }
+
+        if (!mildest || RANKS[problem.kind] < RANKS[mildest.kind]) {
+            mildest = problem;
         }
     }
 
