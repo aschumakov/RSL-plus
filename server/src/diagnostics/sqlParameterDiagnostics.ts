@@ -1,0 +1,143 @@
+import { DiagnosticSeverity, type Diagnostic } from "vscode-languageserver";
+
+import {
+    compareSqlBinding,
+    findSqlPlaces,
+    type SqlBindingProblem
+} from "../analysis/sqlBinding";
+import {
+    createSqlCallScan,
+    type ISqlCall,
+    type ISqlCallScan
+} from "../analysis/sqlCalls";
+import type { IIndexedModule } from "../workspaceIndex";
+import { createTokenDiagnostic } from "./diagnosticFactory";
+import type { IRslDiagnosticStage } from "./stages";
+
+/**
+ * Параметры, не совпадающие с текстом SQL.
+ *
+ * Три случая — три кода, чтобы уровень у каждого был свой: нехватка роняет
+ * запрос (а при throw = false — молча), сдвиг подставляет чужое значение без
+ * всякой ошибки, лишний параметр в конце безвреден.
+ */
+export const RSL_SQL_PARAMETER_MISSING_CODE = "sql-parameter-missing";
+export const RSL_SQL_PARAMETER_ORDER_CODE = "sql-parameter-order";
+export const RSL_SQL_PARAMETER_EXTRA_CODE = "sql-parameter-extra";
+
+export function createSqlParameterStage(
+    module: IIndexedModule,
+    result: Diagnostic[]
+): IRslDiagnosticStage {
+    let scan: ISqlCallScan | undefined;
+    let started = false;
+    let checked = 0;
+
+    return (_isCancelled, shouldYield) => {
+        if (!started) {
+            started = true;
+            scan = createSqlCallScan(module.syntax.tokens);
+        }
+
+        while (scan) {
+            if (shouldYield?.() === true) {
+                return true;
+            }
+
+            const more = scan.step();
+
+            for (; checked < scan.calls.length; checked++) {
+                const problem = problemOf(scan.calls[checked]);
+
+                if (problem) {
+                    result.push(describe(scan.calls[checked], problem));
+                }
+            }
+
+            if (!more) {
+                break;
+            }
+        }
+
+        return false;
+    };
+}
+
+/** От безобидного к опасному. */
+const RANKS: Record<SqlBindingProblem["kind"], number> = {
+    extra: 0,
+    shifted: 1,
+    missing: 2
+};
+
+/**
+ * Ошибка, только если не сходится ни одно сочетание вариантов.
+ *
+ * Текст и параметры меняются в одних и тех же ветках, а связь между ними не
+ * отслеживается: одно подошедшее сочетание — уже повод промолчать. Из
+ * нескольких проблем называется самая безобидная.
+ */
+function problemOf(call: ISqlCall): SqlBindingProblem | undefined {
+    let mildest: SqlBindingProblem | undefined;
+
+    for (const text of call.texts) {
+        const places = findSqlPlaces(text);
+
+        for (const list of call.lists) {
+            const problem = compareSqlBinding(places, list);
+
+            if (!problem) {
+                return undefined;
+            }
+
+            if (!mildest || RANKS[problem.kind] < RANKS[mildest.kind]) {
+                mildest = problem;
+            }
+        }
+    }
+
+    return mildest;
+}
+
+function describe(call: ISqlCall, problem: SqlBindingProblem): Diagnostic {
+    switch (problem.kind) {
+        case "missing":
+            return createTokenDiagnostic(
+                call.token,
+                DiagnosticSeverity.Warning,
+                missingMessage(problem.names),
+                RSL_SQL_PARAMETER_MISSING_CODE
+            );
+        case "shifted":
+            return createTokenDiagnostic(
+                call.token,
+                DiagnosticSeverity.Warning,
+                `:${problem.place} получит значение параметра ` +
+                    `"${problem.parameter}": параметры SQL связываются по ` +
+                    "порядку, а не по имени",
+                RSL_SQL_PARAMETER_ORDER_CODE
+            );
+        case "extra":
+            return createTokenDiagnostic(
+                call.token,
+                DiagnosticSeverity.Hint,
+                "Параметров передано больше, чем есть в тексте SQL: лишних " +
+                    problem.count,
+                RSL_SQL_PARAMETER_EXTRA_CODE
+            );
+    }
+}
+
+/** Сколько имён называть: длинный список читать не станут. */
+const NAMED = 5;
+
+function missingMessage(names: readonly string[]): string {
+    if (names.includes("?")) {
+        return "Запрос завершится ошибкой: параметров меньше, чем мест " +
+            `в тексте SQL, не хватает ${names.length}`;
+    }
+
+    return "Запрос завершится ошибкой: нет параметра для " +
+        names.slice(0, NAMED).map(name => ":" + name).join(", ") +
+        (names.length > NAMED ? ` и ещё ${names.length - NAMED}` : "");
+}

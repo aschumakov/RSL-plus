@@ -1,0 +1,222 @@
+"use strict";
+
+/**
+ * Параметры SQL против мест в его тексте.
+ *
+ * Правила связывания проверены запуском в RS-Bank: по порядку, а не по имени.
+ * Главное требование к проверке — молчать, когда текст или параметры не
+ * известны наверняка.
+ */
+
+const assert = require("assert");
+
+const { buildRslDiagnostics } = require("../server/out/diagnostics");
+const {
+    compareSqlBinding,
+    findSqlPlaces
+} = require("../server/out/analysis/sqlBinding");
+const { WorkspaceIndex } = require("../server/out/workspaceIndex");
+
+let failed = 0;
+
+function test(name, action) {
+    try {
+        action();
+        console.log("[OK] " + name);
+    } catch (error) {
+        failed++;
+        console.error("[FAIL] " + name);
+        console.error(error);
+    }
+}
+
+const URI = "file:///d:/sql/main.mac";
+
+/** Коды проверки параметров для тела процедуры. */
+function codes(...lines) {
+    const index = new WorkspaceIndex();
+    const source = ["Macro T(id, x)", ...lines, "End;", ""].join("\n");
+
+    index.updateOpenModule(URI, source, 1);
+
+    return buildRslDiagnostics(index.getModule(URI), index)
+        .filter(item => String(item.code).startsWith("sql-parameter-"))
+        .map(item => item.code.slice("sql-parameter-".length));
+}
+
+const places = sql => findSqlPlaces(sql).names.join();
+const binding = (sql, ...names) => compareSqlBinding(
+    findSqlPlaces(sql),
+    names.map(name => ({ name, value: name }))
+)?.kind;
+
+test("места: строки, комментарии и имена в кавычках не считаются", () => {
+    assert.strictEqual(places("select ':a' || :b, \"x:c\" from t"), "b");
+    assert.strictEqual(places("select 1 /* :a */ from t -- :b\nwhere x = :c"), "c");
+    assert.strictEqual(places("select q'[it's :a]', :b from dual"), "b");
+    assert.strictEqual(places("begin ? := f(?); x := 1; end;"), "?,?");
+    assert.strictEqual(places("select to_char(d, 'HH24:MI'), a::text"), "");
+    assert.strictEqual(places("begin :new.id := :v; end;"), "v");
+});
+
+test("связывание совпадает с проверенным в RS-Bank", () => {
+    assert.strictEqual(binding("select :a", "a", "b"), "extra");
+    assert.strictEqual(binding("select :a || :b", "b", "a"), "shifted");
+    assert.strictEqual(binding("select :a || :a", "a"), undefined);
+    assert.strictEqual(binding("select :a || :a", "a", "b"), undefined);
+    assert.strictEqual(binding("select :a || :b", "a"), "missing");
+});
+
+test("повторное имя занимает своё место", () => {
+    /* Второй параметр уходит во второе :1, и :2 остаётся без значения. */
+    assert.strictEqual(binding("select :1, :1, :2", "1", "2"), "missing");
+    assert.strictEqual(binding("select :1, :2, :1", "1", "2"), undefined);
+    assert.strictEqual(binding("select :1, :1, :2", "1", "2", "3"), undefined);
+});
+
+test("нехватка: массив на месте, null, без массива", () => {
+    assert.deepStrictEqual(codes(
+        "  ExecSql(\"update t set a = :a where id = :id\",",
+        "    MakeArray(SqlParam(\"a\", x)));"
+    ), ["missing"]);
+    assert.deepStrictEqual(
+        codes("  ExecSqlSelect(\"select 1 from t where id = :id\", null);"),
+        ["missing"]
+    );
+    assert.deepStrictEqual(
+        codes("  ExecSqlSelect(\"select 1 from t where id = :id\");"),
+        ["missing"]
+    );
+});
+
+test("имена, которых в запросе нет, порядка не портят", () => {
+    assert.deepStrictEqual(codes(
+        "  ExecSql(\"update t set a = :1 where id = :2\",",
+        "    MakeArray(SqlParam(\"sum\", x), SqlParam(\"id\", id)));"
+    ), []);
+});
+
+test("перестановка находится, если значения разные", () => {
+    const run = (first, second) => codes(
+        "  ExecSql(\"update t set a = :a where id = :id\",",
+        `    MakeArray(SqlParam("id", ${first}), SqlParam("a", ${second})));`
+    );
+
+    assert.deepStrictEqual(run("id", "x"), ["order"]);
+    assert.deepStrictEqual(run("{curdate}", "{curdate}"), []);
+});
+
+test("лишний в середине сдвигает, лишний в конце — нет", () => {
+    const sql = "  ExecSql(\"update t set a = :a where id = :id\", MakeArray(";
+
+    assert.deepStrictEqual(codes(sql + "SqlParam(\"a\", x), " +
+        "SqlParam(\"b\", 1), SqlParam(\"id\", id)));"), ["order"]);
+    assert.deepStrictEqual(codes(sql + "SqlParam(\"a\", x), " +
+        "SqlParam(\"id\", id), SqlParam(\"b\", 1)));"), ["extra"]);
+});
+
+test("текст и массив, собранные по частям", () => {
+    const body = last => [
+        "  Var sql = \"select 1 from t \", params = TArray;",
+        "  sql = sql + \"where a = :1\" + \" and b = :2\";",
+        "  params[0] = SqlParam(\":1\", x);",
+        ...last,
+        "  Var rs = ExecSqlSelect(sql, params);"
+    ];
+
+    assert.deepStrictEqual(codes(...body([])), ["missing"]);
+    assert.deepStrictEqual(codes(...body([
+        "  params[params.size] = SqlParam(\":2\", id);"
+    ])), []);
+});
+
+test("RsdCommand: параметры добавляются по одному", () => {
+    const body = last => [
+        "  Var cmd = RsdCommand(\"begin ? := f(?); end;\");",
+        "  cmd.addParam(\"r\", RSDBP_OUT, V_INTEGER);",
+        ...last,
+        "  cmd.execute();"
+    ];
+
+    assert.deepStrictEqual(codes(...body([])), ["missing"]);
+    assert.deepStrictEqual(
+        codes(...body(["  cmd.addParam(\"id\", RSDBP_IN, id);"])),
+        []
+    );
+});
+
+test("ветки: сообщает, только если не подходит ни один вариант", () => {
+    const body = (...inside) => [
+        "  Var sql = \"select 1 from t where a = :a\";",
+        "  if (x)",
+        ...inside,
+        "  end;",
+        "  ExecSqlSelect(sql, MakeArray(SqlParam(\"a\", x)));"
+    ];
+
+    assert.deepStrictEqual(codes(...body("    sql = sql + \" and b = :b\";")), []);
+    assert.deepStrictEqual(codes(...body(
+        "    ExecSqlSelect(sql + \" and b = :b\", MakeArray(SqlParam(\"a\", x)));",
+        "    return 1;"
+    )), ["missing"]);
+});
+
+test("параметры обеих веток сходятся со своим текстом", () => {
+    assert.deepStrictEqual(codes(
+        "  Var sql, params;",
+        "  if (x)",
+        "    sql = \"select :a from dual\";",
+        "    params = MakeArray(SqlParam(\"a\", x));",
+        "  else",
+        "    sql = \"select 1 from dual\";",
+        "    params = null;",
+        "  end;",
+        "  ExecSqlSelect(sql, params);"
+    ), []);
+});
+
+test("неизвестное молчит", () => {
+    /* Массив из параметра процедуры, из цикла и после чужой процедуры. */
+    assert.deepStrictEqual(codes("  ExecSql(\"delete t where a = :a\", x);"), []);
+    assert.deepStrictEqual(codes(
+        "  Var p = TArray, i = 0;",
+        "  while (i < x)",
+        "    p[p.size] = SqlParam(\"a\", i);",
+        "    i = i + 1;",
+        "  end;",
+        "  ExecSql(\"delete t where a = :a\", p);"
+    ), []);
+    assert.deepStrictEqual(codes(
+        "  Var p = TArray;",
+        "  Fill(p);",
+        "  ExecSql(\"delete t where a = :a\", p);"
+    ), []);
+    assert.deepStrictEqual(codes(
+        "  ExecSql(x, MakeArray(SqlParam(\"a\", 1)));"
+    ), []);
+});
+
+test("неизвестный кусок текста: видна только нехватка", () => {
+    const run = parameters => codes(
+        "  ExecSqlSelect(\"select 1 from t where a = :a and b = :b\" + x,",
+        `    MakeArray(${parameters}));`
+    );
+
+    assert.deepStrictEqual(run("SqlParam(\"a\", 1)"), ["missing"]);
+    assert.deepStrictEqual(run(
+        "SqlParam(\"a\", 1), SqlParam(\"b\", 2), SqlParam(\"c\", 3)"
+    ), []);
+});
+
+test("после ONERROR значения неизвестны", () => {
+    assert.deepStrictEqual(codes(
+        "  Var sql = \"select :a from dual\";",
+        "  Run();",
+        "OnError(e)",
+        "  ExecSqlSelect(sql);"
+    ), []);
+});
+
+if (failed > 0) {
+    process.exitCode = 1;
+}

@@ -136,6 +136,9 @@ import {
 import {
     buildRslConditionAssignmentDiagnostics
 } from "./diagnostics/conditionAssignmentDiagnostics";
+import {
+    createSqlParameterStage
+} from "./diagnostics/sqlParameterDiagnostics";
 import { createShadowingStage } from "./diagnostics/shadowingChecks";
 import {
     addCoreDialectDiagnostics,
@@ -520,6 +523,12 @@ function planLocalRslDiagnostics(
                     )
                 );
             }
+        ],
+        /* Параметры SQL против мест в его тексте: только текст файла. */
+        [
+            "sqlParameters",
+            true,
+            createSqlParameterStage(module, result)
         ],
         /*
          * Проверки, идущие по всему потоку токенов, объявлены возобновляемыми:

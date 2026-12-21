@@ -143,6 +143,22 @@ export const RSL_DIAGNOSTIC_RULES: readonly IRslDiagnosticRule[] = [
         produces: true
     },
     {
+        /*
+         * Параметры SQL: нехватка, сдвиг, лишние.
+         *
+         * Текст и параметры собираются внутри одной процедуры, поэтому
+         * зависит только от текста файла.
+         */
+        id: "sqlParameters",
+        phase: "local",
+        settings: [],
+        requires: [],
+        depends: TEXT_ONLY,
+        cache: "none",
+        resumable: true,
+        produces: true
+    },
+    {
         id: "limits",
         phase: "local",
         settings: [],
