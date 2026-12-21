@@ -55,6 +55,9 @@ const RUNNERS = new Set([
     "execsql", "execsqlselect", "existssqlselect", "loansexecsql"
 ]);
 const COMMANDS = new Set(["rsdcommand", "crsdcommand"]);
+const RUNNER_STARTS = new Set(
+    [...RUNNERS, ...COMMANDS].map(name => name.charCodeAt(0))
+);
 const PARAMETERS = new Set(["sqlparam", "loanssqlparam"]);
 /** Не меняют то, что им передано. */
 const READERS = new Set([
@@ -98,7 +101,10 @@ export function createSqlCallScan(
     for (let at = 0; at < tokens.length; at++) {
         const token = tokens[at];
 
-        if (token.kind === "identifier" && token.raw.length > 6) {
+        if (
+            token.kind === "identifier" && token.raw.length > 6 &&
+            isRunnerStart(token.raw.charCodeAt(0))
+        ) {
             const name = token.raw.toLowerCase();
 
             if (RUNNERS.has(name) || COMMANDS.has(name)) {
@@ -110,12 +116,27 @@ export function createSqlCallScan(
     return starts.length > 0 ? new SqlFlow(tokens, starts) : undefined;
 }
 
+/** Быстрый отсев по первой букве: цикл идёт по всем словам файла. */
+function isRunnerStart(code: number): boolean {
+    return RUNNER_STARTS.has(code | 0x20);
+}
+
 class SqlFlow implements ISqlCallScan {
     readonly calls: ISqlCall[] = [];
     private at = 0;
     private flow: IFlow = { values: new Map(), dead: false };
     /** Начало блока → его END. */
     private readonly ends = new Map<number, number>();
+    /** Процедуры и классы этого файла: они видят его общие переменные. */
+    private readonly own = new Set<string>();
+    /** Слова внутри них; собираются, когда понадобятся. */
+    private inside: Set<string> | undefined;
+    /** Свои переменные текущей процедуры; остальные ей не принадлежат. */
+    private locals = new Set<string>();
+    /** Var файла и класса видны и другим процедурам, Var макроса — нет. */
+    private inMacro = false;
+    /** Из тела цикла выходят раньше: BREAK или CONTINUE. */
+    private broken = false;
 
     constructor(
         private readonly tokens: readonly IRslToken[],
@@ -129,11 +150,18 @@ class SqlFlow implements ISqlCallScan {
 
             if (OPENERS.has(word)) {
                 open.push(at);
+
+                if (word === "macro" || word === "class") {
+                    this.own.add(this.word(
+                        word === "class" ? this.afterGroup(at + 1) : at + 1
+                    ));
+                }
             } else if (word === "end" && open.length > 0) {
                 this.ends.set(open.pop() as number, at);
             }
         }
 
+        this.own.delete("");
     }
 
     step(): boolean {
@@ -237,13 +265,22 @@ class SqlFlow implements ISqlCallScan {
 
         this.expression(from + 1, body, inside);
 
-        const result = this.block(body, inside);
+        const outerBroken = this.broken;
 
+        this.broken = false;
+
+        const result = this.block(body, inside);
         /* Тело могло не выполниться ни разу. */
-        return {
-            at: result.at + 1,
-            flow: merge([before, { ...result.flow, dead: start.dead }])
-        };
+        const flow = merge([before, { ...result.flow, dead: start.dead }]);
+
+        if (this.broken) {
+            /* Сюда попадают и с середины тела, со значениями оттуда. */
+            this.forgetChanged(from, flow);
+        }
+
+        this.broken = outerBroken;
+
+        return { at: result.at + 1, flow };
     }
 
     /** Процедура или класс: у них свои переменные. */
@@ -252,18 +289,37 @@ class SqlFlow implements ISqlCallScan {
 
         this.forgetChanged(at, outer);
 
+        for (let inside = at; this.locals.size > 0 && inside < end; inside++) {
+            /* Вложенная процедура может менять их при каждом вызове. */
+            this.locals.delete(this.word(inside));
+        }
+
         if (!this.starts.some(start => start > at && start < end)) {
             return end + 1;
         }
 
         /* `class (База) Имя (…)` и `macro Имя (…): Тип`. */
-        let body = this.afterGroup(this.afterGroup(at + 1) + 1);
+        const parameters = this.afterGroup(at + 1) + 1;
+        let body = this.afterGroup(parameters);
+        const { locals, inMacro } = this;
+
+        this.locals = new Set();
+        this.inMacro = this.keyword(at) === "macro";
+
+        for (let inside = parameters; inside < body; inside++) {
+            this.locals.add(this.word(inside));
+        }
 
         if (this.symbol(body, ":")) {
             body += 2;
         }
 
-        return this.block(body, { values: new Map(), dead: false }).at + 1;
+        const after = this.block(body, { values: new Map(), dead: false }).at;
+
+        this.locals = locals;
+        this.inMacro = inMacro;
+
+        return after + 1;
     }
 
     /** Забыть всё, что блок с началом в этой точке может изменить. */
@@ -296,6 +352,7 @@ class SqlFlow implements ISqlCallScan {
 
         if (LEAVES.has(word)) {
             flow.dead = true;
+            this.broken ||= word === "break" || word === "continue";
         } else if (DECLARATIONS.has(word)) {
             let start = from + 1;
 
@@ -304,6 +361,10 @@ class SqlFlow implements ISqlCallScan {
             }
 
             for (const span of this.split(start, end)) {
+                if (this.inMacro) {
+                    this.locals.add(this.word(span[0]));
+                }
+
                 this.assign(span, flow, true);
             }
         } else {
@@ -361,7 +422,14 @@ class SqlFlow implements ISqlCallScan {
         }
 
         if (equals === from + 1 || this.symbol(from + 1, ":")) {
-            this.store(flow, name, this.value(equals + 1, to, flow));
+            const value = this.value(equals + 1, to, flow);
+
+            if (to === equals + 2 && value && value.kind !== "text") {
+                /* Массив один на два имени: по старому за ним не уследить. */
+                flow.values.delete(this.word(equals + 1));
+            }
+
+            this.store(flow, name, value);
             return;
         }
 
@@ -375,8 +443,12 @@ class SqlFlow implements ISqlCallScan {
             old?.kind === "command" && this.word(from + 2) === "cmdtext"
         ) {
             this.store(flow, name, {
-                ...old,
-                texts: this.text(equals + 1, to, flow)
+                kind: "command",
+                texts: this.text(equals + 1, to, flow),
+                /* Остаются ли параметры прежнего текста, неизвестно. */
+                lists: old.lists?.every(list => list.length === 0)
+                    ? old.lists
+                    : undefined
             });
         }
     }
@@ -437,9 +509,14 @@ class SqlFlow implements ISqlCallScan {
     /** Все вызовы внутри выражения: запуски SQL и то, что меняет значения. */
     private expression(from: number, to: number, flow: IFlow): void {
         for (let at = from; at < to; at++) {
-            const name = this.symbol(at + 1, "(") ? this.word(at) : "";
+            const name = this.word(at);
 
-            if (!name) {
+            if (name && this.own.has(name)) {
+                /* Скобок у вызова может и не быть: `Build;`. */
+                this.forgetShared(flow);
+            }
+
+            if (!name || !this.symbol(at + 1, "(")) {
                 continue;
             }
 
@@ -466,6 +543,36 @@ class SqlFlow implements ISqlCallScan {
                 this.passed(at + 2, close, flow);
             }
         }
+    }
+
+    /** Процедура файла могла изменить всё, что не принадлежит текущей. */
+    private forgetShared(flow: IFlow): void {
+        for (const name of flow.values.keys()) {
+            if (!this.locals.has(name) && this.usedInside(name)) {
+                flow.values.delete(name);
+            }
+        }
+    }
+
+    /** Упомянуто ли имя в какой-нибудь процедуре или классе файла. */
+    private usedInside(name: string): boolean {
+        if (!this.inside) {
+            this.inside = new Set();
+
+            for (let at = 0; at < this.tokens.length; at++) {
+                const word = this.keyword(at);
+
+                if (word === "macro" || word === "class") {
+                    const end = this.ends.get(at) ?? this.tokens.length;
+
+                    for (; at < end; at++) {
+                        this.inside.add(this.word(at));
+                    }
+                }
+            }
+        }
+
+        return this.inside.has(name);
     }
 
     private method(at: number, name: string, close: number, flow: IFlow): void {

@@ -231,6 +231,122 @@ test("неизвестное молчит", () => {
     ), []);
 });
 
+/** Коды для файла целиком: с переменными файла и классами. */
+function fileCodes(...lines) {
+    const index = new WorkspaceIndex();
+
+    index.updateOpenModule(URI, lines.concat("").join("\n"), 1);
+
+    return buildRslDiagnostics(index.getModule(URI), index)
+        .filter(item => String(item.code).startsWith("sql-parameter-"))
+        .map(item => item.code.slice("sql-parameter-".length));
+}
+
+test("процедура файла может изменить общую переменную", () => {
+    const file = call => fileCodes(
+        "Var sql;",
+        "Macro Build",
+        "  sql = sql + \" and b = :b\";",
+        "End;",
+        "sql = \"select 1 from t where a = :a\";",
+        call,
+        "ExecSqlSelect(sql, MakeArray(SqlParam(\"a\", 1), SqlParam(\"b\", 2)));"
+    );
+
+    assert.deepStrictEqual(file("Build();"), []);
+    assert.deepStrictEqual(file("Build;"), []);
+    /* Чужая процедура до переменной файла не дотянется. */
+    assert.deepStrictEqual(file("println(1);"), ["extra"]);
+    /* А своя — до той, которую сама не упоминает. */
+    assert.deepStrictEqual(fileCodes(
+        "Macro Log(text)",
+        "  println(text);",
+        "End;",
+        "Var sql = \"select :a from dual\";",
+        "Log(1);",
+        "ExecSqlSelect(sql, null);"
+    ), ["missing"]);
+
+    assert.deepStrictEqual(fileCodes(
+        "Class TQuery",
+        "  Var sql;",
+        "  Macro Add(text)",
+        "    sql = sql + text;",
+        "  End;",
+        "  Macro Run",
+        "    sql = \"select :a from dual\";",
+        "    this.Add(\" where 1 = :b\");",
+        "    ExecSqlSelect(sql, MakeArray(SqlParam(\"a\", 1), SqlParam(\"b\", 2)));",
+        "  End;",
+        "End;"
+    ), []);
+});
+
+test("своя переменная от вызовов не меняется, если её не видит вложенный", () => {
+    const file = (...nested) => fileCodes(
+        "Macro Log(text)",
+        "  println(text);",
+        "End;",
+        "Macro Run(x)",
+        "  Var sql = \"\";",
+        ...nested,
+        "  sql = \"select :a from dual\";",
+        "  Log(\"where 1 = :b\");",
+        "  ExecSqlSelect(sql, null);",
+        "End;"
+    );
+
+    assert.deepStrictEqual(file(), ["missing"]);
+    assert.deepStrictEqual(file(
+        "  Macro Log(text)",
+        "    sql = text;",
+        "  End;"
+    ), []);
+});
+
+test("второе имя массива, выход из цикла, новый текст команды", () => {
+    assert.deepStrictEqual(codes(
+        "  Var p = TArray, q;",
+        "  q = p;",
+        "  q[0] = SqlParam(\"a\", 1);",
+        "  ExecSqlSelect(\"select :a from dual\", p);"
+    ), []);
+    assert.deepStrictEqual(codes(
+        "  Var sql = \"select 1 from dual\";",
+        "  while (x)",
+        "    if (id)",
+        "      sql = \"select :a from dual\";",
+        "      break;",
+        "    end;",
+        "    sql = \"select 2 from dual\";",
+        "  end;",
+        "  ExecSqlSelect(sql, MakeArray(SqlParam(\"a\", 1)));"
+    ), []);
+    assert.deepStrictEqual(codes(
+        "  Var cmd = RsdCommand(\"select ? from dual\");",
+        "  cmd.addParam(\"a\", RSDBP_IN, 1);",
+        "  cmd.execute();",
+        "  cmd.CmdText = \"select 1 from dual\";",
+        "  cmd.execute();"
+    ), []);
+});
+
+test("обход не зависает и не падает на оборванном тексте", () => {
+    const source = [
+        "Class (TBase) TQuery(a)", "Macro Run(x): Integer",
+        "Var sql = \"select :a\", p = MakeArray(SqlParam(\"a\", 1));",
+        "while (x) if (a) sql = sql + \":b\"; elif (b) break; else return; end; end;",
+        "with (x) p[p.size] = SqlParam(\"b\", 1); end;",
+        "for (i, 1, 2) ExecSql(sql, p, false); end;",
+        "OnError(e) ExecSql(sql); End;", "End;"
+    ].join("\n");
+
+    for (let length = 0; length <= source.length; length++) {
+        fileCodes(source.slice(0, length));
+        fileCodes(source.slice(length));
+    }
+});
+
 test("неизвестный кусок текста: видна только нехватка", () => {
     const run = parameters => codes(
         "  ExecSqlSelect(\"select 1 from t where a = :a and b = :b\" + x,",
