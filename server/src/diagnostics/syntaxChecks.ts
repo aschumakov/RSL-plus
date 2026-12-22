@@ -3,8 +3,8 @@ import {
 } from "../execMacroDefinition";
 import {
     countRslParameters,
+    referenceParameterIndexes,
     splitRslArguments,
-    splitRslParameters,
     type IRslArgument
 } from "../core/language/argumentList";
 import {
@@ -479,16 +479,6 @@ function givenArguments(
     return given.length > 0 && given[given.length - 1].tokens.length === 0
         ? given.slice(0, -1)
         : given;
-}
-
-export function referenceParameterIndexes(parameterText: string): Set<number> {
-    const result = new Set<number>();
-    splitRslParameters(parameterText).forEach((parameter, index) => {
-        if (/(?:^|:)\s*@/u.test(parameter)) {
-            result.add(index);
-        }
-    });
-    return result;
 }
 
 export function addDeprecatedDeclarationDiagnostic(

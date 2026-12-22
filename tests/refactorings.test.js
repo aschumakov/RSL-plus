@@ -395,9 +395,55 @@ check(
 check(
     "весь VAR нужен только внутри",
     "extractMacro",
-    "Macro Run(x)\n[  Var a = F(x, 1), b = 2;\n  MsgBox(a, b);]\n  return x;\nEnd;\n",
+    "Macro Run(x)\n[  Var a = Max(x, 1), b = 2;\n  MsgBox(a, b);]\n  return x;\nEnd;\n",
     "Macro Run(x)\n  Extracted(x);\n  return x;\nEnd;\n" +
-    "\nMacro Extracted(x)\n  Var a = F(x, 1), b = 2;\n  MsgBox(a, b);\nEnd;\n"
+    "\nMacro Extracted(x)\n  Var a = Max(x, 1), b = 2;\n  MsgBox(a, b);\nEnd;\n"
+);
+
+/* Что процедура делает с переданной переменной, видно не всегда. */
+for (const [call, own, returned] of [
+    ["Fill(a);", "Import helper;\n", true],
+    ["Fill(a);", "Macro Fill(v)\n  SetParm(0, 5);\nEnd;\n", true],
+    ["Fill(a);", "Macro Fill(v: @Integer)\n  v = 5;\nEnd;\n", true],
+    ["Fill(a);", "Macro Fill(v)\n  Log(v);\nEnd;\n", false],
+    ["obj.Fill(a);", "Var obj;\n", true],
+    ["list.value(a);", "Var list;\n", false],
+    ["Fill(a + 1);", "Import helper;\n", false],
+    ["MsgBox(a);", "", false]
+]) {
+    check(
+        `вызов ${call} ${returned ? "мог изменить" : "не меняет"} a: ` +
+            (own.split("\n")[0] || "встроенный"),
+        "extractMacro",
+        `${own}Macro Run()\n  Var a = 1;\n[  ${call}]\n  return a;\nEnd;\n`,
+        `${own}Macro Run()\n  Var a = 1;\n  ${returned ? "a = " : ""}` +
+            "Extracted(a);\n  return a;\nEnd;\n" +
+            `\nMacro Extracted(a)\n  ${call}\n` +
+            `${returned ? "  return a;\n" : ""}End;\n`
+    );
+}
+
+check(
+    "изменённые вызовом две переменные не вернуть",
+    "extractMacro",
+    "Macro Run()\n  Var a, b;\n[  Fill(a, b);]\n  return a + b;\nEnd;\n",
+    null
+);
+
+check(
+    "значение нужно в начале следующего витка",
+    "extractMacro",
+    "Macro Run(a)\n  while (a)\n    Log(1);\n[    Fill(a);]\n  end;\nEnd;\n",
+    "Macro Run(a)\n  while (a)\n    Log(1);\n    a = Extracted(a);\n  end;\nEnd;\n" +
+    "\nMacro Extracted(a)\n  Fill(a);\n  return a;\nEnd;\n"
+);
+
+check(
+    "ссылочный параметр виден вызывающему",
+    "extractMacro",
+    "Macro Run(a: @Integer)\n  Log(1);\n[  a = 5;]\nEnd;\n",
+    "Macro Run(a: @Integer)\n  Log(1);\n  a = Extracted(a);\nEnd;\n" +
+    "\nMacro Extracted(a)\n  a = 5;\n  return a;\nEnd;\n"
 );
 
 for (const line of ["GetParm(0, x);", "SetParm(0, 5);", "x = Parmcount();"]) {

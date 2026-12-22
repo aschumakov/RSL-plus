@@ -42,6 +42,8 @@ const open = (...lines) => found("transaction-not-closed", [
 test("транзакция: слово commit в сообщении и в имени её не закрывает", () => {
     for (const line of [
         "MsgBox(\"commit later\");", "MsgBox(\"Нет rollback, повторите\");",
+        "MsgBox(\"commit\");", "println(String(\"COMMIT;\"));",
+        "if (x == \"rollback\") id = 2; end;",
         "id = commitDate;"
     ]) {
         assert.strictEqual(open(
@@ -109,6 +111,27 @@ test("транзакцию закрывает другой макрос файл
         "Macro T(id)", "  BeginTrans();", "  if (id) Leave(); return 1; end;",
         "  CommitTrans();", "End;", ""
     ].join("\n")), []);
+});
+
+test("транзакция: переменная с именем закрывающего макроса — не вызов", () => {
+    const lines = declaration => found("transaction-not-closed", [
+        "Macro Done()", "  CommitTrans();", "End;",
+        "Macro T(id)", declaration, "  BeginTrans();",
+        "  if (id) done = 1; return 1; end;", "  CommitTrans();", "End;", ""
+    ].join("\n")).length;
+
+    assert.strictEqual(lines("  Var done = 0;"), 1);
+    assert.strictEqual(lines(""), 1);
+});
+
+test("транзакция: команда базы и вызов без скобок её закрывают", () => {
+    for (const line of ["ExecSql(\"commit\");", "Done;", "Done();"]) {
+        assert.deepStrictEqual(found("transaction-not-closed", [
+            "Macro Done()", "  CommitTrans();", "End;",
+            "Macro T(id)", "  BeginTrans();",
+            `  if (id) ${line} return 1; end;`, "  CommitTrans();", "End;", ""
+        ].join("\n")), [], line);
+    }
 });
 
 test("пароль в коде: найден, но в сообщении его нет", () => {

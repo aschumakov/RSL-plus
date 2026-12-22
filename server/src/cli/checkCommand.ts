@@ -13,6 +13,7 @@ import { readRslProjectConfig } from "../config/projectConfig";
 import { readRslProjectSettings } from "../core/projectSettingsFile";
 import type { IRslDiagnosticSettings } from "../interfaces";
 import { fingerprintFindings } from "../quality/fingerprint";
+import { withoutStringValues } from "../quality/hiddenStrings";
 
 /**
  * Команда `rsl-plus check`: анализ выбранных файлов вне редактора.
@@ -37,6 +38,8 @@ export interface IRslCheckArguments {
     format: "text" | "jsonl";
     summary: boolean;
     configPath?: string;
+    /** Сообщения без значений строк из кода. */
+    hideStrings: boolean;
     /** --library: абсолютные пути, в порядке параметров. */
     libraryPaths: string[];
 }
@@ -49,6 +52,7 @@ export function parseRslCheckArguments(
     let contextRoot: string | undefined;
     let format: "text" | "jsonl" = "text";
     let summary = false;
+    let hideStrings = false;
     let configPath: string | undefined;
     const files: string[] = [];
     const libraryPaths: string[] = [];
@@ -77,6 +81,9 @@ export function parseRslCheckArguments(
             }
             case "--summary":
                 summary = true;
+                break;
+            case "--hide-strings":
+                hideStrings = true;
                 break;
             case "--config":
                 configPath = argv[++at];
@@ -145,7 +152,10 @@ export function parseRslCheckArguments(
         }
     }
 
-    return { contextRoot: root, files, format, summary, configPath, libraryPaths };
+    return {
+        contextRoot: root, files, format, summary, hideStrings, configPath,
+        libraryPaths
+    };
 }
 
 /**
@@ -166,6 +176,8 @@ export type RslCheckSettingsResult =
         settings?: IRslDiagnosticSettings;
         /** imports.libraryPaths, относительно корня контекста. */
         libraryPaths?: string[];
+        /** quality.hideStrings: то же, что --hide-strings. */
+        hideStrings?: boolean;
     }
     | { ok: false };
 
@@ -211,7 +223,8 @@ export function loadRslCheckSettings(
         : {
             ok: true,
             settings: read.diagnostics,
-            libraryPaths: read.libraryPaths
+            libraryPaths: read.libraryPaths,
+            hideStrings: read.quality?.hideStrings
         };
 }
 
@@ -283,8 +296,23 @@ export function runRslCheck(
         "Загружено зависимостей: " + analysis.loadedDependencies
     );
 
+    const hideStrings = args.hideStrings || loaded.hideStrings;
+
+    if (hideStrings) {
+        analyzed = analyzed.map(file => {
+            const module = analysis.module(file.file);
+
+            return module
+                ? {
+                    ...file,
+                    diagnostics: withoutStringValues(module, file.diagnostics)
+                }
+                : file;
+        });
+    }
+
     if (args.format === "jsonl") {
-        writeJsonl(analyzed, analysis, output);
+        writeJsonl(analyzed, analysis, output, hideStrings);
     } else {
         writeText(args, analyzed, output);
     }
@@ -300,6 +328,7 @@ const USAGE = [
     "  --context <путь>     корень проекта: по нему разрешаются Import",
     "  --format text|jsonl  формат вывода, по умолчанию text",
     "  --summary            только счётчики по файлам (несовместим с jsonl)",
+    "  --hide-strings       скрыть в сообщениях значения строк из кода",
     "  --config <путь>      файл настроек диагностик",
     "  --library <путь>     библиотека модулей вне проекта; можно несколько"
 ].join("\n");
@@ -435,7 +464,8 @@ const SCHEMA_VERSION = 2;
 function writeJsonl(
     analyzed: readonly IRslAnalyzedFile[],
     analysis: RslProjectAnalysis,
-    output: IRslCheckOutput
+    output: IRslCheckOutput,
+    hideStrings = false
 ): void {
     /*
      * Корня контекста в записи нет намеренно.
@@ -488,7 +518,8 @@ function writeJsonl(
             file.file,
             analysis.module(file.file),
             file.diagnostics.map(({ code, range }) =>
-                ({ rule: String(code ?? ""), range }))
+                ({ rule: String(code ?? ""), range })),
+            hideStrings
         );
 
         for (const [index, diagnostic] of file.diagnostics.entries()) {

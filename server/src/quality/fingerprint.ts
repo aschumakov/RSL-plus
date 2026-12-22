@@ -1,10 +1,8 @@
 import { createHash } from "crypto";
 import type { Range } from "vscode-languageserver";
 
-import {
-    sourceWithoutPasswords
-} from "../diagnostics/passwordDiagnostics";
 import type { IIndexedModule } from "../workspaceIndex";
+import { publicSource } from "./hiddenStrings";
 
 /**
  * Постоянные номера замечаний: по ним отчёты сравнивают между собой.
@@ -16,11 +14,15 @@ import type { IIndexedModule } from "../workspaceIndex";
 export function fingerprintFindings(
     file: string,
     module: IIndexedModule | undefined,
-    findings: ReadonlyArray<{ rule: string; range: Range }>
+    findings: ReadonlyArray<{ rule: string; range: Range }>,
+    hideStrings = false
 ): string[] {
-    /* Без паролей: номер уходит наружу, а короткий пароль по нему подбирают. */
+    /*
+     * Без паролей: номер уходит наружу, а короткий пароль по нему подбирают.
+     * Поэтому и со скрытыми строками номера другие.
+     */
     const lines = module
-        ? sourceWithoutPasswords(module).split(/\r\n|\r|\n/u)
+        ? publicSource(module, hideStrings).split(/\r\n|\r|\n/u)
         : [];
     const seen = new Map<string, number>();
     const result: string[] = new Array(findings.length);

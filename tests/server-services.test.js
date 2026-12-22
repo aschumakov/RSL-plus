@@ -81,7 +81,8 @@ async function testAvailableSettingsDoNotWaitForVsCode() {
         maxLines: 200,
         maxParameters: 7,
         repeatedValues: 3,
-        sqlConcatenation: false
+        sqlConcatenation: false,
+        hideStrings: false
     });
     assert.strictEqual(
         typeof service.get,

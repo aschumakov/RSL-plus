@@ -46,6 +46,10 @@ const PROCEDURE_KINDS = new Set<number>([
     CompletionItemKind.Method
 ]);
 
+export function isRslProcedure({ kind }: RslSymbol): boolean {
+    return PROCEDURE_KINDS.has(kind);
+}
+
 /** Процедура, внутри которой лежит смещение; самая внутренняя. */
 export function enclosingRslProcedure(
     module: IIndexedModule,
@@ -59,7 +63,7 @@ export function enclosingRslProcedure(
                 continue;
             }
 
-            if (PROCEDURE_KINDS.has(child.kind)) {
+            if (isRslProcedure(child)) {
                 found = child;
             }
 

@@ -153,3 +153,14 @@ function withoutComments(text: string): string {
             literal ?? " ")
         : text;
 }
+
+/** Номера ссылочных параметров: `@a` или `a: @Integer`. */
+export function referenceParameterIndexes(parameterText: string): Set<number> {
+    const result = new Set<number>();
+    splitRslParameters(parameterText).forEach((parameter, index) => {
+        if (/(?:^|:)\s*@/u.test(parameter)) {
+            result.add(index);
+        }
+    });
+    return result;
+}

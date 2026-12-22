@@ -332,7 +332,7 @@ withProject("quality: файл, один макрос, пороги проект
     const one = await run(project, "quality", "pay.mac", "--macro", "pay.find");
 
     assert.ok(one.summary.startsWith(
-        "# pay.mac, Find: сложность 1, вложенность 1, строк кода "
+        "# pay.mac, Pay.Find: сложность 1, вложенность 1, строк кода "
     ), one.summary);
     assert.ok(one.stdout.includes("- 1: строки 3–5, if (name)"));
 
@@ -459,6 +459,15 @@ withProject("quality: пароль не виден, отключённого н�
     assert.ok((await quality()).includes("[sql-value]"));
 
     settings({});
+
+    /* Со скрытыми строками нет ни их значений, ни готового запроса. */
+    for (const format of ["text", "jsonl"]) {
+        const hidden = await quality("--hide-strings", "--format", format);
+
+        assert.ok(hidden.includes("sql-value"), hidden);
+        assert.ok(!/select|delete|update|SqlParam\(/iu.test(hidden), hidden);
+    }
+
     glued.splice(1, 0, "  // rsl-disable-next-line sql-value");
     write(glued);
     assert.ok(!(await quality()).includes("[sql-value]"));

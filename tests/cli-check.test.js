@@ -126,6 +126,33 @@ const BASIC = {
 
 /* ─────────────────────────────── интерфейс ─────────────────────────────── */
 
+test("--hide-strings: в сообщениях нет значений строк", async () => {
+    const project = await createProject({
+        "a.mac": "Macro A(rs)\n" +
+            "  ExecSql(\"delete from t where a = '\" + F(\"SECRET\", rs) + \"'\");\n" +
+            "End;\n"
+    });
+    const check = (...rest) => run([
+        "check", "--context", project, "--format", "jsonl", ...rest, "a.mac"
+    ]).out;
+
+    try {
+        const [open, hidden] = [check(), check("--hide-strings")];
+
+        assert.ok(open.includes("SECRET"), open);
+        assert.ok(!hidden.includes("SECRET"), hidden);
+        assert.strictEqual(open.split("\n").length, hidden.split("\n").length);
+
+        fs.writeFileSync(path.join(project, "rsl-plus.json"),
+            JSON.stringify({ quality: { hideStrings: true } }));
+        assert.strictEqual(check(), hidden);
+    } finally {
+        await fs.promises.rm(project, {
+            recursive: true, force: true, maxRetries: 20, retryDelay: 25
+        });
+    }
+});
+
 test("jsonl: номер замечания не зависит от правок выше", async () => {
     const project = await createProject(BASIC);
     const secret = "Qwerty987";

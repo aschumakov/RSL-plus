@@ -799,7 +799,7 @@ export class RslLanguageFeatureRegistry {
                 return report
                     ? { report, text: formatRslQualityText(
                         report,
-                        reportSource(module)
+                        reportSource(module, report)
                     ) }
                     : null;
             }

@@ -43,7 +43,10 @@ export function collectCodeUnits(
         }
     };
 
-    visit(root, "");
+    /* Метод и в отчёте о нём одном зовётся полным именем. */
+    visit(root, unitNodesAround(module.syntax.root, root)
+        .slice(1, -1).reverse()
+        .map(node => node.name || "").join("."));
 
     return units.sort((left, right) => left.node.start - right.node.start);
 }
@@ -54,6 +57,29 @@ function innerUnits(node: IRslSyntaxNode): IRslSyntaxNode[] {
     collectInner(node, inner);
 
     return inner;
+}
+
+/** Свои переменные и параметры, без вложенных макросов и классов. */
+export function declaredNames(
+    node: IRslSyntaxNode,
+    found = new Set<string>()
+): Set<string> {
+    for (const child of node.children) {
+        if (isUnitNode(child)) {
+            continue;
+        }
+
+        if (
+            child.name &&
+            (child.kind === "VariableDeclarator" || child.kind === "Parameter")
+        ) {
+            found.add(normalizeIdentifier(child.name));
+        }
+
+        declaredNames(child, found);
+    }
+
+    return found;
 }
 
 export function isUnitNode(node: IRslSyntaxNode): boolean {

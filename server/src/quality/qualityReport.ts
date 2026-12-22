@@ -1,9 +1,6 @@
 import type { Diagnostic, Range } from "vscode-languageserver";
 
 import { createWorkSlice } from "../core/timeSlice";
-import {
-    sourceWithoutPasswords
-} from "../diagnostics/passwordDiagnostics";
 import { readRslSuppression } from "../diagnostics/suppression";
 import {
     findTransactionWaits
@@ -19,6 +16,7 @@ import {
     headerEnd,
     tokensBetween,
     unitNodeAt,
+    unitNodesAround,
     unitsNamed,
     type ICodeUnit
 } from "./codeUnits";
@@ -29,6 +27,7 @@ import {
     type IUnitComplexity
 } from "./complexity";
 import { adviseExtraction } from "./extractionAdvice";
+import { publicSource, withoutStringValues } from "./hiddenStrings";
 import { findNamelessValues } from "./namelessValues";
 import { describeProblems } from "./problemFindings";
 import {
@@ -96,12 +95,15 @@ export async function buildRslQualityReport(
     original: IIndexedModule,
     request: IRslQualityRequest = {}
 ): Promise<IRslQualityReport | undefined> {
+    const limits = request.settings || DEFAULT_QUALITY_SETTINGS;
     /* Отчёт пересылают: куски кода в нём берутся из текста без паролей. */
     const module: IIndexedModule = {
         ...original,
-        source: sourceWithoutPasswords(original)
+        source: publicSource(original, limits.hideStrings)
     };
-    const limits = request.settings || DEFAULT_QUALITY_SETTINGS;
+    const problems = limits.hideStrings
+        ? withoutStringValues(original, request.problems || [])
+        : request.problems || [];
     const whole = module.syntax.root;
     const root = request.unitName !== undefined
         ? unitsNamed(whole, request.unitName)[0]?.node
@@ -130,8 +132,13 @@ export async function buildRslQualityReport(
 
         if (limits.sqlConcatenation) {
             measured.findings.push(
-                ...describeSqlUses(module, unit, measured.sqlUses).filter(item =>
-                    !isSuppressed(item.rule, item.range.start.line))
+                ...describeSqlUses(module, unit, measured.sqlUses)
+                    .filter(item =>
+                        !isSuppressed(item.rule, item.range.start.line))
+                    /* Готовый вариант — это и есть текст запроса. */
+                    .map(item => limits.hideStrings
+                        ? { ...item, fix: undefined }
+                        : item)
             );
         }
 
@@ -160,7 +167,7 @@ export async function buildRslQualityReport(
 
     for (const finding of [
         ...describeRepeats(module, root),
-        ...describeProblems(module, request.problems || [], range),
+        ...describeProblems(module, problems, range),
         ...(limits.repeatedValues > 0
             ? findNamelessValues(
                 module,
@@ -215,7 +222,8 @@ export async function buildRslQualityReport(
         uri: module.uri,
         title: root === whole
             ? uriFileName(module.uri)
-            : root.name || "",
+            : unitNodesAround(whole, root).slice(0, -1).reverse()
+                .map(node => node.name || "").join("."),
         range,
         limits,
         units,

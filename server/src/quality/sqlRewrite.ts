@@ -8,7 +8,13 @@ import {
     type IRslToken
 } from "../lexer";
 import type { IIndexedModule } from "../workspaceIndex";
-import { isSemicolon, wordOf } from "./codeUnits";
+import {
+    declaredNames,
+    isSemicolon,
+    unitNodesAround,
+    wordOf,
+    type ICodeUnit
+} from "./codeUnits";
 import type { IRslQualityDetail } from "./qualityTypes";
 import type { ISqlTextUse, ISqlValue } from "./sqlText";
 
@@ -49,6 +55,11 @@ const TYPED_LITERAL = /\b(?:date|timestamp|interval|n|q|nq)\s*'$/iu;
 const ACCEPTS = /^\s*(?:select|insert|update|delete|merge|with)\b/iu;
 /** Эти функции ждут строку: дату и число склейка переводила в неё сама. */
 const FROM_TEXT = /\bto_(?:date|number|timestamp)\s*\(\s*'$/iu;
+/** Цикл, другая ветка, другой блок, вычисление «по необходимости». */
+const LEAVES_ORDER = new Set([
+    "while", "for", "with", "else", "elif", "end", "onerror", "and", "or",
+    "macro", "class", "break", "continue"
+]);
 const RETURNS_TEXT = new Set([
     "string", "substr", "trim", "strsubst", "strupr", "strlwr", "orastring"
 ]);
@@ -61,15 +72,17 @@ interface IEdit {
 
 export function rewriteWithParameters(
     module: IIndexedModule,
-    tokens: readonly IRslToken[],
+    unit: ICodeUnit,
     use: ISqlTextUse
 ): IRslQualityDetail | undefined {
     if (!use.expression) {
         return undefined;
     }
 
+    const { tokens } = unit;
+
     const [from, to] = use.expression;
-    const call = runnerOf(tokens, from, to);
+    const call = runnerOf(module, unit, from, to);
 
     if (!call) {
         return undefined;
@@ -125,10 +138,13 @@ export function rewriteWithParameters(
  * следующим же оператором и больше нигде не нужна.
  */
 function runnerOf(
-    tokens: readonly IRslToken[],
+    module: IIndexedModule,
+    unit: ICodeUnit,
     from: number,
     to: number
 ): { edit: Omit<IEdit, "text">; end: number } | undefined {
+    const { tokens } = unit;
+
     if (isRunner(tokens, from - 2) && isSymbolToken(tokens[from - 1], "(")) {
         return parametersPlace(tokens, from - 1, to);
     }
@@ -162,12 +178,45 @@ function runnerOf(
     if (
         found < 0 || !isSymbolToken(tokens[found - 1], "(") ||
         !isRunner(tokens, found - 2) ||
-        tokens.slice(to + 1, found).some(isSemicolon)
+        !runsNext(tokens.slice(to + 1, found - 2)) ||
+        isSharedVariable(module, unit, name)
     ) {
         return undefined;
     }
 
     return parametersPlace(tokens, found - 1, found + 1);
+}
+
+/**
+ * Выполнится ли запрос сразу после своей сборки.
+ *
+ * Значения параметров считаются уже при запуске, поэтому между сборкой и
+ * запуском не должно быть ничего, что их меняет: `if (rs.MoveNext())`
+ * перевёл бы набор на другую запись. Допустимо только начало следующего
+ * оператора: `rs = `, `return `, `if (not `.
+ */
+function runsNext(between: readonly IRslToken[]): boolean {
+    return between.every((token, at) => token.kind === "identifier"
+        ? !LEAVES_ORDER.has(wordOf(token))
+        /* «)» — уже законченный вызов или условие. */
+        : token.kind === "symbol" && (
+            ["=", ".", ":"].includes(token.raw) ||
+            /* `if (` и `F(` — сам вызов запроса вычисляется раньше F. */
+            (token.raw === "(" && at > 0)
+        ));
+}
+
+/** Переменную файла или класса с этим текстом прочтут и другие макросы. */
+function isSharedVariable(
+    module: IIndexedModule,
+    { node }: ICodeUnit,
+    name: string
+): boolean {
+    const [scope, ...outer] = unitNodesAround(module.syntax.root, node)
+        .map(scope => declaredNames(scope));
+
+    return outer.length === 0 ||
+        (!scope.has(name) && outer.some(names => names.has(name)));
 }
 
 function isRunner(tokens: readonly IRslToken[], at: number): boolean {

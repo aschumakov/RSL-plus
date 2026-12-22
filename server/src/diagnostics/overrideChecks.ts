@@ -4,7 +4,10 @@ import {
     type Diagnostic
 } from "vscode-languageserver";
 
-import { countRslParameters } from "../core/language/argumentList";
+import {
+    countRslParameters,
+    referenceParameterIndexes
+} from "../core/language/argumentList";
 import { normalizeIdentifier } from "../lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
@@ -12,7 +15,6 @@ import {
     createOffsetDiagnostic,
     findObjectNameRange
 } from "./diagnosticFactory";
-import { referenceParameterIndexes } from "./syntaxChecks";
 
 /**
  * Метод класса-наследника не совпадает по сигнатуре с методом базового класса.

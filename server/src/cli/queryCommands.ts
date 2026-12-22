@@ -73,6 +73,8 @@ const lazy = {
         typeof import("../quality/qualityReport"),
     codeUnits: () => require("../quality/codeUnits") as
         typeof import("../quality/codeUnits"),
+    qualityTypes: () => require("../quality/qualityTypes") as
+        typeof import("../quality/qualityTypes"),
     fingerprint: () => require("../quality/fingerprint") as
         typeof import("../quality/fingerprint"),
     qualityText: () => require("../quality/qualityText") as
@@ -123,7 +125,7 @@ export const RSL_QUERY_USAGE = [
     "  rsl-plus refs <имя> [--in <файл>] [--count] [--impact]",
     "  rsl-plus changes [<ревизия git>]",
     "  rsl-plus text <текст> [--word] [--folder <каталог>] [--limit N]",
-    "  rsl-plus quality <файл.mac> [ещё файлы] [--macro <Имя или Класс.Метод>] [--count]",
+    "  rsl-plus quality <файл.mac> [ещё файлы] [--macro <Имя или Класс.Метод>] [--count] [--hide-strings]",
     "  rsl-plus index status|build|clean",
     "",
     "  Первая строка ответа, с «#», — итог: сколько найдено и где искали",
@@ -181,6 +183,8 @@ export interface IRslQueryArguments {
     links?: boolean;
     /** refs: кого заденет правка, с вызовами через другие процедуры. */
     impact?: boolean;
+    /** quality: без значений строк и комментариев. */
+    hideStrings?: boolean;
     /** quality: только этот макрос или класс. */
     macro?: string;
 }
@@ -1264,7 +1268,13 @@ async function qualityOfFile(
         module,
         {
             unitName: args.macro,
-            settings: settings?.quality,
+            settings: args.hideStrings
+                ? {
+                    ...lazy.qualityTypes().DEFAULT_QUALITY_SETTINGS,
+                    ...settings?.quality,
+                    hideStrings: true
+                }
+                : settings?.quality,
             problems: checked.diagnostics
         }
     );
@@ -1281,13 +1291,14 @@ async function qualityOfFile(
     const count = (level: string): number =>
         findings.filter(item => item.level === level).length;
     const [only] = units;
-    const source = reportSource(module);
+    const source = reportSource(module, report);
     const fingerprints = args.format === "text"
         ? []
         : lazy.fingerprint().fingerprintFindings(
             relative,
             module,
-            findings.map(item => ({ rule: ruleOf(item), range: item.range }))
+            findings.map(item => ({ rule: ruleOf(item), range: item.range })),
+            report.limits.hideStrings
         );
 
     return {
@@ -2556,6 +2567,7 @@ function parseArguments(
             case "--down": result.down = true; break;
             case "--body": result.body = true; break;
             case "--count": result.count = true; break;
+            case "--hide-strings": result.hideStrings = true; break;
             case "--links": result.links = true; break;
             case "--impact": result.impact = true; break;
             case "--word": result.word = true; break;

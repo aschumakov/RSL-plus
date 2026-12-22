@@ -34,9 +34,11 @@ const {
     findRepeatedCode
 } = require("../server/out/quality/repeatedCode");
 const {
+    describeRslQuality,
     formatRslQualityText,
     reportSource
 } = require("../server/out/quality/qualityText");
+const { buildRslDiagnostics } = require("../server/out/diagnostics");
 const {
     extractMacroRefactor
 } = require("../server/out/features/extractMacro");
@@ -44,6 +46,7 @@ const {
     measureQuality,
     renderQualityHtml
 } = require("../client/out/qualityHtml");
+const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { createCompletionRegistry } = require("./completion-harness");
 
 let passed = 0;
@@ -420,7 +423,7 @@ End;
 
         for (const text of [
             JSON.stringify(report),
-            formatRslQualityText(report, reportSource(module))
+            formatRslQualityText(report, reportSource(module, report))
         ]) {
             assert.ok(text.includes("*".repeat(value.length)));
             assert.ok(!text.includes(value), text);
@@ -703,7 +706,7 @@ end;
         const owner = await analyze(source.replace("var id", "var |id"));
         const nothing = await analyze(source.replace("var g", "v|ar g"));
 
-        assert.deepStrictEqual([method.scope, method.title], ["macro", "Save"]);
+        assert.deepStrictEqual([method.scope, method.title], ["macro", "Doc.Save"]);
         assert.strictEqual(method.complexity.length, 1);
         assert.deepStrictEqual([owner.scope, owner.title], ["class", "Doc"]);
         assert.deepStrictEqual(owner.units.map(unit => unit.name), ["Doc.Save"]);
@@ -894,7 +897,7 @@ end;`;
             });
             const text = formatRslQualityText(
                 report,
-                reportSource(createOpenModuleModel(source))
+                reportSource(createOpenModuleModel(source), report)
             );
 
             assert.deepStrictEqual(
@@ -950,6 +953,87 @@ end;`);
         assert.strictEqual(asked, 3);
         assert.strictEqual((await ask()).report.scope, "file");
         assert.strictEqual(await ask({ line: 0, character: 1 }), null);
+    });
+
+    await test("одноимённые методы: у каждого своё «Было и стало»", async () => {
+        const source = "Class A\n  Macro Run(x)\n    return x;\n  End;\nEnd;\n" +
+            "Class B\n  Macro Run(x)\n    if (x) return 1; end;\n  End;\nEnd;\n";
+        const first = await analyze(source.replace("return x", "ret|urn x"));
+        const second = await analyze(source.replace("return 1", "ret|urn 1"));
+
+        assert.deepStrictEqual([first.title, second.title], ["A.Run", "B.Run"]);
+        assert.deepStrictEqual(
+            [first.units[0].name, second.units[0].name],
+            ["A.Run", "B.Run"]
+        );
+    });
+
+    await test("SqlParam: только когда запрос выполняется сразу", async () => {
+        const fixes = async (...body) => of(await analyze(
+            ["Macro T(rs, id, x)", ...body, "End;"].join("\n")
+        ), "sql-value").map(item => !!item.fix);
+        const sql = 'var sql = "select a from p where id = " + ';
+
+        for (const next of [
+            "return ExecSqlSelect(sql);",
+            "var r = ExecSqlSelect(sql);",
+            "if (ExecSql(sql)) x(); end;"
+        ]) {
+            assert.deepStrictEqual(await fixes(sql + "id;", next), [true], next);
+        }
+
+        for (const next of [
+            "if (rs.MoveNext()) return ExecSqlSelect(sql); end;",
+            "while (x) ExecSql(sql); end;",
+            "while (ExecSql(sql)) x(); end;",
+            "if (x and ExecSql(sql)) id = 1; end;",
+            "Log(rs.MoveNext(), ExecSql(sql));"
+        ]) {
+            assert.deepStrictEqual(
+                await fixes(sql + 'rs.value("id");', next), [false], next
+            );
+        }
+
+        /* Текст в переменной файла прочтёт и другой макрос. */
+        const shared = await analyze("var sql;\nMacro T(id)\n" +
+            '  sql = "select a from p where id = " + id;\n' +
+            "  ExecSql(sql);\nEnd;\n");
+
+        assert.deepStrictEqual(
+            of(shared, "sql-value").map(item => !!item.fix), [false]
+        );
+    });
+
+    await test("скрытые строки: ни значений, ни комментариев", async () => {
+        const source = `Macro T(kind, id) // SECRET_NOTE
+  if (kind == "SECRET_VALUE") a(); end;
+  if (kind == "SECRET_VALUE") b(); end; // SECRET_TAIL
+  if (kind == "SECRET_VALUE") c(); end;
+  ExecSql("delete from t where a = '" + F("SECRET_ARG", id) + "'");
+End;
+`;
+        const uri = "file:///d%3A/project/sample.mac";
+        const index = new WorkspaceIndex();
+
+        index.updateOpenModule(uri, source, 1);
+
+        const module = index.getModule(uri);
+        const problems = buildRslDiagnostics(module, index);
+        const texts = [];
+
+        for (const hideStrings of [false, true]) {
+            const report = await buildRslQualityReport(module, {
+                settings: { ...DEFAULT_QUALITY_SETTINGS, hideStrings },
+                problems
+            });
+
+            texts.push(JSON.stringify(report) +
+                describeRslQuality(report, reportSource(module, report)));
+        }
+
+        assert.ok(/SECRET_VALUE/u.test(texts[0]) && /SECRET_ARG/u.test(texts[0]));
+        assert.ok(!/SECRET/u.test(texts[1]), texts[1]);
+        assert.ok(texts[1].includes("sql-value") && texts[1].includes("constant"));
     });
 
     await test("«Вынести в процедуру» зовёт действие по его названию", () => {

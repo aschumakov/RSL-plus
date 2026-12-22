@@ -32,6 +32,7 @@ export interface IRslClientSettings {
         maxParameters: number;
         repeatedValues: number;
         sqlConcatenation: boolean;
+        hideStrings: boolean;
     };
     /*
      * Раздел обязан перечислять ВСЕ настройки диагностик из package.json.
@@ -142,7 +143,8 @@ export function readRslSettings(resource?: Uri): IRslClientSettings {
                 "quality.sqlConcatenation",
                 true,
                 resource
-            )
+            ),
+            hideStrings: readSetting("quality.hideStrings", false, resource)
         },
         format: {
             keywordCase: readSetting(

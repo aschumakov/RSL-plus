@@ -1,9 +1,7 @@
 import type { Range } from "vscode-languageserver";
 
-import {
-    sourceWithoutPasswords
-} from "../diagnostics/passwordDiagnostics";
 import type { IIndexedModule } from "../workspaceIndex";
+import { publicSource } from "./hiddenStrings";
 import type {
     IRslQualityFinding,
     IRslQualityReport,
@@ -78,6 +76,10 @@ export function describeRslQuality(
         }
     }
 
+    if (report.limits.hideStrings) {
+        lines.push("", "Значения строк и комментарии скрыты.");
+    }
+
     if (report.problemsPending) {
         lines.push("", "Проверка файла ещё идёт: её сообщений в отчёте нет.");
     }
@@ -136,9 +138,12 @@ export function ruleOf({ rule, code }: IRslQualityFinding): string {
 
 const MAX_CODE = 200;
 
-/** Строки файла для отчёта: пароль наружу не отдаётся. */
-export function reportSource(module: IIndexedModule): string[] {
-    return sourceWithoutPasswords(module).split(/\r\n|\r|\n/u);
+/** Строки файла для отчёта: найденных паролей в них нет. */
+export function reportSource(
+    module: IIndexedModule,
+    { limits }: IRslQualityReport
+): string[] {
+    return publicSource(module, limits.hideStrings).split(/\r\n|\r|\n/u);
 }
 
 /** Строка кода с замечанием. */

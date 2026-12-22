@@ -8,6 +8,8 @@ import {
 } from "../lexer";
 import {
     collectCodeUnits,
+    declaredNames,
+    openBracketBefore,
     wordOf,
     type ICodeUnit
 } from "../quality/codeUnits";
@@ -37,6 +39,8 @@ const FINISHING_NAME = /commit|rollback/iu;
 /**
  * То же о строке: команда SQL, вызов процедуры базы либо имя макроса целиком.
  * Сообщение `"commit later"` транзакцию не закроет.
+ * Строка, которую показывают или сравнивают, не выполняется вовсе: см.
+ * isExecutedText.
  */
 const FINISHING_TEXT = new RegExp(
     [
@@ -47,6 +51,12 @@ const FINISHING_TEXT = new RegExp(
     ].join("|"),
     "iu"
 );
+/** Эти вызовы только показывают свой текст. */
+const SHOWS_TEXT = new Set([
+    "msgbox", "msgboxex", "confwin", "errbox", "errprint", "message", "print",
+    "println", "trace", "initprogress", "useprogress", "begaction",
+    "changeaction", "runerror"
+]);
 /** Спросили, открыта ли транзакция: в ветке «нет» она уже закрыта. */
 const ASKS = "isintrans";
 /** Дальше выполнение не идёт: управление уходит в ONERROR. */
@@ -79,7 +89,9 @@ export function buildRslTransactionDiagnostics(
         .filter(({ tokens: own }) =>
             own.some(token => wordOf(token) === BEGIN) &&
             own.some(token => FINISH.has(wordOf(token))))
-        .flatMap(unit => new TransactionFlow(unit.tokens, finishing).check());
+        .flatMap(unit => new TransactionFlow(
+            unit.tokens, withoutVariables(finishing, unit)
+        ).check());
 }
 
 /** Ожидание внутри открытой транзакции. */
@@ -130,7 +142,10 @@ export function findTransactionWaits(
         }
 
         const flow = new TransactionFlow(
-            unit.tokens, macros.finishing, macros.windows, macros.waiting
+            unit.tokens,
+            withoutVariables(macros.finishing, unit),
+            macros.windows,
+            macros.waiting
         );
 
         flow.check();
@@ -177,8 +192,19 @@ function callersOf(
             found.add(name);
         }
 
+        let variables: ReadonlySet<string> | undefined;
+
         for (const token of unit.tokens) {
-            callers.get(wordOf(token))?.add(name);
+            const word = wordOf(token);
+            const known = callers.get(word);
+
+            if (known && !known.has(name)) {
+                variables = variables || declaredNames(unit.node);
+
+                if (!variables.has(word)) {
+                    known.add(name);
+                }
+            }
         }
     }
 
@@ -194,11 +220,50 @@ function mayFinish(tokens: readonly IRslToken[], at: number): boolean {
     const token = tokens[at];
 
     return token.kind === "string"
-        ? FINISHING_TEXT.test(token.raw.slice(1, -1))
+        ? FINISHING_TEXT.test(token.raw.slice(1, -1)) &&
+            isExecutedText(tokens, at)
         : token.kind === "identifier" && FINISHING_NAME.test(token.raw) &&
             /* `commitDate` — просто переменная. */
             (isSymbolToken(tokens[at + 1], "(") || isAfterDot(tokens, at) ||
                 isSymbolToken(tokens[at - 1], "@"));
+}
+
+/** Может ли эта строка попасть в базу, а не только на экран. */
+function isExecutedText(tokens: readonly IRslToken[], at: number): boolean {
+    if (isComparison(tokens[at - 1]) || isComparison(tokens[at + 1])) {
+        return false;
+    }
+
+    for (
+        let open = openBracketBefore(tokens, at);
+        open >= 0;
+        open = openBracketBefore(tokens, open)
+    ) {
+        if (SHOWS_TEXT.has(wordOf(tokens[open - 1])) &&
+            !isAfterDot(tokens, open - 1)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+function isComparison(token: IRslToken | undefined): boolean {
+    return isSymbolToken(token, "==") || isSymbolToken(token, "!=");
+}
+
+/** Без переменных с такими же именами: `done = 1` ничего не вызывает. */
+function withoutVariables(
+    names: ReadonlySet<string>,
+    { node, tokens }: ICodeUnit
+): ReadonlySet<string> {
+    if (!tokens.some(token => names.has(wordOf(token)))) {
+        return names;
+    }
+
+    const variables = declaredNames(node);
+
+    return new Set([...names].filter(name => !variables.has(name)));
 }
 
 class TransactionFlow {
@@ -417,7 +482,10 @@ class TransactionFlow {
 
         return FINISH.has(word)
             ? CLOSED
-            : word === ASKS || mayFinish(this.tokens, this.at) || this.finishing.has(word)
+            : word === ASKS || mayFinish(this.tokens, this.at) ||
+                (this.finishing.has(word) &&
+                    /* Необъявленная переменная с именем макроса. */
+                    !isSymbolToken(this.tokens[this.at + 1], "="))
                 ? UNKNOWN
                 : state;
     }

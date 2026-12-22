@@ -419,6 +419,12 @@
                "default": true,
                "description": "Анализ качества: искать значения, вклеенные в текст SQL вместо передачи через SqlParam. Имена таблиц и куски условий не показываются: параметром их не передать. От правила sql-value в Problems не зависит."
             },
+            "rslPlus.quality.hideStrings": {
+               "scope": "resource",
+               "type": "boolean",
+               "default": false,
+               "description": "Анализ качества: не показывать в отчёте значения строк и комментарии, чтобы его можно было передать наружу. Готовых вариантов запроса в таком отчёте нет."
+            },
             "rslPlus.format.keywordCase": {
                "scope": "resource",
                "type": "string",

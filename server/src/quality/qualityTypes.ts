@@ -37,6 +37,8 @@ export interface IRslQualitySettings {
     repeatedValues: number;
     /** Искать значения, вклеенные в текст SQL. */
     sqlConcatenation: boolean;
+    /** Не показывать значения строк и комментарии: см. hiddenStrings.ts. */
+    hideStrings: boolean;
 }
 
 export const DEFAULT_QUALITY_SETTINGS: IRslQualitySettings = {
@@ -45,7 +47,8 @@ export const DEFAULT_QUALITY_SETTINGS: IRslQualitySettings = {
     maxLines: 200,
     maxParameters: 7,
     repeatedValues: 3,
-    sqlConcatenation: true
+    sqlConcatenation: true,
+    hideStrings: false
 };
 
 /** Настройки из редактора или rsl-plus.json; негодное значение — по умолчанию. */
@@ -55,6 +58,8 @@ export function readQualitySettings(
 ): IRslQualitySettings {
     const limit = (value: unknown, fallback: number): number =>
         typeof value === "number" && value >= 0 ? Math.floor(value) : fallback;
+    const flag = (value: unknown, fallback: boolean): boolean =>
+        typeof value === "boolean" ? value : fallback;
 
     return {
         maxComplexity: limit(input.maxComplexity, defaults.maxComplexity),
@@ -62,9 +67,10 @@ export function readQualitySettings(
         maxLines: limit(input.maxLines, defaults.maxLines),
         maxParameters: limit(input.maxParameters, defaults.maxParameters),
         repeatedValues: limit(input.repeatedValues, defaults.repeatedValues),
-        sqlConcatenation: typeof input.sqlConcatenation === "boolean"
-            ? input.sqlConcatenation
-            : defaults.sqlConcatenation
+        sqlConcatenation: flag(
+            input.sqlConcatenation, defaults.sqlConcatenation
+        ),
+        hideStrings: flag(input.hideStrings, defaults.hideStrings)
     };
 }
 
@@ -121,7 +127,7 @@ export interface IRslComplexityRow {
 export interface IRslQualityReport {
     scope: "file" | "macro" | "class";
     uri: string;
-    /** Имя файла либо имя макроса или класса. */
+    /** Имя файла либо полное имя макроса или класса: `Класс.Метод`. */
     title: string;
     range: Range;
     limits: IRslQualitySettings;

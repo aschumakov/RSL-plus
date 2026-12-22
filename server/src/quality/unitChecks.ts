@@ -272,7 +272,7 @@ function fixesOf(
     const fixes: IRslQualityDetail[] = [];
 
     for (const use of uses) {
-        const fix = rewriteWithParameters(module, unit.tokens, use);
+        const fix = rewriteWithParameters(module, unit, use);
 
         if (fix && fixes.push(fix) === MAX_FIXES) {
             break;

@@ -54,6 +54,7 @@ export interface IQualityReport {
         maxNesting: number;
         maxLines: number;
         maxParameters: number;
+        hideStrings: boolean;
     };
     units: IQualityUnit[];
     findings: IQualityFinding[];
@@ -140,6 +141,10 @@ ${button("copy", "Скопировать отчёт")}
 ${report.problemsPending
         ? "<p class=\"advice\">Проверка файла ещё идёт: сообщений Problems в " +
             "отчёте нет. Обновите его чуть позже.</p>"
+        : ""}
+${report.limits.hideStrings
+        ? "<p class=\"advice\">Значения строк и комментарии скрыты " +
+            "настройкой rslPlus.quality.hideStrings.</p>"
         : ""}
 ${changes(report, options.baseline)}
 ${report.scope === "macro" ? macroFacts(report) : unitTable(report)}

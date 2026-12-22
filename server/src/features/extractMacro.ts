@@ -13,9 +13,12 @@ import {
     isAfterDot,
     isSymbolToken,
     lowerBoundTokenIndex,
-    matchingParenIndex,
     normalizeIdentifier
 } from "../lexer";
+import { SQL_COMMANDS, SQL_RUNNERS } from "../analysis/sqlCalls";
+import {
+    referenceParameterIndexes
+} from "../core/language/argumentList";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";
 import {
@@ -28,6 +31,8 @@ import {
 } from "./refactorRegistry";
 import {
     enclosingRslProcedure,
+    isRslProcedure,
+    RSL_RESERVED_WORDS,
     rslNamesInScope,
     rslTokensIn,
     startsRslLine
@@ -45,16 +50,21 @@ import { rangeInModule } from "../core/documentPosition";
  *   новой процедуры, а не из старой;
  *   переменная, объявленная внутри выделения, встречается и вне его: её
  *   объявление уехало бы вместе с текстом;
- *   переменной без объявления присваивают в выделении, а читают вне его:
- *   в новой процедуре она была бы уже другой;
+ *   переменная без объявления нужна и в выделении, и вне его, а
+ *   присваивают ей в самой процедуре: в новой она была бы уже другой;
  *   в выделении есть GetParm, SetParm или ParmCount: они работают с
  *   параметрами той процедуры, в которой стоят;
  *   выделение не начинается со своей строки.
  *
  * Переменные, которые выделение читает, становятся параметрами. Если оно
- * пишет в переменную, читаемую дальше, эта переменная возвращается:
+ * пишет в переменную, нужную дальше, эта переменная возвращается:
  * `total = Extracted(a, total);`. Двух таких сразу быть не может — тогда
  * действие не предлагается.
+ *
+ * Записью считается и передача переменной в вызов: `Fill(a)` через SetParm
+ * меняет её у вызывающего. Не считается, только если это заведомо не так:
+ * встроенная функция из списка либо процедура этого файла без SetParm и
+ * ссылочных параметров.
  *
  * Передачей по ссылке это не делается, и вот почему. В RSL ссылочный параметр
  * объявляется как `имя:@тип`, а тип обязателен: `Macro Extracted(@total)` —
@@ -71,6 +81,33 @@ const CONTROL_WORDS = new Set(["return", "break", "continue", "exit"]);
 
 /** Работают с параметрами той процедуры, в которой стоят. */
 const OWN_PARAMETER_WORDS = new Set(["getparm", "setparm", "parmcount"]);
+
+/**
+ * Вызовы, которые не меняют переданных им переменных.
+ *
+ * Процедура из другого файла сюда не входит: что она делает с параметром,
+ * отсюда не видно, и лишний возврат переменной безопаснее потерянного.
+ */
+const READING_CALLS = new Set([
+    /* Строки, числа, даты. */
+    "string", "mkstr", "strlen", "substr", "strset", "strupr", "strlwr",
+    "strsubst", "strbrk", "strisnumber", "index", "trim", "ltrim", "rtrim",
+    "codefor", "numtostr", "monname", "int", "double", "money", "numeric",
+    "decimal", "floor", "abs", "round", "pow", "min", "max", "mod",
+    "makedouble", "makemoney", "checkbits", "date", "time", "dttm",
+    "dateshift", "valtype", "zerovalue", "ifthenelse", "asize",
+    /* Сообщения. */
+    "print", "println", "message", "msgbox", "msgboxex", "confwin", "errbox",
+    "trace", "runerror", "exit",
+    /* SQL и коллекции. */
+    ...SQL_RUNNERS, ...SQL_COMMANDS, "sqlparam", "loanssqlparam",
+    "makearray", "rsdrecordset", "trsbdataset", "tarray", "existfile",
+    "getenv"
+]);
+/** Методы, чьи аргументы — номер, имя поля или добавляемое значение. */
+const READING_METHODS = new Set([
+    "value", "execute", "addparam", "additem", "item", "field"
+]);
 
 /**
  * Объявления, которые нельзя переносить.
@@ -240,23 +277,23 @@ export function prepareExtractMacro(
         .filter(child => LOCAL_KINDS.has(child.kind) &&
             child.range.start >= bounds.start && child.range.end <= bounds.end)
         .map(child => normalizeIdentifier(child.name)));
-    const inside = classify(tokens, locals, parameterChangers(module));
+    const inside = classify(tokens, locals, readingProcedures(module));
+    const outside = usesOutside(module, procedure, bounds);
 
     /* Объявленное внутри и читаемое снаружи уехало бы вместе с текстом. */
-    const outside = referencedOutside(module, procedure, bounds);
-
     for (const name of declared) {
-        if (outside.has(name)) {
+        if (outside.names.has(name)) {
             return undefined;
         }
     }
 
-    const lost = inside.undeclared.filter(name => outside.has(name));
+    const lost = inside.others.filter(({ name, written }) =>
+        outside.names.has(name) && (written || outside.assigned.has(name)));
 
     if (lost.length > 0) {
         const known = namesAround(module, procedure);
 
-        if (lost.some(name => !known.has(name))) {
+        if (lost.some(({ name }) => !known.has(name))) {
             return undefined;
         }
     }
@@ -278,7 +315,7 @@ export function prepareExtractMacro(
 
         parameters.push(local.name);
 
-        if (!inside.written.has(name) || !outside.has(name)) {
+        if (!inside.written.has(name) || !outside.needed.has(name)) {
             continue;
         }
 
@@ -427,62 +464,68 @@ interface IUsedNames {
     used: string[];
     /** Те из них, что могли измениться. */
     written: Set<string>;
-    /** Прочие имена, которым присваивают. */
-    undeclared: string[];
+    /** Имена без объявления в процедуре. */
+    others: Array<{ name: string; written: boolean }>;
 }
 
 /** Что выделение читает и во что пишет. */
 function classify(
     tokens: readonly IRslToken[],
     locals: ReadonlyMap<string, RslSymbol>,
-    changers: ReadonlySet<string>
+    reading: (name: string, isMember: boolean) => boolean
 ): IUsedNames {
     const written = new Set<string>();
-    const undeclared: string[] = [];
+    const others: IUsedNames["others"] = [];
     const used: string[] = [];
     const seen = new Set<string>();
-    /** До этого места идут аргументы процедуры, которая их меняет. */
-    let changedUntil = -1;
+    /** Для каждой открытой скобки: может ли вызов изменить аргументы. */
+    const calls: boolean[] = [];
 
     for (let index = 0; index < tokens.length; index++) {
         const token = tokens[index];
-
-        if (token.kind !== "identifier") {
-            continue;
-        }
-
-        const word = normalizeIdentifier(token.value);
         const previous = tokens[index - 1];
         const next = tokens[index + 1];
 
-        if (isAfterDot(tokens, index)) {
+        if (isSymbolToken(token, "(")) {
+            calls.push(
+                previous?.kind === "identifier"
+                    ? !RSL_RESERVED_WORDS.has(
+                        normalizeIdentifier(previous.value)
+                    ) && !reading(
+                        normalizeIdentifier(previous.value),
+                        isAfterDot(tokens, index - 1)
+                    )
+                    : isSymbolToken(previous, ")")
+            );
+            continue;
+        }
+
+        if (isSymbolToken(token, ")")) {
+            calls.pop();
+            continue;
+        }
+
+        if (token.kind !== "identifier" || isAfterDot(tokens, index)) {
             /* Член объекта — другое имя. */
             continue;
         }
 
-        if (changers.has(word) && isSymbolToken(next, "(")) {
-            changedUntil = Math.max(
-                changedUntil,
-                matchingParenIndex(tokens, index + 1)
-            );
-        }
-
-        /*
-         * Передача по ссылке — это и чтение, и запись: вызванная процедура
-         * может сделать с переменной что угодно.
-         */
-        const changed = isSymbolToken(next, "=") ||
-            isSymbolToken(previous, "@") || index < changedUntil;
+        const word = normalizeIdentifier(token.value);
+        const assigned = isSymbolToken(next, "=") ||
+            isSymbolToken(previous, "@");
 
         if (!locals.has(word)) {
-            if (changed) {
-                undeclared.push(word);
-            }
-
+            others.push({ name: word, written: assigned });
             continue;
         }
 
-        if (changed) {
+        /*
+         * Измениться может только переменная, переданная целиком: у
+         * `Fill(a + 1)` менять нечего.
+         */
+        if (assigned || (calls[calls.length - 1] &&
+            (isSymbolToken(previous, "(") || isSymbolToken(previous, ",")) &&
+            (isSymbolToken(next, ")") || isSymbolToken(next, ",")))) {
             written.add(word);
         }
 
@@ -492,22 +535,41 @@ function classify(
         }
     }
 
-    return { used, written, undeclared };
+    return { used, written, others };
 }
 
-const changersByTokens = new WeakMap<readonly IRslToken[], Set<string>>();
+const readingByTokens = new WeakMap<
+    readonly IRslToken[],
+    (name: string, isMember: boolean) => boolean
+>();
 
 /**
- * Процедуры файла с SetParm: переменную, переданную им, они меняют.
+ * Не меняет ли вызов переданных переменных.
  *
- * Ищутся один раз: отчёт о качестве примеряет вынос к десяткам блоков.
+ * Процедуры файла просматриваются один раз: отчёт о качестве примеряет
+ * вынос к десяткам блоков.
  */
-function parameterChangers(module: IIndexedModule): ReadonlySet<string> {
+function readingProcedures(
+    module: IIndexedModule
+): (name: string, isMember: boolean) => boolean {
     const { tokens } = module.syntax;
-    let found = changersByTokens.get(tokens);
+    let reading = readingByTokens.get(tokens);
 
-    if (!found) {
-        found = new Set();
+    if (!reading) {
+        const changing = new Set<string>();
+        const own = new Set<string>();
+
+        for (const child of module.symbolTree.children) {
+            if (isRslProcedure(child)) {
+                const name = normalizeIdentifier(child.name);
+
+                own.add(name);
+
+                if (referenceParameterIndexes(child.parameterText).size > 0) {
+                    changing.add(name);
+                }
+            }
+        }
 
         for (const token of tokens) {
             const name = token.kind === "identifier" &&
@@ -515,14 +577,20 @@ function parameterChangers(module: IIndexedModule): ReadonlySet<string> {
                 enclosingRslProcedure(module, token.start)?.name;
 
             if (name) {
-                found.add(normalizeIdentifier(name));
+                changing.add(normalizeIdentifier(name));
             }
         }
 
-        changersByTokens.set(tokens, found);
+        reading = (name, isMember) => isMember
+            /* Чей это метод, по имени не узнать. */
+            ? READING_METHODS.has(name) && !changing.has(name)
+            : own.has(name)
+                ? !changing.has(name)
+                : READING_CALLS.has(name);
+        readingByTokens.set(tokens, reading);
     }
 
-    return found;
+    return reading;
 }
 
 /** Имена файла и классов вокруг процедуры: видны и из новой процедуры. */
@@ -545,14 +613,26 @@ function namesAround(
     return result;
 }
 
-/** Имена процедуры, которые встречаются вне выделения. */
-function referencedOutside(
+interface IOutsideNames {
+    /** Встречаются вне выделения. */
+    names: Set<string>;
+    /** Им там присваивают. */
+    assigned: Set<string>;
+    /** Их значение ещё понадобится после выделения. */
+    needed: Set<string>;
+}
+
+/** Имена процедуры вне выделения. */
+function usesOutside(
     module: IIndexedModule,
     procedure: RslSymbol,
     bounds: { start: number; end: number }
-): Set<string> {
-    const result = new Set<string>();
+): IOutsideNames {
+    const names = new Set<string>();
+    const assigned = new Set<string>();
+    const needed = new Set<string>();
     const { tokens } = module.syntax;
+    const from = neededFrom(module, procedure, bounds);
 
     for (
         let at = lowerBoundTokenIndex(tokens, procedure.range.start);
@@ -562,12 +642,79 @@ function referencedOutside(
         const token = tokens[at];
 
         if (
-            token.kind === "identifier" &&
-            (token.start < bounds.start || token.end > bounds.end)
+            token.kind !== "identifier" ||
+            (token.start >= bounds.start && token.end <= bounds.end)
         ) {
-            result.add(normalizeIdentifier(token.value));
+            continue;
+        }
+
+        const name = normalizeIdentifier(token.value);
+
+        names.add(name);
+
+        if (isAfterDot(tokens, at)) {
+            continue;
+        }
+
+        if (isSymbolToken(tokens[at + 1], "=")) {
+            assigned.add(name);
+        }
+
+        if (token.start >= from) {
+            needed.add(name);
         }
     }
 
-    return result;
+    /* Ссылочный параметр виден вызывающему и после возврата. */
+    const references = referenceParameterIndexes(procedure.parameterText);
+
+    procedure.children.filter(child => child.isParameter)
+        .forEach((child, at) => {
+            if (references.has(at)) {
+                needed.add(normalizeIdentifier(child.name));
+            }
+        });
+
+    return { names, assigned, needed };
+}
+
+/**
+ * С какого места процедуры имя ещё нужно после выделения.
+ *
+ * Обычно — сразу за ним. Из цикла выполнение возвращается к его началу, а
+ * вложенный макрос и GetParm читают переменные не там, где написаны: тогда
+ * нужной считается вся процедура.
+ */
+function neededFrom(
+    module: IIndexedModule,
+    procedure: RslSymbol,
+    bounds: { start: number; end: number }
+): number {
+    const { tokens } = module.syntax;
+
+    if (procedure.children.some(isRslProcedure) || rslTokensIn(
+        tokens, procedure.range.start, procedure.range.end
+    ).some(token => token.kind === "identifier" &&
+        normalizeIdentifier(token.value) === "getparm")) {
+        return procedure.range.start;
+    }
+
+    let from = bounds.end;
+    let nodes = module.syntax.root.children;
+
+    for (;;) {
+        const node = nodes.find(({ start, end }) =>
+            start <= bounds.start && bounds.end <= end);
+
+        if (!node || node.start === bounds.start) {
+            return from;
+        }
+
+        if (node.start >= procedure.range.start && from === bounds.end &&
+            (node.kind === "WhileStatement" || node.kind === "ForStatement")) {
+            from = node.start;
+        }
+
+        nodes = node.children;
+    }
 }
