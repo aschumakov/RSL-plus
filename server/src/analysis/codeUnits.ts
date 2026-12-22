@@ -1,3 +1,5 @@
+import type { Range } from "vscode-languageserver";
+
 import {
     isSymbolToken,
     lowerBoundTokenIndex,
@@ -6,6 +8,12 @@ import {
 } from "../lexer";
 import type { IRslSyntaxNode } from "../syntaxParser";
 import type { IIndexedModule } from "../workspaceIndex";
+
+/** Место в файле и что о нём сказать. */
+export interface ISourceNote {
+    range: Range;
+    text: string;
+}
 
 /** Кусок кода, который меряется сам по себе. */
 export interface ICodeUnit {

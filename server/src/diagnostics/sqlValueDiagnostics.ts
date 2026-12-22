@@ -9,7 +9,7 @@ import {
     createSqlNames,
     scanSqlText
 } from "../analysis/sql/sqlText";
-import { describeQuotedSql } from "../quality/unitChecks";
+import { describeQuotedSql } from "../analysis/sql/sqlSummary";
 import type { IIndexedModule } from "../workspaceIndex";
 import type { IRslDiagnosticStage } from "./stages";
 

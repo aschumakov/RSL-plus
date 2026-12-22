@@ -1,5 +1,7 @@
 import type { Range } from "vscode-languageserver";
 
+import type { ISourceNote } from "../analysis/codeUnits";
+
 /**
  * Отчёт о качестве кода: что в файле стоит упростить.
  *
@@ -75,10 +77,7 @@ export function readQualitySettings(
 }
 
 /** Место, поясняющее замечание. */
-export interface IRslQualityDetail {
-    range: Range;
-    text: string;
-}
+export type IRslQualityDetail = ISourceNote;
 
 export interface IRslQualityFinding {
     rule: RslQualityRule;

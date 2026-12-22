@@ -573,10 +573,9 @@ function changedArguments(
         return READING_METHODS.has(name) ? own : ANYTHING;
     }
 
-    const isOwn = module.symbolTree.children.some(child =>
-        isRslProcedure(child) && normalizeIdentifier(child.name) === name);
-
-    return isOwn ? own : READING_CALLS.has(name) ? NOTHING : ANYTHING;
+    return effects?.procedure
+        ? own
+        : READING_CALLS.has(name) ? NOTHING : ANYTHING;
 }
 
 /** Имена файла и классов вокруг процедуры: видны и из новой процедуры. */

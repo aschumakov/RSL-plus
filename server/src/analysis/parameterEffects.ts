@@ -9,7 +9,7 @@ import {
 } from "../lexer";
 import type { IRslSyntaxNode } from "../syntaxParser";
 import type { IIndexedModule } from "../workspaceIndex";
-import { collectUnitNodes } from "./codeUnits";
+import { collectUnitNodes, unitNodesAround } from "./codeUnits";
 
 /**
  * Какие переданные переменные процедура меняет у вызывающего.
@@ -24,6 +24,11 @@ export interface IRslParameterEffects {
     positions: Set<number>;
     /** Номер посчитан во время исполнения: меняться может любой. */
     any: boolean;
+}
+
+export interface IRslNamedEffects extends IRslParameterEffects {
+    /** Есть процедура файла с таким именем, а не только методы. */
+    procedure: boolean;
 }
 
 /** Процедура с параметрами и её границы. */
@@ -100,7 +105,7 @@ export function collectSetParmEffects<T>(
 
 const effectsByTokens = new WeakMap<
     readonly IRslToken[],
-    ReadonlyMap<string, IRslParameterEffects>
+    ReadonlyMap<string, IRslNamedEffects>
 >();
 
 /**
@@ -111,7 +116,7 @@ const effectsByTokens = new WeakMap<
  */
 export function parameterEffectsByName(
     module: IIndexedModule
-): ReadonlyMap<string, IRslParameterEffects> {
+): ReadonlyMap<string, IRslNamedEffects> {
     const { tokens, root } = module.syntax;
     const known = effectsByTokens.get(tokens);
 
@@ -119,7 +124,7 @@ export function parameterEffectsByName(
         return known;
     }
 
-    const result = new Map<string, IRslParameterEffects>();
+    const result = new Map<string, IRslNamedEffects>();
     const macros = collectUnitNodes(root)
         .filter(node => node.kind === "MacroDeclaration");
     const own = new Set(macros.map(nameOf));
@@ -141,7 +146,7 @@ export function parameterEffectsByName(
 
     for (const node of macros) {
         const effects = result.get(nameOf(node)) ||
-            { positions: new Set<number>(), any: false };
+            { positions: new Set<number>(), any: false, procedure: false };
         const own = filled.get(node);
 
         parametersOf(node).forEach((parameter, position) => {
@@ -155,6 +160,8 @@ export function parameterEffectsByName(
             }
         });
         effects.any = effects.any || own?.any === true;
+        effects.procedure = effects.procedure ||
+            unitNodesAround(root, node).length === 2;
         result.set(nameOf(node), effects);
     }
 

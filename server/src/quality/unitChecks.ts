@@ -5,7 +5,7 @@ import { rangeInModule } from "../core/documentPosition";
 import type { IRslSyntaxNode } from "../syntaxParser";
 import type {
     IRslTransactionWait
-} from "../diagnostics/transactionDiagnostics";
+} from "../analysis/transactions";
 import type { IIndexedModule } from "../workspaceIndex";
 import {
     excerpt,
@@ -22,11 +22,15 @@ import {
 } from "./complexity";
 import type {
     IRslQualityDetail,
-    IRslQualityFinding,
-    RslQualityLevel
+    IRslQualityFinding
 } from "./qualityTypes";
 import { rewriteWithParameters } from "../analysis/sql/sqlRewrite";
-import type { ISqlTextUse, ISqlValue } from "../analysis/sql/sqlText";
+import {
+    describeBareSql,
+    describeQuotedSql,
+    isQuotedSql
+} from "../analysis/sql/sqlSummary";
+import type { ISqlTextUse } from "../analysis/sql/sqlText";
 
 /** Сколько AND и OR в условии ещё читается с первого раза. */
 const MAX_LOGICAL_OPERATORS = 4;
@@ -246,21 +250,22 @@ export function describeSqlUses(
     unit: ICodeUnit,
     uses: readonly ISqlTextUse[]
 ): IRslQualityFinding[] {
-    const bare = uses.filter(use => !isQuoted(use));
+    const quoted = uses.filter(isQuotedSql);
+    const bare = uses.filter(use => !isQuotedSql(use));
 
     return [
-        ...describeQuotedSql(module, uses).map(finding => ({
-            ...finding,
-            fix: fixesOf(module, unit, uses.filter(isQuoted))
+        ...describeQuotedSql(module, uses).map(summary => ({
+            rule: "sql-value" as const,
+            level: "high" as const,
+            ...summary,
+            fix: fixesOf(module, unit, quoted)
         })),
-        ...describeSqlLevel(
-            module,
-            bare.map(use => use.values),
-            "low",
-            "В запрос вклеено: ",
-            "Лучше передать через SqlParam: запрос не зависит от формата " +
-                "чисел и дат, и базе не нужно разбирать его каждый раз."
-        ).map(finding => ({ ...finding, fix: fixesOf(module, unit, bare) }))
+        ...describeBareSql(module, bare).map(summary => ({
+            rule: "sql-value" as const,
+            level: "low" as const,
+            ...summary,
+            fix: fixesOf(module, unit, bare)
+        }))
     ];
 }
 
@@ -280,85 +285,6 @@ function fixesOf(
     }
 
     return fixes.length > 0 ? fixes : undefined;
-}
-
-/** То же, но только о значениях в кавычках: их показывает и Problems. */
-export function describeQuotedSql(
-    module: IIndexedModule,
-    uses: readonly ISqlTextUse[]
-): IRslQualityFinding[] {
-    return describeSqlLevel(
-        module,
-        /* Рядом с кавычками значения без них не главное. */
-        uses.filter(isQuoted)
-            .map(use => use.values.filter(value => value.text)),
-        "high",
-        "В кавычки запроса вклеено: ",
-        "Передайте через SqlParam: если внутри окажется апостроф, " +
-            "запрос сломается."
-    );
-}
-
-function isQuoted(use: ISqlTextUse): boolean {
-    return use.values.some(value => value.text);
-}
-
-function describeSqlLevel(
-    module: IIndexedModule,
-    uses: ReadonlyArray<readonly ISqlValue[]>,
-    level: RslQualityLevel,
-    title: string,
-    advice: string
-): IRslQualityFinding[] {
-    if (uses.length === 0) {
-        return [];
-    }
-
-    const values = uses.flat();
-    const lines = new Map<number, ISqlValue[]>();
-
-    for (const value of values) {
-        lines.set(value.first.line, [
-            ...(lines.get(value.first.line) || []),
-            value
-        ]);
-    }
-
-    const range = ({ first }: ISqlValue, { last }: ISqlValue): Range =>
-        rangeInModule(module, first.start, last.end);
-    const [first] = values;
-
-    return [{
-        rule: "sql-value",
-        level,
-        range: range(first, first),
-        message: title + namesOf(module, values) +
-            (uses.length > 1 ? ` (запросов: ${uses.length})` : ""),
-        advice,
-        /* Значения одной строки уже названы в сообщении. */
-        details: lines.size > 1
-            ? [...lines.values()].map(items => ({
-                range: range(items[0], items[items.length - 1]),
-                text: namesOf(module, items)
-            }))
-            : undefined
-    }];
-}
-
-function namesOf(
-    module: IIndexedModule,
-    values: readonly ISqlValue[]
-): string {
-    const names = [...new Set(values.map(value => nameOf(module, value)))];
-
-    return names.slice(0, NAMED_VALUES).join(", ") +
-        (names.length > NAMED_VALUES
-            ? ` и ещё ${names.length - NAMED_VALUES}`
-            : "");
-}
-
-function nameOf(module: IIndexedModule, value: ISqlValue): string {
-    return excerpt(module.source, value.first.start, value.last.end, 40);
 }
 
 function lineEnd(source: string, from: number): number {

@@ -4,7 +4,7 @@ import { createWorkSlice } from "../core/timeSlice";
 import { readRslSuppression } from "../diagnostics/suppression";
 import {
     findTransactionWaits
-} from "../diagnostics/transactionDiagnostics";
+} from "../analysis/transactions";
 import { rangeInModule } from "../core/documentPosition";
 import type { IRslToken } from "../lexer";
 import type { IRslSyntaxNode } from "../syntaxParser";

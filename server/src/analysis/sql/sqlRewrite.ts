@@ -13,9 +13,9 @@ import {
     isSemicolon,
     unitNodesAround,
     wordOf,
-    type ICodeUnit
+    type ICodeUnit,
+    type ISourceNote
 } from "../codeUnits";
-import type { IRslQualityDetail } from "../../quality/qualityTypes";
 import type { ISqlTextUse, ISqlValue } from "./sqlText";
 
 /**
@@ -74,7 +74,7 @@ export function rewriteWithParameters(
     module: IIndexedModule,
     unit: ICodeUnit,
     use: ISqlTextUse
-): IRslQualityDetail | undefined {
+): ISourceNote | undefined {
     if (!use.expression) {
         return undefined;
     }
