@@ -19,6 +19,7 @@ import { SQL_COMMANDS, SQL_RUNNERS } from "../analysis/sql/sqlCalls";
 import {
     referenceParameterIndexes
 } from "../core/language/argumentList";
+import { parameterEffectsByName } from "../analysis/parameterEffects";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";
 import {
@@ -277,7 +278,7 @@ export function prepareExtractMacro(
         .filter(child => LOCAL_KINDS.has(child.kind) &&
             child.range.start >= bounds.start && child.range.end <= bounds.end)
         .map(child => normalizeIdentifier(child.name)));
-    const inside = classify(tokens, locals, readingProcedures(module));
+    const inside = classify(tokens, locals, module);
     const outside = usesOutside(module, procedure, bounds);
 
     /* Объявленное внутри и читаемое снаружи уехало бы вместе с текстом. */
@@ -472,14 +473,14 @@ interface IUsedNames {
 function classify(
     tokens: readonly IRslToken[],
     locals: ReadonlyMap<string, RslSymbol>,
-    reading: (name: string, isMember: boolean) => boolean
+    module: IIndexedModule
 ): IUsedNames {
     const written = new Set<string>();
     const others: IUsedNames["others"] = [];
     const used: string[] = [];
     const seen = new Set<string>();
-    /** Для каждой открытой скобки: может ли вызов изменить аргументы. */
-    const calls: boolean[] = [];
+    /** Открытые скобки: чей это вызов и какой по счёту аргумент сейчас. */
+    const calls: Array<{ changes: IChangedArguments; argument: number }> = [];
 
     for (let index = 0; index < tokens.length; index++) {
         const token = tokens[index];
@@ -487,21 +488,22 @@ function classify(
         const next = tokens[index + 1];
 
         if (isSymbolToken(token, "(")) {
-            calls.push(
-                previous?.kind === "identifier"
-                    ? !RSL_RESERVED_WORDS.has(
-                        normalizeIdentifier(previous.value)
-                    ) && !reading(
-                        normalizeIdentifier(previous.value),
-                        isAfterDot(tokens, index - 1)
-                    )
-                    : isSymbolToken(previous, ")")
-            );
+            calls.push({
+                changes: changedArguments(module, tokens, index),
+                argument: 0
+            });
             continue;
         }
 
         if (isSymbolToken(token, ")")) {
             calls.pop();
+            continue;
+        }
+
+        const call = calls[calls.length - 1];
+
+        if (call && isSymbolToken(token, ",")) {
+            call.argument++;
             continue;
         }
 
@@ -523,7 +525,7 @@ function classify(
          * Измениться может только переменная, переданная целиком: у
          * `Fill(a + 1)` менять нечего.
          */
-        if (assigned || (calls[calls.length - 1] &&
+        if (assigned || (call?.changes(call.argument) &&
             (isSymbolToken(previous, "(") || isSymbolToken(previous, ",")) &&
             (isSymbolToken(next, ")") || isSymbolToken(next, ",")))) {
             written.add(word);
@@ -538,59 +540,43 @@ function classify(
     return { used, written, others };
 }
 
-const readingByTokens = new WeakMap<
-    readonly IRslToken[],
-    (name: string, isMember: boolean) => boolean
->();
+type IChangedArguments = (argument: number) => boolean;
 
-/**
- * Не меняет ли вызов переданных переменных.
- *
- * Процедуры файла просматриваются один раз: отчёт о качестве примеряет
- * вынос к десяткам блоков.
- */
-function readingProcedures(
-    module: IIndexedModule
-): (name: string, isMember: boolean) => boolean {
-    const { tokens } = module.syntax;
-    let reading = readingByTokens.get(tokens);
+const NOTHING: IChangedArguments = () => false;
+const ANYTHING: IChangedArguments = () => true;
 
-    if (!reading) {
-        const changing = new Set<string>();
-        const own = new Set<string>();
+/** Какие аргументы может изменить вызов, открытый этой скобкой. */
+function changedArguments(
+    module: IIndexedModule,
+    tokens: readonly IRslToken[],
+    open: number
+): IChangedArguments {
+    const callee = tokens[open - 1];
 
-        for (const child of module.symbolTree.children) {
-            if (isRslProcedure(child)) {
-                const name = normalizeIdentifier(child.name);
-
-                own.add(name);
-
-                if (referenceParameterIndexes(child.parameterText).size > 0) {
-                    changing.add(name);
-                }
-            }
-        }
-
-        for (const token of tokens) {
-            const name = token.kind === "identifier" &&
-                normalizeIdentifier(token.value) === "setparm" &&
-                enclosingRslProcedure(module, token.start)?.name;
-
-            if (name) {
-                changing.add(normalizeIdentifier(name));
-            }
-        }
-
-        reading = (name, isMember) => isMember
-            /* Чей это метод, по имени не узнать. */
-            ? READING_METHODS.has(name) && !changing.has(name)
-            : own.has(name)
-                ? !changing.has(name)
-                : READING_CALLS.has(name);
-        readingByTokens.set(tokens, reading);
+    if (callee?.kind !== "identifier") {
+        /* `F(1)(a)` — вызов неизвестно чего; прочее — просто скобки. */
+        return isSymbolToken(callee, ")") ? ANYTHING : NOTHING;
     }
 
-    return reading;
+    const name = normalizeIdentifier(callee.value);
+
+    if (RSL_RESERVED_WORDS.has(name)) {
+        return NOTHING;
+    }
+
+    const effects = parameterEffectsByName(module).get(name);
+    const own: IChangedArguments = argument => effects !== undefined &&
+        (effects.any || effects.positions.has(argument));
+
+    if (isAfterDot(tokens, open - 1)) {
+        /* Чей это метод, по имени не узнать. */
+        return READING_METHODS.has(name) ? own : ANYTHING;
+    }
+
+    const isOwn = module.symbolTree.children.some(child =>
+        isRslProcedure(child) && normalizeIdentifier(child.name) === name);
+
+    return isOwn ? own : READING_CALLS.has(name) ? NOTHING : ANYTHING;
 }
 
 /** Имена файла и классов вокруг процедуры: видны и из новой процедуры. */

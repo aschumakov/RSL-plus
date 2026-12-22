@@ -75,6 +75,12 @@ function collectScopes(
     }
 }
 
+/** Все макросы и классы файла в порядке текста. */
+export function collectUnitNodes(root: IRslSyntaxNode): IRslSyntaxNode[] {
+    /* Индекс строится сверху вниз по тексту, первым в нём стоит сам файл. */
+    return [...scopesOf(root).keys()].slice(1);
+}
+
 /** Макросы, методы, тела классов и код файла — в порядке текста. */
 export function collectCodeUnits(
     module: IIndexedModule,
