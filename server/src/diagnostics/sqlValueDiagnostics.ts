@@ -4,11 +4,11 @@ import {
 } from "vscode-languageserver";
 
 import { isSymbolToken, type IRslToken } from "../lexer";
-import { collectCodeUnits, type ICodeUnit } from "../quality/codeUnits";
+import { collectCodeUnits, type ICodeUnit } from "../analysis/codeUnits";
 import {
     createSqlNames,
     scanSqlText
-} from "../quality/sqlText";
+} from "../analysis/sql/sqlText";
 import { describeQuotedSql } from "../quality/unitChecks";
 import type { IIndexedModule } from "../workspaceIndex";
 import type { IRslDiagnosticStage } from "./stages";

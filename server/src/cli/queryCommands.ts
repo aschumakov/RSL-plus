@@ -71,8 +71,8 @@ const lazy = {
         typeof import("./projectCheck"),
     qualityReport: () => require("../quality/qualityReport") as
         typeof import("../quality/qualityReport"),
-    codeUnits: () => require("../quality/codeUnits") as
-        typeof import("../quality/codeUnits"),
+    codeUnits: () => require("../analysis/codeUnits") as
+        typeof import("../analysis/codeUnits"),
     qualityTypes: () => require("../quality/qualityTypes") as
         typeof import("../quality/qualityTypes"),
     fingerprint: () => require("../quality/fingerprint") as

@@ -19,7 +19,7 @@ import {
     unitNodesAround,
     unitsNamed,
     type ICodeUnit
-} from "./codeUnits";
+} from "../analysis/codeUnits";
 import {
     heaviestPart,
     measureComplexity,
@@ -47,7 +47,7 @@ import {
     sqlRuns,
     type ISqlNames,
     type ISqlTextUse
-} from "./sqlText";
+} from "../analysis/sql/sqlText";
 import {
     describeSqlUses,
     describeTransactionWaits,

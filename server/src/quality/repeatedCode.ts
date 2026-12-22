@@ -1,5 +1,5 @@
 import type { IRslToken } from "../lexer";
-import { isSemicolon, tokenKey } from "./codeUnits";
+import { isSemicolon, tokenKey } from "../analysis/codeUnits";
 
 /** Одинаковый код в двух и более местах файла. */
 export interface IRepeatedCode {

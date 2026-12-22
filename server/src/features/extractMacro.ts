@@ -15,7 +15,7 @@ import {
     lowerBoundTokenIndex,
     normalizeIdentifier
 } from "../lexer";
-import { SQL_COMMANDS, SQL_RUNNERS } from "../analysis/sqlCalls";
+import { SQL_COMMANDS, SQL_RUNNERS } from "../analysis/sql/sqlCalls";
 import {
     referenceParameterIndexes
 } from "../core/language/argumentList";

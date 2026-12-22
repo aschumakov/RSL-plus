@@ -7,7 +7,7 @@ import {
     isUnitNode,
     wordOf,
     type ICodeUnit
-} from "./codeUnits";
+} from "../analysis/codeUnits";
 
 /**
  * Сложность кода для читателя.

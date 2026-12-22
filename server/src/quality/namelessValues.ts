@@ -6,7 +6,7 @@ import {
     isSemicolon,
     openBracketBefore,
     wordOf
-} from "./codeUnits";
+} from "../analysis/codeUnits";
 import type { IRslQualityDetail, IRslQualityFinding } from "./qualityTypes";
 
 const EQUALITY = new Set(["==", "!=", "<>"]);

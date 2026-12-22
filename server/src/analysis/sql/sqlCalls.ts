@@ -1,4 +1,4 @@
-import { matchingParenIndex, type IRslToken } from "../lexer";
+import { matchingParenIndex, type IRslToken } from "../../lexer";
 import {
     sqlParameterName,
     UNKNOWN_SQL,

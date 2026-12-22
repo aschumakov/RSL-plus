@@ -1,21 +1,21 @@
-import { SQL_RUNNERS } from "../analysis/sqlCalls";
-import { findSqlPlaces, UNKNOWN_SQL } from "../analysis/sqlBinding";
-import { rangeInModule } from "../core/documentPosition";
+import { SQL_RUNNERS } from "./sqlCalls";
+import { findSqlPlaces, UNKNOWN_SQL } from "./sqlBinding";
+import { rangeInModule } from "../../core/documentPosition";
 import {
     isAfterDot,
     isSymbolToken,
     matchingParenIndex,
     type IRslToken
-} from "../lexer";
-import type { IIndexedModule } from "../workspaceIndex";
+} from "../../lexer";
+import type { IIndexedModule } from "../../workspaceIndex";
 import {
     declaredNames,
     isSemicolon,
     unitNodesAround,
     wordOf,
     type ICodeUnit
-} from "./codeUnits";
-import type { IRslQualityDetail } from "./qualityTypes";
+} from "../codeUnits";
+import type { IRslQualityDetail } from "../../quality/qualityTypes";
 import type { ISqlTextUse, ISqlValue } from "./sqlText";
 
 /**

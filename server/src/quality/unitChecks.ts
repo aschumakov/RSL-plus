@@ -15,7 +15,7 @@ import {
     tokensBetween,
     wordOf,
     type ICodeUnit
-} from "./codeUnits";
+} from "../analysis/codeUnits";
 import {
     logicalOperators,
     type IUnitComplexity
@@ -25,8 +25,8 @@ import type {
     IRslQualityFinding,
     RslQualityLevel
 } from "./qualityTypes";
-import { rewriteWithParameters } from "./sqlRewrite";
-import type { ISqlTextUse, ISqlValue } from "./sqlText";
+import { rewriteWithParameters } from "../analysis/sql/sqlRewrite";
+import type { ISqlTextUse, ISqlValue } from "../analysis/sql/sqlText";
 
 /** Сколько AND и OR в условии ещё читается с первого раза. */
 const MAX_LOGICAL_OPERATORS = 4;

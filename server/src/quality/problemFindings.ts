@@ -1,7 +1,7 @@
 import type { Diagnostic, Range } from "vscode-languageserver";
 
 import type { IIndexedModule } from "../workspaceIndex";
-import { excerpt } from "./codeUnits";
+import { excerpt } from "../analysis/codeUnits";
 import type { IRslQualityFinding, RslQualityLevel } from "./qualityTypes";
 
 /** Мелочь: одна строка на вид, важнее «на заметку» не бывает. */

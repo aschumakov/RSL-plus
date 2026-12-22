@@ -12,7 +12,7 @@ import {
     openBracketBefore,
     wordOf,
     type ICodeUnit
-} from "../quality/codeUnits";
+} from "../analysis/codeUnits";
 import type { IIndexedModule } from "../workspaceIndex";
 import { createTokenDiagnostic } from "./diagnosticFactory";
 

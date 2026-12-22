@@ -14,7 +14,7 @@ const { buildRslDiagnostics } = require("../server/out/diagnostics");
 const {
     compareSqlBinding,
     findSqlPlaces
-} = require("../server/out/analysis/sqlBinding");
+} = require("../server/out/analysis/sql/sqlBinding");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 
 let failed = 0;

@@ -3,17 +3,17 @@ import {
     isSymbolToken,
     normalizeIdentifier,
     type IRslToken
-} from "../lexer";
-import type { IRslSyntaxNode } from "../syntaxParser";
-import type { IIndexedModule } from "../workspaceIndex";
-import { SQL_COMMANDS, SQL_RUNNERS } from "../analysis/sqlCalls";
+} from "../../lexer";
+import type { IRslSyntaxNode } from "../../syntaxParser";
+import type { IIndexedModule } from "../../workspaceIndex";
+import { SQL_COMMANDS, SQL_RUNNERS } from "./sqlCalls";
 import {
     isUnitNode,
     openBracketBefore,
     unitNodesAround,
     wordOf,
     type ICodeUnit
-} from "./codeUnits";
+} from "../codeUnits";
 
 /**
  * Значения, вклеенные в текст SQL: `"... = '" + name + "'"`.

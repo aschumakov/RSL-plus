@@ -5,12 +5,12 @@ import {
     findSqlPlaces,
     findWholeTableChange,
     type SqlBindingProblem
-} from "../analysis/sqlBinding";
+} from "../analysis/sql/sqlBinding";
 import {
     createSqlCallScan,
     type ISqlCall,
     type ISqlCallScan
-} from "../analysis/sqlCalls";
+} from "../analysis/sql/sqlCalls";
 import type { IIndexedModule } from "../workspaceIndex";
 import { createTokenDiagnostic } from "./diagnosticFactory";
 import type { IRslDiagnosticStage } from "./stages";

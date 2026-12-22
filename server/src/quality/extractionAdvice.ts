@@ -2,7 +2,7 @@ import { rangeInModule } from "../core/documentPosition";
 import { prepareExtractMacro } from "../features/extractMacro";
 import type { IRslSyntaxNode } from "../syntaxParser";
 import type { IIndexedModule } from "../workspaceIndex";
-import type { ICodeUnit } from "./codeUnits";
+import type { ICodeUnit } from "../analysis/codeUnits";
 import type { IComplexityPart, IUnitComplexity } from "./complexity";
 import type { IRslQualityDetail } from "./qualityTypes";
 
