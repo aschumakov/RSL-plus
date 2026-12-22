@@ -1,8 +1,7 @@
 import * as fs from "fs";
 import { fileURLToPath } from "url";
-
-import type { Connection, TextDocuments } from "vscode-languageserver/node";
 import type { TextDocument } from "vscode-languageserver-textdocument";
+import type { Connection, TextDocuments } from "vscode-languageserver/node";
 
 import type { ReferenceIndex } from "../analysis/referenceIndex";
 import { RslTypeEngine } from "../analysis/typeEngine";
@@ -16,6 +15,7 @@ import {
     findRslImportRange
 } from "./dependencyTree";
 import { buildRslInspectorReport } from "./inspectorReports";
+import { onRslRequest } from "./rslRequests";
 import {
     applyRslStructuralReplace,
     prepareRslStructuralReplace,
@@ -25,7 +25,6 @@ import {
     type IRslStructuralSearchEnvironment,
     runRslStructuralSearch
 } from "./structuralSearchService";
-import { onRslRequest } from "./rslRequests";
 import { buildRslModuleStub } from "./stubGenerator";
 
 export interface IRslToolRequestEnvironment {

@@ -12,9 +12,7 @@ import type {
 import type { BuiltinCatalog } from "./builtins/builtinSymbol";
 import type { PlatformModuleCatalog } from "./builtins/platformModuleCatalog";
 import { getDefaults } from "./defaults";
-import type {
-    IResolvedSymbol, IRslFastClass
-} from "./resolver/resolvedSymbol";
+import type { IResolvedSymbol, IRslFastClass } from "./resolver/resolvedSymbol";
 import { RslResolverParts } from "./resolver/resolverParts";
 import { ACCEPT_ANY } from "./resolver/scopeLookup";
 import type { RslSymbol } from "./symbols/rslSymbol";

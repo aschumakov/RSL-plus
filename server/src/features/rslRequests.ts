@@ -1,7 +1,4 @@
-import type {
-    CancellationToken,
-    Connection
-} from "vscode-languageserver/node";
+import type { CancellationToken, Connection } from "vscode-languageserver/node";
 
 import type { IRslRequests } from "../../../shared/protocol/requests";
 
