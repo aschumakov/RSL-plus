@@ -127,22 +127,20 @@ export function parameterEffectsByName(
     const result = new Map<string, IRslNamedEffects>();
     const macros = collectUnitNodes(root)
         .filter(node => node.kind === "MacroDeclaration");
-    const own = new Set(macros.map(nameOf));
-    const filled = own.has("setparm")
-        ? new Map<IRslSyntaxNode, IRslParameterEffects>()
-        : collectSetParmEffects(
-            tokens,
-            tokens.filter((token, at) => token.kind === "identifier" &&
-                normalizeIdentifier(token.value) === "setparm" &&
-                !isAfterDot(tokens, at)),
-            macros.map(node => ({
-                scope: node,
-                start: node.start,
-                end: node.end,
-                parameterCount: parametersOf(node).length
-            })).filter(scope => scope.parameterCount > 0),
-            () => true
-        );
+    const filled = collectSetParmEffects(
+        tokens,
+        tokens.filter((token, at) => token.kind === "identifier" &&
+            normalizeIdentifier(token.value) === "setparm" &&
+            !isAfterDot(tokens, at)),
+        macros.map(node => ({
+            scope: node,
+            start: node.start,
+            end: node.end,
+            /* SetParm пишет и в необъявленный параметр: `F()` и `F(a)`. */
+            parameterCount: Infinity
+        })),
+        () => true
+    );
 
     for (const node of macros) {
         const effects = result.get(nameOf(node)) ||
@@ -151,7 +149,6 @@ export function parameterEffectsByName(
 
         parametersOf(node).forEach((parameter, position) => {
             if (
-                own?.positions.has(position) ||
                 referenceParameterIndexes(module.source.slice(
                     parameter.start, parameter.end
                 )).size > 0
@@ -159,6 +156,7 @@ export function parameterEffectsByName(
                 effects.positions.add(position);
             }
         });
+        own?.positions.forEach(position => effects.positions.add(position));
         effects.any = effects.any || own?.any === true;
         effects.procedure = effects.procedure ||
             unitNodesAround(root, node).length === 2;

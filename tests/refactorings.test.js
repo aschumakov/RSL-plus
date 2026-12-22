@@ -404,6 +404,9 @@ check(
 for (const [call, own, returned] of [
     ["Fill(a);", "Import helper;\n", true],
     ["Fill(a);", "Macro Fill(v)\n  SetParm(0, 5);\nEnd;\n", true],
+    ["Fill(a);", "Macro Fill()\n  SetParm(0, 5);\nEnd;\n", true],
+    ["Fill(1, a);", "Macro Fill(v)\n  SetParm(1, 5);\nEnd;\n", true],
+    ["Fill(a, 1);", "Macro Fill(v, w)\n  SetParm(1, 5);\nEnd;\n", false],
     ["Fill(a);", "Macro Fill(v: @Integer)\n  v = 5;\nEnd;\n", true],
     ["Fill(a);", "Macro Fill(v)\n  Log(v);\nEnd;\n", false],
     ["obj.Fill(a);", "Var obj;\n", true],

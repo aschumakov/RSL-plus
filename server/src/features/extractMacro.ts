@@ -570,7 +570,8 @@ function changedArguments(
 
     if (isAfterDot(tokens, open - 1)) {
         /* Чей это метод, по имени не узнать. */
-        return READING_METHODS.has(name) ? own : ANYTHING;
+        return READING_METHODS.has(name) && !effects?.any &&
+            !effects?.positions.size ? NOTHING : ANYTHING;
     }
 
     return effects?.procedure
