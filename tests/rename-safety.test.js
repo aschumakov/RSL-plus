@@ -164,6 +164,75 @@ test("об оставленных ссылках сообщается", async ()
     assert.match(warnings[0], /lib\.mac.*\(1\).*util\.mac/u);
 });
 
+test("переименованные вместе файлы с одним новым именем", async () => {
+    const run = async (source, renames) => {
+        const index = new WorkspaceIndex();
+        const main = ROOT + "main.mac";
+        const warnings = [];
+
+        index.registerWorkspaceFiles(
+            [main, ...renames.map(([from]) => ROOT + from)]
+        );
+        index.catalog.record(index.updateOpenModule(main, source, 1));
+
+        const edit = await buildRslFileRenameEdit(
+            {
+                index,
+                getDocument: () => undefined,
+                warn: message => warnings.push(message)
+            },
+            renames.map(([from, to]) =>
+                ({ oldUri: ROOT + from, newUri: ROOT + to }))
+        );
+
+        return {
+            texts: (edit?.changes[main] || []).map(item => item.newText),
+            warnings: warnings.length
+        };
+    };
+    const both = [["a/one.mac", "a/util.mac"], ["b/two.mac", "b/util.mac"]];
+
+    assert.deepStrictEqual(
+        await run("Import one, two;\n", both),
+        { texts: [], warnings: 2 }
+    );
+    /* С каталогом обе ссылки остаются разными. */
+    assert.deepStrictEqual(
+        await run('Import "a/one.mac", "b/two.mac";\n', both),
+        { texts: ["a/util.mac", "b/util.mac"], warnings: 0 }
+    );
+    /* Имена меняются местами: после переименования всё однозначно. */
+    assert.deepStrictEqual(
+        await run(
+            "Import one, two;\n",
+            [["one.mac", "two.mac"], ["two.mac", "one.mac"]]
+        ),
+        { texts: ["two", "one"], warnings: 0 }
+    );
+});
+
+test("пока состав проекта не обойдён, сравнивается весь путь", async () => {
+    const index = new WorkspaceIndex();
+    const main = ROOT + "main.mac";
+    const source = 'Import "b/common/lib.mac";\n' +
+        'Import "a/common/lib.mac";\nImport "common/lib.mac";\n';
+
+    index.catalog.record(index.updateOpenModule(main, source, 1));
+
+    const edit = await buildRslFileRenameEdit(
+        { index, getDocument: () => undefined },
+        [{
+            oldUri: ROOT + "a/common/lib.mac",
+            newUri: ROOT + "a/common/util.mac"
+        }]
+    );
+
+    assert.deepStrictEqual(
+        edit.changes[main].map(item => item.newText),
+        ["a/common/util.mac", "common/util.mac"]
+    );
+});
+
 test("пока состав проекта не обойдён, чужой каталог не трогается", async () => {
     const index = new WorkspaceIndex();
     const main = ROOT + "main.mac";

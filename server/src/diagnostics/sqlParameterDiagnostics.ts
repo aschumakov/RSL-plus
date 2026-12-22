@@ -81,16 +81,13 @@ const RANKS: Record<SqlBindingProblem["kind"], number> = {
  */
 function problemOf(call: ISqlCall): SqlBindingProblem | undefined {
     let mildest: SqlBindingProblem | undefined;
+    /* Один текст встречается в разных случаях: разбирается он один раз. */
+    const parsed = new Map<string, ReturnType<typeof findSqlPlaces>>();
 
-    let text: string | undefined;
-    let places = findSqlPlaces("");
-
-    /* Случаи одного текста идут подряд: разбирается он один раз. */
     for (const item of call.cases) {
-        if (item.text !== text) {
-            text = item.text;
-            places = findSqlPlaces(text);
-        }
+        const places = parsed.get(item.text) || findSqlPlaces(item.text);
+
+        parsed.set(item.text, places);
 
         const problem = compareSqlBinding(places, item.list);
 

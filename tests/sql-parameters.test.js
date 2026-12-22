@@ -149,6 +149,59 @@ test("текст и массив берутся из одной ветки", () 
     assert.deepStrictEqual(codes(...body(ba, ba)), []);
 });
 
+test("одинаковые значения из разных веток веток не путают", () => {
+    const query = (sql, first, second) => [
+        `    sql = "select ${sql} from dual";`,
+        `    p = MakeArray(SqlParam("${first}", 2), SqlParam("${second}", 1));`
+    ];
+    const chain = last => [
+        "  Var sql, p;",
+        "  if (x == 1)",
+        ...query(":a, :b", "b", "a"),
+        "  elif (x == 2)",
+        ...query(":a, :b", "b", "a"),
+        "  else",
+        ...last,
+        "  end;",
+        "  ExecSql(sql, p);"
+    ];
+
+    assert.deepStrictEqual(codes(...chain(query(":b, :a", "a", "b"))), ["order"]);
+    /* Верна одна ветка из трёх. */
+    assert.deepStrictEqual(codes(...chain(query(":b, :a", "b", "a"))), []);
+
+    /* То же через вложенный IF. */
+    const nested = last => [
+        "  Var sql, p;",
+        "  if (x == 1)",
+        "    if (id)",
+        ...query(":a, :b", "b", "a"),
+        "    else",
+        ...query(":b, :a", "a", "b"),
+        "    end;",
+        "  else",
+        ...last,
+        "  end;",
+        "  ExecSql(sql, p);"
+    ];
+
+    assert.deepStrictEqual(codes(...nested(query(":a, :b", "b", "a"))), ["order"]);
+    assert.deepStrictEqual(codes(...nested(query(":a, :b", "a", "b"))), []);
+});
+
+test("имя параметра, одинаковое во всех ветках, известно", () => {
+    assert.deepStrictEqual(codes(
+        "  Var n;",
+        "  if (x)",
+        "    n = \"b\";",
+        "  else",
+        "    n = \"b\";",
+        "  end;",
+        "  ExecSql(\"select :a, :b from dual\", " +
+            "MakeArray(SqlParam(n, 1), SqlParam(\"a\", 2)));"
+    ), ["order"]);
+});
+
 test("на разных проходах цикла ветки разные", () => {
     assert.deepStrictEqual(codes(
         "  Var sql = \"select 1 from dual\", p = null;",

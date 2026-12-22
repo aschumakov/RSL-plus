@@ -24,6 +24,8 @@ import type {
 import { offsetInModule, positionInModule } from "../core/documentPosition";
 
 import { uriFileName } from "../core/uriFileName";
+import { followingSemicolon, insertImportsAfter } from "./importModel";
+
 /* Ключевое слово Import-ом не исправляется: см. справочник языка. */
 const NON_IMPORT_IDENTIFIERS = new Set(KEYWORDS);
 
@@ -319,17 +321,14 @@ export function buildRslImportEditForName(
         return TextEdit.insert(position, `Import ${name};${eol}`);
     }
 
-    const lastImport = imports[imports.length - 1];
-    const insertionOffset = followingLineStart(
-        module.source,
-        lastImport.end
-    );
-    const hasLineBreakBefore = insertionOffset > lastImport.end;
-    const prefix = hasLineBreakBefore ? "" : eol;
+    const { end } = imports[imports.length - 1];
+    const semicolon = followingSemicolon(module.lex.tokens, end);
 
-    return TextEdit.insert(
-        positionInModule(module, insertionOffset),
-        `${prefix}Import ${name};${eol}`
+    return insertImportsAfter(
+        module,
+        semicolon < 0 ? end : semicolon + 1,
+        "",
+        [name]
     );
 }
 
@@ -355,19 +354,4 @@ function normalizeImportName(value: string): string {
         .replace(/\\/g, "/")
         .replace(/\.mac$/i, "")
         .toLowerCase();
-}
-
-function followingLineStart(source: string, offset: number): number {
-    for (let index = Math.max(0, offset); index < source.length; index++) {
-        if (source.charAt(index) === "\n") {
-            return index + 1;
-        }
-        if (source.charAt(index) === "\r") {
-            return source.charAt(index + 1) === "\n"
-                ? index + 2
-                : index + 1;
-        }
-    }
-
-    return source.length;
 }

@@ -19,7 +19,7 @@ import { normalizeIdentifier } from "../lexer";
 import { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import { collectRslImports, importKey } from "./importModel";
-import { importOrderIsSafe } from "./importOrder";
+import { importOrderIsKept, importOrderIsSafe } from "./importOrder";
 import { planRslImports } from "./organizeImports";
 import {
     singleFileEdit,
@@ -202,18 +202,25 @@ function hasImports(context: IRslRefactorContext): boolean {
     return collectRslImports(context.module).length > 0;
 }
 
+/** Правка по плану; undefined — менять нечего или порядок не сохранить. */
 function edit(
     context: IRslRefactorContext,
     plan: Parameters<typeof planRslImports>[1]
 ): WorkspaceEdit | undefined {
     let edits = planRslImports(context.module, plan);
 
-    if (plan.sort &&
+    if (!plan.sort ||
         !importOrderIsSafe(context.module, context.index, edits)) {
-        edits = planRslImports(
-            context.module,
-            { ...plan, sort: false, dedupe: true }
-        );
+        if (plan.sort) {
+            edits = planRslImports(
+                context.module,
+                { ...plan, sort: false, dedupe: true }
+            );
+        }
+
+        if (!importOrderIsKept(context.module, edits)) {
+            return undefined;
+        }
     }
 
     return edits.length > 0 ? singleFileEdit(context.module, edits) : undefined;

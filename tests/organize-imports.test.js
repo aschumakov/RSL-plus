@@ -29,6 +29,9 @@ require.cache[serverModulePath] = {
     }
 };
 
+const {
+    buildRslImportEditForName
+} = require("../server/out/features/autoImportProvider");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const {
     createRslRefactorRegistry
@@ -282,6 +285,83 @@ test("добавленный Import не перехватывает уже ра�
         run("Import zeta;\n" + body, RSL_IMPORT_ACTION_KINDS.all, library).text,
         "Import alpha;\nImport zeta;\n" + body,
         "общих имён нет — сортировка работает"
+    );
+});
+
+test("добавленный Import встаёт после последнего, как бы тот ни был записан", () => {
+    const library = {
+        "file:///d:/org/beta.mac": "Macro Bonly()\nEnd;\n",
+        "file:///d:/org/zeta.mac": "Macro Shared()\nEnd;\nMacro Zonly()\nEnd;\n",
+        "file:///d:/org/alpha.mac": "Macro Shared()\nEnd;\nMacro Aonly()\nEnd;\n"
+    };
+    const body = "\nMacro Run()\n  Aonly();\n  Bonly();\n  Zonly();\n  Shared();\nEnd;\n";
+    const cases = [
+        ["Import beta;\nImport zeta; /* Основная библиотека */\n"],
+        ["Import beta;\nImport zeta /* Основная */;\n"],
+        ["Import beta;\nImport\n  zeta;\n"],
+        ["Import beta;\n\nImport zeta; /* Основная\n   библиотека */\n"],
+        ["/* Начало */\nImport beta, zeta; /* Обе */\n"],
+        ["Import beta;\r\nImport zeta; /* Основная */\r\n", "\r\n"],
+        ["Import beta;\n\nImport zeta;\n"]
+    ];
+
+    for (const kind of [
+        RSL_IMPORT_ACTION_KINDS.all,
+        RSL_IMPORT_ACTION_KINDS.addMissing
+    ]) {
+        for (const [head, eol = "\n"] of cases) {
+            assert.strictEqual(
+                run(head + body, kind, library).text,
+                head + "Import alpha;" + eol + body,
+                kind + ": " + JSON.stringify(head)
+            );
+        }
+    }
+
+    /* На строке дальше код: новая строка начинается сразу за Import. */
+    assert.strictEqual(
+        run(
+            "Import zeta; /* и */ Var x;\n" + body,
+            RSL_IMPORT_ACTION_KINDS.addMissing,
+            library
+        ).text,
+        "Import zeta;\nImport alpha;\nImport beta; /* и */ Var x;\n" + body
+    );
+});
+
+test("одиночное добавление не попадает внутрь комментария", () => {
+    const add = source => {
+        const { module } = open(source);
+
+        return applyEdits(
+            module,
+            source,
+            [buildRslImportEditForName(module, "alpha")]
+        );
+    };
+
+    assert.strictEqual(
+        add("Import zeta; /* Основная\n   библиотека */\nMacro Run()\nEnd;\n"),
+        "Import zeta; /* Основная\n   библиотека */\nImport alpha;\n" +
+            "Macro Run()\nEnd;\n"
+    );
+    assert.strictEqual(
+        add("Import zeta /* Основная\n */;\nMacro Run()\nEnd;\n"),
+        "Import zeta /* Основная\n */;\nImport alpha;\nMacro Run()\nEnd;\n"
+    );
+    assert.strictEqual(add("Import zeta;"), "Import zeta;\nImport alpha;");
+});
+
+test("Import в конце файла без перевода строки", () => {
+    const library = {
+        "file:///d:/org/zeta.mac": "Macro Zonly()\nEnd;\n",
+        "file:///d:/org/alpha.mac": "Macro Aonly()\nEnd;\n"
+    };
+    const source = "Aonly();\nImport zeta; /* конец */";
+
+    assert.strictEqual(
+        run(source, RSL_IMPORT_ACTION_KINDS.addMissing, library).text,
+        source + "\nImport alpha;"
     );
 });
 

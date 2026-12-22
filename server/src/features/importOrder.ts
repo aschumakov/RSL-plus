@@ -27,10 +27,7 @@ export function importOrderIsSafe(
     edits: readonly TextEdit[]
 ): boolean {
     const names = importNamesOf(module.source);
-    const nextNames = importNamesOf(TextDocument.applyEdits(
-        TextDocument.create(module.uri, "rsl", 0, module.source),
-        [...edits]
-    ));
+    const nextNames = nextImportNames(module, edits);
     const before = [...names.keys()];
     const after = [...nextNames.keys()];
 
@@ -71,6 +68,34 @@ export function importOrderIsSafe(
     }
 
     return true;
+}
+
+/**
+ * Остались ли прежние Import в своём порядке, а новые — после них.
+ *
+ * Верно и там, где модули ещё не прочитаны: что было подключено, загрузится
+ * первым и в той же очерёдности.
+ */
+export function importOrderIsKept(
+    module: IIndexedModule,
+    edits: readonly TextEdit[]
+): boolean {
+    const after = [...nextImportNames(module, edits).keys()];
+    const left = new Set(after);
+    const before = [...importNamesOf(module.source).keys()]
+        .filter(key => left.has(key));
+
+    return sameOrder(before, after.slice(0, before.length));
+}
+
+function nextImportNames(
+    module: IIndexedModule,
+    edits: readonly TextEdit[]
+): Map<string, string> {
+    return importNamesOf(TextDocument.applyEdits(
+        TextDocument.create(module.uri, "rsl", 0, module.source),
+        [...edits]
+    ));
 }
 
 /** Через какой Import и каким по счёту модуль загружается впервые. */

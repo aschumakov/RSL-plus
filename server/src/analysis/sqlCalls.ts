@@ -11,8 +11,9 @@ import {
  * Текст собирают по частям и в ветках, а массив параметров наполняют
  * отдельно, поэтому процедура проходится по порядку выполнения с памятью о
  * значениях переменных. Ветки дают несколько вариантов, и каждый помнит, из
- * какой он ветки: текст из IF с параметрами из ELSE не встретится. Что меняется в цикле,
- * передано в чужую процедуру или пришло параметром, считается неизвестным.
+ * какой он ветки: текст из IF с параметрами из ELSE не встретится. Что
+ * меняется в цикле, передано в чужую процедуру или пришло параметром,
+ * считается неизвестным.
  * Угадывать нельзя: ложное предупреждение здесь дороже пропуска.
  */
 
@@ -747,10 +748,11 @@ class SqlFlow implements ISqlCallScan {
     ): ISqlParameter {
         const names = args[0] ? this.text(args[0][0], args[0][1], flow) : [];
         const value = args[valueAt];
+        const same = names.every(name => name.value === names[0].value);
 
         return {
             /* `"p" + i` и имя, разное в разных ветках, неизвестны. */
-            name: names.length === 1 && !names[0].value.includes(UNKNOWN_SQL)
+            name: names[0] && same && !names[0].value.includes(UNKNOWN_SQL)
                 ? sqlParameterName(names[0].value) || undefined
                 : undefined,
             /* Значения нет — его зададут потом, и оно ни с чем не совпадёт. */
@@ -1042,21 +1044,32 @@ function mergeValues(
 /**
  * Разные варианты; undefined — их слишком много.
  *
- * Значение, одинаковое в нескольких ветках, помнит только то, в чём они
- * сходятся.
+ * Одинаковое значение из разных веток остаётся несколькими вариантами: слить
+ * их значит забыть ветки, и появятся сочетания, которых в коде нет. Сливаются
+ * они, только когда вариантов набралось больше предела, и помнят тогда то, в
+ * чём сходятся.
  */
 function variants<T>(
     items: readonly IVariant<T>[],
     keyOf: (item: T) => string
 ): readonly IVariant<T>[] | undefined {
-    if (items.length === 1) {
+    if (items.length <= MAX_VARIANTS) {
+        /* Повторы безвредны, а искать их дорого. */
         return items;
+    }
+
+    const keys = items.map(item => keyOf(item.value));
+    const distinct = new Map(items.map((item, at) =>
+        [`${[...item.arms].join(";")}|${keys[at]}`, item]));
+
+    if (distinct.size <= MAX_VARIANTS) {
+        return [...distinct.values()];
     }
 
     const unique = new Map<string, IVariant<T>>();
 
-    for (const { value, arms } of items) {
-        const key = keyOf(value);
+    for (const [at, { value, arms }] of items.entries()) {
+        const key = keys[at];
         const known = unique.get(key);
 
         unique.set(key, {

@@ -4,6 +4,8 @@ import type { IIndexedModule } from "../workspaceIndex";
 import {
     collectRslImports,
     importKey,
+    insertImportsAfter,
+    lineBreakAfter,
     rslImportRuns,
     type IRslImportDeclaration,
     type IRslImportItem
@@ -33,7 +35,12 @@ export interface IRslOrganizeImportsPlan {
     dedupe?: boolean;
     /** Убрать элементы этих модулей; ключи — importKey. */
     remove?: ReadonlySet<string>;
-    /** Добавить эти модули; текст пишется как есть. */
+    /**
+     * Добавить эти модули; текст пишется как есть.
+     *
+     * Без сортировки они встают после последнего Import файла: загрузившись
+     * позже прежних, новый модуль не перехватит их одноимённые функции.
+     */
     add?: readonly string[];
 }
 
@@ -99,7 +106,11 @@ export function planRslImports(
     const additions = (plan.add || []).filter(
         name => !seen.has(importKey(name))
     );
-    const lastRun = runs.length > 0 ? runs[runs.length - 1] : undefined;
+    const last = runs[runs.length - 1];
+    /* Группа, где новым модулям есть место: последняя, а не любая. */
+    const lastRun = last && (
+        plan.sort || last.includes(declarations[declarations.length - 1])
+    ) ? last : undefined;
 
     for (const run of runs) {
         const edit = rewriteRun(
@@ -388,26 +399,12 @@ function insertAfter(
     declarations: readonly IRslImportDeclaration[],
     names: readonly string[]
 ): TextEdit {
-    const eol = module.lex.eol || "\n";
     const last = declarations[declarations.length - 1];
-    const at = lineBreakAfter(module, last.lineEnd);
-    const lines = [...names].sort(compareKeys)
-        .map(name => last.indent + "Import " + name + ";")
-        .join(eol);
 
-    return {
-        range: rangeInModule(module, at, at),
-        newText: lines + eol
-    };
-}
-
-/** Смещение сразу за переводом строки, если он там есть. */
-function lineBreakAfter(module: IIndexedModule, offset: number): number {
-    const source = module.source;
-
-    if (source.startsWith("\r\n", offset)) {
-        return offset + 2;
-    }
-
-    return source.charAt(offset) === "\n" ? offset + 1 : offset;
+    return insertImportsAfter(
+        module,
+        last.semicolon < 0 ? last.lineEnd : last.semicolon + 1,
+        last.indent,
+        [...names].sort(compareKeys)
+    );
 }

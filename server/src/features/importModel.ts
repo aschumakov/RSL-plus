@@ -1,3 +1,6 @@
+import type { TextEdit } from "vscode-languageserver";
+
+import { rangeInModule } from "../core/documentPosition";
 import { moduleReferenceKey } from "../core/language/moduleName";
 import { type IRslToken } from "../lexer";
 import type { IIndexedModule } from "../workspaceIndex";
@@ -215,7 +218,7 @@ function joinable(
     return (between.match(/\n/gu) || []).length === 1;
 }
 
-function followingSemicolon(
+export function followingSemicolon(
     tokens: readonly IRslToken[],
     offset: number
 ): number {
@@ -240,4 +243,86 @@ function followingSemicolon(
 
 function trimEol(source: string, end: number): number {
     return end > 0 && source.charAt(end - 1) === "\r" ? end - 1 : end;
+}
+
+/**
+ * Новые Import после последнего: с новой строки, за его комментарием.
+ *
+ * `end` — место сразу за точкой с запятой последнего объявления.
+ */
+export function insertImportsAfter(
+    module: IIndexedModule,
+    end: number,
+    indent: string,
+    names: readonly string[]
+): TextEdit {
+    const eol = module.lex.eol || "\n";
+    /* Перед Import на строке бывает и чужой код: отступ — только пробелы. */
+    const margin = /^[ \t]*$/u.test(indent) ? indent : "";
+    const lines = names.map(name => margin + "Import " + name + ";").join(eol);
+    const lineEnd = endOfImportLine(module, end);
+    const next = lineEnd === undefined
+        ? undefined
+        : lineBreakAfter(module, lineEnd);
+
+    if (next === undefined || next === lineEnd) {
+        /* Дальше на строке код или файл кончился. */
+        const at = next ?? end;
+
+        return { range: rangeInModule(module, at, at), newText: eol + lines };
+    }
+
+    return {
+        range: rangeInModule(module, next, next),
+        newText: lines + eol
+    };
+}
+
+/**
+ * Конец строки объявления вместе с его комментарием, который может занимать
+ * несколько строк; undefined — на строке начинается чужой код.
+ */
+function endOfImportLine(
+    module: IIndexedModule,
+    from: number
+): number | undefined {
+    let end = from;
+
+    for (const token of module.lex.tokens) {
+        if (token.start < end || token.kind === "whitespace") {
+            continue;
+        }
+
+        if (/[\r\n]/u.test(module.source.slice(end, token.start)) ||
+            token.kind === "newline") {
+            break;
+        }
+
+        if (token.kind !== "comment") {
+            return undefined;
+        }
+
+        end = token.end;
+    }
+
+    /* Пробелы в конце строки остаются на своей строке. */
+    while (/[^\S\r\n]/u.test(module.source.charAt(end))) {
+        end++;
+    }
+
+    return end;
+}
+
+/** Смещение сразу за переводом строки, если он там есть. */
+export function lineBreakAfter(
+    module: IIndexedModule,
+    offset: number
+): number {
+    const source = module.source;
+
+    if (source.startsWith("\r\n", offset)) {
+        return offset + 2;
+    }
+
+    return /[\r\n]/u.test(source.charAt(offset)) ? offset + 1 : offset;
 }

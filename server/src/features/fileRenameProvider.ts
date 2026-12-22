@@ -19,6 +19,7 @@ import {
     normalizeModuleName,
     rslModuleBaseName
 } from "../core/language/moduleName";
+import { resolveByModuleName } from "../indexing/moduleNames";
 import { sameUri, uriPathKey } from "../core/identity/uriKey";
 import { uriFileName } from "../core/uriFileName";
 import type { WorkspaceIndex } from "../workspaceIndex";
@@ -69,7 +70,7 @@ export interface IRslRenameEnvironment {
 
 /** Переименование вместе с тем, что для правки ссылок нужно выяснить раз. */
 interface IRenameTask extends IRslFileRename {
-    /** Другие файлы проекта с новым именем. */
+    /** Другие файлы, у которых после всех переименований будет это же имя. */
     namesakes: readonly string[];
     /** Сколько ссылок осталось без правки из-за них. */
     skipped: number;
@@ -92,7 +93,7 @@ export async function buildRslFileRenameEdit(
 
         const task: IRenameTask = {
             ...rename,
-            namesakes: namesakesOf(environment.index, newName, renames),
+            namesakes: namesakesOf(environment.index, rename, renames),
             skipped: 0
         };
         const uris = candidateUris(environment, oldName);
@@ -123,8 +124,8 @@ export async function buildRslFileRenameEdit(
         if (task.skipped > 0) {
             environment.warn?.(
                 `Ссылки на ${uriFileName(rename.oldUri)} не исправлены ` +
-                    `(${task.skipped}): имя ${uriFileName(rename.newUri)} уже ` +
-                    `носит ${task.namesakes.map(decodedPath).join(", ")}`
+                    `(${task.skipped}): имя ${uriFileName(rename.newUri)} носит и ` +
+                    `${task.namesakes.map(decodedPath).join(", ")}`
             );
         }
     }
@@ -132,20 +133,30 @@ export async function buildRslFileRenameEdit(
     return Object.keys(changes).length > 0 ? { changes } : null;
 }
 
-/** Файлы проекта, которые уже носят новое имя и сами не переименовываются. */
+/**
+ * Кто ещё будет носить новое имя, когда переименуется всё выбранное: файлы
+ * проекта, которые остаются на месте, и другие переименованные вместе с этим.
+ */
 function namesakesOf(
     index: WorkspaceIndex,
-    newName: string,
+    { newUri }: IRslFileRename,
     renames: readonly IRslFileRename[]
 ): string[] {
+    const newName = moduleNameOf(newUri);
     const found = index.resolveWorkspaceFile(newName);
     const uris = found.kind === "ambiguous"
         ? found.candidates
         : found.kind === "resolved" ? [found.value] : [];
 
     /* Одноимённый файл поставки не мешает: проект ищется первым. */
-    return uris.filter(uri => index.hasWorkspaceFile(uri) && !renames.some(
-        item => sameUri(uri, item.oldUri) || sameUri(uri, item.newUri)));
+    const staying = uris.filter(uri => index.hasWorkspaceFile(uri) &&
+        !renames.some(item =>
+            sameUri(uri, item.oldUri) || sameUri(uri, item.newUri)));
+    const arriving = renames.map(item => item.newUri).filter(uri =>
+        moduleNameOf(uri).toLowerCase() === newName.toLowerCase() &&
+        !sameUri(uri, newUri));
+
+    return [...staying, ...arriving];
 }
 
 function decodedPath(uri: string): string {
@@ -405,7 +416,7 @@ function renamedReference(
         ? !sameUri(resolution.value, rename.oldUri)
         : resolution.kind === "ambiguous" ||
             rslModuleBaseName(written) !== oldName.toLowerCase() ||
-            !sameLastDirectory(written, rename.oldUri)) {
+            !fitsWrittenPath(written, rename.oldUri)) {
         return undefined;
     }
 
@@ -430,21 +441,33 @@ function renamedReference(
     return next;
 }
 
-/** Записан ли в ссылке тот же каталог, где лежит файл; без каталога — да. */
-function sameLastDirectory(written: string, uri: string): boolean {
-    const directory = written.split(/[\\/]+/u).slice(0, -1).pop();
+/**
+ * Лежит ли файл по пути, записанному в ссылке; `..` в начале не в счёт.
+ *
+ * Сравниваются все каталоги: `b/common/lib` и `a/common/lib` — разные файлы.
+ */
+function fitsWrittenPath(written: string, uri: string): boolean {
+    const target = normalizeModuleName(decodeRslModulePath(written))
+        .replace(/^(?:\.*\/)+/u, "");
 
-    return !directory || /^\.*$/u.test(directory) ||
-        directory.toLowerCase() === directoriesOf(uri).pop()?.toLowerCase();
+    return uriPathKey(uri).endsWith("/" + target);
 }
 
 /** Подойдёт ли новая ссылка другому файлу с тем же именем. */
 function leadsElsewhere(next: string, rename: IRenameTask): boolean {
-    const target = "/" + normalizeModuleName(decodeRslModulePath(next));
-    const fits = (uri: string): boolean => uriPathKey(uri).endsWith(target);
+    if (rename.namesakes.length === 0) {
+        return false;
+    }
 
-    return rename.namesakes.length > 0 &&
-        (rename.namesakes.some(fits) || !fits(rename.newUri));
+    /* По тем же правилам, что и настоящий Import, но среди будущих файлов. */
+    const uris = new Set([rename.newUri, ...rename.namesakes]);
+    const found = resolveByModuleName(
+        next,
+        new Map([[moduleNameOf(rename.newUri).toLowerCase() + ".mac", uris]]),
+        uri => uri
+    );
+
+    return found.kind !== "resolved" || found.value !== rename.newUri;
 }
 
 /** Записанный каталог ссылки после переноса файла. */
