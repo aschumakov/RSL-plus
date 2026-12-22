@@ -24,7 +24,7 @@ Module._load = function (request, ...rest) {
         : load.call(this, request, ...rest);
 };
 
-const { removeLegacyIndexCache } = require("../client/out/extension");
+const { removeLegacyIndexCache } = require("../client/out/commands/clearIndex");
 
 Module._load = load;
 
