@@ -68,7 +68,9 @@ const SCHEMA = /^\s*(?:create|alter|drop|truncate|grant|revoke|comment)\b/iu;
 /** Сюда текст отдают человеку, а не базе. */
 const SHOWN = /^(print|println|message|msgbox|msgboxex|confwin|error|runerror)$|log|msg|ошиб|сообщ/iu;
 const COMPARISON = /(=|<|>|\blike|\bbetween\s+\S+\s+and|\bbetween)\s*\(?\s*$/iu;
-const VALUES = /\bvalues\s*\([^()]*$/iu;
+const VALUES = /\bvalues\s*$/iu;
+/** Столько текста перед значением хватает, чтобы узнать его место. */
+const NEAR = 300;
 /** Продолжение начинается с кавычки, закрывающей прежнее значение. */
 const CLOSES_QUOTE = /^\s*'\s*(,|\)|\band\b|\bor\b|\bgroup\b|\border\b|$)/iu;
 /** Функции, которые сами готовят значение для SQL. */
@@ -268,9 +270,7 @@ function valuesOf(
             continue;
         }
 
-        if (before && (
-            quoted || COMPARISON.test(before) || VALUES.test(before)
-        )) {
+        if (before && (quoted || expectsValue(before))) {
             const operand = tokens.slice(from, to);
 
             if (!isPrepared(operand, names)) {
@@ -289,6 +289,23 @@ function valuesOf(
     }
 
     return result;
+}
+
+/**
+ * Ждёт ли запрос на этом месте значения: после сравнения или в VALUES.
+ *
+ * Смотрим только конец текста: запрос в тысячу строк иначе перечитывался
+ * бы целиком на каждом вклеенном значении.
+ */
+function expectsValue(before: string): boolean {
+    if (COMPARISON.test(before.slice(-NEAR))) {
+        return true;
+    }
+
+    const open = before.lastIndexOf("(");
+
+    return open > before.lastIndexOf(")") &&
+        VALUES.test(before.slice(Math.max(0, open - NEAR), open));
 }
 
 function isPrepared(

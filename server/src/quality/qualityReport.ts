@@ -13,10 +13,10 @@ import type { IIndexedModule } from "../workspaceIndex";
 import {
     collectCodeUnits,
     excerpt,
+    fullUnitName,
     headerEnd,
     tokensBetween,
     unitNodeAt,
-    unitNodesAround,
     unitsNamed,
     type ICodeUnit
 } from "../analysis/codeUnits";
@@ -222,8 +222,7 @@ export async function buildRslQualityReport(
         uri: module.uri,
         title: root === whole
             ? uriFileName(module.uri)
-            : unitNodesAround(whole, root).slice(0, -1).reverse()
-                .map(node => node.name || "").join("."),
+            : fullUnitName(whole, root),
         range,
         limits,
         units,

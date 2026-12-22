@@ -16,47 +16,94 @@ export interface ICodeUnit {
     tokens: readonly IRslToken[];
 }
 
+/** Файл, макрос или класс и его место среди других. */
+interface ICodeScope {
+    node: IRslSyntaxNode;
+    parent?: ICodeScope;
+    /** Вложенные макросы и классы — по порядку текста. */
+    children: ICodeScope[];
+    /** Имя вместе с внешними: `Класс.Метод`; у файла пусто. */
+    name: string;
+}
+
+/**
+ * Один обход дерева на версию файла: что во что вложено.
+ *
+ * Спрашивают об этом на каждый макрос — чей он, что в нём и какие имена
+ * видны, — и прежде каждый вопрос обходил дерево заново. Индекс строится по
+ * первому вопросу и уходит вместе с деревом.
+ */
+const scopesByRoot = new WeakMap<
+    IRslSyntaxNode,
+    Map<IRslSyntaxNode, ICodeScope>
+>();
+
+function scopesOf(root: IRslSyntaxNode): Map<IRslSyntaxNode, ICodeScope> {
+    let scopes = scopesByRoot.get(root);
+
+    if (!scopes) {
+        scopes = new Map();
+        scopes.set(root, { node: root, children: [], name: "" });
+        collectScopes(root, scopes.get(root) as ICodeScope, scopes);
+        scopesByRoot.set(root, scopes);
+    }
+
+    return scopes;
+}
+
+function collectScopes(
+    node: IRslSyntaxNode,
+    owner: ICodeScope,
+    scopes: Map<IRslSyntaxNode, ICodeScope>
+): void {
+    for (const child of node.children) {
+        if (!isUnitNode(child)) {
+            collectScopes(child, owner, scopes);
+            continue;
+        }
+
+        const scope: ICodeScope = {
+            node: child,
+            parent: owner,
+            children: [],
+            name: (owner.name ? owner.name + "." : "") + (child.name || "")
+        };
+
+        owner.children.push(scope);
+        scopes.set(child, scope);
+        collectScopes(child, scope, scopes);
+    }
+}
+
 /** Макросы, методы, тела классов и код файла — в порядке текста. */
 export function collectCodeUnits(
     module: IIndexedModule,
     root: IRslSyntaxNode
 ): ICodeUnit[] {
     const units: ICodeUnit[] = [];
-    const visit = (node: IRslSyntaxNode, owner: string): void => {
-        const inner = innerUnits(node);
-        const name = node.name || "";
-        const full = owner ? owner + "." + name : name;
-
+    const visit = ({ node, name, children }: ICodeScope): void => {
         units.push({
             name: node.kind === "MacroDeclaration"
-                ? full
+                ? name
                 : node.kind === "ClassDeclaration"
-                    ? "Тело класса " + full
+                    ? "Тело класса " + name
                     : "Код вне макросов",
             kind: node.kind === "MacroDeclaration" ? "macro" : "body",
             node,
-            tokens: ownTokens(module.syntax.tokens, node, inner)
+            tokens: ownTokens(
+                module.syntax.tokens, node, children.map(child => child.node)
+            )
         });
 
-        for (const child of inner) {
-            visit(child, node.kind === "CompilationUnit" ? "" : full);
-        }
+        children.forEach(visit);
     };
+    const start = scopesOf(module.syntax.root).get(root);
 
-    /* Метод и в отчёте о нём одном зовётся полным именем. */
-    visit(root, unitNodesAround(module.syntax.root, root)
-        .slice(1, -1).reverse()
-        .map(node => node.name || "").join("."));
+    if (start) {
+        visit(start);
+    }
 
     return units.sort((left, right) => left.node.start - right.node.start);
-}
-
-function innerUnits(node: IRslSyntaxNode): IRslSyntaxNode[] {
-    const inner: IRslSyntaxNode[] = [];
-
-    collectInner(node, inner);
-
-    return inner;
 }
 
 /** Свои переменные и параметры, без вложенных макросов и классов. */
@@ -91,17 +138,16 @@ export function unitNodeAt(
     root: IRslSyntaxNode,
     offset: number
 ): IRslSyntaxNode | undefined {
-    for (const child of root.children) {
-        if (child.start <= offset && offset <= child.end) {
-            const inner = unitNodeAt(child, offset);
+    let found: IRslSyntaxNode | undefined;
+    let scope = scopesOf(root).get(root);
 
-            if (inner || isUnitNode(child)) {
-                return inner || child;
-            }
-        }
+    while (scope) {
+        scope = scope.children.find(({ node }) =>
+            node.start <= offset && offset <= node.end);
+        found = scope?.node || found;
     }
 
-    return undefined;
+    return found;
 }
 
 /** Этот макрос или класс и всё, во что он вложен, вплоть до файла. */
@@ -109,19 +155,25 @@ export function unitNodesAround(
     root: IRslSyntaxNode,
     node: IRslSyntaxNode
 ): IRslSyntaxNode[] {
-    const result = [root];
-    let scope: IRslSyntaxNode | undefined = root;
+    const result: IRslSyntaxNode[] = [];
 
-    while (scope && scope !== node) {
-        scope = innerUnits(scope).find(child =>
-            child.start <= node.start && node.end <= child.end);
-
-        if (scope) {
-            result.unshift(scope);
-        }
+    for (
+        let scope = scopesOf(root).get(node);
+        scope;
+        scope = scope.parent
+    ) {
+        result.push(scope.node);
     }
 
     return result;
+}
+
+/** Имя вместе с внешними классами и макросами: `Класс.Метод`. */
+export function fullUnitName(
+    root: IRslSyntaxNode,
+    node: IRslSyntaxNode
+): string {
+    return scopesOf(root).get(node)?.name || "";
 }
 
 /**
@@ -134,38 +186,18 @@ export function unitsNamed(
     root: IRslSyntaxNode,
     name: string
 ): Array<{ name: string; node: IRslSyntaxNode }> {
-    const wanted = name.split(".").map(normalizeIdentifier);
-    const full = wanted.join(".");
-    const found: Array<{ name: string; node: IRslSyntaxNode; key: string }> =
-        [];
-    const visit = (node: IRslSyntaxNode, owner: string): void => {
-        for (const child of innerUnits(node)) {
-            const own = owner + (child.name || "");
-            const key = own.split(".").map(normalizeIdentifier).join(".");
-
-            if (key === full || key.endsWith("." + full)) {
-                found.push({ name: own, node: child, key });
-            }
-
-            visit(child, own + ".");
-        }
-    };
-
-    visit(root, "");
-
-    const exact = found.find(item => item.key === full);
+    const keyOf = (value: string): string =>
+        value.split(".").map(normalizeIdentifier).join(".");
+    const wanted = keyOf(name);
+    const found = [...scopesOf(root).values()]
+        .filter(scope => scope.parent)
+        .map(scope => ({
+            name: scope.name, node: scope.node, key: keyOf(scope.name)
+        }))
+        .filter(({ key }) => key === wanted || key.endsWith("." + wanted));
+    const exact = found.find(item => item.key === wanted);
 
     return exact ? [exact] : found;
-}
-
-function collectInner(node: IRslSyntaxNode, found: IRslSyntaxNode[]): void {
-    for (const child of node.children) {
-        if (isUnitNode(child)) {
-            found.push(child);
-        } else {
-            collectInner(child, found);
-        }
-    }
 }
 
 function ownTokens(
