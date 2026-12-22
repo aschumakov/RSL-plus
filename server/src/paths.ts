@@ -1,3 +1,4 @@
+import * as fs from "fs";
 import * as path from "path";
 
 /*
@@ -42,4 +43,16 @@ export function resolveExtensionFile(relativePath: string): string {
  */
 export function resolveServerOutFile(relativePath: string): string {
     return path.join(__dirname, relativePath);
+}
+
+/** Версия расширения из package.json; пустая, если файл не читается. */
+export function readPluginVersion(): string {
+    try {
+        return String(JSON.parse(fs.readFileSync(
+            resolveExtensionFile("package.json"),
+            "utf8"
+        )).version || "");
+    } catch (_error) {
+        return "";
+    }
 }

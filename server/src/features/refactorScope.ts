@@ -6,9 +6,10 @@ import {
     STATEMENT_KEYWORDS
 } from "../language/rslLanguageReference";
 import {
+    type IRslToken,
+    isAfterDot,
     lowerBoundTokenIndex,
-    normalizeIdentifier,
-    type IRslToken
+    normalizeIdentifier
 } from "../lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";
@@ -234,16 +235,6 @@ export function startsRslLine(
     return !module.source.slice(lineStart, offset).trim();
 }
 
-/** `document.status`: имя после точки, в том числе с новой строки. */
-export function isRslMemberName(
-    tokens: readonly IRslToken[],
-    at: number
-): boolean {
-    const previous = tokens[at - 1];
-
-    return previous?.kind === "symbol" && previous.raw === ".";
-}
-
 /**
  * Ссылки на имя внутри процедуры: номера токенов.
  *
@@ -273,7 +264,7 @@ export function rslReferencesTo(
             continue;
         }
 
-        if (!isRslMemberName(tokens, index)) {
+        if (!isAfterDot(tokens, index)) {
             result.push(index);
         }
     }

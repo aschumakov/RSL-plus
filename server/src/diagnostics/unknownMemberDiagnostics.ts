@@ -4,7 +4,7 @@ import {
     countRslOwnClasses,
     rslEnclosingClassKey
 } from "../analysis/ownClasses";
-import { normalizeIdentifier, type IRslToken } from "../lexer";
+import { type IRslToken, isSymbolToken, normalizeIdentifier } from "../lexer";
 import { isRslVariableSymbol } from "./nameCheckScopes";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule } from "../workspaceIndex";
@@ -266,7 +266,7 @@ export function createRslMemberChecker(
         check(tokens, index, receiver) {
             const token = tokens[index];
             /* Цепочка продолжается: за именем сразу ещё одна точка. */
-            const continues = isSymbol(tokens[index + 1], ".");
+            const continues = isSymbolToken(tokens[index + 1], ".");
             const typeName = receiverType(tokens, index, receiver);
 
             if (!typeName || normalizeIdentifier(typeName) === "variant") {
@@ -432,11 +432,6 @@ function hasExplicitReceiverType(
         !resolved.symbol.isTypeVariant &&
         !!resolved.symbol.typeName &&
         normalizeIdentifier(resolved.symbol.typeName) !== "variant";
-}
-
-function isSymbol(token: IRslToken | undefined, raw: string): boolean {
-    return token !== undefined && token.kind === "symbol" &&
-        token.raw === raw;
 }
 
 /**

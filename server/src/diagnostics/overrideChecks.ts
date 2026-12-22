@@ -45,7 +45,7 @@ function methodsOf(owner: RslSymbol): Map<string, RslSymbol> {
 }
 
 /** Класс с этим именем в подробной модели файла. */
-function classIn(
+export function classIn(
     module: IIndexedModule | undefined,
     className: string
 ): RslSymbol | undefined {

@@ -4,6 +4,7 @@ import { moduleIdOf } from "../core/identity/uriKey";
 import type { IRslModuleModel } from "../moduleModel";
 
 import { isCallableKind, type RslSymbol } from "../symbols/rslSymbol";
+import { foldIdentifierCode } from "../lexer";
 /**
  * Внешний интерфейс модуля: всё, чем он способен повлиять на другие файлы.
  *
@@ -93,7 +94,7 @@ export function computeRslModuleInterface(
             for (let at = 0; at < value.length; at++) {
                 const code = value.charCodeAt(at);
 
-                mixCode(caseMatters ? code : foldCase(code));
+                mixCode(caseMatters ? code : foldIdentifierCode(code));
             }
         }
 
@@ -209,18 +210,3 @@ function avalanche(value: number): number {
 
     return result >>> 0;
 }
-
-/** Латиница и кириллица к нижнему регистру; остальное как есть. */
-function foldCase(code: number): number {
-    if (code >= 65 && code <= 90) {
-        return code + 32;
-    }
-
-    /* А-Я и Ё: тот же сдвиг, что и в normalizeIdentifier. */
-    if (code >= 0x0410 && code <= 0x042f) {
-        return code + 32;
-    }
-
-    return code === 0x0401 ? 0x0451 : code;
-}
-

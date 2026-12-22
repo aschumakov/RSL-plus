@@ -422,7 +422,7 @@ function publicMembers(
 }
 
 /** Добавляет члены, не перекрывая уже добавленные производным классом. */
-function addUnique(
+export function addUnique(
     items: CompletionItem[],
     taken: Set<string>,
     members: readonly CompletionItem[]

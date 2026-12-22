@@ -1,4 +1,4 @@
-import { isTriviaToken, type IRslToken } from "../lexer";
+import { type IRslToken, isSymbolToken, isTriviaToken } from "../lexer";
 
 export interface IClassDeclarationHeader {
     /** Имя объявляемого класса после необязательной секции наследования. */
@@ -26,7 +26,7 @@ export function readClassDeclarationHeader(
     let index = skipTrivia(tokens, startIndex);
     let baseClassToken: IRslToken | undefined;
 
-    if (isSymbol(tokens[index], "(")) {
+    if (isSymbolToken(tokens[index], "(")) {
         const inherited = skipBalancedParentheses(tokens, index);
 
         if (!inherited) {
@@ -61,12 +61,12 @@ function skipBalancedParentheses(
     for (let index = openIndex; index < tokens.length; index++) {
         const token = tokens[index];
 
-        if (isSymbol(token, "(")) {
+        if (isSymbolToken(token, "(")) {
             depth++;
             continue;
         }
 
-        if (isSymbol(token, ")")) {
+        if (isSymbolToken(token, ")")) {
             depth--;
 
             if (depth === 0) {
@@ -103,8 +103,4 @@ function skipTrivia(tokens: readonly IRslToken[], startIndex: number): number {
 
 function isStatementBoundary(token: IRslToken | undefined): boolean {
     return !!token && token.kind === "symbol" && token.raw === ";";
-}
-
-function isSymbol(token: IRslToken | undefined, value: string): boolean {
-    return !!token && token.kind === "symbol" && token.raw === value;
 }

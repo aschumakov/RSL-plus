@@ -1,6 +1,9 @@
 import * as fs from "fs";
 import { isRslIndexWritable } from "../core/indexDirectory";
-import * as path from "path";
+import {
+    RslBucketStore,
+    type IRslBucketStoreOptions
+} from "../core/savedFile";
 
 import type {
     IRslDeclarationDescriptor,
@@ -73,17 +76,7 @@ interface ISerializedCatalogBucket {
     files: IRslCatalogRecord[];
 }
 
-export interface IRslCatalogStoreOptions {
-    log?(message: string): void;
-    buckets?: number;
-    /**
-     * Через сколько сохранять после изменения.
-     *
-     * Проверкам нужно, чтобы на диск писал только явный flush: иначе отложенное
-     * сохранение попадает в середину проверки и она меряет не то, что проверяет.
-     */
-    saveDebounceMs?: number;
-}
+export type IRslCatalogStoreOptions = IRslBucketStoreOptions;
 
 export interface IRslCatalogStoreStats {
     /** Сколько файлов описано. */
@@ -118,9 +111,7 @@ interface IRslCatalogEntry {
     blob?: string;
 }
 
-export class RslCatalogStore {
-    private readonly buckets: number;
-    private directory: string | undefined;
+export class RslCatalogStore extends RslBucketStore {
     /**
      * Что известно о файлах: только отпечаток и признак сверки.
      *
@@ -138,8 +129,6 @@ export class RslCatalogStore {
      * обратно.
      */
     private pending = new Map<string, IRslCatalogRecord | null>();
-    private dirty = new Set<number>();
-    private saveTimer: NodeJS.Timeout | undefined;
     private loadedFromDisk = false;
     /** Что git знает о файлах проекта: см. useGitSnapshot. */
     private gitSnapshot: Promise<IRslGitSnapshot | undefined> | undefined;
@@ -149,27 +138,18 @@ export class RslCatalogStore {
     private trustedByGit = 0;
     /** Незаконченные записи: их обязан дождаться flush. */
     private inFlight = new Set<Promise<void>>();
-    /**
-     * Текущее сохранение: следующее ждёт его.
-     *
-     * Отложенное сохранение и явный flush иначе идут одновременно, и то, что
-     * началось раньше со старым снимком, переименовывает свой временный файл
-     * последним — поверх свежего. Терялись при этом ровно те записи, которые
-     * добавились между двумя сохранениями.
-     */
-    private saving: Promise<void> = Promise.resolve();
-    private readonly saveDebounceMs: number;
 
     constructor(private options: IRslCatalogStoreOptions = {}) {
-        this.buckets = Math.max(1, options.buckets ?? DEFAULT_BUCKETS);
-        this.saveDebounceMs = options.saveDebounceMs ?? SAVE_DEBOUNCE_MS;
+        super("catalog-", "состава проекта", options, {
+            buckets: DEFAULT_BUCKETS,
+            saveDebounceMs: SAVE_DEBOUNCE_MS
+        });
     }
 
     configurePersistence(directory: string | undefined): void {
-        this.directory = directory ? path.resolve(directory) : undefined;
+        super.configurePersistence(directory);
         this.entries.clear();
         this.pending.clear();
-        this.dirty.clear();
         this.loadedFromDisk = false;
     }
 
@@ -513,62 +493,14 @@ export class RslCatalogStore {
         return count;
     }
 
-    /**
-     * Записать всё немедленно.
-     *
-     * Отложенное сохранение при этом снимается: оно записало бы то же самое,
-     * но уже после того, как вызывающий счёл работу законченной. Именно так
-     * проверки ловили ENOTEMPTY — отложенная запись создавала файл в каталоге,
-     * который тест в этот момент удалял.
-     */
-    flush(): Promise<void> {
-        if (this.saveTimer) {
-            clearTimeout(this.saveTimer);
-            this.saveTimer = undefined;
-        }
-
-        this.saving = this.saving.then(() => this.flushOnce());
-
-        return this.saving;
-    }
-
-    private async flushOnce(): Promise<void> {
-        /* Записи, начатые обходом и ещё не дошедшие до памяти. */
+    /** Записи, начатые обходом и ещё не дошедшие до памяти. */
+    protected async settle(): Promise<void> {
         while (this.inFlight.size > 0) {
             await Promise.allSettled([...this.inFlight]);
         }
+    }
 
-        if (this.saveTimer) {
-            clearTimeout(this.saveTimer);
-            this.saveTimer = undefined;
-        }
-
-        if (!this.directory || this.dirty.size === 0) {
-            return;
-        }
-
-        const pending = [...this.dirty];
-
-        this.dirty.clear();
-
-        try {
-            await fs.promises.mkdir(this.directory, { recursive: true });
-        } catch (error) {
-            /*
-             * Корзины возвращаются в очередь — как и при отказе самой записи.
-             *
-             * Отказ mkdir прежде был единственным путём, на котором очередь
-             * терялась: dirty уже очищена, работы для следующего flush нет, и
-             * сохранённый состав отстаёт от памяти до конца сеанса.
-             */
-            pending.forEach(bucket => this.dirty.add(bucket));
-            this.options.log?.(
-                "Не удалось создать каталог сохранённого состава: " + error
-            );
-
-            return;
-        }
-
+    protected async saveBuckets(pending: readonly number[]): Promise<void> {
         /* Что изменилось, разложено по корзинам: остальное лежит на диске. */
         const changes = new Map<number, Map<string, IRslCatalogRecord | null>>();
 
@@ -681,54 +613,16 @@ export class RslCatalogStore {
             return true;
         }
 
-        const target = this.bucketPath(bucket);
         const files = await this.mergeBucket(bucket, changes);
+        const payload: ISerializedCatalogBucket = {
+            version: STORE_VERSION,
+            files
+        };
 
-        try {
-            if (files.length === 0) {
-                await fs.promises.rm(target, { force: true });
-
-                return true;
-            }
-
-            /* Через временный файл: оборванная запись оставила бы огрызок. */
-            const temporary = target + ".tmp";
-            const payload: ISerializedCatalogBucket = { version: STORE_VERSION, files };
-
-            await fs.promises.writeFile(
-                temporary,
-                JSON.stringify(payload),
-                "utf8"
-            );
-            await fs.promises.rename(temporary, target);
-
-            return true;
-        } catch (error) {
-            this.options.log?.(
-                "Не удалось сохранить состав проекта: " + error
-            );
-
-            /* Вызывающий вернёт корзину в очередь: см. flushOnce. */
-            return false;
-        }
-    }
-
-    private bucketPath(bucket: number): string {
-        return path.join(
-            this.directory || "",
-            "catalog-" + String(bucket).padStart(3, "0") + ".json"
+        /* Отказ вернёт корзину в очередь: см. saveBuckets. */
+        return this.writeBucket(
+            bucket,
+            files.length > 0 ? payload : undefined
         );
-    }
-
-    private scheduleSave(): void {
-        if (!this.directory || this.saveTimer) {
-            return;
-        }
-
-        this.saveTimer = setTimeout(() => {
-            this.saveTimer = undefined;
-            void this.flush();
-        }, this.saveDebounceMs);
-        this.saveTimer.unref?.();
     }
 }

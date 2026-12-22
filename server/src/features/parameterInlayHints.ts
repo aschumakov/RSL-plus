@@ -5,11 +5,12 @@ import {
     type Range
 } from "vscode-languageserver";
 
-import { positionAtOffset } from "../core/documentPosition";
+import { lineStartOffset, positionAtOffset } from "../core/documentPosition";
 import {
+    type IRslToken,
+    isSymbolToken,
     lowerBoundTokenIndex,
-    normalizeIdentifier,
-    type IRslToken
+    normalizeIdentifier
 } from "../lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule } from "../workspaceIndex";
@@ -56,8 +57,8 @@ export function buildRslParameterInlayHints(
     isCancelled: () => boolean = () => false
 ): InlayHint[] {
     const starts = module.lex.lineStarts;
-    const from = offsetOfLine(starts, range.start.line);
-    const to = offsetOfLine(starts, range.end.line + 1);
+    const from = lineStartOffset(starts, range.start.line);
+    const to = lineStartOffset(starts, range.end.line + 1);
     const tokens = module.syntax.tokens;
     const result: InlayHint[] = [];
     let calls = 0;
@@ -114,7 +115,7 @@ function* callsAround(
 
     for (
         let left = MAX_LOOK_BACK;
-        left > 0 && index > 0 && !isSymbol(tokens[index - 1], ";");
+        left > 0 && index > 0 && !isSymbolToken(tokens[index - 1], ";");
         left--
     ) {
         index--;
@@ -174,10 +175,6 @@ function closeArgument(bracket: IRslOpenBracket, index: number): void {
     if (bracket.starts.length > bracket.ends.length) {
         bracket.ends.push(index - 1);
     }
-}
-
-function isSymbol(token: IRslToken | undefined, raw: string): boolean {
-    return token?.kind === "symbol" && token.raw === raw;
 }
 
 const OPENING = new Set(["(", "[", "{"]);
@@ -341,17 +338,4 @@ function isObvious(
     }
 
     return last === normalized;
-}
-
-function offsetOfLine(
-    lineStarts: readonly number[],
-    line: number
-): number {
-    if (line <= 0) {
-        return 0;
-    }
-
-    return line < lineStarts.length
-        ? lineStarts[line]
-        : Number.MAX_SAFE_INTEGER;
 }

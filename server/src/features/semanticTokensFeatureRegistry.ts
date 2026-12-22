@@ -20,6 +20,7 @@ import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 
 import { errorSummary } from "../core/errorText";
 import { yieldToEventLoop } from "../core/eventLoop";
+import { requestIsStale } from "./requestHelpers";
 export interface ISemanticTokensFeatureEnvironment {
     connection: Connection;
     documents: TextDocuments<TextDocument>;
@@ -496,14 +497,6 @@ export class SemanticTokensFeatureRegistry {
         }
         return tooLarge;
     }
-}
-
-function requestIsStale(
-    document: TextDocument,
-    version: number,
-    token?: CancellationToken
-): boolean {
-    return document.version !== version || token?.isCancellationRequested === true;
 }
 
 function semanticTokenEdits(previous: number[], current: number[]) {

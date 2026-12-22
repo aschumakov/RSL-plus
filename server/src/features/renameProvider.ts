@@ -8,7 +8,11 @@ import type {
 import { isReservedWord } from "../language/rslLanguageReference";
 import { sameUri } from "../core/identity/uriKey";
 import { uriFileName } from "../core/uriFileName";
-import { normalizeIdentifier, lowerBoundTokenIndex } from "../lexer";
+import {
+    isAfterDot,
+    lowerBoundTokenIndex,
+    normalizeIdentifier
+} from "../lexer";
 import {
     getScopeChain,
     RSL_BUILTIN_URI,
@@ -181,7 +185,7 @@ function capturedName(
         if (
             token.kind !== "identifier" ||
             normalizeIdentifier(token.value) !== wanted ||
-            isMemberAccess(module, token.start)
+            isAfterDot(tokens, at)
         ) {
             continue;
         }
@@ -231,7 +235,7 @@ export async function findRslUsageConflict(
             );
 
             /* Сменился только регистр — конфликтовать не с чем. */
-            if (sameName(written, newName) || isMemberAccess(module, offset)) {
+            if (sameName(written, newName) || isMemberAt(module, offset)) {
                 continue;
             }
 
@@ -299,8 +303,10 @@ function declaredIn(
 }
 
 /** `document.status`: имя после точки местным объявлением не закрывается. */
-function isMemberAccess(module: IIndexedModule, offset: number): boolean {
-    return /\.\s*$/u.test(module.source.slice(Math.max(0, offset - 80), offset));
+function isMemberAt(module: IIndexedModule, offset: number): boolean {
+    const tokens = module.syntax.tokens;
+
+    return isAfterDot(tokens, lowerBoundTokenIndex(tokens, offset));
 }
 
 /** Область, в которой символ объявлен непосредственно. */

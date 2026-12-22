@@ -1,17 +1,17 @@
 import type { CompletionItem } from "vscode-languageserver";
 
 import {
-    walkRslClassChain,
+    addUnique,
+    buildRslFastOwnClassMembers,
+    findRslMemberInLevel,
     type IRslClassChainOptions,
     type IRslClassLevel,
     type IRslClassMember,
-    findRslMemberInLevel,
-    buildRslFastOwnClassMembers
+    walkRslClassChain
 } from "./fastClassChain";
 import {
     isRslDynamicBuiltinClass
 } from "../builtins/standardLibraryData";
-import { normalizeIdentifier } from "../lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 
 /**
@@ -370,21 +370,4 @@ function publicMembers(
     return symbol.children
         .filter(child => friend || child.visibility !== "private")
         .map(child => child.completionItem);
-}
-
-function addUnique(
-    items: CompletionItem[],
-    taken: Set<string>,
-    source: readonly CompletionItem[]
-): void {
-    for (const item of source) {
-        const key = normalizeIdentifier(String(item.label));
-
-        if (taken.has(key)) {
-            continue;
-        }
-
-        taken.add(key);
-        items.push(item);
-    }
 }

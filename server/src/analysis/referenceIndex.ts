@@ -1,6 +1,6 @@
 import * as fs from "fs";
 import { isRslIndexWritable } from "../core/indexDirectory";
-import * as path from "path";
+import { replaceCacheFile, RslSaveQueue } from "../core/savedFile";
 import { fileURLToPath } from "url";
 
 import { normalizeIdentifier } from "../lexer";
@@ -123,7 +123,7 @@ export class ReferenceIndex {
     private cacheFilePath: string | undefined;
     private saveTimer: NodeJS.Timeout | undefined;
     /* Одна запись одновременно: у отложенной и явной один временный файл. */
-    private saving: Promise<void> | undefined;
+    private readonly saves = new RslSaveQueue();
     private loadPromise: Promise<void> = Promise.resolve();
     private loadStarted = false;
     private persistedFiles = 0;
@@ -394,25 +394,7 @@ export class ReferenceIndex {
         }
 
         await this.ensureLoaded();
-        await this.saveSerialized();
-    }
-
-    /**
-     * Записи не пересекаются.
-     *
-     * Отложенная запись и явный flush писали один и тот же временный файл.
-     * clearTimeout останавливает таймер, но не запись, которую он уже начал: при
-     * наложении одна переименовывала временный файл первой, а вторая на
-     * Windows-пути успевала удалить сам кэш, не заменив его ничем.
-     */
-    private saveSerialized(): Promise<void> {
-        const next = (this.saving ?? Promise.resolve())
-            .catch(() => undefined)
-            .then(() => this.saveToDisk());
-
-        this.saving = next.catch(() => undefined);
-
-        return next;
+        await this.saves.run(() => this.saveToDisk());
     }
 
     private ensureLoaded(): Promise<void> {
@@ -609,7 +591,7 @@ export class ReferenceIndex {
 
         this.saveTimer = setTimeout(() => {
             this.saveTimer = undefined;
-            this.saveSerialized().catch(error => this.options.log?.(
+            this.saves.run(() => this.saveToDisk()).catch(error => this.options.log?.(
                 `Reference index save failed: ${errorSummary(error)}`
             ));
         }, SAVE_DEBOUNCE_MS);
@@ -640,21 +622,7 @@ export class ReferenceIndex {
             version: CACHE_VERSION,
             files
         };
-        const directory = path.dirname(this.cacheFilePath);
-        await fs.promises.mkdir(directory, { recursive: true });
-        const temporary = this.cacheFilePath + ".tmp";
-        await fs.promises.writeFile(
-            temporary,
-            JSON.stringify(payload),
-            "utf8"
-        );
-        try {
-            await fs.promises.rename(temporary, this.cacheFilePath);
-        } catch (_error) {
-            /* Windows не заменяет существующий файл через rename. */
-            await fs.promises.unlink(this.cacheFilePath).catch(() => undefined);
-            await fs.promises.rename(temporary, this.cacheFilePath);
-        }
+        await replaceCacheFile(this.cacheFilePath, JSON.stringify(payload));
         this.persistedFiles = files.length;
     }
 }

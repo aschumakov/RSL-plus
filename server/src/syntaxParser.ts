@@ -778,6 +778,14 @@ function createExpressionNode(
     };
 }
 
+/** Разобранный список имён: см. parseDeclaratorList. */
+interface IRslDeclaratorList {
+    keyword: IRslToken;
+    used: IRslToken[];
+    children: IRslSyntaxNode[];
+    reportedNameError: boolean;
+}
+
 class Parser {
     private index = 0;
     private diagnostics: IRslSyntaxDiagnostic[] = [];
@@ -1134,10 +1142,109 @@ class Parser {
         modifier: IRslToken | undefined,
         isConst: boolean
     ): IRslSyntaxNode {
-        const start = modifier ? modifier.start : this.current().start;
-        const used: IRslToken[] = modifier ? [modifier] : [];
-        const declarationKeyword = this.take();
-        used.push(declarationKeyword);
+        const list = this.parseDeclaratorList(modifier, {
+            nameCode: "expected-variable-name",
+            nameMessage: "Ожидается имя переменной",
+            commaMessage: "Между объявлениями переменных пропущена ','"
+        }, (declarator, used) =>
+            this.parseVariableValue(declarator, used, isConst));
+
+        if (list.children.length === 0 && !list.reportedNameError) {
+            /*
+             * `var;` интерпретатор принимает: объявление ничего не объявляет
+             * (проверено, встречается в рабочем проекте). `const;` не
+             * проверялся и остаётся ошибкой.
+             */
+            if (isConst) {
+                this.error(
+                    "expected-variable-name",
+                    "Ожидается имя константы",
+                    list.keyword
+                );
+            } else {
+                /* Свой код: исправление «удалить ','» здесь неуместно. */
+                this.warning(
+                    "empty-declaration",
+                    "Пустое объявление: VAR без имён ничего не объявляет",
+                    list.keyword
+                );
+            }
+        }
+
+        return this.declarationNode(
+            "VariableDeclaration", modifier, list, isConst ? "const" : "var"
+        );
+    }
+
+    private parseArray(modifier?: IRslToken): IRslSyntaxNode {
+        const list = this.parseDeclaratorList(modifier, {
+            nameCode: "expected-array-name",
+            nameMessage: "Ожидается имя массива",
+            commaMessage: "Между объявлениями массивов пропущена ','"
+        }, declarator => {
+            /* Тип в ARRAY — это тип элемента. */
+            declarator.elementTypeName = declarator.typeName;
+            declarator.typeName = "array";
+        });
+
+        if (list.children.length === 0 && !list.reportedNameError) {
+            this.error(
+                "expected-array-name",
+                "Ожидается имя массива",
+                list.keyword
+            );
+        }
+
+        return this.declarationNode("ArrayDeclaration", modifier, list, "array");
+    }
+
+    /** `= выражение` у VAR и CONST. */
+    private parseVariableValue(
+        declarator: IRslSyntaxNode,
+        used: IRslToken[],
+        isConst: boolean
+    ): void {
+        if (this.isSymbol("=")) {
+            used.push(this.take());
+            const expression = this.consumeExpression(
+                new Set([",", ";"]),
+                BLOCK_BOUNDARIES
+            );
+            appendAll(used, expression);
+
+            if (expression.length > 0) {
+                declarator.valueStart = expression[0].start;
+                declarator.valueEnd = expression[expression.length - 1].end;
+                const initializer = this.parseExpression(expression);
+
+                if (initializer) {
+                    declarator.children.push(initializer);
+                }
+            } else {
+                this.error(
+                    "expected-initializer-expression",
+                    "После '=' ожидается выражение",
+                    this.current()
+                );
+            }
+        } else if (isConst) {
+            this.error(
+                "missing-const-initializer",
+                `Для константы ${used[0].raw} обязательно значение`,
+                used[0]
+            );
+        }
+    }
+
+    /** Список имён через запятую: общий у VAR, CONST и ARRAY. */
+    private parseDeclaratorList(
+        modifier: IRslToken | undefined,
+        text: { nameCode: string; nameMessage: string; commaMessage: string },
+        /** Разобрать остаток объявления; токены дописываются в used. */
+        complete: (declarator: IRslSyntaxNode, used: IRslToken[]) => void
+    ): IRslDeclaratorList {
+        const keyword = this.take();
+        const used: IRslToken[] = modifier ? [modifier, keyword] : [keyword];
         const children: IRslSyntaxNode[] = [];
         let reportedNameError = false;
 
@@ -1149,17 +1256,13 @@ class Parser {
             const name = this.current();
 
             /*
-             * Пустой элемент в списке VAR и CONST: `var , b;`, `var a,, b;`.
-             * Интерпретатор такое принимает и работает (проверено для var и
-             * для `const k1 = 1, k2 = 2, ;`), поэтому это предупреждение с
-             * исправлением, а не ошибка разбора.
+             * Пустой элемент в списке: `var , b;`, `var a,, b;`, `ARRAY , a;`.
+             * Интерпретатор такое принимает и работает (проверено для var,
+             * array и для `const k1 = 1, k2 = 2, ;`), поэтому это
+             * предупреждение с исправлением, а не ошибка разбора.
              */
             if (this.isSymbol(",")) {
-                this.warning(
-                    "empty-declarator",
-                    "Пустой элемент в списке объявлений: лишняя ','",
-                    name
-                );
+                this.emptyDeclarator(name);
                 used.push(this.take());
                 continue;
             }
@@ -1168,97 +1271,32 @@ class Parser {
                 name.kind !== "identifier" ||
                 RESERVED.has(normalizeIdentifier(name.value))
             ) {
-                this.error(
-                    "expected-variable-name",
-                    "Ожидается имя переменной",
-                    name
-                );
+                this.error(text.nameCode, text.nameMessage, name);
                 reportedNameError = true;
-
-                /*
-                 * Пустой элемент списка: запятая съедается, разбор идёт
-                 * дальше. Об опечатке уже сказано, а остальные имена в
-                 * строке объявлены не хуже — обрывать на ней разбор
-                 * значит потерять их объявления и сообщить о каждом
-                 * втором использовании «идентификатор не определён».
-                 */
-                if (this.isSymbol(",")) {
-                    used.push(this.take());
-                    continue;
-                }
-
                 break;
             }
 
             this.take();
-            used.push(name);
             const declTokens: IRslToken[] = [name];
-            let typeName: string | undefined;
-            let valueStart: number | undefined;
-            let valueEnd: number | undefined;
-            let initializer: IRslSyntaxNode | undefined;
-
-            if (this.isSymbol(":")) {
-                declTokens.push(this.take());
-
-                if (this.isSymbol("@")) {
-                    declTokens.push(this.take());
-                }
-
-                if (this.current().kind === "identifier") {
-                    const typeToken = this.take();
-                    declTokens.push(typeToken);
-                    typeName = typeToken.value;
-                } else {
-                    this.error(
-                        "expected-type",
-                        "После ':' ожидается имя типа",
-                        this.current()
-                    );
-                }
-            }
-
-            if (this.isSymbol("=")) {
-                declTokens.push(this.take());
-                const expression = this.consumeExpression(
-                    new Set([",", ";"]),
-                    BLOCK_BOUNDARIES
-                );
-                appendAll(declTokens, expression);
-
-                if (expression.length > 0) {
-                    valueStart = expression[0].start;
-                    valueEnd = expression[expression.length - 1].end;
-                    initializer = this.parseExpression(expression);
-                } else {
-                    this.error(
-                        "expected-initializer-expression",
-                        "После '=' ожидается выражение",
-                        this.current()
-                    );
-                }
-            } else if (isConst) {
-                this.error(
-                    "missing-const-initializer",
-                    `Для константы ${name.raw} обязательно значение`,
-                    name
-                );
-            }
-
+            const typeName = this.parseTypeClause(
+                declTokens,
+                "После ':' ожидается имя типа"
+            );
             const declarator = this.node(
                 "VariableDeclarator",
                 name.start,
-                declTokens[declTokens.length - 1].end,
-                initializer ? [initializer] : [],
+                name.end,
+                [],
                 declTokens,
                 name.value
             );
+
             declarator.typeName = typeName;
-            declarator.valueStart = valueStart;
-            declarator.valueEnd = valueEnd;
             declarator.variableRole = "variable";
+            complete(declarator, declTokens);
+            declarator.end = declTokens[declTokens.length - 1].end;
             children.push(declarator);
-            appendAll(used, declTokens.slice(1));
+            appendAll(used, declTokens);
 
             if (this.isSymbol(",")) {
                 const comma = this.take();
@@ -1269,11 +1307,7 @@ class Parser {
                     this.atEnd()
                 ) {
                     /* `var a, b, ;` и `const k = 1, ;` работают: см. выше. */
-                    this.warning(
-                        "empty-declarator",
-                        "Пустой элемент в списке объявлений: лишняя ','",
-                        comma
-                    );
+                    this.emptyDeclarator(comma);
                     break;
                 }
                 continue;
@@ -1282,7 +1316,7 @@ class Parser {
             if (this.isVariableDeclaratorStart()) {
                 this.missing(
                     "missing-comma",
-                    "Между объявлениями переменных пропущена ','",
+                    text.commaMessage,
                     this.current().start
                 );
                 continue;
@@ -1291,184 +1325,63 @@ class Parser {
             break;
         }
 
-        if (children.length === 0 && !reportedNameError) {
-            /*
-             * `var;` интерпретатор принимает: объявление ничего не объявляет
-             * (проверено, встречается в рабочем проекте). `const;` не
-             * проверялся и остаётся ошибкой.
-             */
-            if (isConst) {
-                this.error(
-                    "expected-variable-name",
-                    "Ожидается имя константы",
-                    declarationKeyword
-                );
-            } else {
-                /* Свой код: исправление «удалить ','» здесь неуместно. */
-                this.warning(
-                    "empty-declaration",
-                    "Пустое объявление: VAR без имён ничего не объявляет",
-                    declarationKeyword
-                );
-            }
-        }
-
-        const node = this.node(
-            "VariableDeclaration",
-            start,
-            used[used.length - 1].end,
-            children,
-            used,
-            isConst ? "const" : "var"
-        );
-        node.modifier = this.modifierOf(modifier);
-        return node;
+        return { keyword, used, children, reportedNameError };
     }
 
-    private parseArray(modifier?: IRslToken): IRslSyntaxNode {
-        const start = modifier ? modifier.start : this.current().start;
-        const used: IRslToken[] = modifier ? [modifier] : [];
-        const declarationKeyword = this.take();
-        used.push(declarationKeyword);
-        const children: IRslSyntaxNode[] = [];
-        let reportedNameError = false;
+    private emptyDeclarator(comma: IRslToken): void {
+        this.warning(
+            "empty-declarator",
+            "Пустой элемент в списке объявлений: лишняя ','",
+            comma
+        );
+    }
 
-        while (
-            !this.atEnd() &&
-            !this.isSymbol(";") &&
-            !BLOCK_BOUNDARIES.has(this.word())
-        ) {
-            const name = this.current();
-
-            /*
-             * Пустой элемент в списке ARRAY: `ARRAY , a;`, `ARRAY a,, b;`.
-             * Интерпретатор принимает (проверено), как и у VAR.
-             */
-            if (this.isSymbol(",")) {
-                this.warning(
-                    "empty-declarator",
-                    "Пустой элемент в списке объявлений: лишняя ','",
-                    name
-                );
-                used.push(this.take());
-                continue;
-            }
-
-            if (
-                name.kind !== "identifier" ||
-                RESERVED.has(normalizeIdentifier(name.value))
-            ) {
-                this.error(
-                    "expected-array-name",
-                    "Ожидается имя массива",
-                    name
-                );
-                reportedNameError = true;
-
-                /*
-                 * Пустой элемент списка: запятая съедается, разбор идёт
-                 * дальше. Об опечатке уже сказано, а остальные имена в
-                 * строке объявлены не хуже — обрывать на ней разбор
-                 * значит потерять их объявления и сообщить о каждом
-                 * втором использовании «идентификатор не определён».
-                 */
-                if (this.isSymbol(",")) {
-                    used.push(this.take());
-                    continue;
-                }
-
-                break;
-            }
-
-            this.take();
-            used.push(name);
-            const declTokens: IRslToken[] = [name];
-            let elementTypeName: string | undefined;
-
-            if (this.isSymbol(":")) {
-                declTokens.push(this.take());
-
-                /*
-                 * :@Type уже встречается в реальных макросах и остаётся
-                 * совместимым расширением поверх документированного tpdecl.
-                 */
-                if (this.isSymbol("@")) {
-                    declTokens.push(this.take());
-                }
-
-                if (this.current().kind === "identifier") {
-                    const typeToken = this.take();
-                    declTokens.push(typeToken);
-                    elementTypeName = typeToken.value;
-                } else {
-                    this.error(
-                        "expected-type",
-                        "После ':' ожидается имя типа",
-                        this.current()
-                    );
-                }
-            }
-
-            const declarator = this.node(
-                "VariableDeclarator",
-                name.start,
-                declTokens[declTokens.length - 1].end,
-                [],
-                declTokens,
-                name.value
-            );
-            declarator.typeName = "array";
-            declarator.elementTypeName = elementTypeName;
-            declarator.variableRole = "variable";
-            children.push(declarator);
-            appendAll(used, declTokens.slice(1));
-
-            if (this.isSymbol(",")) {
-                const comma = this.take();
-                used.push(comma);
-                if (
-                    this.isSymbol(";") ||
-                    BLOCK_BOUNDARIES.has(this.word()) ||
-                    this.atEnd()
-                ) {
-                    /* `ARRAY a, b, ;` работает: см. пустой элемент выше. */
-                    this.warning(
-                        "empty-declarator",
-                        "Пустой элемент в списке объявлений: лишняя ','",
-                        comma
-                    );
-                    break;
-                }
-                continue;
-            }
-
-            if (this.isVariableDeclaratorStart()) {
-                this.missing(
-                    "missing-comma",
-                    "Между объявлениями массивов пропущена ','",
-                    this.current().start
-                );
-                continue;
-            }
-
-            break;
+    /**
+     * `: Тип` после имени, если он есть; токены дописываются в used.
+     *
+     * `:@Type` встречается в реальных макросах и остаётся совместимым
+     * расширением поверх документированного tpdecl.
+     */
+    private parseTypeClause(
+        used: IRslToken[],
+        missingMessage: string
+    ): string | undefined {
+        if (!this.isSymbol(":")) {
+            return undefined;
         }
 
-        if (children.length === 0 && !reportedNameError) {
-            this.error(
-                "expected-array-name",
-                "Ожидается имя массива",
-                declarationKeyword
-            );
+        used.push(this.take());
+
+        if (this.isSymbol("@")) {
+            used.push(this.take());
         }
 
+        if (this.current().kind !== "identifier") {
+            this.error("expected-type", missingMessage, this.current());
+
+            return undefined;
+        }
+
+        const type = this.take();
+
+        used.push(type);
+
+        return type.value;
+    }
+
+    private declarationNode(
+        kind: RslSyntaxKind,
+        modifier: IRslToken | undefined,
+        list: IRslDeclaratorList,
+        name: string
+    ): IRslSyntaxNode {
         const node = this.node(
-            "ArrayDeclaration",
-            start,
-            used[used.length - 1].end,
-            children,
-            used,
-            "array"
+            kind,
+            list.used[0].start,
+            list.used[list.used.length - 1].end,
+            list.children,
+            list.used,
+            name
         );
         node.modifier = this.modifierOf(modifier);
         return node;
@@ -2203,27 +2116,10 @@ class Parser {
 
             this.take();
             const used = [name];
-            let typeName: string | undefined;
-
-            if (this.isSymbol(":")) {
-                used.push(this.take());
-
-                if (this.isSymbol("@")) {
-                    used.push(this.take());
-                }
-
-                if (this.current().kind === "identifier") {
-                    const typeToken = this.take();
-                    used.push(typeToken);
-                    typeName = typeToken.value;
-                } else {
-                    this.error(
-                        "expected-type",
-                        "Ожидается тип параметра",
-                        this.current()
-                    );
-                }
-            }
+            const typeName = this.parseTypeClause(
+                used,
+                "Ожидается тип параметра"
+            );
 
             const parameter = this.node(
                 "Parameter",

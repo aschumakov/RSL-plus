@@ -19,9 +19,10 @@ import {
 } from "./features/autoImportProvider";
 import { IIndexedModule } from "./workspaceIndex";
 import {
+    lineBreakEnd,
     offsetInModule,
-    rangeInModule,
-    positionInModule
+    positionInModule,
+    rangeInModule
 } from "./core/documentPosition";
 
 /**
@@ -505,21 +506,7 @@ function includeFollowingNewline(
     start: number,
     end: number
 ): { start: number; end: number } {
-    let resultEnd = end;
-
-    if (source.substr(resultEnd, 2) === "\r\n") {
-        resultEnd += 2;
-    } else if (
-        source.charAt(resultEnd) === "\n" ||
-        source.charAt(resultEnd) === "\r"
-    ) {
-        resultEnd++;
-    }
-
-    return {
-        start,
-        end: resultEnd
-    };
+    return { start, end: lineBreakEnd(source, end) };
 }
 
 function getDiagnosticOffsets(

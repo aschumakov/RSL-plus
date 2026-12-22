@@ -32,7 +32,7 @@ import {
     type IRslStructuralReplaceRequest
 } from "./features/structuralReplace";
 import { decodeRslSource, decodeRslSourceText } from "./core/textDecoding";
-import { resolveExtensionFile } from "./paths";
+import { readPluginVersion } from "./paths";
 import {
     readRslProjectSettings,
     RSL_PROJECT_SETTINGS_FILE
@@ -798,17 +798,6 @@ function activateDocument(state: IActiveDocumentState): void {
 
 /* Версия расширения: для manifest.json индекса. */
 const RSL_PLUS_VERSION = readPluginVersion();
-
-function readPluginVersion(): string {
-    try {
-        return String(JSON.parse(fs.readFileSync(
-            resolveExtensionFile("package.json"),
-            "utf8"
-        )).version || "");
-    } catch (_error) {
-        return "";
-    }
-}
 
 /** Каталог индекса этого запуска: см. configureIndexStorage. */
 let indexStorage: {

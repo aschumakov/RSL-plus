@@ -8,7 +8,7 @@ import {
     displayTypeName,
     isScalarRslType
 } from "../language/rslLanguageReference";
-import { normalizeIdentifier, type IRslToken } from "../lexer";
+import { type IRslToken, isAfterDot, normalizeIdentifier } from "../lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule } from "../workspaceIndex";
 
@@ -119,12 +119,4 @@ function declaredScalarTypeOf(
 
     const typeName = normalizeIdentifier(resolved.symbol.typeName);
     return isScalarRslType(typeName) ? typeName : "";
-}
-
-function isAfterDot(
-    tokens: readonly IRslToken[],
-    index: number
-): boolean {
-    const previous = tokens[index - 1];
-    return previous?.kind === "symbol" && previous.raw === ".";
 }

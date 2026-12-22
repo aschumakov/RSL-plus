@@ -1,12 +1,11 @@
 import { CompletionItemKind, type CodeLens, type Command } from "vscode-languageserver";
 
-import { normalizeIdentifier } from "../lexer";
+import { isAfterDot, normalizeIdentifier } from "../lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";
 import type { RslReferenceGraph } from "../analysis/referenceGraph";
 import { positionAtOffset } from "../core/documentPosition";
 import { uriKey } from "../core/identity/uriKey";
-import { isRslMemberName } from "./refactorScope";
 
 /**
  * Строка над объявлением: сколько раз его используют.
@@ -70,7 +69,7 @@ function occurrencesByName(
             continue;
         }
 
-        if (isRslMemberName(tokens, index)) {
+        if (isAfterDot(tokens, index)) {
             continue;
         }
 

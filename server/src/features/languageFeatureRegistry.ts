@@ -309,6 +309,31 @@ export class RslLanguageFeatureRegistry {
             resolver,
             ensureDocumentParsed
         } = this.environment;
+        /**
+         * Разобранный документ запроса.
+         *
+         * undefined — документа нет или, пока шёл разбор, его изменили либо
+         * запрос отменили: ответ по прежней версии указывал бы на
+         * сдвинувшиеся позиции.
+         */
+        const parsedDocument = async (
+            params: { textDocument: { uri: string } },
+            cancellationToken: CancellationToken
+        ): Promise<TextDocument | undefined> => {
+            const document = documents.get(params.textDocument.uri);
+
+            if (!document) {
+                return undefined;
+            }
+
+            this.environment.noteInteractiveActivity?.();
+            const version = document.version;
+            await ensureDocumentParsed(document);
+
+            return requestIsStale(document, version, cancellationToken)
+                ? undefined
+                : document;
+        };
 
         this.completionProvider.register(connection);
 
@@ -567,15 +592,9 @@ export class RslLanguageFeatureRegistry {
             params,
             cancellationToken
         ) => {
-            const document = documents.get(params.textDocument.uri);
-            if (!document) {
-                return [];
-            }
+            const document = await parsedDocument(params, cancellationToken);
 
-            this.environment.noteInteractiveActivity?.();
-            const version = document.version;
-            await ensureDocumentParsed(document);
-            if (requestIsStale(document, version, cancellationToken)) {
+            if (!document) {
                 return [];
             }
             return this.callHierarchyProvider.prepare(
@@ -594,17 +613,9 @@ export class RslLanguageFeatureRegistry {
          * полную индексацию в обработчике нельзя.
          */
         connection.onImplementation?.(async (params, cancellationToken) => {
-            const document = documents.get(params.textDocument.uri);
+            const document = await parsedDocument(params, cancellationToken);
 
             if (!document) {
-                return null;
-            }
-
-            this.environment.noteInteractiveActivity?.();
-            const version = document.version;
-            await ensureDocumentParsed(document);
-
-            if (requestIsStale(document, version, cancellationToken)) {
                 return null;
             }
 
@@ -634,17 +645,9 @@ export class RslLanguageFeatureRegistry {
             params,
             cancellationToken
         ) => {
-            const document = documents.get(params.textDocument.uri);
+            const document = await parsedDocument(params, cancellationToken);
 
             if (!document) {
-                return null;
-            }
-
-            this.environment.noteInteractiveActivity?.();
-            const version = document.version;
-            await ensureDocumentParsed(document);
-
-            if (requestIsStale(document, version, cancellationToken)) {
                 return null;
             }
 
@@ -687,21 +690,15 @@ export class RslLanguageFeatureRegistry {
             params: SelectionRangeParams,
             cancellationToken: CancellationToken
         ) => {
-            const document = documents.get(params.textDocument.uri);
+            const document = await parsedDocument(params, cancellationToken);
+
             if (!document) {
                 return [];
             }
-
-            const version = document.version;
-            await ensureDocumentParsed(document);
-            /*
-             * Ответ по версии, которой в редакторе уже нет, указывал бы на
-             * сдвинувшиеся позиции — то есть выделял бы не то место.
-             */
-            if (requestIsStale(document, version, cancellationToken)) {
-                return [];
-            }
-            const module = index.getCurrentModule(document.uri, version);
+            const module = index.getCurrentModule(
+                document.uri,
+                document.version
+            );
             return module
                 ? buildSelectionRanges(module, params.positions)
                 : [];
@@ -713,18 +710,15 @@ export class RslLanguageFeatureRegistry {
                 params: IRslCurrentBlockRangeParams,
                 cancellationToken: CancellationToken
             ) => {
-                const document = documents.get(params.textDocument.uri);
+                const document = await parsedDocument(params, cancellationToken);
+
                 if (!document) {
                     return null;
                 }
-
-                this.environment.noteInteractiveActivity?.();
-                const version = document.version;
-                await ensureDocumentParsed(document);
-                if (requestIsStale(document, version, cancellationToken)) {
-                    return null;
-                }
-                const module = index.getCurrentModule(document.uri, version);
+                const module = index.getCurrentModule(
+                    document.uri,
+                    document.version
+                );
                 return module
                     ? resolveCurrentBlockRange(
                         module,

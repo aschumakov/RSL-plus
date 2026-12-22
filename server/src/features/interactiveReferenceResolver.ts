@@ -4,8 +4,6 @@ import {
     type IRslMemberSetOptions
 } from "../analysis/memberSet";
 import { countRslOwnClasses } from "../analysis/ownClasses";
-import { CompletionItemKind } from "vscode-languageserver";
-
 import {
     isInlineTriviaToken,
     isTriviaToken,
@@ -29,6 +27,7 @@ import {
     type IRslClassMember
 } from "../analysis/fastClassChain";
 import type { IRslInteractiveContext } from "./interactiveContext";
+import { isCallableKind } from "../symbols/rslSymbol";
 
 /**
  * Что удалось узнать об имени под курсором до готовности полной модели.
@@ -189,7 +188,7 @@ function resolveMember(
                 typeName: member.typeName,
                 declarationStart: -1,
                 isCallable: member.signature !== undefined ||
-                    isCallableSymbolKind(member.symbol?.kind),
+                    (!!member.symbol && isCallableKind(member.symbol.kind)),
                 member,
                 signature: member.signature
             }
@@ -294,7 +293,7 @@ function resolveName(
                 name: symbol.symbol.name,
                 typeName: symbol.symbol.typeName || "",
                 declarationStart: -1,
-                isCallable: isCallableSymbolKind(symbol.symbol.kind),
+                isCallable: isCallableKind(symbol.symbol.kind),
                 imported: symbol
             }
         };
@@ -355,11 +354,6 @@ function lastMatching(
     }
 
     return undefined;
-}
-
-function isCallableSymbolKind(kind: CompletionItemKind | undefined): boolean {
-    return kind === CompletionItemKind.Function ||
-        kind === CompletionItemKind.Method;
 }
 
 /**

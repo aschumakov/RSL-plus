@@ -7,10 +7,11 @@ import {
 
 import { LITERAL_KEYWORDS, WORD_OPERATORS } from "../language/rslLanguageReference";
 import {
+    type IRslToken,
+    isSymbolToken,
     lowerBoundTokenIndex,
     normalizeIdentifier,
-    tokenIndexAtOffset,
-    type IRslToken
+    tokenIndexAtOffset
 } from "../lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";
@@ -33,7 +34,7 @@ import {
     RSL_STATEMENT_WORDS
 } from "./refactorScope";
 
-import { rangeInModule } from "../core/documentPosition";
+import { lineBreakEnd, rangeInModule } from "../core/documentPosition";
 /**
  * Extract Variable и Inline Variable.
  *
@@ -300,7 +301,7 @@ export const inlineVariableRefactor: IRslRefactor = {
                 module,
                 prepared.statement.start -
                     lineIndent(module, prepared.statement.start).length,
-                lineBreakAfter(module, prepared.statement.end)
+                lineBreakEnd(module.source, prepared.statement.end)
             ),
             newText: ""
         });
@@ -454,21 +455,21 @@ function isWritten(tokens: readonly IRslToken[], index: number): boolean {
         : "";
 
     if (
-        isSymbol(tokens[index + 1], "=") ||
-        isSymbol(tokens[index - 1], "@")
+        isSymbolToken(tokens[index + 1], "=") ||
+        isSymbolToken(tokens[index - 1], "@")
     ) {
         return true;
     }
 
     const open = word(index - 1) === "var" ? index - 2 : index - 1;
 
-    if (isSymbol(tokens[open], "(") && word(open - 1) === "for") {
+    if (isSymbolToken(tokens[open], "(") && word(open - 1) === "for") {
         return true;
     }
 
     /* Ввод пишет в первый аргумент, GetParm и ReadBlob — во второй. */
-    for (let at = index - 1; at > 0 && !isSymbol(tokens[at], ";"); at--) {
-        if (isSymbol(tokens[at], "(")) {
+    for (let at = index - 1; at > 0 && !isSymbolToken(tokens[at], ";"); at--) {
+        if (isSymbolToken(tokens[at], "(")) {
             return WRITING_BUILTINS.has(word(at - 1));
         }
     }
@@ -480,10 +481,6 @@ const WRITING_BUILTINS = new Set([
     "getint", "getdouble", "getmoney", "getnumeric", "getstring",
     "getstringr", "gettime", "getdate", "getparm", "readblob"
 ]);
-
-function isSymbol(token: IRslToken | undefined, raw: string): boolean {
-    return token?.kind === "symbol" && token.raw === raw;
-}
 
 /**
  * Будет ли значение, посчитанное в месте чтения, тем же самым.
@@ -512,7 +509,7 @@ function keepsValue(
         value
             .filter((token, at) => token.kind === "identifier" &&
                 !WORD_OPERATOR_SET.has(normalizeIdentifier(token.value)) &&
-                !isSymbol(value[at - 1], "."))
+                !isSymbolToken(value[at - 1], "."))
             .map(token => normalizeIdentifier(token.value))
     );
     const pure = isPureValue(value);
@@ -560,7 +557,7 @@ function keepsValue(
             continue;
         }
 
-        if (token.kind !== "identifier" || isSymbol(tokens[at - 1], ".")) {
+        if (token.kind !== "identifier" || isSymbolToken(tokens[at - 1], ".")) {
             continue;
         }
 
@@ -644,14 +641,4 @@ function isPureValue(tokens: readonly IRslToken[]): boolean {
     }
 
     return true;
-}
-
-function lineBreakAfter(module: IIndexedModule, offset: number): number {
-    const source = module.source;
-
-    if (source.startsWith("\r\n", offset)) {
-        return offset + 2;
-    }
-
-    return source.charAt(offset) === "\n" ? offset + 1 : offset;
 }

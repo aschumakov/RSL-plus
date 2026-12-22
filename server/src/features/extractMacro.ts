@@ -8,7 +8,12 @@ import {
     BLOCK_BOUNDARY_KEYWORDS,
     BLOCK_START_KEYWORDS
 } from "../language/rslLanguageReference";
-import { normalizeIdentifier, type IRslToken , lowerBoundTokenIndex } from "../lexer";
+import {
+    type IRslToken,
+    isAfterDot,
+    lowerBoundTokenIndex,
+    normalizeIdentifier
+} from "../lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";
 import {
@@ -21,7 +26,6 @@ import {
 } from "./refactorRegistry";
 import {
     enclosingRslProcedure,
-    isRslMemberName,
     rslNamesInScope,
     rslTokensIn,
     startsRslLine
@@ -414,7 +418,7 @@ function classify(
         const previous = tokens[index - 1];
         const next = tokens[index + 1];
 
-        if (isRslMemberName(tokens, index)) {
+        if (isAfterDot(tokens, index)) {
             /* Член объекта — другое имя. */
             continue;
         }

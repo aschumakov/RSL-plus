@@ -99,18 +99,6 @@ export interface ISqlCallScan {
     readonly calls: readonly ISqlCall[];
 }
 
-export function collectSqlCalls(
-    tokens: readonly IRslToken[]
-): readonly ISqlCall[] {
-    const scan = createSqlCallScan(tokens);
-
-    while (scan?.step()) {
-        /* Всё делает step. */
-    }
-
-    return scan?.calls || [];
-}
-
 /** undefined — в файле нет ни одного запуска SQL. */
 export function createSqlCallScan(
     tokens: readonly IRslToken[]

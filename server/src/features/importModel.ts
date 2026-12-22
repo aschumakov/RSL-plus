@@ -1,6 +1,6 @@
 import type { TextEdit } from "vscode-languageserver";
 
-import { rangeInModule } from "../core/documentPosition";
+import { lineBreakEnd, rangeInModule } from "../core/documentPosition";
 import { moduleReferenceKey } from "../core/language/moduleName";
 import { type IRslToken } from "../lexer";
 import type { IIndexedModule } from "../workspaceIndex";
@@ -263,7 +263,7 @@ export function insertImportsAfter(
     const lineEnd = endOfImportLine(module, end);
     const next = lineEnd === undefined
         ? undefined
-        : lineBreakAfter(module, lineEnd);
+        : lineBreakEnd(module.source, lineEnd);
 
     if (next === undefined || next === lineEnd) {
         /* Дальше на строке код или файл кончился. */
@@ -311,18 +311,4 @@ function endOfImportLine(
     }
 
     return end;
-}
-
-/** Смещение сразу за переводом строки, если он там есть. */
-export function lineBreakAfter(
-    module: IIndexedModule,
-    offset: number
-): number {
-    const source = module.source;
-
-    if (source.startsWith("\r\n", offset)) {
-        return offset + 2;
-    }
-
-    return /[\r\n]/u.test(source.charAt(offset)) ? offset + 1 : offset;
 }

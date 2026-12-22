@@ -488,6 +488,39 @@ export function createRslAssignmentCheckFacts(
     module: IIndexedModule,
     knownGlobalsFile?: string
 ): IRslAssignmentCheckFacts {
+    /* Список имён — из файла, он меняется без правки модуля: вне памяти. */
+    return {
+        ...declarationFactsOf(module),
+        knownGlobals: readKnownGlobals(knownGlobalsFile)
+    };
+}
+
+type RslDeclarationFacts = Omit<IRslAssignmentCheckFacts, "knownGlobals">;
+
+/*
+ * Спрашивают три проверки подряд, а зависит ответ только от разбора файла.
+ * Ключ — разбор; дерево символов сверяется: его могут построить заново.
+ */
+const declarationFacts = new WeakMap<
+    object,
+    { tree: RslSymbol; facts: RslDeclarationFacts }
+>();
+
+function declarationFactsOf(module: IIndexedModule): RslDeclarationFacts {
+    const known = declarationFacts.get(module.syntax);
+
+    if (known?.tree === module.symbolTree) {
+        return known.facts;
+    }
+
+    const facts = collectDeclarationFacts(module);
+
+    declarationFacts.set(module.syntax, { tree: module.symbolTree, facts });
+
+    return facts;
+}
+
+function collectDeclarationFacts(module: IIndexedModule): RslDeclarationFacts {
     const scopes = buildScopeNode(module.symbolTree, "");
     const loops = collectRslForLoops(module);
 
@@ -509,7 +542,6 @@ export function createRslAssignmentCheckFacts(
     return {
         varScopes: collectRslVarScopes(module),
         declarationStarts: collectRslDeclarationStarts(module),
-        knownGlobals: readKnownGlobals(knownGlobalsFile),
         scopes,
         forInitializers: loops.initializers
     };

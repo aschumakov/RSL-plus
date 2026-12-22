@@ -163,3 +163,26 @@ function lineTextEnd(
 function clamp(value: number, low: number, high: number): number {
     return Math.max(low, Math.min(value, high));
 }
+
+/** Смещение за переводом строки, если он стоит сразу на этом месте. */
+export function lineBreakEnd(source: string, offset: number): number {
+    if (source.startsWith("\r\n", offset)) {
+        return offset + 2;
+    }
+
+    return /[\r\n]/u.test(source.charAt(offset)) ? offset + 1 : offset;
+}
+
+/** Начало строки; за концом файла — смещение больше любого в нём. */
+export function lineStartOffset(
+    lineStarts: readonly number[],
+    line: number
+): number {
+    if (line <= 0) {
+        return 0;
+    }
+
+    return line < lineStarts.length
+        ? lineStarts[line]
+        : Number.MAX_SAFE_INTEGER;
+}

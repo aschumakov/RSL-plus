@@ -17,6 +17,8 @@ import {
 import {
     cachedSignificantTokens,
     IRslToken,
+    isAfterDot,
+    isSymbolToken,
     normalizeIdentifier
 } from "../lexer";
 import {
@@ -257,13 +259,13 @@ export function addCoreDialectDiagnostics(
     }
 }
 
-export function addReferenceArgumentDiagnostics(
+/** Номера токенов, с которых начинаются вызовы `Имя(`. */
+function* callIndexes(
     module: IIndexedModule,
-    resolver: RslScopeResolver,
-    result: Diagnostic[]
-): void {
-    const tokens = cachedSignificantTokens(module.lex.tokens);
+    tokens: readonly IRslToken[]
+): IterableIterator<number> {
     const declarationStarts = new Set<number>();
+
     walkScopes(module.symbolTree, scope => {
         for (const child of scope.children) {
             if (
@@ -274,19 +276,48 @@ export function addReferenceArgumentDiagnostics(
             }
         }
     });
+
     for (let index = 0; index + 1 < tokens.length; index++) {
         const callee = tokens[index];
-        const open = tokens[index + 1];
+
         if (
             callee.kind !== "identifier" ||
-            open.kind !== "symbol" ||
-            open.raw !== "("
+            !isSymbolToken(tokens[index + 1], "(") ||
+            declarationStarts.has(callee.start)
         ) {
             continue;
         }
-        if (declarationStarts.has(callee.start)) {
+
+        /*
+         * Объявление, а не вызов.
+         *
+         * `FILE GT_OBJ(gtobject, "rsgate.def") KEY 1 WRITE;` устроено как имя
+         * со скобкой, и по токенам от вызова неотличимо. Считать такие
+         * строки вызовами — верный способ насчитать лишние аргументы там,
+         * где их нет.
+         */
+        const previous = tokens[index - 1];
+
+        if (
+            previous?.kind === "identifier" &&
+            DECLARATION_START.has(normalizeIdentifier(previous.value))
+        ) {
             continue;
         }
+
+        yield index;
+    }
+}
+
+export function addReferenceArgumentDiagnostics(
+    module: IIndexedModule,
+    resolver: RslScopeResolver,
+    result: Diagnostic[]
+): void {
+    const tokens = cachedSignificantTokens(module.lex.tokens);
+
+    for (const index of callIndexes(module, tokens)) {
+        const callee = tokens[index];
         const resolved = resolver.resolveAt(
             module.uri,
             module.symbolTree,
@@ -344,55 +375,12 @@ export function addArgumentCountDiagnostics(
     result: Diagnostic[]
 ): void {
     const tokens = cachedSignificantTokens(module.lex.tokens);
-    const declarationStarts = new Set<number>();
 
-    walkScopes(module.symbolTree, scope => {
-        for (const child of scope.children) {
-            if (
-                child.kind === CompletionItemKind.Function ||
-                child.kind === CompletionItemKind.Method
-            ) {
-                declarationStarts.add(findObjectNameRange(module, child).start);
-            }
-        }
-    });
-
-    for (let index = 0; index + 1 < tokens.length; index++) {
+    for (const index of callIndexes(module, tokens)) {
         const callee = tokens[index];
-        const open = tokens[index + 1];
-
-        if (
-            callee.kind !== "identifier" ||
-            open.kind !== "symbol" ||
-            open.raw !== "("
-        ) {
-            continue;
-        }
-
-        if (declarationStarts.has(callee.start)) {
-            continue;
-        }
-
-        /*
-         * Объявление, а не вызов.
-         *
-         * `FILE GT_OBJ(gtobject, "rsgate.def") KEY 1 WRITE;` устроено как имя
-         * со скобкой, и по токенам от вызова неотличимо. Считать такие
-         * строки вызовами — верный способ насчитать лишние аргументы там,
-         * где их нет.
-         */
-        const previous = index > 0 ? tokens[index - 1] : undefined;
-
-        if (
-            previous &&
-            previous.kind === "identifier" &&
-            DECLARATION_START.has(normalizeIdentifier(previous.value))
-        ) {
-            continue;
-        }
 
         /* Обращение к члену: приёмник разрешает сам resolver, но не мы. */
-        if (previous && previous.kind === "symbol" && previous.raw === ".") {
+        if (isAfterDot(tokens, index)) {
             continue;
         }
 

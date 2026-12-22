@@ -258,8 +258,17 @@ function formatPass(
          * Колонки внутри строки считаются от её содержимого, поэтому наружу
          * они отдаются со сдвигом на indentColumn.
          */
-        const { code: lineCode, tokens: codeTokens } =
-            splitLineCode(normalizedLine);
+        const { code: lineCode, tokens: codeTokens } = splitLineCode(
+            normalizedLine,
+            ownsAllTokens
+                ? knownLineTokens(
+                    originalLine,
+                    normalizedLine,
+                    absoluteLineStart,
+                    lineTokens
+                )
+                : undefined
+        );
 
         updateParenthesisStack(codeTokens, indentColumn, parenthesisStack);
 
@@ -805,12 +814,59 @@ function getNextContinuationContext(
     };
 }
 
-/** Код строки без построчного комментария и его токены — за одно лексирование. */
-function splitLineCode(line: string): {
+/**
+ * Токены строки из разбора файла, со смещениями от её начала.
+ *
+ * Годятся, когда пробелы внутри строки уже стоят как надо и поправить осталось
+ * разве что отступ, — а таких строк большинство. Повторный разбор каждой
+ * строки занимал четверть всего форматирования.
+ */
+function knownLineTokens(
+    original: string,
+    normalized: string,
+    absoluteStart: number,
+    tokens: readonly IRslToken[]
+): IRslToken[] | undefined {
+    const lead = original.length - original.trimStart().length;
+
+    if (
+        original.length - lead < normalized.length ||
+        !original.startsWith(normalized, lead) ||
+        original.trimEnd().length !== lead + normalized.length
+    ) {
+        return undefined;
+    }
+
+    const start = absoluteStart + lead;
+    const end = start + normalized.length;
+    const result: IRslToken[] = [];
+
+    for (const token of tokens) {
+        if (token.start >= start && token.end <= end) {
+            result.push({
+                kind: token.kind,
+                raw: token.raw,
+                value: token.value,
+                start: token.start - start,
+                end: token.end - start,
+                line: 0,
+                character: token.start - start,
+                endLine: 0,
+                endCharacter: token.end - start,
+                squareKind: token.squareKind
+            });
+        }
+    }
+
+    return result;
+}
+
+/** Код строки без построчного комментария и его токены. */
+function splitLineCode(line: string, known?: IRslToken[]): {
     code: string;
     tokens: IRslToken[];
 } {
-    const tokens = lexRsl(line).tokens;
+    const tokens = known ?? lexRsl(line).tokens;
     const comment = tokens.find(token =>
         token.kind === "comment" && token.raw.startsWith("//")
     );

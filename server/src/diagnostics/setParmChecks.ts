@@ -165,10 +165,10 @@ export function isFilledBySetParm(
     return position !== undefined && contract.positions.has(position);
 }
 
-/** Номер параметра в списке своей процедуры. */
-export function collectParameterPositions(
+/** Параметры по процедурам, которым они принадлежат. */
+function parametersByScope(
     facts: ILocalDiagnosticFacts
-): Map<RslSymbol, number> {
+): Map<RslSymbol, IDeclarationInfo[]> {
     const byScope = new Map<RslSymbol, IDeclarationInfo[]>();
 
     for (const declaration of facts.declarations) {
@@ -185,9 +185,16 @@ export function collectParameterPositions(
         }
     }
 
+    return byScope;
+}
+
+/** Номер параметра в списке своей процедуры. */
+export function collectParameterPositions(
+    facts: ILocalDiagnosticFacts
+): Map<RslSymbol, number> {
     const result = new Map<RslSymbol, number>();
 
-    for (const list of byScope.values()) {
+    for (const list of parametersByScope(facts).values()) {
         list
             .slice()
             .sort((left, right) =>
@@ -213,23 +220,7 @@ export interface IParameterScope {
 export function collectParameterScopes(
     facts: ILocalDiagnosticFacts
 ): readonly IParameterScope[] {
-    const byScope = new Map<RslSymbol, IDeclarationInfo[]>();
-
-    for (const declaration of facts.declarations) {
-        if (!declaration.parameter) {
-            continue;
-        }
-
-        const list = byScope.get(declaration.scope);
-
-        if (list) {
-            list.push(declaration);
-        } else {
-            byScope.set(declaration.scope, [declaration]);
-        }
-    }
-
-    return [...byScope.entries()]
+    return [...parametersByScope(facts).entries()]
         .map(([scope, parameters]) => ({
             scope,
             start: scope.range.start,

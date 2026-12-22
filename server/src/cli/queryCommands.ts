@@ -31,7 +31,7 @@ import type {
 import { uriKey } from "../core/identity/uriKey";
 import { decodeRslSourceText } from "../core/textDecoding";
 import { normalizeIdentifier } from "../lexer";
-import { resolveExtensionFile } from "../paths";
+import { readPluginVersion, resolveExtensionFile } from "../paths";
 import { RSL_CHECK_EXIT, type IRslCheckOutput } from "./cliOutput";
 import {
     platformChildren,
@@ -69,6 +69,7 @@ import {
     readFullDeclarations,
     RslCliCatalog
 } from "./projectCatalog";
+import { errorMessage } from "../core/errorText";
 
 /**
  * Команды запросов: def, symbols, outline, imports, hierarchy, refs, index.
@@ -571,7 +572,7 @@ export async function runRslQuery(
     try {
         args = parseArguments(command, argv, cwd);
     } catch (error) {
-        output.stderr("rsl-plus " + command + ": " + messageOf(error));
+        output.stderr("rsl-plus " + command + ": " + errorMessage(error));
 
         return RSL_CHECK_EXIT.badArguments;
     }
@@ -640,7 +641,7 @@ export async function runRslQuery(
 
         return RSL_CHECK_EXIT.ok;
     } catch (error) {
-        output.stderr("rsl-plus " + command + ": " + messageOf(error));
+        output.stderr("rsl-plus " + command + ": " + errorMessage(error));
 
         return error instanceof QueryError
             ? error.code
@@ -2139,7 +2140,7 @@ async function runIndexCommand(
             args, indexDirectory, output, action === "build"
         );
     } catch (error) {
-        output.stderr("rsl-plus index " + action + ": " + messageOf(error));
+        output.stderr("rsl-plus index " + action + ": " + errorMessage(error));
 
         return error instanceof QueryError ? error.code : RSL_CHECK_EXIT.internalFailure;
     } finally {
@@ -2609,10 +2610,6 @@ function key(file: string): string {
     return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
-function messageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-}
-
 function directorySize(directory: string): number {
     let total = 0;
 
@@ -2629,15 +2626,4 @@ function directorySize(directory: string): number {
     }
 
     return total;
-}
-
-function readPluginVersion(): string {
-    try {
-        return String(JSON.parse(fs.readFileSync(
-            resolveExtensionFile("package.json"),
-            "utf8"
-        )).version || "");
-    } catch (_error) {
-        return "";
-    }
 }

@@ -447,6 +447,25 @@ export function isInlineTriviaToken(token: IRslToken): boolean {
         token.kind === "bom";
 }
 
+/** Знак с таким написанием: скобка, запятая, точка. */
+export function isSymbolToken(
+    token: IRslToken | undefined,
+    raw: string
+): boolean {
+    return token !== undefined && token.kind === "symbol" && token.raw === raw;
+}
+
+/**
+ * `document.status`: имя стоит после точки, то есть это член объекта, а не имя
+ * области. Ждёт поток без пробелов и комментариев.
+ */
+export function isAfterDot(
+    tokens: readonly IRslToken[],
+    index: number
+): boolean {
+    return isSymbolToken(tokens[index - 1], ".");
+}
+
 /** Токены, участвующие в разборе: одни на полный и на частичный. */
 export function syntaxTokens(tokens: readonly IRslToken[]): IRslToken[] {
     return tokens.filter(token => !isTriviaToken(token));
@@ -612,6 +631,19 @@ export function matchingParenIndex(
 
 export function normalizeIdentifier(value: string): string {
     return (value || "").toLowerCase();
+}
+
+/** Код буквы в нижнем регистре: А-Я и Ё — тот же сдвиг, что в normalizeIdentifier. */
+export function foldIdentifierCode(code: number): number {
+    if (code >= 65 && code <= 90) {
+        return code + 32;
+    }
+
+    if (code >= 0x0410 && code <= 0x042f) {
+        return code + 32;
+    }
+
+    return code === 0x0401 ? 0x0451 : code;
 }
 
 /**

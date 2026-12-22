@@ -5,7 +5,7 @@ import {
 } from "vscode-languageserver";
 import { CompletionItemKind } from "vscode-languageserver";
 
-import { positionAtOffset } from "../core/documentPosition";
+import { lineStartOffset, positionAtOffset } from "../core/documentPosition";
 import { displayTypeName } from "../language/rslLanguageReference";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { RslSymbol } from "../symbols/rslSymbol";
@@ -30,8 +30,8 @@ export function buildRslInlayHints(
     isCancelled: () => boolean = () => false
 ): InlayHint[] {
     const starts = module.lex.lineStarts;
-    const from = offsetOfLine(starts, range.start.line);
-    const to = offsetOfLine(starts, range.end.line + 1);
+    const from = lineStartOffset(starts, range.start.line);
+    const to = lineStartOffset(starts, range.end.line + 1);
     const result: InlayHint[] = [];
 
     const visit = (scope: RslSymbol): void => {
@@ -116,15 +116,3 @@ const HINTED_KINDS: ReadonlySet<CompletionItemKind> = new Set([
     CompletionItemKind.Field,
     CompletionItemKind.Property
 ]);
-
-function offsetOfLine(
-    lineStarts: readonly number[],
-    line: number
-): number {
-    if (line <= 0) {
-        return 0;
-    }
-    return line < lineStarts.length
-        ? lineStarts[line]
-        : Number.MAX_SAFE_INTEGER;
-}

@@ -17,7 +17,11 @@ import type { IRslSyntaxNode } from "../syntaxParser";
 import type { IIndexedModule } from "../workspaceIndex";
 import { RSL_BLOCK_END } from "../language/rslLanguageReference";
 import { applyRslKeywordCase } from "./formatOptions";
-import { offsetInModule, rangeInModule } from "../core/documentPosition";
+import {
+    lineBreakEnd,
+    offsetInModule,
+    rangeInModule
+} from "../core/documentPosition";
 import {
     isTriviaToken,
     lowerBoundTokenIndex,
@@ -423,7 +427,7 @@ function buildDeclarationRemovalEdit(
             module.source,
             match.declaration.start
         );
-        const statementEnd = includeFollowingNewline(
+        const statementEnd = lineBreakEnd(
             module.source,
             semicolon.end
         );
@@ -565,16 +569,4 @@ function includeLeadingIndent(source: string, start: number): number {
     return source.substring(lineStart, start).trim().length === 0
         ? lineStart
         : start;
-}
-
-function includeFollowingNewline(source: string, end: number): number {
-    if (source.substr(end, 2) === "\r\n") {
-        return end + 2;
-    }
-
-    if (source.charAt(end) === "\n" || source.charAt(end) === "\r") {
-        return end + 1;
-    }
-
-    return end;
 }

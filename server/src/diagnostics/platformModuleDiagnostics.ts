@@ -1,7 +1,7 @@
 import { DiagnosticSeverity, type Diagnostic } from "vscode-languageserver";
 
 import { createTokenDiagnostic } from "./diagnosticFactory";
-import { normalizeIdentifier, type IRslToken, lowerBoundTokenIndex } from "../lexer";
+import { isAfterDot, normalizeIdentifier } from "../lexer";
 import type { PlatformModuleCatalog } from "../builtins/platformModuleCatalog";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule } from "../workspaceIndex";
@@ -55,12 +55,20 @@ export function buildRslPlatformModuleDiagnostics(
     /* Одно сообщение на имя: повторять его на каждом вхождении незачем. */
     const reported = new Set<string>();
 
-    for (const token of module.syntax.tokens) {
+    const tokens = module.syntax.tokens;
+
+    for (let index = 0; index < tokens.length; index++) {
+        const token = tokens[index];
+
         if (result.length >= limit) {
             break;
         }
 
-        if (token.kind !== "identifier" || isMemberAccess(module, token)) {
+        /*
+         * Имя члена, `payment.Sum`, к прикладному модулю отношения не имеет:
+         * его ищут в классе получателя, а не среди имён модуля.
+         */
+        if (token.kind !== "identifier" || isAfterDot(tokens, index)) {
             continue;
         }
 
@@ -103,33 +111,4 @@ export function buildRslPlatformModuleDiagnostics(
     }
 
     return result;
-}
-
-/**
- * Обращение к члену: `payment.Sum`.
- *
- * Имя члена к прикладному модулю отношения не имеет — его ищут в классе
- * получателя, а не среди имён модуля. Без этой проверки любое совпадение
- * имени члена с именем из справки давало бы ложное сообщение.
- */
-function isMemberAccess(module: IIndexedModule, token: IRslToken): boolean {
-    const tokens = module.syntax.tokens;
-    let at = lowerBoundTokenIndex(tokens, token.start) - 1;
-
-    while (at >= 0) {
-        const previous = tokens[at];
-
-        if (
-            previous.kind === "whitespace" ||
-            previous.kind === "newline" ||
-            previous.kind === "comment"
-        ) {
-            at--;
-            continue;
-        }
-
-        return previous.kind === "symbol" && previous.raw === ".";
-    }
-
-    return false;
 }

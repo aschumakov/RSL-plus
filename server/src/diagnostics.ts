@@ -639,27 +639,7 @@ function planLocalRslDiagnostics(
         [
             "importReferences",
             options.structure,
-            (() => {
-                let scanner: IRslImportReferenceScanner | undefined;
-                /* Сканер создаётся при первом шаге: план строится заранее. */
-                const ensure = (): IRslImportReferenceScanner => {
-                    if (!scanner) {
-                        scanner = createImportReferenceScanner(
-                            module.lex.tokens
-                        );
-                    }
-
-                    return scanner;
-                };
-
-                return createScanStage(
-                    () => ensure().tokens,
-                    (token, index) => ensure().step(token, index),
-                    () => {
-                        ensure().finish();
-                    }
-                );
-            })()
+            createImportReferenceStage(module)
         ],
         [
             "imports",
@@ -994,28 +974,7 @@ function planWorkspaceRslDiagnostics(
         [
             "importReferences",
             options.structure || options.unusedImports,
-            (() => {
-                let scanner: ReturnType<
-                    typeof createImportReferenceScanner
-                > | undefined;
-                const ensure = (): NonNullable<typeof scanner> => {
-                    if (!scanner) {
-                        scanner = createImportReferenceScanner(
-                            module.lex.tokens
-                        );
-                    }
-
-                    return scanner;
-                };
-
-                return createScanStage(
-                    () => ensure().tokens,
-                    (token, tokenIndex) => ensure().step(token, tokenIndex),
-                    () => {
-                        ensure().finish();
-                    }
-                );
-            })()
+            createImportReferenceStage(module)
         ],
         [
             "selfImport",
@@ -1334,6 +1293,24 @@ function statementChecksEnabled(
         options.constantCondition ||
         options.duplicateBranchCondition ||
         options.unusedExpression;
+}
+
+/** Ссылки на имена модулей — тем же порционным обходом, что и правила. */
+function createImportReferenceStage(
+    module: IIndexedModule
+): IRslDiagnosticStage {
+    let scanner: IRslImportReferenceScanner | undefined;
+    /* Сканер создаётся при первом шаге: план строится заранее. */
+    const ensure = (): IRslImportReferenceScanner =>
+        scanner ??= createImportReferenceScanner(module.lex.tokens);
+
+    return createScanStage(
+        () => ensure().tokens,
+        (token, index) => ensure().step(token, index),
+        () => {
+            ensure().finish();
+        }
+    );
 }
 
 /**

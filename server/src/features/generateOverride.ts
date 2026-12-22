@@ -15,6 +15,7 @@ import {
 } from "./refactorRegistry";
 
 import { rangeInModule } from "../core/documentPosition";
+import { classIn } from "../diagnostics/overrideChecks";
 /**
  * Заготовка переопределения метода базового класса.
  *
@@ -43,22 +44,6 @@ function classAt(
         child.kind === CompletionItemKind.Class &&
         child.range.start <= offset &&
         offset <= child.range.end);
-}
-
-/** Класс с этим именем в подробной модели файла. */
-function classIn(
-    module: IIndexedModule | undefined,
-    name: string
-): RslSymbol | undefined {
-    if (!module) {
-        return undefined;
-    }
-
-    const wanted = normalizeIdentifier(name);
-
-    return module.symbolTree.children.find(child =>
-        child.kind === CompletionItemKind.Class &&
-        normalizeIdentifier(child.name) === wanted);
 }
 
 /** Методы базового класса, которых у наследника ещё нет. */

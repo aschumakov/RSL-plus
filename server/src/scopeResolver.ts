@@ -18,11 +18,12 @@ import {
 } from "./language/rslLanguageReference";
 import {
     IRslToken,
-    tokenAtOffset,
+    isAfterDot,
+    lowerBoundTokenIndex,
+    matchingParenIndex,
     normalizeIdentifier,
     normalizeReferenceIdentifier,
-    lowerBoundTokenIndex,
-    matchingParenIndex
+    tokenAtOffset
 } from "./lexer";
 import {
     IIndexedModule,
@@ -3539,11 +3540,6 @@ function chainRest(
     }
 
     return rest;
-}
-
-function isAfterDot(tokens: readonly IRslToken[], index: number): boolean {
-    const previous = tokens[index - 1];
-    return previous?.kind === "symbol" && previous.raw === ".";
 }
 
 /** Стоит ли перед `.имя` именно this: `this.field`. */

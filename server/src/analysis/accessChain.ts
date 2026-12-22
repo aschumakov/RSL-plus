@@ -1,4 +1,4 @@
-import type { IRslToken } from "../lexer";
+import { type IRslToken, isSymbolToken } from "../lexer";
 
 /**
  * Цепочка обращений слева от точки.
@@ -53,7 +53,7 @@ export function readRslAccessChain(
         let call = false;
         let insideCall: number | undefined;
 
-        if (isSymbol(tokens[at], ")")) {
+        if (isSymbolToken(tokens[at], ")")) {
             const open = matchBackwards(tokens, at);
 
             if (open < 0) {
@@ -89,7 +89,7 @@ export function readRslAccessChain(
         const dot = tokens[at - 1];
 
         if (
-            !isSymbol(dot, ".") ||
+            !isSymbolToken(dot, ".") ||
             dot.line !== token.line
         ) {
             return segments;
@@ -137,14 +137,10 @@ export function findRslChainDot(
      * и ничего больше: `rs.mo` это обращение к члену, `rs.mo + 1` нет.
      */
     if (token.kind === "identifier" && token.end <= offset) {
-        return isSymbol(tokens[at - 1], ".") ? at - 1 : -1;
+        return isSymbolToken(tokens[at - 1], ".") ? at - 1 : -1;
     }
 
-    return isSymbol(token, ".") ? at : -1;
-}
-
-function isSymbol(token: IRslToken | undefined, raw: string): boolean {
-    return token !== undefined && token.kind === "symbol" && token.raw === raw;
+    return isSymbolToken(token, ".") ? at : -1;
 }
 
 /** Открывающая скобка для закрывающей на этом месте; -1, если её нет. */

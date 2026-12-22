@@ -5,13 +5,12 @@ import {
     collectRslImports,
     importKey,
     insertImportsAfter,
-    lineBreakAfter,
     rslImportRuns,
     type IRslImportDeclaration,
     type IRslImportItem
 } from "./importModel";
 
-import { rangeInModule } from "../core/documentPosition";
+import { lineBreakEnd, rangeInModule } from "../core/documentPosition";
 /**
  * Перестройка секции Import.
  *
@@ -333,7 +332,7 @@ function rewriteRun(
     if (working.length === 0) {
         /* Группа исчезла целиком: убирается вместе со своим переводом строки. */
         return {
-            range: rangeInModule(module, from, lineBreakAfter(module, to)),
+            range: rangeInModule(module, from, lineBreakEnd(module.source, to)),
             newText: ""
         };
     }

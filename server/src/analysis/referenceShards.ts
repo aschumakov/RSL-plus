@@ -1,6 +1,9 @@
 import * as fs from "fs";
 import { isRslIndexWritable } from "../core/indexDirectory";
-import * as path from "path";
+import {
+    RslBucketStore,
+    type IRslBucketStoreOptions
+} from "../core/savedFile";
 import { fileURLToPath } from "url";
 
 import { decodeRslSourceText } from "../core/textDecoding";
@@ -105,13 +108,7 @@ interface ISerializedShard {
     }>;
 }
 
-export interface IRslReferenceShardOptions {
-    log?(message: string): void;
-    /** Сколько корзин: по одной на файл было бы слишком много мелких файлов. */
-    buckets?: number;
-    /** Через сколько сохранять после изменения: см. catalogStore. */
-    saveDebounceMs?: number;
-}
+export type IRslReferenceShardOptions = IRslBucketStoreOptions;
 
 export interface IRslReferenceShardStats {
     /** Сколько файлов описано в загруженных корзинах. */
@@ -139,7 +136,7 @@ const SHARD_VERSION = 5;
 const DEFAULT_BUCKETS = 64;
 const SAVE_DEBOUNCE_MS = 3000;
 
-export class RslReferenceShardStore {
+export class RslReferenceShardStore extends RslBucketStore {
     /**
      * Граф ссылок всего проекта, если его ведут.
      *
@@ -148,36 +145,23 @@ export class RslReferenceShardStore {
      * отвечает.
      */
     graph: RslReferenceGraph | undefined;
-    private readonly buckets: number;
-    private directory: string | undefined;
     /** Прочитанные корзины: номер -> записи файлов. */
     /* Ключ — идентичность файла; исходный URI лежит в самой записи. */
     private loaded = new Map<number, Map<UriKey, IRslShardEntry>>();
     private loading = new Map<number, Promise<void>>();
-    private dirty = new Set<number>();
-    private saveTimer: NodeJS.Timeout | undefined;
     private workspaceUris: Set<UriKey> | undefined;
-    /**
-     * Текущее сохранение: следующее ждёт его.
-     *
-     * Отложенное сохранение и явный flush иначе идут одновременно, и то, что
-     * началось раньше со старым снимком, переименовывает свой временный файл
-     * последним — поверх свежего. Терялись при этом ровно те записи, которые
-     * добавились между двумя сохранениями.
-     */
-    private saving: Promise<void> = Promise.resolve();
-    private readonly saveDebounceMs: number;
 
     constructor(private options: IRslReferenceShardOptions = {}) {
-        this.buckets = Math.max(1, options.buckets ?? DEFAULT_BUCKETS);
-        this.saveDebounceMs = options.saveDebounceMs ?? SAVE_DEBOUNCE_MS;
+        super("refs-", "записей о ссылках", options, {
+            buckets: DEFAULT_BUCKETS,
+            saveDebounceMs: SAVE_DEBOUNCE_MS
+        });
     }
 
     configurePersistence(directory: string | undefined): void {
-        this.directory = directory ? path.resolve(directory) : undefined;
+        super.configurePersistence(directory);
         this.loaded.clear();
         this.loading.clear();
-        this.dirty.clear();
     }
 
     /**
@@ -368,57 +352,7 @@ export class RslReferenceShardStore {
         };
     }
 
-    /**
-     * Записать всё немедленно.
-     *
-     * Отложенное сохранение при этом снимается: оно записало бы то же самое,
-     * но уже после того, как вызывающий счёл работу законченной. Именно так
-     * проверки ловили ENOTEMPTY — отложенная запись создавала файл в каталоге,
-     * который тест в этот момент удалял.
-     */
-    flush(): Promise<void> {
-        if (this.saveTimer) {
-            clearTimeout(this.saveTimer);
-            this.saveTimer = undefined;
-        }
-
-        this.saving = this.saving.then(() => this.flushOnce());
-
-        return this.saving;
-    }
-
-    private async flushOnce(): Promise<void> {
-        if (this.saveTimer) {
-            clearTimeout(this.saveTimer);
-            this.saveTimer = undefined;
-        }
-
-        if (!this.directory || this.dirty.size === 0) {
-            return;
-        }
-
-        const pending = [...this.dirty];
-
-        this.dirty.clear();
-
-        try {
-            await fs.promises.mkdir(this.directory, { recursive: true });
-        } catch (error) {
-            /*
-             * Каталог не создан — корзины возвращаются в очередь.
-             *
-             * Иначе они уже вычеркнуты из dirty, и записать их больше нечему:
-             * следующий flush не увидит работы, а сохранённые записи о ссылках
-             * молча отстанут от памяти до конца сеанса.
-             */
-            pending.forEach(bucket => this.dirty.add(bucket));
-            this.options.log?.(
-                "Не удалось создать каталог записей о ссылках: " + error
-            );
-
-            return;
-        }
-
+    protected async saveBuckets(pending: readonly number[]): Promise<void> {
         for (const bucket of pending) {
             if (!await this.saveBucket(bucket)) {
                 /* Запись не удалась: корзина ждёт следующего раза. */
@@ -562,53 +496,11 @@ export class RslReferenceShardStore {
                 }))
             }))
         };
-        const target = this.bucketPath(bucket);
 
-        try {
-            if (payload.files.length === 0) {
-                await fs.promises.rm(target, { force: true });
-
-                return true;
-            }
-
-            /*
-             * Через временный файл: оборванная запись оставила бы корзину
-             * наполовину записанной, и следующий запуск счёл бы её порченой.
-             */
-            const temporary = target + ".tmp";
-
-            await fs.promises.writeFile(
-                temporary,
-                JSON.stringify(payload),
-                "utf8"
-            );
-            await fs.promises.rename(temporary, target);
-
-            return true;
-        } catch (error) {
-            this.options.log?.("Не удалось сохранить записи о ссылках: " + error);
-
-            return false;
-        }
-    }
-
-    private bucketPath(bucket: number): string {
-        return path.join(
-            this.directory || "",
-            "refs-" + String(bucket).padStart(3, "0") + ".json"
+        return this.writeBucket(
+            bucket,
+            payload.files.length > 0 ? payload : undefined
         );
-    }
-
-    private scheduleSave(): void {
-        if (!this.directory || this.saveTimer) {
-            return;
-        }
-
-        this.saveTimer = setTimeout(() => {
-            this.saveTimer = undefined;
-            void this.flush();
-        }, this.saveDebounceMs);
-        this.saveTimer.unref?.();
     }
 }
 

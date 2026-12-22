@@ -1,6 +1,6 @@
 import * as fs from "fs";
 import { isRslIndexWritable } from "../core/indexDirectory";
-import * as path from "path";
+import { replaceCacheFile, RslSaveQueue } from "../core/savedFile";
 
 import type {
     IRslDeclarationSnapshot
@@ -143,7 +143,7 @@ export class CompactModuleCache {
     /* Номер правки: по нему видно, менялись ли записи во время записи на диск. */
     private revision = 0;
     /* Одна запись одновременно: у отложенной и явной один временный файл. */
-    private saving: Promise<void> | undefined;
+    private readonly saves = new RslSaveQueue();
     private hits = 0;
     private misses = 0;
 
@@ -240,31 +240,14 @@ export class CompactModuleCache {
          * файл в неизвестном состоянии.
          */
         if (!this.dirty) {
-            await this.saving?.catch(() => undefined);
+            await this.saves.idle();
 
             return;
         }
 
-        await this.saveSerialized().catch(error => this.options.log?.(
+        await this.saves.run(() => this.saveToDisk()).catch(error => this.options.log?.(
             `Compact module cache save failed: ${errorSummary(error)}`
         ));
-    }
-
-    /**
-     * Записи не пересекаются.
-     *
-     * Отложенная запись и явный flush писали один и тот же временный файл. При
-     * наложении одна переименовывала его первой, вторая не находила и — на
-     * Windows-пути через unlink — успевала удалить сам кэш, не заменив его.
-     */
-    private saveSerialized(): Promise<void> {
-        const next = (this.saving ?? Promise.resolve())
-            .catch(() => undefined)
-            .then(() => this.saveToDisk());
-
-        this.saving = next.catch(() => undefined);
-
-        return next;
     }
 
     private ensureLoaded(): Promise<void> {
@@ -359,7 +342,7 @@ export class CompactModuleCache {
         this.cancelSave();
         this.saveTimer = setTimeout(() => {
             this.saveTimer = undefined;
-            this.saveSerialized().catch(error => this.options.log?.(
+            this.saves.run(() => this.saveToDisk()).catch(error => this.options.log?.(
                 `Compact module cache save failed: ${errorSummary(error)}`
             ));
         }, SAVE_DEBOUNCE_MS);
@@ -441,23 +424,7 @@ export class CompactModuleCache {
             version: CACHE_VERSION,
             entries: kept
         };
-        await fs.promises.mkdir(path.dirname(cacheFilePath), {
-            recursive: true
-        });
-        const temporary = `${cacheFilePath}.tmp`;
-        await fs.promises.writeFile(
-            temporary,
-            JSON.stringify(payload),
-            "utf8"
-        );
-
-        try {
-            await fs.promises.rename(temporary, cacheFilePath);
-        } catch (_error) {
-            /* Windows не заменяет существующий файл через rename. */
-            await fs.promises.unlink(cacheFilePath).catch(() => undefined);
-            await fs.promises.rename(temporary, cacheFilePath);
-        }
+        await replaceCacheFile(cacheFilePath, JSON.stringify(payload));
 
         /*
          * Записано ровно то, что было на начало записи. Правка, пришедшая

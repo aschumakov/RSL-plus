@@ -7,6 +7,7 @@ import {
 import {
     cachedSignificantTokens,
     IRslToken,
+    isAfterDot,
     lowerBoundTokenIndex,
     normalizeIdentifier,
     normalizeReferenceIdentifier
@@ -262,6 +263,12 @@ export function createLocalVisibilityStage(
     const localDeclarations = new Set<RslSymbol>();
     const declarationStarts = new Set<number>();
     const classParameters = new Map<string, RslSymbol[]>();
+    /*
+     * Имена, о которых правилу есть что сказать. Разрешение даёт символ с тем
+     * же именем, поэтому остальные идентификаторы файла — девять из десяти —
+     * разрешать незачем.
+     */
+    const names = new Set<string>();
 
     return createResolverScanStage(
         () => cachedSignificantTokens(module.lex.tokens),
@@ -278,8 +285,9 @@ export function createLocalVisibilityStage(
          * методу.
          */
         (tokens, index) => tokens[index].kind === "identifier" &&
+            names.has(normalizeReferenceIdentifier(tokens[index].value)) &&
             !declarationStarts.has(tokens[index].start) &&
-            !isRslMemberReference(tokens, index),
+            !isAfterDot(tokens, index),
         (tokens, index) => addLocalVisibilityDiagnostic(
             module,
             getResolver(),
@@ -295,6 +303,14 @@ export function createLocalVisibilityStage(
                 declarationStarts,
                 classParameters
             );
+
+            for (const symbol of localDeclarations) {
+                names.add(normalizeReferenceIdentifier(symbol.name));
+            }
+
+            for (const name of classParameters.keys()) {
+                names.add(name);
+            }
 
             /* Нет local-объявлений — нет и проверки: обходить нечего. */
             return localDeclarations.size > 0;
@@ -356,18 +372,6 @@ export function prepareLocalVisibility(
             declarationStarts.add(findObjectNameRange(module, symbol).start);
         }
     }
-}
-
-/** Стоит ли имя сразу за точкой: тогда это член, а не имя области. */
-function isRslMemberReference(
-    tokens: readonly IRslToken[],
-    index: number
-): boolean {
-    const previous = tokens[index - 1];
-
-    return previous !== undefined &&
-        previous.kind === "symbol" &&
-        previous.raw === ".";
 }
 
 /** Одна ссылка: доступен ли ей local-объект, на который она указывает. */

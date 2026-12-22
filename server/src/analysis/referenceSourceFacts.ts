@@ -1,5 +1,6 @@
 import { normalizeModuleName } from "../core/language/moduleName";
 import {
+    foldIdentifierCode,
     isIdentifierPart,
     isIdentifierStart,
     lexRsl,
@@ -177,19 +178,6 @@ function isIdentifierStartCode(code: number): boolean {
 
 function isIdentifierPartCode(code: number): boolean {
     return isIdentifierStartCode(code) || (code >= 48 && code <= 57);
-}
-
-/** Нижний регистр для символов имени: то же, что toLowerCase на них. */
-function foldIdentifierCode(code: number): number {
-    if (code >= 65 && code <= 90) {
-        return code + 32;
-    }
-
-    if (code >= 0x0410 && code <= 0x042f) {
-        return code + 32;
-    }
-
-    return code === 0x0401 ? 0x0451 : code;
 }
 
 function collectImportNames(source: string): string[] {
