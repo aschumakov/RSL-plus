@@ -11,6 +11,7 @@ import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule } from "../workspaceIndex";
 
 import { extractParameterLabels, findRslCallContext } from "../analysis/callContext";
+import { documentationText } from "./documentationText";
 /** Строит подсказку параметров для ближайшего незакрытого вызова. */
 export function buildRslSignatureHelp(
     module: IIndexedModule,
@@ -67,21 +68,11 @@ export function createSignatureInformation(
         documentation: documentation
             ? {
                 kind: MarkupKind.Markdown,
-                value: normalizeDocumentation(documentation)
+                value: documentationText(documentation)
             }
             : undefined,
         parameters: parameters.map<ParameterInformation>(parameter => ({
             label: parameter
         }))
     };
-}
-
-function normalizeDocumentation(value: unknown): string {
-    if (typeof value === "string") {
-        return value;
-    }
-    if (value && typeof value === "object" && "value" in value) {
-        return String((value as { value?: unknown }).value || "");
-    }
-    return String(value || "");
 }

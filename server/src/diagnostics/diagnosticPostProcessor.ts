@@ -7,13 +7,7 @@ import { isStandardHandler } from "../features/standardHandlers";
 import { GetPositionalHandlerNamesFromTokens } from "../execMacroDefinition";
 import type { IRslSyntaxNode } from "../syntaxParser";
 import type { IIndexedModule } from "../workspaceIndex";
-
-interface IDiagnosticData {
-    start?: number;
-    end?: number;
-    name?: string;
-    parameter?: boolean;
-}
+import type { IDiagnosticData } from "./diagnosticFactory";
 
 /**
  * Правила, зависящие от особенностей RS-Bank, но не от общей грамматики RSL.

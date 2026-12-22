@@ -83,7 +83,7 @@ export interface IRslDiagnosticContext {
     onStage?: RslDiagnosticStageObserver;
 }
 
-export interface IRslDiagnosticRule {
+export interface IRslDiagnosticExecutor {
     id: string;
     phase?: DiagnosticPhase;
     run(context: IRslDiagnosticContext): Diagnostic[];
@@ -161,7 +161,7 @@ function auditRequest(context: IRslDiagnosticContext): {
 }
 
 export class RslDiagnosticEngine {
-    private rules: IRslDiagnosticRule[] = [];
+    private rules: IRslDiagnosticExecutor[] = [];
     /**
      * Кэш диагностик по единицам документа.
      *
@@ -290,7 +290,7 @@ export class RslDiagnosticEngine {
         });
     }
 
-    register(rule: IRslDiagnosticRule): void {
+    register(rule: IRslDiagnosticExecutor): void {
         if (this.rules.some(item => item.id === rule.id)) {
             throw new Error(`Diagnostic rule already registered: ${rule.id}`);
         }

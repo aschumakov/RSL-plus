@@ -39,6 +39,7 @@ export interface IDiagnosticData {
     name?: string;
     parameter?: boolean;
     moduleName?: string;
+    /** Готовая замена: её считает та проверка, которая видит текст. */
     replacement?: string;
 }
 

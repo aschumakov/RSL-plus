@@ -44,6 +44,7 @@ import type {
     PlatformModuleCatalog
 } from "./builtins/platformModuleCatalog";
 import { rslReturnValueSpan } from "./analysis/declarationExtractor";
+import { deduplicateCompletionItems } from "./core/completionItems";
 
 export const RSL_BUILTIN_URI = "rsl-builtin:/standard-library";
 
@@ -3963,24 +3964,4 @@ function upperBoundAssignmentOffset(
     }
 
     return left;
-}
-
-function deduplicateCompletionItems(
-    items: CompletionItem[]
-): CompletionItem[] {
-    const result: CompletionItem[] = [];
-    const seen = new Set<string>();
-
-    for (const item of items) {
-        const key = normalizeIdentifier(String(item.label));
-
-        if (seen.has(key)) {
-            continue;
-        }
-
-        seen.add(key);
-        result.push(item);
-    }
-
-    return result;
 }

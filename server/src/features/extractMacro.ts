@@ -19,6 +19,7 @@ import { SQL_COMMANDS, SQL_RUNNERS } from "../analysis/sql/sqlCalls";
 import {
     referenceParameterIndexes
 } from "../core/language/argumentList";
+import { isSemicolon } from "../analysis/codeUnits";
 import { parameterEffectsByName } from "../analysis/parameterEffects";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";
@@ -411,10 +412,6 @@ function constructSpan(
     }
 
     return { start: tokens[firstIndex].start, end: tokens[lastIndex].end };
-}
-
-function isSemicolon(token: IRslToken | undefined): boolean {
-    return !!token && token.kind === "symbol" && token.raw === ";";
 }
 
 /** Кончилась ли предыдущая конструкция на этом токене. */

@@ -4,6 +4,7 @@ import {
 } from "../core/language/argumentList";
 import {
     cachedSignificantTokens,
+    matchingParenIndex,
     normalizeIdentifier,
     type IRslToken
 } from "../lexer";
@@ -167,7 +168,7 @@ export function findRslStructuralMatches(
             continue;
         }
 
-        const last = closingToken(tokens, index + 1);
+        const last = tokens[matchingParenIndex(tokens, index + 1)];
 
         result.push({
             start: token.start,
@@ -297,33 +298,6 @@ function closedArguments(
     const list = splitRslArguments(tokens, openIndex);
 
     return list.closed ? list.arguments : undefined;
-}
-
-function closingToken(
-    tokens: readonly IRslToken[],
-    openIndex: number
-): IRslToken | undefined {
-    let depth = 0;
-
-    for (let index = openIndex; index < tokens.length; index++) {
-        const token = tokens[index];
-
-        if (token.kind !== "symbol") {
-            continue;
-        }
-
-        if (token.raw === "(") {
-            depth++;
-        } else if (token.raw === ")") {
-            depth--;
-
-            if (depth === 0) {
-                return token;
-            }
-        }
-    }
-
-    return undefined;
 }
 
 function significant(tokens: readonly IRslToken[]): IRslToken[] {

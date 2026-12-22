@@ -403,15 +403,7 @@ function* semanticTokenSteps(
         });
     }
 
-    entries.sort((left, right) =>
-        left.token.line - right.token.line ||
-        left.token.character - right.token.character ||
-        (left.length || 0) - (right.length || 0)
-    );
-
-    return {
-        data: encodeDelta(entries)
-    };
+    return encodeEntries(entries);
 }
 
 /**
@@ -455,6 +447,11 @@ export function buildRslBasicSemanticTokens(
         });
     }
 
+    return encodeEntries(entries);
+}
+
+/** Протокол требует порядка текста: каждый токен задан сдвигом от прошлого. */
+function encodeEntries(entries: ISemanticEntry[]): SemanticTokens {
     entries.sort((left, right) =>
         left.token.line - right.token.line ||
         left.token.character - right.token.character ||

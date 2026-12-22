@@ -8,7 +8,6 @@ import {
     RSL_UNRESOLVED_MEMBER_ACCESS,
     type IRslMemberCompletionState,
     collectRslCompletionCandidates,
-    deduplicateCompletionItems,
     type IRslCompletionFacts
 } from "./completionCandidates";
 import {
@@ -23,6 +22,7 @@ import {
 } from "vscode-languageserver/node";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 
+import { deduplicateCompletionItems } from "../core/completionItems";
 import { getDefaults } from "../defaults";
 import { tokenAtOffset } from "../lexer";
 import type { IIndexedModule } from "../workspaceIndex";

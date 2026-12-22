@@ -9,6 +9,7 @@ import {
 } from "vscode-languageserver";
 
 import { buildRslCodeActions } from "../codeActions";
+import type { IDiagnosticData } from "../diagnostics/diagnosticFactory";
 import {
     RslQuickFixRegistry,
     type IRslQuickFixOptions
@@ -28,13 +29,6 @@ import {
     nextCodeTokenIndex,
     previousCodeTokenIndex
 } from "../lexer";
-
-interface IDiagnosticData {
-    start?: number;
-    end?: number;
-    parameter?: boolean;
-    replacement?: string;
-}
 
 interface IVariableDeclarationMatch {
     declaration: IRslSyntaxNode;

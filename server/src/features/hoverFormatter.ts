@@ -8,7 +8,9 @@ import {
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 
+import { positionAtOffset } from "../core/documentPosition";
 import { uriFileName } from "../core/uriFileName";
+import { documentationText } from "./documentationText";
 export function buildRslHoverContent(
     index: WorkspaceIndex,
     uri: string,
@@ -77,7 +79,7 @@ export function buildRslHoverContent(
         }
     }
 
-    const documentation = normalizeDocumentation(symbol.completionItem.documentation);
+    const documentation = documentationText(symbol.completionItem.documentation);
     if (documentation) {
         lines.push("", documentation);
     }
@@ -213,33 +215,7 @@ function declarationLine(
         return undefined;
     }
 
-    const offset = symbol.range.start;
-    let left = 0;
-    let right = module.lex.lineStarts.length - 1;
-    let line = 0;
-    while (left <= right) {
-        const middle = (left + right) >>> 1;
-        if (module.lex.lineStarts[middle] <= offset) {
-            line = middle;
-            left = middle + 1;
-        } else {
-            right = middle - 1;
-        }
-    }
-    return line;
-}
-
-function normalizeDocumentation(value: unknown): string {
-    if (!value) {
-        return "";
-    }
-    if (typeof value === "string") {
-        return value;
-    }
-    if (typeof value === "object" && "value" in (value as object)) {
-        return String((value as { value?: unknown }).value || "");
-    }
-    return String(value);
+    return positionAtOffset(module.lex.lineStarts, symbol.range.start).line;
 }
 
 function escapeMarkdown(value: string): string {

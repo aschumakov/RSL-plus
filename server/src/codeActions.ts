@@ -24,6 +24,7 @@ import {
     positionInModule,
     rangeInModule
 } from "./core/documentPosition";
+import type { IDiagnosticData } from "./diagnostics/diagnosticFactory";
 
 /**
  * Одиночное объявление VAR или CONST на всю строку.
@@ -37,16 +38,6 @@ const SINGLE_VARIABLE_DECLARATION_PATTERN = new RegExp(
         "[A-Za-z_$][\\w$]*(?:\\s*:\\s*[^;=]+)?(?:\\s*=\\s*[^;]+)?;\\s*$",
     "i"
 );
-
-interface IDiagnosticData {
-    start?: number;
-    end?: number;
-    name?: string;
-    parameter?: boolean;
-    moduleName?: string;
-    /** Готовая замена: её считает та проверка, которая видит текст. */
-    replacement?: string;
-}
 
 /**
  * Quick Fixes для диагностик, где правка однозначна и не требует догадок.
