@@ -26,7 +26,7 @@ const {
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const {
     RslDefinitionProvider
-} = require("../server/out/features/definitionProvider");
+} = require("../server/out/features/navigation/definitionProvider");
 const { test } = require("./helpers/suite");
 
 const SOURCE = [

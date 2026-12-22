@@ -7,7 +7,7 @@ import type {
 } from "vscode-languageserver/node";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 
-import { RslCompletionProvider } from "./completionProvider";
+import { RslCompletionProvider } from "./completion/completionProvider";
 import {
     rslDocumentUnitsOf
 } from "../analysis/documentUnits";
@@ -19,7 +19,7 @@ import {
 import {
     createRslSymbolUsageHandlers,
     type IRslSymbolUsageHandlers
-} from "./symbolUsageHandlers";
+} from "./navigation/symbolUsageHandlers";
 import { buildRslCodeLenses } from "./codeLensProvider";
 import type { RslReferenceGraph } from "../analysis/referenceGraph";
 import { uriKey } from "../core/identity/uriKey";
@@ -29,16 +29,16 @@ import {
 } from "../analysis/fastCompletionIndex";
 import {
     RslCallHierarchyProvider
-} from "./callHierarchyProvider";
-import { findRslWorkspaceSymbols } from "./workspaceSymbolProvider";
+} from "./navigation/callHierarchyProvider";
+import { findRslWorkspaceSymbols } from "./navigation/workspaceSymbolProvider";
 import { PresentationFeatureRegistry } from "./presentationFeatureRegistry";
 import {
     RslEditorConfigService
 } from "../services/editorConfigService";
 import { SemanticTokensFeatureRegistry } from "./semanticTokensFeatureRegistry";
-import { registerRslBlockNavigation } from "./blockNavigationFeature";
-import { RslCodeActionFeature } from "./codeActionFeature";
-import { registerRslHierarchy } from "./hierarchyFeature";
+import { registerRslBlockNavigation } from "./navigation/blockNavigationFeature";
+import { RslCodeActionFeature } from "./codeActions/codeActionFeature";
+import { registerRslHierarchy } from "./navigation/hierarchyFeature";
 import { RslInlayHintFeature } from "./inlayHintFeature";
 import type {
     IRslLanguageFeatureEnvironment

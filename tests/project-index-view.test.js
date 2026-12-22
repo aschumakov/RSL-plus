@@ -24,7 +24,7 @@ const {
 } = require("../server/out/indexing/projectIndexView");
 const {
     buildKnownAutoImportCompletions
-} = require("../server/out/features/autoImportProvider");
+} = require("../server/out/features/completion/autoImportProvider");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { test } = require("./helpers/suite");
 

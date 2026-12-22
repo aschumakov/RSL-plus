@@ -35,7 +35,7 @@ const {
 } = require("../server/out/builtins/platformModuleCatalog");
 const {
     buildRslFastMemberCompletions
-} = require("../server/out/features/fastCompletionProvider");
+} = require("../server/out/features/completion/fastCompletionProvider");
 const {
     getFastCompletionIndex
 } = require("../server/out/analysis/fastCompletionIndex");

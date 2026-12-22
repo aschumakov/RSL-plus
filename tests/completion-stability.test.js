@@ -13,14 +13,14 @@ const assert = require("assert");
 
 const {
     CompletionTransport
-} = require("../server/out/features/completionTransport");
+} = require("../server/out/features/completion/completionTransport");
 const {
     rankCompletionItemsForPrefix
-} = require("../server/out/features/completionRanking");
+} = require("../server/out/features/completion/completionRanking");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const {
     buildKnownAutoImportCompletions
-} = require("../server/out/features/autoImportProvider");
+} = require("../server/out/features/completion/autoImportProvider");
 const {
     createCompletionRegistry,
     completeAfter,

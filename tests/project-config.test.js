@@ -17,7 +17,7 @@ const {
     isExcludedByRslConfig,
     parseRslProjectConfig
 } = require("../server/out/config/projectConfig");
-const { buildRslModuleStub } = require("../server/out/features/stubGenerator");
+const { buildRslModuleStub } = require("../server/out/features/codeActions/stubGenerator");
 const { createOpenModuleModel } = require("../server/out/moduleModel");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { test } = require("./helpers/suite");

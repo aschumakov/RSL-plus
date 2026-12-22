@@ -16,8 +16,8 @@ const {
     prepareRslTypeHierarchy,
     rslSubtypes,
     rslSupertypes
-} = require("../server/out/features/typeHierarchyProvider");
-const { classNameAt } = require("../server/out/features/classNameAt");
+} = require("../server/out/features/navigation/typeHierarchyProvider");
+const { classNameAt } = require("../server/out/features/navigation/classNameAt");
 const { test } = require("./helpers/suite");
 
 const BASE = "file:///d:/hierarchy/base.mac";

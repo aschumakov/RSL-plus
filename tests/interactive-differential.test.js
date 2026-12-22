@@ -25,7 +25,7 @@ const {
 } = require("../server/out/builtins/platformModuleCatalog");
 const {
     RslDefinitionProvider
-} = require("../server/out/features/definitionProvider");
+} = require("../server/out/features/navigation/definitionProvider");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const {
     createCompletionRegistry,

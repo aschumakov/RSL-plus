@@ -15,36 +15,36 @@ const {
     buildKnownAutoImportCompletions,
     resolveAutoImportEdit,
     buildMissingImportActions
-} = require("../server/out/features/autoImportProvider");
+} = require("../server/out/features/completion/autoImportProvider");
 const {
     RslCallHierarchyProvider
-} = require("../server/out/features/callHierarchyProvider");
+} = require("../server/out/features/navigation/callHierarchyProvider");
 const {
     formatRslDocumentRange
-} = require("../server/out/features/rangeFormatting");
+} = require("../server/out/features/formatting/rangeFormatting");
 const {
     buildRslSignatureHelp
 } = require("../server/out/features/signatureHelpProvider");
 const {
     buildRslContextCompletions
-} = require("../server/out/features/contextCompletionProvider");
+} = require("../server/out/features/completion/contextCompletionProvider");
 const {
     completionPrefixAt,
     rankCompletionItemsForPrefix
-} = require("../server/out/features/completionRanking");
+} = require("../server/out/features/completion/completionRanking");
 const {
     buildRslSourceCodeActions,
     RSL_FIX_ALL_KIND
-} = require("../server/out/features/sourceCodeActions");
+} = require("../server/out/features/codeActions/sourceCodeActions");
 const {
     createRslRefactorRegistry
-} = require("../server/out/features/refactorRegistry");
+} = require("../server/out/features/codeActions/refactorRegistry");
 const {
     RSL_IMPORT_REFACTORS
-} = require("../server/out/features/importSourceActions");
+} = require("../server/out/features/codeActions/importSourceActions");
 const {
     findRslWorkspaceSymbols
-} = require("../server/out/features/workspaceSymbolProvider");
+} = require("../server/out/features/navigation/workspaceSymbolProvider");
 const {
     ReferenceIndex
 } = require("../server/out/analysis/referenceIndex");

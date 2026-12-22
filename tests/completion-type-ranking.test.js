@@ -13,7 +13,7 @@ const assert = require("assert");
 
 const {
     rankCompletionItemsForPrefix
-} = require("../server/out/features/completionRanking");
+} = require("../server/out/features/completion/completionRanking");
 const { test } = require("./helpers/suite");
 
 /** Кандидат с известным типом. */

@@ -22,10 +22,10 @@ const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
 const {
     collectRslCompletionCandidates
-} = require("../server/out/features/completionCandidates");
+} = require("../server/out/features/completion/completionCandidates");
 const {
     buildRslContextCompletions
-} = require("../server/out/features/contextCompletionProvider");
+} = require("../server/out/features/completion/contextCompletionProvider");
 const { test } = require("./helpers/suite");
 
 const MAIN = "file:///d:/completion/main.mac";

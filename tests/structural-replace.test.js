@@ -33,7 +33,7 @@ const {
     prepareRslStructuralReplace,
     RslStructuralReplaceSession,
     withoutOverlaps
-} = require("../server/out/features/structuralReplace");
+} = require("../server/out/features/search/structuralReplace");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const lexer = require("../server/out/parsing/lexer");
 const { plan: test, runPlanned } = require("./helpers/suite");

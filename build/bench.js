@@ -48,10 +48,10 @@ const {
 const {
     buildRslFastCompletions,
     buildRslFastMemberCompletions
-} = require(path.join(OUT, "features", "fastCompletionProvider"));
+} = require(path.join(OUT, "features", "completion", "fastCompletionProvider"));
 const {
     CompletionTransport
-} = require(path.join(OUT, "features", "completionTransport"));
+} = require(path.join(OUT, "features", "completion", "completionTransport"));
 
 /** Бюджет одной порции: тот же, что у сервера. */
 const BUDGET_MS = 8;

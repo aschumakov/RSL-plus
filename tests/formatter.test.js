@@ -7,6 +7,8 @@ const { FormatCode } = require(path.join(
     "..",
     "server",
     "out",
+    "features",
+    "formatting",
     "format.js"
 ));
 const { test } = require("./helpers/suite");

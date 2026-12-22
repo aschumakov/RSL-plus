@@ -20,7 +20,7 @@ const { RslScopeResolver } = require("../server/out/scopeResolver");
 const { ReferenceIndex } = require("../server/out/analysis/referenceIndex");
 const {
     RslCallHierarchyProvider
-} = require("../server/out/features/callHierarchyProvider");
+} = require("../server/out/features/navigation/callHierarchyProvider");
 const { plan: test, runPlanned } = require("./helpers/suite");
 
 const MAIN = "file:///d:/hierarchy/main.mac";

@@ -25,7 +25,7 @@ const {
 } = require("../server/out/services/fastDocumentSnapshot");
 const {
     buildRslFastMemberCompletions
-} = require("../server/out/features/fastCompletionProvider");
+} = require("../server/out/features/completion/fastCompletionProvider");
 const { test } = require("./helpers/suite");
 
 /**

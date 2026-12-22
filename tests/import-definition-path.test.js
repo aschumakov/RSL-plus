@@ -33,7 +33,7 @@ const {
 } = require("../server/out/features/interactiveHandlers");
 const {
     RslDefinitionProvider
-} = require("../server/out/features/definitionProvider");
+} = require("../server/out/features/navigation/definitionProvider");
 const {
     createFastDocumentSnapshot
 } = require("../server/out/services/fastDocumentSnapshot");

@@ -19,14 +19,14 @@ const path = require("path");
 
 const {
     CompletionTransport
-} = require("../server/out/features/completionTransport");
+} = require("../server/out/features/completion/completionTransport");
 const {
     CompletionSessionCache,
     completionSessionKey
-} = require("../server/out/features/completionSession");
+} = require("../server/out/features/completion/completionSession");
 const {
     rankCompletionItemsForPrefix
-} = require("../server/out/features/completionRanking");
+} = require("../server/out/features/completion/completionRanking");
 const { test } = require("./helpers/suite");
 
 function items(count) {

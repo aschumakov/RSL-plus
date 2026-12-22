@@ -10,7 +10,7 @@
 
 const assert = require("assert");
 
-const { buildRslCodeActions } = require("../server/out/codeActions");
+const { buildRslCodeActions } = require("../server/out/features/codeActions/codeActions");
 const { buildRslDiagnostics } = require("../server/out/diagnostics");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { test } = require("./helpers/suite");

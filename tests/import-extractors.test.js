@@ -31,7 +31,7 @@ const { getFastCompletionIndex } =
     require("../server/out/analysis/fastCompletionIndex");
 const { createFastDocumentSnapshot } =
     require("../server/out/services/fastDocumentSnapshot");
-const { collectRslImports } = require("../server/out/features/importModel");
+const { collectRslImports } = require("../server/out/features/codeActions/importModel");
 const {
     TextDocument
 } = require("../server/node_modules/vscode-languageserver-textdocument");

@@ -14,11 +14,11 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
-const { FormatCode } = require("../server/out/format");
+const { FormatCode } = require("../server/out/features/formatting/format");
 const {
     applyRslKeywordCase,
     resolveRslFormatOptions
-} = require("../server/out/features/formatOptions");
+} = require("../server/out/features/formatting/formatOptions");
 const {
     matchesPattern,
     parseEditorConfig,

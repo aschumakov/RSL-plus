@@ -32,7 +32,7 @@ import {
     connectionWithChangeLog,
     RslDocumentChangeLog
 } from "./services/documentChangeLog";
-import { RslDefinitionProvider } from "./features/definitionProvider";
+import { RslDefinitionProvider } from "./features/navigation/definitionProvider";
 import {
     buildRslFileRenameEdit
 } from "./features/fileRenameProvider";

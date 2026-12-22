@@ -29,7 +29,7 @@ const {
     buildWorkspaceRslDiagnostics,
     buildRslDiagnostics
 } = require("../server/out/diagnostics");
-const { buildRslCodeActions } = require("../server/out/codeActions");
+const { buildRslCodeActions } = require("../server/out/features/codeActions/codeActions");
 const {
     doubleQuoted
 } = require("../server/out/diagnostics/stringQuoteDiagnostics");

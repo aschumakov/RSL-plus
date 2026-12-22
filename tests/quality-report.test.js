@@ -29,7 +29,7 @@ const {
 const { buildRslDiagnostics } = require("../server/out/diagnostics");
 const {
     extractMacroRefactor
-} = require("../server/out/features/extractMacro");
+} = require("../server/out/features/codeActions/extractMacro");
 const {
     measureQuality,
     renderQualityHtml

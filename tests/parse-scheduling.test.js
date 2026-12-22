@@ -19,7 +19,7 @@ const {
 } = require("../server/node_modules/vscode-languageserver-textdocument");
 const {
     buildRslFastCompletions
-} = require("../server/out/features/fastCompletionProvider");
+} = require("../server/out/features/completion/fastCompletionProvider");
 const {
     createFastDocumentSnapshot
 } = require("../server/out/services/fastDocumentSnapshot");

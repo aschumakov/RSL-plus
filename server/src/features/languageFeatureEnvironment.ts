@@ -18,7 +18,7 @@ import type {
     ModuleResolution,
     WorkspaceIndex
 } from "../workspaceIndex";
-import type { RslDefinitionProvider } from "./definitionProvider";
+import type { RslDefinitionProvider } from "./navigation/definitionProvider";
 
 /** Что сервер даёт обработчикам LSP. */
 export interface IRslLanguageFeatureEnvironment {

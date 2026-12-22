@@ -18,7 +18,7 @@ const {
     buildRslDependencyLevel,
     findRslDependencyPath,
     findRslImportRange
-} = require("../server/out/features/dependencyTree");
+} = require("../server/out/features/navigation/dependencyTree");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const {
     PlatformModuleCatalog

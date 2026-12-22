@@ -331,7 +331,7 @@ export class RslClassResolver extends RslResolverPart {
          * работали, а компилятор такое имя не знает. Хуже того, при двух
          * одноимённых классах в проекте выбирался произвольный из них — тот, что
          * первым попал в индекс. Неимпортированные имена остаются делом Auto
-         * Import: см. features/autoImportProvider.
+         * Import: см. features/completion/autoImportProvider.
          */
         const imported = this.index.findImportedSymbols(uri, normalizedType)
             .find(symbol =>

@@ -36,7 +36,7 @@ const {
 } = require(path.join(OUT, "features", "languageFeatureRegistry"));
 const {
     RslDefinitionProvider
-} = require(path.join(OUT, "features", "definitionProvider"));
+} = require(path.join(OUT, "features", "navigation", "definitionProvider"));
 const {
     createFastDocumentSnapshot
 } = require(path.join(OUT, "services", "fastDocumentSnapshot"));

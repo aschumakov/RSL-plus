@@ -45,7 +45,7 @@ import {
 } from "./interactiveAnswers";
 import { buildRslHoverContent } from "./hoverFormatter";
 import { buildRslSignatureHelp } from "./signatureHelpProvider";
-import type { RslDefinitionProvider } from "./definitionProvider";
+import type { RslDefinitionProvider } from "./navigation/definitionProvider";
 import {
     describeFormatSpecifier,
     getFormatSpecifierAt

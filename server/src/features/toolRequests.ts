@@ -13,19 +13,19 @@ import {
     buildRslDependencyLevel,
     findRslDependencyPath,
     findRslImportRange
-} from "./dependencyTree";
+} from "./navigation/dependencyTree";
 import { buildRslInspectorReport } from "./inspectorReports";
 import { onRslRequest } from "./rslRequests";
 import {
     applyRslStructuralReplace,
     prepareRslStructuralReplace,
     RslStructuralReplaceSession
-} from "./structuralReplace";
+} from "./search/structuralReplace";
 import {
     type IRslStructuralSearchEnvironment,
     runRslStructuralSearch
-} from "./structuralSearchService";
-import { buildRslModuleStub } from "./stubGenerator";
+} from "./search/structuralSearchService";
+import { buildRslModuleStub } from "./codeActions/stubGenerator";
 
 export interface IRslToolRequestEnvironment {
     connection: Connection;

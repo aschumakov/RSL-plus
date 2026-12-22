@@ -7,8 +7,8 @@ import {
 import {
     GO_TO_BLOCK_END_COMMAND,
     GO_TO_BLOCK_START_COMMAND
-} from "../features/blockNavigation";
-import { RSL_IMPORT_ACTION_KINDS } from "../features/importSourceActions";
+} from "../features/navigation/blockNavigation";
+import { RSL_IMPORT_ACTION_KINDS } from "../features/codeActions/importSourceActions";
 import { RSL_SEMANTIC_TOKENS_LEGEND } from "../semanticTokens";
 
 /** Что сервер умеет: ответ на initialize. */

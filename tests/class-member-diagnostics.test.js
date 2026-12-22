@@ -30,7 +30,7 @@ const {
 } = require("../server/out/analysis/fastCompletionIndex");
 const {
     buildEnhancedRslCodeActions
-} = require("../server/out/features/enhancedCodeActions");
+} = require("../server/out/features/codeActions/enhancedCodeActions");
 const { test } = require("./helpers/suite");
 
 const MAIN = "file:///d:/members/main.mac";

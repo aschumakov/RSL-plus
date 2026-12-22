@@ -10,10 +10,10 @@ const {
 const { getDefaults } = require("../server/out/defaults");
 const {
     rankCompletionItemsForPrefix
-} = require("../server/out/features/completionRanking");
+} = require("../server/out/features/completion/completionRanking");
 const {
     buildRslContextCompletions
-} = require("../server/out/features/contextCompletionProvider");
+} = require("../server/out/features/completion/contextCompletionProvider");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
 const { buildRslDiagnostics } = require("../server/out/diagnostics");

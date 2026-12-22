@@ -8,10 +8,10 @@ const {
 } = require("../server/out/diagnostics");
 const {
     buildEnhancedRslCodeActions
-} = require("../server/out/features/enhancedCodeActions");
+} = require("../server/out/features/codeActions/enhancedCodeActions");
 const {
     buildRslContextCompletions
-} = require("../server/out/features/contextCompletionProvider");
+} = require("../server/out/features/completion/contextCompletionProvider");
 const {
     buildRslHoverContent
 } = require("../server/out/features/hoverFormatter");

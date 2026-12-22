@@ -6,7 +6,7 @@ import {
 } from "vscode-languageserver/node";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 
-import { FORMATTER_REVISION, FormatCode } from "../format";
+import { FORMATTER_REVISION, FormatCode } from "./formatting/format";
 import type { IRslFoldingRange } from "../folding";
 import type { PerformanceLogger } from "../performanceLogger";
 import {
@@ -14,10 +14,10 @@ import {
     getFastFoldingRanges,
     type IFastDocumentSnapshot
 } from "../services/fastDocumentSnapshot";
-import { formatRslDocumentRange } from "./rangeFormatting";
+import { formatRslDocumentRange } from "./formatting/rangeFormatting";
 import {
     resolveRslFormatOptions,
-} from "./formatOptions";
+} from "./formatting/formatOptions";
 import type {
     IRslIndentStyle
 } from "../services/editorConfigService";

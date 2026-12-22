@@ -12,7 +12,7 @@ const assert = require("assert");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const {
     buildEnhancedRslCodeActions
-} = require("../server/out/features/enhancedCodeActions");
+} = require("../server/out/features/codeActions/enhancedCodeActions");
 const { buildRslDiagnostics } = require("../server/out/diagnostics");
 const {
     PlatformModuleCatalog

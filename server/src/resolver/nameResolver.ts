@@ -115,7 +115,7 @@ export class RslNameResolver extends RslResolverPart {
      * который документ не импортирует: Hover, Definition, подсветка и вывод типа
      * показывали имя как известное, а компилятор его не знает. Неимпортированные
      * имена — дело Auto Import, у которого поиск по проекту свой: см.
-     * features/autoImportProvider.
+     * features/completion/autoImportProvider.
      */
     resolveName(
         uri: string,

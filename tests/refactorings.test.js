@@ -16,17 +16,17 @@ const assert = require("assert");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const {
     createRslRefactorRegistry
-} = require("../server/out/features/refactorRegistry");
+} = require("../server/out/features/codeActions/refactorRegistry");
 const {
     extractVariableRefactor,
     inlineVariableRefactor
-} = require("../server/out/features/extractRefactors");
+} = require("../server/out/features/codeActions/extractRefactors");
 const {
     extractMacroRefactor
-} = require("../server/out/features/extractMacro");
+} = require("../server/out/features/codeActions/extractMacro");
 const {
     generateOverrideRefactor
-} = require("../server/out/features/generateOverride");
+} = require("../server/out/features/codeActions/generateOverride");
 const { test } = require("./helpers/suite");
 
 const MAIN = "file:///d:/ref/main.mac";

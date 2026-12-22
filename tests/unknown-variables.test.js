@@ -12,7 +12,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
-const { buildRslCodeActions } = require("../server/out/codeActions");
+const { buildRslCodeActions } = require("../server/out/features/codeActions/codeActions");
 const { buildRslDiagnostics } = require("../server/out/diagnostics");
 const {
     RslDiagnosticEngine

@@ -15,7 +15,7 @@ const {
     buildKnownAutoImportCompletions,
     resolveAutoImportEdit,
     buildMissingImportActions
-} = require("../server/out/features/autoImportProvider");
+} = require("../server/out/features/completion/autoImportProvider");
 const {
     prepareRslRename
 } = require("../server/out/features/renameProvider");

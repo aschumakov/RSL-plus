@@ -12,8 +12,8 @@ const assert = require("assert");
 
 const {
     formatRslDocumentRange
-} = require("../server/out/features/rangeFormatting");
-const { FormatCode } = require("../server/out/format");
+} = require("../server/out/features/formatting/rangeFormatting");
+const { FormatCode } = require("../server/out/features/formatting/format");
 const lexerModule = require("../server/out/parsing/lexer");
 const { lexRsl } = lexerModule;
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");

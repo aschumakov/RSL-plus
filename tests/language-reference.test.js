@@ -20,7 +20,7 @@ const {
     createExternalModuleSummary,
     createOpenModuleModel
 } = require("../server/out/moduleModel");
-const { FormatCode } = require("../server/out/format");
+const { FormatCode } = require("../server/out/features/formatting/format");
 const { GetFoldingRanges } = require("../server/out/folding");
 const { test } = require("./helpers/suite");
 

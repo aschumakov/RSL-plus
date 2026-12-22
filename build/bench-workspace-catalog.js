@@ -17,7 +17,7 @@ const outDir = path.join(__dirname, "..", "server", "out");
 const { WorkspaceIndex } = require(path.join(outDir, "workspaceIndex"));
 const {
     findRslWorkspaceSymbols
-} = require(path.join(outDir, "features", "workspaceSymbolProvider"));
+} = require(path.join(outDir, "features", "navigation", "workspaceSymbolProvider"));
 const {
     RslCatalogWarmupService
 } = require(path.join(outDir, "indexing", "catalogWarmupService"));

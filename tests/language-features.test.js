@@ -3,7 +3,7 @@
 const assert = require("assert");
 
 const { createSymbolTree } = require("./test-helpers");
-const { buildRslCodeActions } = require("../server/out/codeActions");
+const { buildRslCodeActions } = require("../server/out/features/codeActions/codeActions");
 const { buildRslDiagnostics } = require("../server/out/diagnostics");
 const {
     buildCyclicImportDiagnostics
@@ -19,10 +19,10 @@ const {
     buildSelectionRanges,
     resolveCurrentBlockRange,
     resolveBlockNavigationPosition
-} = require("../server/out/features/blockNavigation");
+} = require("../server/out/features/navigation/blockNavigation");
 const {
     buildRslDocumentHighlights
-} = require("../server/out/features/documentHighlights");
+} = require("../server/out/features/navigation/documentHighlights");
 const {
     buildRslHoverContent
 } = require("../server/out/features/hoverFormatter");

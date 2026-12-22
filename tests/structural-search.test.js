@@ -19,10 +19,10 @@ const { lexRsl } = lexerModule;
 const {
     findRslStructuralMatches,
     parseRslStructuralPattern
-} = require("../server/out/features/structuralSearch");
+} = require("../server/out/features/search/structuralSearch");
 const {
     runRslStructuralSearch
-} = require("../server/out/features/structuralSearchService");
+} = require("../server/out/features/search/structuralSearchService");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { plan: test, runPlanned } = require("./helpers/suite");
 

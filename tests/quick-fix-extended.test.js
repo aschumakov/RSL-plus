@@ -8,10 +8,10 @@ const {
 } = require("../server/out/diagnostics/diagnosticPostProcessor");
 const {
   buildEnhancedRslCodeActions
-} = require("../server/out/features/enhancedCodeActions");
+} = require("../server/out/features/codeActions/enhancedCodeActions");
 const {
   RslQuickFixRegistry
-} = require("../server/out/features/quickFixRegistry");
+} = require("../server/out/features/codeActions/quickFixRegistry");
 const { buildRslDiagnostics } = require("../server/out/diagnostics");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { test } = require("./helpers/suite");

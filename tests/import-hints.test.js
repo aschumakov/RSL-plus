@@ -25,7 +25,7 @@ const {
 const {
     removeRedundantImportsFixRefactor,
     removeUnusedImportsRefactor
-} = require("../server/out/features/importSourceActions");
+} = require("../server/out/features/codeActions/importSourceActions");
 
 let failed = 0;
 let passed = 0;

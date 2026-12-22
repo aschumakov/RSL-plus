@@ -14,7 +14,7 @@ const assert = require("assert");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const {
     findRslWorkspaceSymbols
-} = require("../server/out/features/workspaceSymbolProvider");
+} = require("../server/out/features/navigation/workspaceSymbolProvider");
 const { test } = require("./helpers/suite");
 
 function moduleSource(index) {

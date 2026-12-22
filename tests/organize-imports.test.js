@@ -19,25 +19,25 @@ const assert = require("assert");
 
 const {
     buildRslImportEditForName
-} = require("../server/out/features/autoImportProvider");
+} = require("../server/out/features/completion/autoImportProvider");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const {
     createRslRefactorRegistry
-} = require("../server/out/features/refactorRegistry");
+} = require("../server/out/features/codeActions/refactorRegistry");
 const {
     RSL_IMPORT_ACTION_KINDS,
     RSL_IMPORT_REFACTORS,
     findMissingRslImports,
     findUnusedRslImports,
     rslImportContextIsComplete
-} = require("../server/out/features/importSourceActions");
+} = require("../server/out/features/codeActions/importSourceActions");
 const {
     planRslImports
-} = require("../server/out/features/organizeImports");
+} = require("../server/out/features/codeActions/organizeImports");
 const {
     collectRslImports,
     importKey
-} = require("../server/out/features/importModel");
+} = require("../server/out/features/codeActions/importModel");
 const { test } = require("./helpers/suite");
 
 const MAIN = "file:///d:/org/main.mac";

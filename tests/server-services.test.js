@@ -16,7 +16,7 @@ const {
 } = require("../server/out/features/languageFeatureRegistry");
 const {
     CompletionTransport
-} = require("../server/out/features/completionTransport");
+} = require("../server/out/features/completion/completionTransport");
 const {
     createFastDocumentSnapshot,
     getFastDocumentSymbols,

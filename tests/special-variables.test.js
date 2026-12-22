@@ -23,7 +23,7 @@ const { getDefaults } = require("../server/out/defaults");
 const {
     completionPrefixAt,
     rankCompletionItemsForPrefix
-} = require("../server/out/features/completionRanking");
+} = require("../server/out/features/completion/completionRanking");
 const {
     isRslSpecialVariableReference,
     isRslSystemSpecialVariableName,
