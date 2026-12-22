@@ -1165,30 +1165,14 @@ export class RslScopeResolver {
         classSymbol: IIndexedSymbol,
         memberName: string
     ): IIndexedSymbol | undefined {
-        const visited = new Set<string>([
-            `${classSymbol.uri}#${classSymbol.symbol.id}`
-        ]);
-
-        for (const base of this.resolveBaseClasses(
+        return this.resolveMemberInHierarchy(
             uri,
             tree,
-            classSymbol
-        )) {
-            const found = this.resolveMemberInHierarchy(
-                uri,
-                tree,
-                offset,
-                base,
-                memberName,
-                visited
-            );
-
-            if (found) {
-                return found;
-            }
-        }
-
-        return undefined;
+            offset,
+            classSymbol,
+            memberName,
+            false
+        );
     }
 
     getCompletions(
@@ -1795,20 +1779,12 @@ export class RslScopeResolver {
     ): RslSymbol[] {
         const result: RslSymbol[] = [];
         const taken = new Set<string>();
-        const visited = new Set<string>();
-        /* Очередь, а не цепочка: у класса бывает несколько баз. */
-        const queue: IIndexedSymbol[] = [classSymbol];
 
-        for (let at = 0; at < queue.length; at++) {
-            const current = queue[at];
-            const classKey = `${current.uri}#${current.symbol.id}`;
-
-            /* Та же защита от циклической цепочки, что и в разрешении члена. */
-            if (visited.has(classKey)) {
-                continue;
-            }
-            visited.add(classKey);
-
+        for (const current of this.classHierarchy(
+            requestUri,
+            requestTree,
+            classSymbol
+        )) {
             const allowPrivate = this.canAccessPrivateMembers(
                 requestUri,
                 requestTree,
@@ -1830,92 +1806,93 @@ export class RslScopeResolver {
                 taken.add(key);
                 result.push(child);
             }
+        }
 
+        return result;
+    }
+
+    /**
+     * Класс и его предки, от ближних к дальним.
+     *
+     * Обход в ширину — тот же порядок, что у walkRslClassChain: сначала все
+     * базы класса, потом их базы. Список членов и поиск одного члена прежде
+     * обходили предков по-разному и при двух базах могли назвать разные
+     * объявления. Базы следующего уровня разрешаются, только если до них
+     * дошло дело: найденный член обход прекращает.
+     */
+    private *classHierarchy(
+        requestUri: string,
+        requestTree: RslSymbol,
+        classSymbol: IIndexedSymbol
+    ): Generator<IIndexedSymbol> {
+        const visited = new Set<string>();
+        const queue: IIndexedSymbol[] = [classSymbol];
+
+        for (let at = 0; at < queue.length; at++) {
+            const current = queue[at];
+            const key = `${current.uri}#${current.symbol.id}`;
+
+            /* Ошибочная цепочка по кругу: Class A(B) и Class B(A). */
+            if (visited.has(key)) {
+                continue;
+            }
+
+            visited.add(key);
+            yield current;
             queue.push(...this.resolveBaseClasses(
                 requestUri,
                 requestTree,
                 current
             ));
         }
-
-        return result;
     }
 
+    /** Член класса или ближайшего предка; own = false — только предков. */
     private resolveMemberInHierarchy(
         requestUri: string,
         requestTree: RslSymbol,
         offset: number,
         classSymbol: IIndexedSymbol,
         memberName: string,
-        visited: Set<string>
+        own = true
     ): IIndexedSymbol | undefined {
-        const classKey = `${classSymbol.uri}#${classSymbol.symbol.id}`;
-
-        /*
-        * Защита от ошибочной циклической цепочки наследования:
-        *
-        *     Class A(B)
-        *     Class B(A)
-        */
-        if (visited.has(classKey)) {
-            return undefined;
-        }
-
-        visited.add(classKey);
-
         const normalizedName = normalizeIdentifier(memberName);
-        const allowPrivate = this.canAccessPrivateMembers(
-            requestUri,
-            requestTree,
-            offset,
-            classSymbol
-        );
 
-        const directCandidates = getChildrenByName(classSymbol.symbol).get(
-            normalizedName
-        );
-
-        const directMember = directCandidates?.find(
-            child => allowPrivate || !child.isPrivate
-        );
-
-        /*
-        * Член производного класса перекрывает одноимённый член базового.
-        */
-        if (directMember) {
-            return {
-                uri: classSymbol.uri,
-                symbolId: directMember.id,
-                symbol: directMember,
-                /*
-                 * Владелец наследуется от класса: без этого база класса, до
-                 * которого дошли по цепочке, снова искалась бы вне модуля.
-                 */
-                platformModule: classSymbol.platformModule
-            };
-        }
-
-        /*
-         * Базы перебираются по порядку: первая объявленная ближе, и её
-         * член перекрывает одноимённый из второй — как перекрывает
-         * собственный член класса.
-         */
-        for (const baseClass of this.resolveBaseClasses(
+        for (const current of this.classHierarchy(
             requestUri,
             requestTree,
             classSymbol
         )) {
-            const found = this.resolveMemberInHierarchy(
+            const candidates = own || current !== classSymbol
+                ? getChildrenByName(current.symbol).get(normalizedName)
+                : undefined;
+
+            if (!candidates) {
+                continue;
+            }
+
+            const allowPrivate = this.canAccessPrivateMembers(
                 requestUri,
                 requestTree,
                 offset,
-                baseClass,
-                memberName,
-                visited
+                current
+            );
+            const member = candidates.find(
+                child => allowPrivate || !child.isPrivate
             );
 
-            if (found) {
-                return found;
+            if (member) {
+                return {
+                    uri: current.uri,
+                    symbolId: member.id,
+                    symbol: member,
+                    /*
+                     * Владелец наследуется от класса: без этого база класса,
+                     * до которого дошли по цепочке, снова искалась бы вне
+                     * модуля.
+                     */
+                    platformModule: current.platformModule
+                };
             }
         }
 
@@ -1945,8 +1922,7 @@ export class RslScopeResolver {
             tree,
             offset,
             receiverClass,
-            memberName,
-            new Set<string>()
+            memberName
         );
     }
 
@@ -2765,8 +2741,7 @@ export class RslScopeResolver {
                         tree,
                         assignment.offset,
                         current,
-                        name,
-                        new Set<string>()
+                        name
                     );
 
                 typeName = resolved ? this.resultTypeOf(resolved) : "";
