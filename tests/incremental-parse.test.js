@@ -19,7 +19,7 @@ const {
     createRslModelState,
     tryUpdateRslModelState
 } = require("../server/out/services/incrementalModel");
-const { lexRsl } = require("../server/out/lexer");
+const { lexRsl } = require("../server/out/parsing/lexer");
 const {
     extractDeclarationsFromSyntax
 } = require("../server/out/analysis/declarationExtractor");

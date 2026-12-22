@@ -1,5 +1,5 @@
-import { splitRslArguments } from "../core/language/argumentList";
-import { isTriviaToken, matchingParenIndex, type IRslToken } from "../lexer";
+import { splitRslArguments } from "../language/argumentList";
+import { isTriviaToken, matchingParenIndex, type IRslToken } from "./lexer";
 
 /*
  * Документированные символы: l, r, c, a, t, d, m, w, z, f, i, iv.

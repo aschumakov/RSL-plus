@@ -1,4 +1,4 @@
-import { type IRslToken, normalizeIdentifier, tokenAtOffset } from "../lexer";
+import { type IRslToken, normalizeIdentifier, tokenAtOffset } from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedSymbol } from "../workspaceIndex";
 import { RslResolverPart } from "./resolverPart";

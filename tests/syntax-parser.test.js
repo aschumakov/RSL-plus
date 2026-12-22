@@ -8,10 +8,10 @@ const { CompletionItemKind } = require(vscodeLanguageServerPath);
 const {
   parseRslSyntax,
   getImportNamesFromSyntax
-} = require("../server/out/syntaxParser");
+} = require("../server/out/parsing/syntaxParser");
 const {
   RSL_PARSER_VERSION
-} = require("../server/out/syntax/rslIdentifiers");
+} = require("../server/out/language/rslIdentifiers");
 const { createSymbolTree } = require("./test-helpers");
 
 function codes(source) {

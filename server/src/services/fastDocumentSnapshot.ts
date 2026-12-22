@@ -5,7 +5,7 @@ import {
     GetFoldingRanges,
     type IRslFoldingRange
 } from "../folding";
-import { lexRsl, type IRslLexResult } from "../lexer";
+import { lexRsl, type IRslLexResult } from "../parsing/lexer";
 import type { IRslChangedSpan } from "./documentChangeLog";
 import {
     extractCompactDeclarations,

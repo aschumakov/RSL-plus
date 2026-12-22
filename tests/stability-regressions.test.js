@@ -17,8 +17,8 @@ const assert = require("assert");
 const {
     TextDocument
 } = require("../server/node_modules/vscode-languageserver-textdocument");
-const { lexRsl } = require("../server/out/lexer");
-const { parseRslSyntax } = require("../server/out/syntaxParser");
+const { lexRsl } = require("../server/out/parsing/lexer");
+const { parseRslSyntax } = require("../server/out/parsing/syntaxParser");
 const { decodeRslSource } = require("../server/out/core/textDecoding");
 const {
     createFastDocumentSnapshot

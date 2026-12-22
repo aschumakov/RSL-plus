@@ -19,7 +19,7 @@ import {
     RSL_CATALOG_STORE_VERSION,
     type IRslCatalogRecord
 } from "../indexing/catalogStore";
-import { lexRsl, normalizeIdentifier } from "../lexer";
+import { lexRsl, normalizeIdentifier } from "../parsing/lexer";
 import { RslLibraryModuleIndex } from "../indexing/libraryModuleIndex";
 
 /**

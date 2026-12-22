@@ -3,7 +3,7 @@ import {
 } from "../core/timeSlice";
 import {
     IRslToken
-} from "../lexer";
+} from "../parsing/lexer";
 import {
     RslSymbol
 } from "../symbols/rslSymbol";

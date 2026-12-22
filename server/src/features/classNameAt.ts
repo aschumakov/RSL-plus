@@ -1,6 +1,6 @@
 import { CompletionItemKind } from "vscode-languageserver";
 
-import { tokenAtOffset } from "../lexer";
+import { tokenAtOffset } from "../parsing/lexer";
 import type { WorkspaceIndex } from "../workspaceIndex";
 
 /**

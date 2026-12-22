@@ -26,7 +26,7 @@ const {
 const {
     buildRslHoverContent
 } = require("../server/out/features/hoverFormatter");
-const { lexRsl } = require("../server/out/lexer");
+const { lexRsl } = require("../server/out/parsing/lexer");
 const {
     collectFormatSpecifierTokenStarts,
     parseOutputForms
@@ -36,7 +36,7 @@ const {
     buildRslSemanticTokens,
     RSL_SEMANTIC_TOKENS_LEGEND
 } = require("../server/out/semanticTokens");
-const { parseRslSyntax } = require("../server/out/syntaxParser");
+const { parseRslSyntax } = require("../server/out/parsing/syntaxParser");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { test } = require("./helpers/suite");
 

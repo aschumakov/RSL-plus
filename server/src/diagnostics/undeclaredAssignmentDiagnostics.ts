@@ -11,7 +11,7 @@ import {
     runStepsChunked,
     type IRslWorkSlice
 } from "../core/timeSlice";
-import { normalizeIdentifier, type IRslToken } from "../lexer";
+import { normalizeIdentifier, type IRslToken } from "../parsing/lexer";
 import type { IRslFastClass, RslScopeResolver } from "../scopeResolver";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";

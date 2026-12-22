@@ -49,7 +49,7 @@ const {
     ReferenceIndex
 } = require("../server/out/analysis/referenceIndex");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
-const { parseRslSyntax } = require("../server/out/syntaxParser");
+const { parseRslSyntax } = require("../server/out/parsing/syntaxParser");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { test } = require("./helpers/suite");
 

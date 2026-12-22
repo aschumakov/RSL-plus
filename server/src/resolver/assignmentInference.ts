@@ -1,5 +1,5 @@
 import { type IRslHotStamp, sameRslHotStamp } from "../analysis/semanticState";
-import { type IRslToken, isAfterDot, normalizeIdentifier } from "../lexer";
+import { type IRslToken, isAfterDot, normalizeIdentifier } from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule, IIndexedSymbol } from "../workspaceIndex";
 import { getConditionalRanges, innermostRange } from "./conditionalRanges";

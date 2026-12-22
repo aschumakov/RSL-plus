@@ -1,7 +1,7 @@
 import { DiagnosticSeverity, type Diagnostic } from "vscode-languageserver";
 
 import { createTokenDiagnostic } from "./diagnosticFactory";
-import { isAfterDot, normalizeIdentifier } from "../lexer";
+import { isAfterDot, normalizeIdentifier } from "../parsing/lexer";
 import type { PlatformModuleCatalog } from "../builtins/platformModuleCatalog";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule } from "../workspaceIndex";

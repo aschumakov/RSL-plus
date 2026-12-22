@@ -9,7 +9,7 @@ import {
 } from "vscode-languageserver/node";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 
-import { normalizeIdentifier, tokenAtOffset } from "../lexer";
+import { normalizeIdentifier, tokenAtOffset } from "../parsing/lexer";
 import { RSL_BUILTIN_URI, type RslScopeResolver } from "../scopeResolver";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type {

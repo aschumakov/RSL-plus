@@ -6,7 +6,7 @@ import {
     isSymbolToken,
     matchingParenIndex,
     type IRslToken
-} from "../../lexer";
+} from "../../parsing/lexer";
 import type { IIndexedModule } from "../../workspaceIndex";
 import {
     declaredNames,

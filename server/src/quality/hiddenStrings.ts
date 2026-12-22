@@ -1,7 +1,7 @@
 import type { Diagnostic } from "vscode-languageserver";
 
 import { sourceWithoutPasswords } from "../analysis/passwords";
-import { normalizeIdentifier } from "../lexer";
+import { normalizeIdentifier } from "../parsing/lexer";
 import type { IIndexedModule } from "../workspaceIndex";
 
 /**

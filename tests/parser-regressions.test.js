@@ -5,8 +5,8 @@ const fs = require("fs");
 const path = require("path");
 
 const { createSymbolTree } = require("./test-helpers");
-const { lexRsl, tokenAtOffset } = require("../server/out/lexer");
-const { parseRslSyntax } = require("../server/out/syntaxParser");
+const { lexRsl, tokenAtOffset } = require("../server/out/parsing/lexer");
+const { parseRslSyntax } = require("../server/out/parsing/syntaxParser");
 const { GetFoldingRanges } = require("../server/out/folding");
 
 function testSqlInjectionGrammar() {

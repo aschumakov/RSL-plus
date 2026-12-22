@@ -21,7 +21,7 @@ const {
 const {
     tryIncrementalRelex
 } = require("../server/out/services/incrementalLex");
-const { lexRsl } = require("../server/out/lexer");
+const { lexRsl } = require("../server/out/parsing/lexer");
 const {
     TextDocument
 } = require("../server/node_modules/vscode-languageserver-textdocument");

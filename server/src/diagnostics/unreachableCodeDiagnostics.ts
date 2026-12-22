@@ -10,7 +10,7 @@ import {
     BRANCH_KEYWORDS,
     END_KEYWORD
 } from "../language/rslLanguageReference";
-import { isTriviaToken, normalizeIdentifier, type IRslToken } from "../lexer";
+import { isTriviaToken, normalizeIdentifier, type IRslToken } from "../parsing/lexer";
 import type { IIndexedModule } from "../workspaceIndex";
 
 /**

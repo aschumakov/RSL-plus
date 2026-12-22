@@ -1,7 +1,7 @@
 import {
     WORD_OPERATORS as WORD_OPERATORS_LIST
 } from "../language/rslLanguageReference";
-import { IRslToken, normalizeIdentifier } from "../lexer";
+import { IRslToken, normalizeIdentifier } from "./lexer";
 import {
     checkExpressionTokens,
     parseRslExpressionTokens

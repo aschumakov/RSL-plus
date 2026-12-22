@@ -1,7 +1,7 @@
 import { RslSemanticState } from "../analysis/semanticState";
 import type { BuiltinCatalog } from "../builtins/builtinSymbol";
 import type { PlatformModuleCatalog } from "../builtins/platformModuleCatalog";
-import type { IRslToken } from "../lexer";
+import type { IRslToken } from "../parsing/lexer";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import { RslAssignmentInference } from "./assignmentInference";
 import { RslClassHierarchy } from "./classHierarchy";

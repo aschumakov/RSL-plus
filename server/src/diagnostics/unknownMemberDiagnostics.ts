@@ -4,7 +4,7 @@ import {
     countRslOwnClasses,
     rslEnclosingClassKey
 } from "../analysis/ownClasses";
-import { type IRslToken, isSymbolToken, normalizeIdentifier } from "../lexer";
+import { type IRslToken, isSymbolToken, normalizeIdentifier } from "../parsing/lexer";
 import { isRslVariableSymbol } from "./nameCheckScopes";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule } from "../workspaceIndex";

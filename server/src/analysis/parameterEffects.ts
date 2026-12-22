@@ -1,4 +1,4 @@
-import { referenceParameterIndexes } from "../core/language/argumentList";
+import { referenceParameterIndexes } from "../language/argumentList";
 import {
     isAfterDot,
     isTriviaToken,
@@ -6,8 +6,8 @@ import {
     normalizeIdentifier,
     tokenIndexStartingAt,
     type IRslToken
-} from "../lexer";
-import type { IRslSyntaxNode } from "../syntaxParser";
+} from "../parsing/lexer";
+import type { IRslSyntaxNode } from "../parsing/syntaxParser";
 import type { IIndexedModule } from "../workspaceIndex";
 import { collectUnitNodes, unitNodesAround } from "./codeUnits";
 

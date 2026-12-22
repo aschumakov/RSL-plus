@@ -10,7 +10,7 @@ import {
 
 import type { RslSymbol } from "../symbols/rslSymbol";
 import { KEYWORDS } from "../language/rslLanguageReference";
-import { normalizeIdentifier, tokenAtOffset } from "../lexer";
+import { normalizeIdentifier, tokenAtOffset } from "../parsing/lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import {
     RslProjectIndexView,

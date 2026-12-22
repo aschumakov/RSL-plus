@@ -1,7 +1,7 @@
 import { Diagnostic } from "vscode-languageserver";
 
 import { IRslDiagnosticSettings } from "../interfaces";
-import { IRslToken } from "../lexer";
+import { IRslToken } from "../parsing/lexer";
 import { RslScopeResolver } from "../scopeResolver";
 import { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import {

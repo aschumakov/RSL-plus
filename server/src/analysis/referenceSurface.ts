@@ -1,4 +1,4 @@
-import { normalizeIdentifier } from "../lexer";
+import { normalizeIdentifier } from "../parsing/lexer";
 import type { IRslDeclarationDescriptor } from "./declarationExtractor";
 import { hashReferenceIdentifier } from "./referenceSourceFacts";
 

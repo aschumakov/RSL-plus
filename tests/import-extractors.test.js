@@ -23,7 +23,7 @@ const assert = require("assert");
 
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { parseRslSyntax, getImportNamesFromSyntax } =
-    require("../server/out/syntaxParser");
+    require("../server/out/parsing/syntaxParser");
 const { extractCompactDeclarations } =
     require("../server/out/analysis/declarationExtractor");
 const { GetImportedMacroFiles } = require("../server/out/execMacroDefinition");

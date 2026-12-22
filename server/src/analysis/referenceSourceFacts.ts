@@ -1,11 +1,11 @@
-import { normalizeModuleName } from "../core/language/moduleName";
+import { normalizeModuleName } from "../language/moduleName";
 import {
     foldIdentifierCode,
     isIdentifierPart,
     isIdentifierStart,
     lexRsl,
     normalizeIdentifier
-} from "../lexer";
+} from "../parsing/lexer";
 
 import { isStatementKeyword } from "../language/rslLanguageReference";
 export interface IReferenceSourceFacts {
@@ -103,7 +103,7 @@ export function normalizeReferenceImports(
 /**
  * Имя модуля для записей о ссылках.
  *
- * Разбор написания общий: см. core/language/moduleName. Своя копия здесь
+ * Разбор написания общий: см. language/moduleName. Своя копия здесь
  * ошибалась на удвоенном обратном слеше — `"..\\user\\lib.mac"` превращался в
  * `..//user//lib.mac`, и записи о ссылках расходились с каталогом проекта.
  */

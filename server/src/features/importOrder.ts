@@ -4,7 +4,7 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import { resolveRslImportContext } from "../analysis/resolvedImportContext";
 import { findDoubledNames } from "../diagnostics/doubledNames";
 import { GetImportDefinitionTargetsFromTokens } from "../execMacroDefinition";
-import { lexRsl } from "../lexer";
+import { lexRsl } from "../parsing/lexer";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import { importKey } from "./importModel";
 

@@ -14,7 +14,7 @@
 
 const assert = require("assert");
 
-const { lexRsl } = require("../server/out/lexer");
+const { lexRsl } = require("../server/out/parsing/lexer");
 const {
     collectRslCallSites
 } = require("../server/out/analysis/callSiteFacts");

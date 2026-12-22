@@ -1,4 +1,4 @@
-import { type IRslToken, isSymbolToken } from "../lexer";
+import { type IRslToken, isSymbolToken } from "../parsing/lexer";
 
 /**
  * Цепочка обращений слева от точки.

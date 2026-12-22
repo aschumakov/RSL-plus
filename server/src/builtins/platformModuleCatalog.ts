@@ -3,7 +3,7 @@ import * as path from "path";
 
 import { CompletionItemKind, type CompletionItem } from "vscode-languageserver";
 
-import { normalizeIdentifier } from "../lexer";
+import { normalizeIdentifier } from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import { resolveExtensionFile } from "../paths";
 import { BuiltinSymbol } from "./builtinSymbol";

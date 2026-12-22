@@ -1,6 +1,6 @@
 import type { CompletionItem } from "vscode-languageserver/node";
 
-import { normalizeIdentifier } from "../lexer";
+import { normalizeIdentifier } from "../parsing/lexer";
 
 /** Возвращает вводимое имя непосредственно перед курсором. */
 export function completionPrefixAt(source: string, offset: number): string {

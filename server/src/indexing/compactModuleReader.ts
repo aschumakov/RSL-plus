@@ -9,7 +9,7 @@ import {
 import {
     GetMacroFileReferenceNamesFromTokens
 } from "../execMacroDefinition";
-import { lexRsl, normalizeIdentifier } from "../lexer";
+import { lexRsl, normalizeIdentifier } from "../parsing/lexer";
 import {
     collectIdentifierHashes
 } from "../analysis/referenceSourceFacts";

@@ -16,7 +16,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
-const { lexRsl } = require("../server/out/lexer");
+const { lexRsl } = require("../server/out/parsing/lexer");
 const { buildRslDiagnostics } = require("../server/out/diagnostics");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { getDefaults } = require("../server/out/defaults");

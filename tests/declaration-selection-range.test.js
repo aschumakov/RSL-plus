@@ -15,7 +15,7 @@
 const assert = require("assert");
 
 const { createOpenModuleModel } = require("../server/out/moduleModel");
-const { normalizeIdentifier } = require("../server/out/lexer");
+const { normalizeIdentifier } = require("../server/out/parsing/lexer");
 const { test } = require("./helpers/suite");
 
 /** Все символы дерева, кроме корня. */

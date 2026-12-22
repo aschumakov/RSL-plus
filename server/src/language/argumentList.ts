@@ -1,4 +1,4 @@
-import type { IRslToken } from "../../lexer";
+import type { IRslToken } from "../parsing/lexer";
 
 /*
  * Аргументы вызова и параметры объявления: одно место на весь плагин.

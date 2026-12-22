@@ -5,7 +5,7 @@ import {
     CompletionItemKind
 } from "vscode-languageserver";
 
-import { normalizeIdentifier } from "../lexer";
+import { normalizeIdentifier } from "../parsing/lexer";
 import type { IRslCatalogSymbol } from "../indexing/workspaceCatalog";
 import type { WorkspaceIndex } from "../workspaceIndex";
 

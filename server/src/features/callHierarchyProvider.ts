@@ -24,7 +24,7 @@ import type { ReferenceIndex } from "../analysis/referenceIndex";
 import type {
     RslReferenceShardStore
 } from "../analysis/referenceShards";
-import { normalizeIdentifier , lowerBoundTokenIndex, tokenIndexAtOffset } from "../lexer";
+import { normalizeIdentifier , lowerBoundTokenIndex, tokenIndexAtOffset } from "../parsing/lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import { decodeRslSourceText } from "../core/textDecoding";

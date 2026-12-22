@@ -13,7 +13,7 @@
 
 const assert = require("assert");
 
-const { lexRsl } = require("../server/out/lexer");
+const { lexRsl } = require("../server/out/parsing/lexer");
 const {
     splitRslDocumentUnits,
     diffRslDocumentUnits,

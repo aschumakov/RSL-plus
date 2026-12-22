@@ -1,13 +1,13 @@
 import { IRslLexResult, lexRsl, syntaxTokens } from "./lexer";
-import { RslStatementParser } from "./parsing/statementParser";
+import { RslStatementParser } from "./statementParser";
 import {
     IRslParseOptions,
     IRslParseResult,
     IRslSyntaxNode
-} from "./parsing/syntaxTree";
+} from "./syntaxTree";
 
-export { parseRslExpressionTokens } from "./parsing/expressionParser";
-export * from "./parsing/syntaxTree";
+export { parseRslExpressionTokens } from "./expressionParser";
+export * from "./syntaxTree";
 
 /**
  * Строит tolerant syntax tree RSL на единственном общем потоке токенов.

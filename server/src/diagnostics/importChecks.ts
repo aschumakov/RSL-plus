@@ -15,7 +15,7 @@ import {
 import {
     IRslToken,
     normalizeIdentifier
-} from "../lexer";
+} from "../parsing/lexer";
 import {
     RslScopeResolver
 } from "../scopeResolver";

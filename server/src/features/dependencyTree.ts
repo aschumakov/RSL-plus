@@ -9,7 +9,7 @@ import type {
 import {
     moduleReferenceKey,
     rslModuleBaseName
-} from "../core/language/moduleName";
+} from "../language/moduleName";
 import {
     GetImportDefinitionTargetsFromTokens
 } from "../execMacroDefinition";

@@ -10,7 +10,7 @@ import {
     isAfterDot,
     lowerBoundTokenIndex,
     normalizeIdentifier
-} from "../lexer";
+} from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";
 

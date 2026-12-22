@@ -1,7 +1,7 @@
 import * as path from "path";
 import { fileURLToPath } from "url";
 
-import { normalizeModuleName } from "../language/moduleName";
+import { normalizeModuleName } from "../../language/moduleName";
 
 /**
  * Идентичность файла и идентичность написанной ссылки на модуль.

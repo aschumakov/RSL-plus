@@ -16,7 +16,7 @@ import { RslSymbol } from "../symbols/rslSymbol";
 import {
     normalizeIdentifier,
     normalizeReferenceIdentifier
-} from "../lexer";
+} from "../parsing/lexer";
 import { rangeInModule } from "../core/documentPosition";
 import { collectRslCallSites } from "./callSiteFacts";
 import {

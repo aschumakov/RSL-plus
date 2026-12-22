@@ -2,7 +2,7 @@ import { CompletionItemKind, Diagnostic } from "vscode-languageserver";
 
 import type { IRslDocumentUnit } from "../analysis/documentUnits";
 import { IRslDiagnosticSettings } from "../interfaces";
-import { IRslToken, normalizeIdentifier } from "../lexer";
+import { IRslToken, normalizeIdentifier } from "../parsing/lexer";
 import { RslScopeResolver } from "../scopeResolver";
 import { RslSymbol } from "../symbols/rslSymbol";
 import { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";

@@ -11,9 +11,9 @@ import {
     STATEMENT_KEYWORDS,
     WORD_OPERATORS
 } from "../language/rslLanguageReference";
-import { normalizeIdentifier, type IRslToken } from "../lexer";
+import { normalizeIdentifier, type IRslToken } from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
-import type { IRslSyntaxNode } from "../syntaxParser";
+import type { IRslSyntaxNode } from "../parsing/syntaxParser";
 import type { IIndexedModule } from "../workspaceIndex";
 import { createOffsetDiagnostic } from "./diagnosticFactory";
 

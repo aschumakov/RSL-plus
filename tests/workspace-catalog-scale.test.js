@@ -17,7 +17,7 @@
 const assert = require("assert");
 
 const { WorkspaceCatalog } = require("../server/out/indexing/workspaceCatalog");
-const { normalizeIdentifier } = require("../server/out/lexer");
+const { normalizeIdentifier } = require("../server/out/parsing/lexer");
 const { isFullTestRun } = require("./test-mode");
 const { test } = require("./helpers/suite");
 

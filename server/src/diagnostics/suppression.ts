@@ -1,7 +1,7 @@
 import type { Diagnostic } from "vscode-languageserver";
 import { DiagnosticSeverity } from "vscode-languageserver";
 
-import type { IRslToken } from "../lexer";
+import type { IRslToken } from "../parsing/lexer";
 import { RSL_KNOWN_DIAGNOSTIC_CODES } from "../core/diagnosticRules";
 
 /**

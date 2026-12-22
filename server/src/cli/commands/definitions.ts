@@ -3,7 +3,7 @@ import * as path from "path";
 import type {
     IRslDeclarationDescriptor
 } from "../../analysis/declarationExtractor";
-import { normalizeIdentifier } from "../../lexer";
+import { normalizeIdentifier } from "../../parsing/lexer";
 import { RSL_CHECK_EXIT } from "../cliOutput";
 import {
     declarationLine,

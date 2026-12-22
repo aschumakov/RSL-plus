@@ -17,6 +17,7 @@ const {
     "..",
     "server",
     "out",
+    "parsing",
     "lexer"
 ));
 

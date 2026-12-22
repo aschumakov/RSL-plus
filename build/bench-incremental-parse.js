@@ -13,8 +13,8 @@
 const path = require("path");
 
 const outDir = path.join(__dirname, "..", "server", "out");
-const { lexRsl } = require(path.join(outDir, "lexer"));
-const { parseRslSyntax } = require(path.join(outDir, "syntaxParser"));
+const { lexRsl } = require(path.join(outDir, "parsing", "lexer"));
+const { parseRslSyntax } = require(path.join(outDir, "parsing", "syntaxParser"));
 const {
     tryIncrementalRelex
 } = require(path.join(outDir, "services", "incrementalLex"));

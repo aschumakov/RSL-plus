@@ -1,4 +1,4 @@
-import { type IRslToken, isSymbolToken, isTriviaToken } from "../lexer";
+import { type IRslToken, isSymbolToken, isTriviaToken } from "./lexer";
 
 export interface IClassDeclarationHeader {
     /** Имя объявляемого класса после необязательной секции наследования. */

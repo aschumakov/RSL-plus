@@ -2,7 +2,7 @@ import {
     BLOCK_BOUNDARY_KEYWORDS,
     STATEMENT_KEYWORDS as STATEMENT_KEYWORDS_LIST
 } from "../language/rslLanguageReference";
-import { IRslToken } from "../lexer";
+import { IRslToken } from "./lexer";
 import { RslBlockParser } from "./blockParser";
 import {
     BLOCK_BOUNDARIES,

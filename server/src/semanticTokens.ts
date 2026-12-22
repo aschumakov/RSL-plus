@@ -12,7 +12,7 @@ import {
     type IRslWorkSlice
 } from "./core/timeSlice";
 import { isNonSymbolIdentifier } from "./language/rslLanguageReference";
-import { IRslToken } from "./lexer";
+import { IRslToken } from "./parsing/lexer";
 import { RslScopeResolver } from "./scopeResolver";
 import {
     collectFormatSpecifierTokenStarts,

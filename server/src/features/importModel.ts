@@ -1,8 +1,8 @@
 import type { TextEdit } from "vscode-languageserver";
 
 import { lineBreakEnd, rangeInModule } from "../core/documentPosition";
-import { moduleReferenceKey } from "../core/language/moduleName";
-import { type IRslToken } from "../lexer";
+import { moduleReferenceKey } from "../language/moduleName";
+import { type IRslToken } from "../parsing/lexer";
 import type { IIndexedModule } from "../workspaceIndex";
 
 /**
@@ -66,7 +66,7 @@ export interface IRslImportDeclaration {
 /**
  * Ключ сравнения имён модулей.
  *
- * Разбор написания общий: см. core/language/moduleName. Свой собственный здесь
+ * Разбор написания общий: см. language/moduleName. Свой собственный здесь
  * уже был, и он ошибался ровно там, где ошибались остальные, — на удвоенном
  * обратном слеше. Для настоящего `Import "..\\user\\lib.mac";` он давал
  * `..//user//lib`, а разобранное имя — `../user/lib`. Ключи не совпадали, и от

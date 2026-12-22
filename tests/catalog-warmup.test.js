@@ -29,7 +29,7 @@ const {
     GetMacroFileReferenceNamesFromTokens,
     GetMacroFileReferencesFromTokens
 } = require("../server/out/execMacroDefinition");
-const { lexRsl } = require("../server/out/lexer");
+const { lexRsl } = require("../server/out/parsing/lexer");
 const {
     createRslVirtualClock
 } = require("../server/out/core/clock");

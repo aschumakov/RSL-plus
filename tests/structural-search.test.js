@@ -14,7 +14,7 @@
 
 const assert = require("assert");
 
-const lexerModule = require("../server/out/lexer");
+const lexerModule = require("../server/out/parsing/lexer");
 const { lexRsl } = lexerModule;
 const {
     findRslStructuralMatches,

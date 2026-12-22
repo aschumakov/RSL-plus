@@ -1,7 +1,7 @@
 import { CompletionItemKind } from "vscode-languageserver";
 
 import { isRslType } from "../language/rslLanguageReference";
-import { normalizeIdentifier } from "../lexer";
+import { normalizeIdentifier } from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedSymbol } from "../workspaceIndex";
 import { IMPORT_CONTEXT_STATE_DEPENDS } from "./importContexts";

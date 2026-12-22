@@ -7,7 +7,7 @@ import {
     type RslImportContextCompleteness
 } from "./importContextState";
 import type { PlatformModuleCatalog } from "../builtins/platformModuleCatalog";
-import { normalizeIdentifier } from "../lexer";
+import { normalizeIdentifier } from "../parsing/lexer";
 import type { IIndexedModule } from "../workspaceIndex";
 import type { WorkspaceIndex } from "../workspaceIndex";
 

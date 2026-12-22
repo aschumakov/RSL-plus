@@ -1,4 +1,4 @@
-import { normalizeIdentifier } from "../lexer";
+import { normalizeIdentifier } from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedSymbol } from "../workspaceIndex";
 import { RSL_BUILTIN_URI } from "./resolvedSymbol";

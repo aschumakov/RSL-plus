@@ -1,7 +1,7 @@
 import type { TextEdit, WorkspaceEdit } from "vscode-languageserver";
 
 import { contentFingerprint } from "../analysis/contentFingerprint";
-import { lexRsl } from "../lexer";
+import { lexRsl } from "../parsing/lexer";
 import { rangeInModule } from "../core/documentPosition";
 import {
     parseRslStructuralPattern,

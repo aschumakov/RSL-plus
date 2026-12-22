@@ -1,4 +1,4 @@
-import { syntaxTokens, type IRslToken } from "../lexer";
+import { syntaxTokens, type IRslToken } from "../parsing/lexer";
 
 /**
  * Описания параметров, в которых стандартная библиотека RSL принимает

@@ -12,7 +12,7 @@
 const assert = require("assert");
 
 const reference = require("../server/out/language/rslLanguageReference");
-const { parseRslSyntax } = require("../server/out/syntaxParser");
+const { parseRslSyntax } = require("../server/out/parsing/syntaxParser");
 const {
     extractCompactDeclarations
 } = require("../server/out/analysis/declarationExtractor");
@@ -391,7 +391,7 @@ test("тип числовой константы соответствует её
 });
 
 test("лексер собирает число целиком", () => {
-    const { lexRsl } = require("../server/out/lexer");
+    const { lexRsl } = require("../server/out/parsing/lexer");
     const literalOf = source => lexRsl(`Var x = ${source};`).tokens
         .filter(token => token.kind === "number")
         .map(token => token.raw)

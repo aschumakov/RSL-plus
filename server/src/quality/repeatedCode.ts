@@ -1,4 +1,4 @@
-import type { IRslToken } from "../lexer";
+import type { IRslToken } from "../parsing/lexer";
 import { isSemicolon, tokenKey } from "../analysis/codeUnits";
 
 /** Одинаковый код в двух и более местах файла. */

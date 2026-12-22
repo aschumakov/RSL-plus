@@ -1,12 +1,12 @@
 import {
     isRslImportWord,
     startsRslImportDirective
-} from "../core/language/importDirective";
+} from "../language/importDirective";
 import { CompletionItemKind } from "vscode-languageserver";
 import {
     RSL_HEADER_BLOCK_KEYWORDS,
     RslBlockHeaderTracker
-} from "../core/language/blockHeader";
+} from "../language/blockHeader";
 
 import {
     BLOCK_START_KEYWORDS,
@@ -19,20 +19,20 @@ import {
 import {
     decodeRslModulePath,
     moduleReferenceKey
-} from "../core/language/moduleName";
+} from "../language/moduleName";
 import {
     lexRsl,
     lowerBoundTokenIndex,
     matchingParenIndex,
     normalizeIdentifier,
     type IRslToken
-} from "../lexer";
+} from "../parsing/lexer";
 import { readClassDeclarationHeader } from "../parsing/classDeclarationHeader";
 import {
     getImportNamesFromSyntax,
     type IRslParseResult,
     type IRslSyntaxNode
-} from "../syntaxParser";
+} from "../parsing/syntaxParser";
 import {
     createSymbolId,
     moduleSymbolId,
@@ -354,7 +354,7 @@ export function extractCompactDeclarations(
          */
         /*
          * Директива Import опознаётся общим правилом, а не отслеживанием
-         * предложений: см. core/language/importDirective. Своё правило здесь
+         * предложений: см. language/importDirective. Своё правило здесь
          * пропускало директиву после точки — так написаны четыре настоящих
          * файла проекта — и принимало за неё `Var Import = 1;`.
          */

@@ -13,7 +13,7 @@ import {
     type IFastCompletionIndex
 } from "../analysis/fastCompletionIndex";
 import type { IFastDocumentSnapshot } from "../services/fastDocumentSnapshot";
-import { normalizeIdentifier, type IRslToken, lowerBoundTokenIndex } from "../lexer";
+import { normalizeIdentifier, type IRslToken, lowerBoundTokenIndex } from "../parsing/lexer";
 import { rankCompletionItemsForPrefix } from "./completionRanking";
 
 /**

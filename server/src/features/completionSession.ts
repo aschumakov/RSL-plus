@@ -1,7 +1,7 @@
 import type { CompletionItem } from "vscode-languageserver";
 
 import { LruCache } from "../core/lruCache";
-import { normalizeIdentifier } from "../lexer";
+import { normalizeIdentifier } from "../parsing/lexer";
 
 /**
  * Сеанс Completion: один открытый список.

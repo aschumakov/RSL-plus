@@ -11,7 +11,7 @@ import {
     GetDynamicDefinitionTargetFromTokens,
     GetImportDefinitionTargetFromTokens
 } from "../execMacroDefinition";
-import { normalizeIdentifier, type IRslToken } from "../lexer";
+import { normalizeIdentifier, type IRslToken } from "../parsing/lexer";
 import {
     findRslSingleImportedSymbol
 } from "../analysis/importedSymbolLookup";

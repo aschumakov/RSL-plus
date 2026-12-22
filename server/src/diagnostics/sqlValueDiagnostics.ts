@@ -3,7 +3,7 @@ import {
     type Diagnostic
 } from "vscode-languageserver";
 
-import { isSymbolToken, type IRslToken } from "../lexer";
+import { isSymbolToken, type IRslToken } from "../parsing/lexer";
 import { collectCodeUnits, type ICodeUnit } from "../analysis/codeUnits";
 import { sqlTextOf } from "../analysis/sql/sqlText";
 import { describeQuotedSql } from "../analysis/sql/sqlSummary";

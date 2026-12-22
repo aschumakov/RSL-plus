@@ -7,8 +7,8 @@ import {
 import {
     countRslParameters,
     referenceParameterIndexes
-} from "../core/language/argumentList";
-import { normalizeIdentifier } from "../lexer";
+} from "../language/argumentList";
+import { normalizeIdentifier } from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import {

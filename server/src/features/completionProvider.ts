@@ -24,7 +24,7 @@ import type { TextDocument } from "vscode-languageserver-textdocument";
 
 import { deduplicateCompletionItems } from "../core/completionItems";
 import { getDefaults } from "../defaults";
-import { tokenAtOffset } from "../lexer";
+import { tokenAtOffset } from "../parsing/lexer";
 import type { IIndexedModule } from "../workspaceIndex";
 import {
     buildRslFastCompletions,

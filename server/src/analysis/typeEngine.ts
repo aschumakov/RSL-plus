@@ -1,6 +1,6 @@
 import { CompletionItemKind } from "vscode-languageserver";
 
-import { splitRslParameters } from "../core/language/argumentList";
+import { splitRslParameters } from "../language/argumentList";
 import { canonicalTypeName } from "../language/rslLanguageReference";
 import {
     extractParameterLabels,
@@ -15,7 +15,7 @@ import {
     isTriviaToken,
     previousCodeTokenIndex,
     type IRslToken
-} from "../lexer";
+} from "../parsing/lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import {
     sameRslHotStamp,

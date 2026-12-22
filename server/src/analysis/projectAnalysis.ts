@@ -15,7 +15,7 @@ import type { Diagnostic } from "vscode-languageserver";
 import { rangeInModule } from "../core/documentPosition";
 import { uriKey } from "../core/identity/uriKey";
 import { decodeRslSourceText, isRslBinaryText } from "../core/textDecoding";
-import { cachedSignificantTokens } from "../lexer";
+import { cachedSignificantTokens } from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import { collectRslCallSites, countCallArguments } from "./callSiteFacts";
 import { resolveRslStringCallSite } from "./callSiteResolution";

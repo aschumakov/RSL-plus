@@ -1,8 +1,8 @@
-import { normalizeIdentifier, type IRslLexResult } from "./lexer";
+import { normalizeIdentifier, type IRslLexResult } from "./parsing/lexer";
 import {
     type IRslParseResult,
     parseRslSyntax
-} from "./syntaxParser";
+} from "./parsing/syntaxParser";
 import {
     buildRslSymbolTree,
     extractCompactDeclarations,

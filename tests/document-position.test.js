@@ -27,7 +27,7 @@ const {
     lowerBoundTokenIndex,
     tokenAtOffset,
     tokenIndexAtOffset
-} = require("../server/out/lexer");
+} = require("../server/out/parsing/lexer");
 const { test } = require("./helpers/suite");
 
 /** Начала строк так же, как их считает лексер. */

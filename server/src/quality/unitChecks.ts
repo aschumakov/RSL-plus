@@ -1,8 +1,8 @@
 import type { Range } from "vscode-languageserver";
 
-import { isSymbolToken, type IRslToken } from "../lexer";
+import { isSymbolToken, type IRslToken } from "../parsing/lexer";
 import { rangeInModule } from "../core/documentPosition";
-import type { IRslSyntaxNode } from "../syntaxParser";
+import type { IRslSyntaxNode } from "../parsing/syntaxParser";
 import type {
     IRslTransactionWait
 } from "../analysis/transactions";

@@ -6,7 +6,7 @@ import {
     referenceParameterIndexes,
     splitRslArguments,
     type IRslArgument
-} from "../core/language/argumentList";
+} from "../language/argumentList";
 import {
     BLOCK_START_KEYWORDS,
     DECLARATION_KEYWORDS,
@@ -20,7 +20,7 @@ import {
     isAfterDot,
     isSymbolToken,
     normalizeIdentifier
-} from "../lexer";
+} from "../parsing/lexer";
 import {
     getScopeChain,
     RslScopeResolver,
@@ -34,7 +34,7 @@ import {
     RSL_DECLARATION_HEADER_KEYWORDS,
     RSL_HEADER_BLOCK_KEYWORDS,
     RslBlockHeaderTracker
-} from "../core/language/blockHeader";
+} from "../language/blockHeader";
 import {
     CompletionItemKind,
     Diagnostic,

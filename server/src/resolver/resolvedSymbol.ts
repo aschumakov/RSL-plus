@@ -1,4 +1,4 @@
-import type { IRslToken } from "../lexer";
+import type { IRslToken } from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 
 /**

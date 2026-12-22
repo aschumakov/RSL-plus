@@ -12,7 +12,7 @@ import {
     isAfterDot,
     lowerBoundTokenIndex,
     normalizeIdentifier
-} from "../lexer";
+} from "../parsing/lexer";
 import {
     getScopeChain,
     RSL_BUILTIN_URI,

@@ -1,6 +1,6 @@
 import { CompletionItemKind } from "vscode-languageserver";
 
-import { normalizeIdentifier } from "../lexer";
+import { normalizeIdentifier } from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 
 /**

@@ -13,7 +13,7 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import { RslSymbol } from "../symbols/rslSymbol";
 import { createExternalModuleSummary } from "../moduleModel";
 import type { IIndexedModule, ModuleResolution } from "../workspaceIndex";
-import { IRslToken } from "../lexer";
+import { IRslToken } from "../parsing/lexer";
 import {
     GetDynamicDefinitionTargetFromTokens,
     GetImportDefinitionTargetFromTokens,

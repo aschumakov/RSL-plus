@@ -1,7 +1,7 @@
 import * as path from "path";
 
 import type { ModuleResolution } from "./indexTypes";
-import { normalizeModuleName } from "../core/language/moduleName";
+import { normalizeModuleName } from "../language/moduleName";
 import { uriPathKey as normalizeUriPath } from "../core/identity/uriKey";
 
 export function resolveByModuleName<T>(
@@ -110,7 +110,7 @@ export function removeUriAlias(
 }
 
 /*
- * Разбор написания имени модуля переехал в core/language/moduleName: там он
+ * Разбор написания имени модуля переехал в language/moduleName: там он
  * доступен и извлекателям Import, которые про индекс проекта ничего не знают.
  * Здесь остаётся разрешение имени в файл — то, ради чего нужен каталог.
  */
@@ -120,7 +120,7 @@ export {
     normalizeModuleName,
     rslModuleItemName,
     stripQuotes
-} from "../core/language/moduleName";
+} from "../language/moduleName";
 
 /*
  * Идентичность файла и путь URI живут в core/identity/uriKey: их спрашивают

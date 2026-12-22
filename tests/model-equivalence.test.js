@@ -17,8 +17,8 @@
 const assert = require("assert");
 
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
-const { lexRsl } = require("../server/out/lexer");
-const { parseRslSyntax } = require("../server/out/syntaxParser");
+const { lexRsl } = require("../server/out/parsing/lexer");
+const { parseRslSyntax } = require("../server/out/parsing/syntaxParser");
 const { createOpenModuleModel } = require("../server/out/moduleModel");
 const {
     createRslModelState,

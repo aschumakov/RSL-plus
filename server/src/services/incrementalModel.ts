@@ -5,11 +5,11 @@ import {
     type IRslDeclarationDescriptor,
     type IRslSymbolUnit
 } from "../analysis/declarationExtractor";
-import type { IRslLexResult } from "../lexer";
+import type { IRslLexResult } from "../parsing/lexer";
 import type { IRslChangedSpan } from "./documentChangeLog";
 import type { IRslModuleModel } from "../moduleModel";
 import type { RslSymbol } from "../symbols/rslSymbol";
-import type { IRslParseResult, IRslSyntaxNode } from "../syntaxParser";
+import type { IRslParseResult, IRslSyntaxNode } from "../parsing/syntaxParser";
 import {
     beginIncrementalRslParse,
     type IRslIncrementalParseDecision,

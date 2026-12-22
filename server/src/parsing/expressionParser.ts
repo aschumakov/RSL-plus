@@ -1,4 +1,4 @@
-import { IRslToken, normalizeIdentifier } from "../lexer";
+import { IRslToken, normalizeIdentifier } from "./lexer";
 import {
     IRslSyntaxDiagnostic,
     IRslSyntaxNode,

@@ -8,7 +8,7 @@ import {
     IRslLexResult,
     isFullLineComment,
     lexRsl
-} from "./lexer";
+} from "./parsing/lexer";
 
 export interface IRslFoldingRange {
     startLine: number;

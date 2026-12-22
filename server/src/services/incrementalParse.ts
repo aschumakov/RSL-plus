@@ -4,14 +4,14 @@ import {
     syntaxTokens,
     type IRslLexResult,
     type IRslToken
-} from "../lexer";
+} from "../parsing/lexer";
 import type { IRslChangedSpan } from "./documentChangeLog";
 import {
     parseRslSyntax,
     type IRslParseResult,
     type IRslSyntaxDiagnostic,
     type IRslSyntaxNode
-} from "../syntaxParser";
+} from "../parsing/syntaxParser";
 
 /**
  * Инкрементальный разбор: переразбирается одна изменённая единица.

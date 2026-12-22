@@ -1,6 +1,6 @@
 import { CompletionItemKind, type CodeLens, type Command } from "vscode-languageserver";
 
-import { isAfterDot, normalizeIdentifier } from "../lexer";
+import { isAfterDot, normalizeIdentifier } from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";
 import type { RslReferenceGraph } from "../analysis/referenceGraph";

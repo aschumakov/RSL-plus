@@ -3,7 +3,7 @@ import {
     isSymbolToken,
     normalizeIdentifier,
     type IRslToken
-} from "../lexer";
+} from "../parsing/lexer";
 import {
     collectCodeUnits,
     declaredNames,

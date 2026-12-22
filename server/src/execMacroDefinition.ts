@@ -1,13 +1,13 @@
 import {
     isRslImportWord,
     startsRslImportDirective
-} from "./core/language/importDirective";
-import { rslModuleItemName } from "./core/language/moduleName";
+} from "./language/importDirective";
+import { rslModuleItemName } from "./language/moduleName";
 import {
     cachedSignificantTokens,
     IRslToken,
     lexRsl
-} from "./lexer";
+} from "./parsing/lexer";
 import {
     callbackNameFromArgument,
     getProcedureCallbackSpec,
@@ -538,7 +538,7 @@ function addImportReference(
 
     if (tokens.length === 1 && first.kind === "string") {
         /*
-         * Разбор написания общий на всех пятерых: см. core/language/moduleName.
+         * Разбор написания общий на всех пятерых: см. language/moduleName.
          *
          * Значение строки от лексера здесь не годится — обратная косая черта
          * понята им как escape, и `"sub\lib.mac"` превращается в `sublib.mac`.

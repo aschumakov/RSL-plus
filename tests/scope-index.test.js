@@ -4,7 +4,7 @@ const assert = require("assert");
 const path = require("path");
 
 const { createSymbolTree } = require("./test-helpers");
-const { parseRslSyntax } = require("../server/out/syntaxParser");
+const { parseRslSyntax } = require("../server/out/parsing/syntaxParser");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
 const {

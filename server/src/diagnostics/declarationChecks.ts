@@ -11,7 +11,7 @@ import {
     lowerBoundTokenIndex,
     normalizeIdentifier,
     normalizeReferenceIdentifier
-} from "../lexer";
+} from "../parsing/lexer";
 import {
     getScopeChain,
     RslScopeResolver
@@ -23,7 +23,7 @@ import {
     isRslSpecialVariableReference,
     isRslSystemSpecialVariableName
 } from "../systemSpecialVariables";
-import type { IRslSyntaxNode } from "../syntaxParser";
+import type { IRslSyntaxNode } from "../parsing/syntaxParser";
 import {
     IIndexedModule,
     WorkspaceIndex

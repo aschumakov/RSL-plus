@@ -5,7 +5,7 @@ import {
 
 import { isStandardHandler } from "../features/standardHandlers";
 import { GetPositionalHandlerNamesFromTokens } from "../execMacroDefinition";
-import type { IRslSyntaxNode } from "../syntaxParser";
+import type { IRslSyntaxNode } from "../parsing/syntaxParser";
 import type { IIndexedModule } from "../workspaceIndex";
 import type { IDiagnosticData } from "./diagnosticFactory";
 

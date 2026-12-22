@@ -15,7 +15,7 @@ import {
 import { findRedundantImports } from "../diagnostics/redundantImportDiagnostics";
 import { GetImportDefinitionTargetsFromTokens } from "../execMacroDefinition";
 import { KEYWORDS } from "../language/rslLanguageReference";
-import { normalizeIdentifier } from "../lexer";
+import { normalizeIdentifier } from "../parsing/lexer";
 import { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import { collectRslImports, importKey } from "./importModel";

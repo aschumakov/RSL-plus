@@ -12,12 +12,12 @@ import {
     type IImportDefinitionTarget,
     type IRslMacroFileReference
 } from "../execMacroDefinition";
-import { lexRsl, type IRslToken } from "../lexer";
+import { lexRsl, type IRslToken } from "../parsing/lexer";
 import { rangeAtOffsets } from "../core/documentPosition";
 import {
     decodeRslModulePath,
     normalizeModuleName
-} from "../core/language/moduleName";
+} from "../language/moduleName";
 import { resolveByModuleName } from "../indexing/moduleNames";
 import { sameUri, uriPathKey } from "../core/identity/uriKey";
 import { uriFileName } from "../core/uriFileName";

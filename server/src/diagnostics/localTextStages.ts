@@ -1,4 +1,4 @@
-import { createSignificantTokenFilter, IRslToken } from "../lexer";
+import { createSignificantTokenFilter, IRslToken } from "../parsing/lexer";
 import {
     buildRslConditionAssignmentDiagnostics
 } from "./conditionAssignmentDiagnostics";

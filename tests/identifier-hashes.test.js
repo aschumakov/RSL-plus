@@ -24,7 +24,7 @@ const {
     isIdentifierPart,
     isIdentifierStart,
     normalizeIdentifier
-} = require("../server/out/lexer");
+} = require("../server/out/parsing/lexer");
 const { test } = require("./helpers/suite");
 
 /**

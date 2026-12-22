@@ -11,7 +11,7 @@ import {
     createOpenModuleModel,
     type IRslModuleModel
 } from "./moduleModel";
-import type { IRslParseResult } from "./syntaxParser";
+import type { IRslParseResult } from "./parsing/syntaxParser";
 import type {
     IExternalLocationRange,
     IRslDeclarationSnapshot
@@ -35,7 +35,7 @@ import {
     moduleBaseNameOfUri,
     moduleIdOf
 } from "./core/identity/uriKey";
-import { rslModuleBaseName } from "./core/language/moduleName";
+import { rslModuleBaseName } from "./language/moduleName";
 import { SymbolIndex } from "./indexing/symbolIndex";
 import type {
     IIndexedModule,

@@ -10,7 +10,7 @@ import {
     FILE_RECORD_SPECIFIERS,
     isStatementKeyword
 } from "../language/rslLanguageReference";
-import { cachedSignificantTokens, type IRslToken, lowerBoundTokenIndex } from "../lexer";
+import { cachedSignificantTokens, type IRslToken, lowerBoundTokenIndex } from "../parsing/lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import { positionInModule } from "../core/documentPosition";

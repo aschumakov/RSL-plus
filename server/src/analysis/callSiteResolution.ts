@@ -1,6 +1,6 @@
 import type { IRslCallSite } from "./callSiteFacts";
-import { normalizeIdentifier } from "../lexer";
-import { normalizeModuleName } from "../core/language/moduleName";
+import { normalizeIdentifier } from "../parsing/lexer";
+import { normalizeModuleName } from "../language/moduleName";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 
 import { isCallableKind, type RslSymbol } from "../symbols/rslSymbol";

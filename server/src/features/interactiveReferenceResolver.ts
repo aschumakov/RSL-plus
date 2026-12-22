@@ -10,7 +10,7 @@ import {
     lowerBoundTokenIndex,
     normalizeIdentifier,
     type IRslToken
-} from "../lexer";
+} from "../parsing/lexer";
 import {
     findRslImportedSymbols
 } from "../analysis/importedSymbolLookup";

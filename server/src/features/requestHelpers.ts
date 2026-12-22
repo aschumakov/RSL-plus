@@ -5,7 +5,7 @@ import {
 } from "vscode-languageserver/node";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 
-import type { IRslToken } from "../lexer";
+import type { IRslToken } from "../parsing/lexer";
 import type {
     IRslLanguageFeatureEnvironment
 } from "./languageFeatureEnvironment";

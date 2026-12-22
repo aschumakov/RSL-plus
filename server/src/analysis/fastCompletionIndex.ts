@@ -1,7 +1,7 @@
 import {
     isRslImportWord,
     startsRslImportDirective
-} from "../core/language/importDirective";
+} from "../language/importDirective";
 import { CompletionItem, CompletionItemKind } from "vscode-languageserver";
 
 import {
@@ -16,11 +16,11 @@ import {
     normalizeIdentifier,
     tokenIndexStartingAt,
     type IRslToken
-} from "../lexer";
+} from "../parsing/lexer";
 import {
     decodeRslModulePath,
     moduleReferenceKey
-} from "../core/language/moduleName";
+} from "../language/moduleName";
 import type { IFastDocumentSnapshot } from "../services/fastDocumentSnapshot";
 import { readClassDeclarationHeader } from "../parsing/classDeclarationHeader";
 
@@ -1364,7 +1364,7 @@ function readImport(
             return index - 1;
         }
 
-        /* Разбор написания общий: см. core/language/moduleName. */
+        /* Разбор написания общий: см. language/moduleName. */
         parts.push(
             token.kind === "string"
                 ? decodeRslModulePath(token.raw)

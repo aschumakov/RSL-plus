@@ -12,7 +12,7 @@ import { decodeRslSourceText } from "../core/textDecoding";
 import { uriFileName } from "../core/uriFileName";
 import { GetImportDefinitionTargetsFromTokens } from "../execMacroDefinition";
 import { collectRslImportClosure } from "../indexing/importClosure";
-import { lexRsl, normalizeIdentifier, type IRslToken } from "../lexer";
+import { lexRsl, normalizeIdentifier, type IRslToken } from "../parsing/lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import { createImportDiagnostic } from "./diagnosticFactory";

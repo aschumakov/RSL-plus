@@ -7,7 +7,7 @@ import {
     type IRslClock,
     type IRslTimerHandle
 } from "../core/clock";
-import { normalizeIdentifier } from "../lexer";
+import { normalizeIdentifier } from "../parsing/lexer";
 import { pickDeterministicCandidate } from "./moduleNames";
 import { readCompactModule } from "./compactModuleReader";
 import type {

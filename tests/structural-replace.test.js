@@ -35,7 +35,7 @@ const {
     withoutOverlaps
 } = require("../server/out/features/structuralReplace");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
-const lexer = require("../server/out/lexer");
+const lexer = require("../server/out/parsing/lexer");
 const { plan: test, runPlanned } = require("./helpers/suite");
 
 /**

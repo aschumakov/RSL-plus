@@ -18,7 +18,7 @@ import {
     normalizeIdentifier,
     previousCodeTokenIndex,
     type IRslToken
-} from "../lexer";
+} from "../parsing/lexer";
 import {
     collectRslDeclarationStarts,
     collectRslFileRecordRanges,

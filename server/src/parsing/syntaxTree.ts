@@ -1,4 +1,4 @@
-import { IRslLexResult, IRslToken } from "../lexer";
+import { IRslLexResult, IRslToken } from "./lexer";
 
 export type RslSyntaxKind =
     | "CompilationUnit" | "ImportDeclaration" | "ImportItem"

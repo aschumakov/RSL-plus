@@ -3,7 +3,7 @@ import { isRslIndexWritable } from "../core/indexDirectory";
 import { replaceCacheFile, RslSaveQueue } from "../core/savedFile";
 import { fileURLToPath } from "url";
 
-import { normalizeIdentifier } from "../lexer";
+import { normalizeIdentifier } from "../parsing/lexer";
 import {
     buildReferenceCandidateUris,
     type IReferenceImportModule

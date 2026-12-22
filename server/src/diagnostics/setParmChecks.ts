@@ -3,7 +3,7 @@ import {
     type IRslParameterEffects,
     type IRslParameterScope
 } from "../analysis/parameterEffects";
-import type { IRslToken } from "../lexer";
+import type { IRslToken } from "../parsing/lexer";
 import {
     RSL_BUILTIN_URI,
     RslScopeResolver

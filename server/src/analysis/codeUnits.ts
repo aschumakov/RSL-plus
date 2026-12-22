@@ -4,8 +4,8 @@ import {
     lowerBoundTokenIndex,
     normalizeIdentifier,
     type IRslToken
-} from "../lexer";
-import type { IRslSyntaxNode } from "../syntaxParser";
+} from "../parsing/lexer";
+import type { IRslSyntaxNode } from "../parsing/syntaxParser";
 import type { IIndexedModule } from "../workspaceIndex";
 
 export type { IRslSourceNote as ISourceNote } from "../../../shared/protocol/position";

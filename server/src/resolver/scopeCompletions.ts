@@ -5,7 +5,7 @@ import {
     displayTypeName,
     PRIMITIVE_TYPES
 } from "../language/rslLanguageReference";
-import { normalizeIdentifier } from "../lexer";
+import { normalizeIdentifier } from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import { RslResolverPart } from "./resolverPart";
 import {

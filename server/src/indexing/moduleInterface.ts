@@ -4,7 +4,7 @@ import { moduleIdOf } from "../core/identity/uriKey";
 import type { IRslModuleModel } from "../moduleModel";
 
 import { isCallableKind, type RslSymbol } from "../symbols/rslSymbol";
-import { foldIdentifierCode } from "../lexer";
+import { foldIdentifierCode } from "../parsing/lexer";
 /**
  * Внешний интерфейс модуля: всё, чем он способен повлиять на другие файлы.
  *

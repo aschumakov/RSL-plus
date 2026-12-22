@@ -10,8 +10,8 @@ import {
     type IRslTimerHandle
 } from "../core/clock";
 import { RslSymbol } from "../symbols/rslSymbol";
-import type { IRslLexResult } from "../lexer";
-import { parseRslSyntax } from "../syntaxParser";
+import type { IRslLexResult } from "../parsing/lexer";
+import { parseRslSyntax } from "../parsing/syntaxParser";
 import type { IRslChangedSpan } from "./documentChangeLog";
 import {
     beginUpdateRslParse,

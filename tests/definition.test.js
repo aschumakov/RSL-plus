@@ -18,7 +18,7 @@ const {
     GetProcedureReferenceTargetFromTokens,
     GetPositionalHandlerNamesFromTokens
 } = require(modulePath);
-const { lexRsl } = require("../server/out/lexer");
+const { lexRsl } = require("../server/out/parsing/lexer");
 const { test } = require("./helpers/suite");
 
 function inside(source, value, occurrence = 0) {

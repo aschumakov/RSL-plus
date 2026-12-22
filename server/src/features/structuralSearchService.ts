@@ -1,4 +1,4 @@
-import { lexRsl } from "../lexer";
+import { lexRsl } from "../parsing/lexer";
 import {
     findRslStructuralMatches,
     parseRslStructuralPattern,

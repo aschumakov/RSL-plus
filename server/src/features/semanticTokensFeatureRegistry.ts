@@ -10,7 +10,7 @@ import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { IRslSettings } from "../interfaces";
 import type { PerformanceLogger } from "../performanceLogger";
 import type { RslScopeResolver } from "../scopeResolver";
-import type { IRslToken } from "../lexer";
+import type { IRslToken } from "../parsing/lexer";
 import {
     buildRslBasicSemanticTokens,
     buildRslSemanticTokensChunked

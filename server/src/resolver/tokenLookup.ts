@@ -1,4 +1,4 @@
-import { type IRslToken, lowerBoundTokenIndex } from "../lexer";
+import { type IRslToken, lowerBoundTokenIndex } from "../parsing/lexer";
 
 /**
  * Поиск по лексемам файла.

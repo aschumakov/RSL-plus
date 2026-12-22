@@ -1,4 +1,4 @@
-import { IRslLexResult, IRslToken, normalizeIdentifier } from "../lexer";
+import { IRslLexResult, IRslToken, normalizeIdentifier } from "./lexer";
 import { BLOCK_BOUNDARIES, MODIFIERS, RESERVED } from "./parserWords";
 import {
     IRslSyntaxDiagnostic,

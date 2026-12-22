@@ -22,7 +22,7 @@
 const fs = require("fs");
 const path = require("path");
 
-const { lexRsl, normalizeIdentifier } = require("../server/out/lexer");
+const { lexRsl, normalizeIdentifier } = require("../server/out/parsing/lexer");
 const { decodeRslSourceText } = require("../server/out/core/textDecoding");
 const {
     extractCompactDeclarations

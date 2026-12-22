@@ -15,7 +15,7 @@ const { isFullTestRun } = require("./test-mode");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { buildRslDiagnostics } = require("../server/out/diagnostics");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
-const { lexRsl } = require("../server/out/lexer");
+const { lexRsl } = require("../server/out/parsing/lexer");
 const {
     findRslMemberSetMember,
     getRslMemberSet,

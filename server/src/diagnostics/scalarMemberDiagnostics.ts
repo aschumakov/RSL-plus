@@ -8,7 +8,7 @@ import {
     displayTypeName,
     isScalarRslType
 } from "../language/rslLanguageReference";
-import { type IRslToken, isAfterDot, normalizeIdentifier } from "../lexer";
+import { type IRslToken, isAfterDot, normalizeIdentifier } from "../parsing/lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule } from "../workspaceIndex";
 

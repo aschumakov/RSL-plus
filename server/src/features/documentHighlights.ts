@@ -10,7 +10,7 @@ import {
     normalizeReferenceIdentifier,
     tokenAtOffset,
     type IRslToken
-} from "../lexer";
+} from "../parsing/lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 

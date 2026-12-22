@@ -4,7 +4,7 @@ import {
     type IRslLexResult,
     type IRslToken,
     type RslTokenKind
-} from "../lexer";
+} from "../parsing/lexer";
 import type { IRslChangedSpan } from "./documentChangeLog";
 
 /** Ниже этого размера полный lexRsl уже быстрее правки и её проверок. */

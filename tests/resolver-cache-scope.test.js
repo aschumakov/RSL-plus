@@ -18,7 +18,7 @@ const assert = require("assert");
 
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
-const { lexRsl } = require("../server/out/lexer");
+const { lexRsl } = require("../server/out/parsing/lexer");
 const { test } = require("./helpers/suite");
 
 const MAIN = "file:///d:/scope/main.mac";

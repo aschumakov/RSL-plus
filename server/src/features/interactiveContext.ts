@@ -1,6 +1,6 @@
 import type { TextDocument } from "vscode-languageserver-textdocument";
 
-import { tokenAtOffset, type IRslToken } from "../lexer";
+import { tokenAtOffset, type IRslToken } from "../parsing/lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import type {
     IIndexedModule,

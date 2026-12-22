@@ -14,7 +14,7 @@ import {
     RslQuickFixRegistry,
     type IRslQuickFixOptions
 } from "./quickFixRegistry";
-import type { IRslSyntaxNode } from "../syntaxParser";
+import type { IRslSyntaxNode } from "../parsing/syntaxParser";
 import type { IIndexedModule } from "../workspaceIndex";
 import { RSL_BLOCK_END } from "../language/rslLanguageReference";
 import { applyRslKeywordCase } from "./formatOptions";
@@ -28,7 +28,7 @@ import {
     lowerBoundTokenIndex,
     nextCodeTokenIndex,
     previousCodeTokenIndex
-} from "../lexer";
+} from "../parsing/lexer";
 
 interface IVariableDeclarationMatch {
     declaration: IRslSyntaxNode;

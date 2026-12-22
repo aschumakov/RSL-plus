@@ -1,6 +1,6 @@
 import * as path from "path";
 
-import { normalizeIdentifier } from "../../lexer";
+import { normalizeIdentifier } from "../../parsing/lexer";
 import { key, searched } from "../declarations";
 import { platformModules } from "../platformModules";
 import type { RslCliCatalog } from "../projectCatalog";

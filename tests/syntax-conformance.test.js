@@ -1,11 +1,11 @@
 "use strict";
 
 const assert = require("assert");
-const { lexRsl } = require("../server/out/lexer");
+const { lexRsl } = require("../server/out/parsing/lexer");
 const {
     parseRslExpressionTokens,
     parseRslSyntax
-} = require("../server/out/syntaxParser");
+} = require("../server/out/parsing/syntaxParser");
 const {
     parseOutputForms
 } = require("../server/out/parsing/outputFormParser");

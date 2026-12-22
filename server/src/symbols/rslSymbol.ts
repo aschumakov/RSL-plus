@@ -5,8 +5,8 @@ import {
 } from "vscode-languageserver";
 
 import type { IRange } from "../interfaces";
-import { splitRslParameters } from "../core/language/argumentList";
-import { normalizeIdentifier } from "../lexer";
+import { splitRslParameters } from "../language/argumentList";
+import { normalizeIdentifier } from "../parsing/lexer";
 
 /** Стабильный идентификатор символа внутри модуля. */
 export type SymbolId = string & { readonly __symbolId: unique symbol };

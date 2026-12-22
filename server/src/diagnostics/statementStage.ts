@@ -2,7 +2,7 @@ import { Diagnostic } from "vscode-languageserver";
 
 import type { IRslDocumentUnit } from "../analysis/documentUnits";
 import { IRslDiagnosticSettings } from "../interfaces";
-import { IRslToken } from "../lexer";
+import { IRslToken } from "../parsing/lexer";
 import { IIndexedModule } from "../workspaceIndex";
 import type { IRslDiagnosticStage } from "./stages";
 import { createScanStage } from "./stages";

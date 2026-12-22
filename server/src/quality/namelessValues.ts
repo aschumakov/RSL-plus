@@ -1,5 +1,5 @@
 import { rangeInModule } from "../core/documentPosition";
-import { isSymbolToken, type IRslToken } from "../lexer";
+import { isSymbolToken, type IRslToken } from "../parsing/lexer";
 import type { IIndexedModule } from "../workspaceIndex";
 import {
     excerpt,

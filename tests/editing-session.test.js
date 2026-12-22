@@ -29,8 +29,8 @@ const {
 } = require("../server/out/services/documentAnalysisService");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { createRslVirtualClock } = require("../server/out/core/clock");
-const { lexRsl } = require("../server/out/lexer");
-const { parseRslSyntax } = require("../server/out/syntaxParser");
+const { lexRsl } = require("../server/out/parsing/lexer");
+const { parseRslSyntax } = require("../server/out/parsing/syntaxParser");
 const {
     createRslModelState
 } = require("../server/out/services/incrementalModel");

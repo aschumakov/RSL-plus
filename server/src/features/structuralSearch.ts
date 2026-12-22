@@ -1,13 +1,13 @@
 import {
     splitRslArguments,
     type IRslArgument
-} from "../core/language/argumentList";
+} from "../language/argumentList";
 import {
     cachedSignificantTokens,
     matchingParenIndex,
     normalizeIdentifier,
     type IRslToken
-} from "../lexer";
+} from "../parsing/lexer";
 
 /**
  * Поиск по структуре кода, а не по тексту.

@@ -1,7 +1,7 @@
 import { DiagnosticSeverity, type Diagnostic } from "vscode-languageserver";
 
 import { createTokenDiagnostic } from "./diagnosticFactory";
-import type { IRslToken } from "../lexer";
+import type { IRslToken } from "../parsing/lexer";
 import type { IIndexedModule } from "../workspaceIndex";
 
 /**

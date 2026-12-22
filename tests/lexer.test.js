@@ -10,6 +10,7 @@ const {
     "..",
     "server",
     "out",
+    "parsing",
     "lexer.js"
 ));
 const { test } = require("./helpers/suite");

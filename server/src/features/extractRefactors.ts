@@ -12,7 +12,7 @@ import {
     lowerBoundTokenIndex,
     normalizeIdentifier,
     tokenIndexAtOffset
-} from "../lexer";
+} from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";
 import {

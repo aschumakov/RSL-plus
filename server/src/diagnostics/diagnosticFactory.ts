@@ -12,7 +12,7 @@ import {
     lowerBoundTokenIndex,
     normalizeIdentifier,
     type RslSquareKind
-} from "../lexer";
+} from "../parsing/lexer";
 import {
     RslSymbol
 } from "../symbols/rslSymbol";

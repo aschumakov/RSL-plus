@@ -9,8 +9,8 @@ import {
 import {
     normalizeModuleName,
     rslModuleBaseName
-} from "../core/language/moduleName";
-import { normalizeIdentifier } from "../lexer";
+} from "../language/moduleName";
+import { normalizeIdentifier } from "../parsing/lexer";
 import {
     createSymbolId,
     moduleSymbolId,

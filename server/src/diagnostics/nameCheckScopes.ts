@@ -13,9 +13,9 @@ import {
     previousCodeTokenIndex,
     normalizeIdentifier,
     type IRslToken
-} from "../lexer";
+} from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
-import type { IRslSyntaxNode } from "../syntaxParser";
+import type { IRslSyntaxNode } from "../parsing/syntaxParser";
 import {
     isRslSpecialVariableReference
 } from "../systemSpecialVariables";

@@ -18,7 +18,7 @@ import { rangeInModule } from "../core/documentPosition";
 import { newProblems } from "./changeProblems";
 import { uriKey } from "../core/identity/uriKey";
 import { decodeRslSourceText } from "../core/textDecoding";
-import { cachedSignificantTokens, normalizeIdentifier } from "../lexer";
+import { cachedSignificantTokens, normalizeIdentifier } from "../parsing/lexer";
 
 import type { RslSymbol } from "../symbols/rslSymbol";
 import {

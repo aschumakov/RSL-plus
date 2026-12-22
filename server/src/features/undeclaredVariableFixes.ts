@@ -5,7 +5,7 @@ import {
     TextEdit
 } from "vscode-languageserver";
 
-import { normalizeIdentifier } from "../lexer";
+import { normalizeIdentifier } from "../parsing/lexer";
 import { applyRslKeywordCase } from "./formatOptions";
 import {
     createRslAssignmentCheckFacts,

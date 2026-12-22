@@ -12,7 +12,7 @@ import {
     isTriviaToken,
     lexRsl,
     type IRslLexResult
-} from "./lexer";
+} from "./parsing/lexer";
 
 export const FORMATTER_REVISION = "split-v7";
 

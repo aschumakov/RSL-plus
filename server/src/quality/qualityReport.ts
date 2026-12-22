@@ -6,8 +6,8 @@ import {
     findTransactionWaits
 } from "../analysis/transactions";
 import { rangeInModule } from "../core/documentPosition";
-import type { IRslToken } from "../lexer";
-import type { IRslSyntaxNode } from "../syntaxParser";
+import type { IRslToken } from "../parsing/lexer";
+import type { IRslSyntaxNode } from "../parsing/syntaxParser";
 import { uriFileName } from "../core/uriFileName";
 import type { IIndexedModule } from "../workspaceIndex";
 import {

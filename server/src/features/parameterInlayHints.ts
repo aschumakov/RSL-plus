@@ -11,7 +11,7 @@ import {
     isSymbolToken,
     lowerBoundTokenIndex,
     normalizeIdentifier
-} from "../lexer";
+} from "../parsing/lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule } from "../workspaceIndex";
 import { extractParameterLabels } from "../analysis/callContext";

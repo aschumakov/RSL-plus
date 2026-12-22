@@ -1,9 +1,9 @@
-import { splitRslArguments } from "../core/language/argumentList";
+import { splitRslArguments } from "../language/argumentList";
 import {
     cachedSignificantTokens,
     normalizeIdentifier,
     type IRslToken
-} from "../lexer";
+} from "../parsing/lexer";
 import {
     getProcedureCallbackSpec,
     isProcedureCallbackArgument

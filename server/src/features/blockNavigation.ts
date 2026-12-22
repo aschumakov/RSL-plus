@@ -6,11 +6,11 @@ import {
     SelectionRange
 } from "vscode-languageserver/node";
 
-import type { IRslSyntaxNode } from "../syntaxParser";
+import type { IRslSyntaxNode } from "../parsing/syntaxParser";
 import { parseOutputForms } from "../parsing/outputFormParser";
 import type { IIndexedModule } from "../workspaceIndex";
 import { offsetInModule, positionInModule, rangeInModule } from "../core/documentPosition";
-import { tokenAtOffset } from "../lexer";
+import { tokenAtOffset } from "../parsing/lexer";
 
 export const GO_TO_BLOCK_START_COMMAND = "rsl.goToBlockStart";
 export const GO_TO_BLOCK_END_COMMAND = "rsl.goToBlockEnd";

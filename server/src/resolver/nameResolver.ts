@@ -5,7 +5,7 @@ import {
     normalizeIdentifier,
     normalizeReferenceIdentifier,
     tokenAtOffset
-} from "../lexer";
+} from "../parsing/lexer";
 import { createSymbolId, RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule, IIndexedSymbol } from "../workspaceIndex";
 import { RSL_BUILTIN_URI } from "./resolvedSymbol";

@@ -7,7 +7,7 @@ import {
     lowerBoundTokenIndex,
     matchingParenIndex,
     normalizeIdentifier
-} from "../lexer";
+} from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedSymbol } from "../workspaceIndex";
 import { RslResolverPart } from "./resolverPart";

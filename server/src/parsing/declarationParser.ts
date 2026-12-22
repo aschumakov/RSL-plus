@@ -1,8 +1,8 @@
-import { rslModuleItemName } from "../core/language/moduleName";
+import { rslModuleItemName } from "../language/moduleName";
 import {
     FILE_RECORD_SPECIFIERS as FILE_RECORD_SPECIFIERS_LIST
 } from "../language/rslLanguageReference";
-import { IRslToken, normalizeIdentifier } from "../lexer";
+import { IRslToken, normalizeIdentifier } from "./lexer";
 import { RslExpressionReader } from "./expressionReader";
 import {
     BLOCK_BOUNDARIES,
@@ -174,7 +174,7 @@ export abstract class RslDeclarationParser extends RslExpressionReader {
     }
 
     protected importItemName(tokens: IRslToken[]): string {
-        /* Разбор написания общий на всех: см. core/language/moduleName. */
+        /* Разбор написания общий на всех: см. language/moduleName. */
         return rslModuleItemName(tokens);
     }
 

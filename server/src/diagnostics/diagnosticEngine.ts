@@ -39,7 +39,7 @@ import {
 import type { IRslDiagnosticSettings } from "../interfaces";
 import { RslUnitDiagnosticsCache } from "./unitDiagnosticsCache";
 import { isRslBinaryText } from "../core/textDecoding";
-import { RSL_UNIT_TAIL_CODE } from "../syntaxParser";
+import { RSL_UNIT_TAIL_CODE } from "../parsing/syntaxParser";
 import { DiagnosticSeverity } from "vscode-languageserver";
 import { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";

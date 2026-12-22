@@ -14,11 +14,11 @@ import {
     isSymbolToken,
     lowerBoundTokenIndex,
     normalizeIdentifier
-} from "../lexer";
+} from "../parsing/lexer";
 import { SQL_COMMANDS, SQL_RUNNERS } from "../analysis/sql/sqlCalls";
 import {
     referenceParameterIndexes
-} from "../core/language/argumentList";
+} from "../language/argumentList";
 import { isSemicolon } from "../analysis/codeUnits";
 import { parameterEffectsByName } from "../analysis/parameterEffects";
 import type { RslSymbol } from "../symbols/rslSymbol";

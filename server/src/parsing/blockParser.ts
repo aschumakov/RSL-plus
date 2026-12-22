@@ -1,4 +1,4 @@
-import { IRslToken, normalizeIdentifier } from "../lexer";
+import { IRslToken, normalizeIdentifier } from "./lexer";
 import { RslDeclarationParser } from "./declarationParser";
 import { RESERVED, appendAll } from "./parserWords";
 import { IRslSyntaxNode } from "./syntaxTree";

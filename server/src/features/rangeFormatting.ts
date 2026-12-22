@@ -11,7 +11,7 @@ import {
     normalizeIdentifier,
     type IRslLexResult,
     type IRslToken
-} from "../lexer";
+} from "../parsing/lexer";
 import { BLOCK_START_KEYWORDS } from "../language/rslLanguageReference";
 
 /**

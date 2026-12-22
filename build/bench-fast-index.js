@@ -23,7 +23,7 @@ const outDir = path.join(__dirname, "..", "server", "out");
 const {
     getFastCompletionIndex,
     dropFastCompletionIndex
-} = require(path.join(outDir, "features", "fastCompletionIndex"));
+} = require(path.join(outDir, "analysis", "fastCompletionIndex"));
 const {
     createFastDocumentSnapshot
 } = require(path.join(outDir, "services", "fastDocumentSnapshot"));

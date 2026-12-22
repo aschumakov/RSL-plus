@@ -1,4 +1,4 @@
-import { normalizeIdentifier } from "./lexer";
+import { normalizeIdentifier } from "./parsing/lexer";
 
 export type RslSystemSpecialVariableType =
     | "String"

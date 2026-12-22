@@ -15,7 +15,7 @@
 
 const assert = require("assert");
 
-const { parseRslSyntax } = require("../server/out/syntaxParser");
+const { parseRslSyntax } = require("../server/out/parsing/syntaxParser");
 const { buildRslDiagnostics } = require("../server/out/diagnostics");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { test } = require("./helpers/suite");

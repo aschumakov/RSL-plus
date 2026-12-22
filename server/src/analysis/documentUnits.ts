@@ -3,7 +3,7 @@ import { CompletionItemKind } from "vscode-languageserver";
 import {
     extractCompactDeclarations
 } from "./declarationExtractor";
-import { normalizeIdentifier, type IRslToken } from "../lexer";
+import { normalizeIdentifier, type IRslToken } from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 
 /**

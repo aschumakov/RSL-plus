@@ -1,9 +1,9 @@
-import { splitRslParameters } from "../core/language/argumentList";
+import { splitRslParameters } from "../language/argumentList";
 import {
     isTriviaToken,
     lowerBoundTokenIndex,
     type IRslToken
-} from "../lexer";
+} from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 
 /*
