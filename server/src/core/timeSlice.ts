@@ -44,6 +44,32 @@ export function monotonicMs(): number {
     return performance.now();
 }
 
+/** Расчёт, записанный генератором, целиком. */
+export function runSteps<T>(steps: Generator<void, T, void>): T {
+    let step = steps.next();
+
+    while (!step.done) {
+        step = steps.next();
+    }
+
+    return step.value;
+}
+
+/** Он же порциями: пауза возможна там, где генератор отдал управление. */
+export async function runStepsChunked<T>(
+    steps: Generator<void, T, void>,
+    slice: IRslWorkSlice
+): Promise<T> {
+    let step = steps.next();
+
+    while (!step.done) {
+        await slice.yieldIfNeeded();
+        step = steps.next();
+    }
+
+    return step.value;
+}
+
 export function createWorkSlice(budgetMs = DEFAULT_BUDGET_MS): IRslWorkSlice {
     const budget = Math.max(1, budgetMs);
     let startedAt = monotonicMs();

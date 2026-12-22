@@ -44,6 +44,92 @@ function codes(...lines) {
         .map(item => item.code.slice("sql-parameter-".length));
 }
 
+/** Коды остальных проверок запроса. */
+function risks(...lines) {
+    const index = new WorkspaceIndex();
+
+    index.updateOpenModule(
+        URI, ["Macro T(id, x)", ...lines, "End;", ""].join("\n"), 1
+    );
+
+    return buildRslDiagnostics(index.getModule(URI), index)
+        .filter(item => ["sql-without-where", "sql-error-ignored"]
+            .includes(item.code))
+        .map(item => [item.code, item.severity, item.range.start.line]);
+}
+
+test("UPDATE и DELETE без WHERE", () => {
+    assert.deepStrictEqual(risks(
+        "  var sql = \"update dpay_dbt set a = 1\", from;",
+        "  ExecSql(sql);",
+        "  ExecSql(\"delete dpay_dbt\");",
+        "  if (id) sql = \"delete from dpay_dbt\"; end;",
+        "  ExecSql(sql);"
+    ), [
+        ["sql-without-where", 2, 2],
+        ["sql-without-where", 2, 3],
+        ["sql-without-where", 2, 5]
+    ]);
+    assert.deepStrictEqual(risks(
+        "  var sql = \"delete from dpay_dbt\";",
+        "  if (id) sql = sql + \" where a = 1\"; end;",
+        "  ExecSql(sql);",
+        "  ExecSql(\"delete from dpay_dbt \" + x);",
+        "  ExecSql(\"delete from dpay_tmp\");",
+        "  ExecSql(\"update dpay_dbt set a = 1 WHERE b = 2\");",
+        "  ExecSql(\"insert into dpay_dbt values (1)\");",
+        "  ExecSql(\"begin delete from dpay_dbt; end;\");"
+    ), []);
+});
+
+test("ошибка запроса пропадает: throw = false без проверки", () => {
+    assert.deepStrictEqual(risks(
+        "  ExecSql(\"insert into t values (1)\", null, false);",
+        "  ExecSql(x, MakeArray(SqlParam(\"a\", id)), FALSE);"
+    ), [["sql-error-ignored", 3, 1], ["sql-error-ignored", 3, 2]]);
+    assert.deepStrictEqual(risks(
+        "  var rs = ExecSql(\"insert into t values (1)\", null, false);",
+        "  if (ExecSql(\"insert into t values (1)\", null, false) == null)",
+        "    return ExecSql(\"insert into t values (2)\", null, false);",
+        "  end;",
+        "  ExecSql(\"insert into t values (1)\", null, true);",
+        "  ExecSql(\"insert into t values (1)\", null, x);",
+        "  ExecSql(\"insert into t values (1)\");"
+    ), []);
+});
+
+test("уровни: запрос упадёт — ошибка, сдвиг — предупреждение", () => {
+    const index = new WorkspaceIndex();
+
+    index.updateOpenModule(URI, [
+        "Macro T(id, x)",
+        "  ExecSql(\"select :a from t\");",
+        "  ExecSql(\"select :a, :b from t\",",
+        "    MakeArray(SqlParam(\"a\", id), SqlParam(\"a\", x)));",
+        "  ExecSql(\"select :a, :b from t\",",
+        "    MakeArray(SqlParam(\"b\", id), SqlParam(\"a\", x)));",
+        "  ExecSql(\"delete from t where a = '\" + id + \"'\");",
+        "  ExecSql(\"delete from t where b = '\" + x + \"'\");",
+        "  ExecSql(\"delete from t where c = \" + x);",
+        "End;",
+        ""
+    ].join("\n"), 1);
+
+    assert.deepStrictEqual(
+        buildRslDiagnostics(index.getModule(URI), index)
+            .filter(item => String(item.code).startsWith("sql-"))
+            .map(item => [item.code, item.severity])
+            .sort(),
+        [
+            ["sql-parameter-duplicate", 1],
+            ["sql-parameter-missing", 1],
+            ["sql-parameter-order", 2],
+            /* Одно на макрос и только о значениях в кавычках. */
+            ["sql-value", 3]
+        ]
+    );
+});
+
 const places = sql => findSqlPlaces(sql).names.join();
 const binding = (sql, ...names) => compareSqlBinding(
     findSqlPlaces(sql),

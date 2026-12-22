@@ -2,7 +2,7 @@
 
 /**
  * Команды запросов командной строки: def, symbols, outline, imports,
- * hierarchy, refs, index.
+ * hierarchy, refs, quality, index.
  *
  * Агент спрашивает «где объявлено», «кто импортирует», «кто вызывает» и
  * получает несколько строк `путь:строка  сигнатура` вместо вывода grep.
@@ -294,6 +294,151 @@ withProject("outline: дерево файла с отступами", async proj
         "  lib/base.mac:3  macro BaseDoc.Print()",
         "lib/base.mac:7  macro Helper(a, b)"
     ]);
+});
+
+withProject("quality: файл, один макрос, пороги проекта", async project => {
+    fs.writeFileSync(path.join(project.root, "pay.mac"), [
+        "Class Pay()",
+        "  Macro Find(name)",
+        "    if (name)",
+        "      return ExecSqlSelect(\"select a from b where c = '\" + name + \"'\");",
+        "    end;",
+        "  end;",
+        "end;",
+        "Macro Empty(a, b)",
+        "end;",
+        ""
+    ].join("\r\n"));
+
+    const whole = await run(project, "quality", "pay.mac");
+
+    assert.strictEqual(whole.code, 0, whole.stderr.join("\n"));
+    assert.strictEqual(
+        whole.summary,
+        "# pay.mac: макросов 2; замечаний 2: важных 1, стоит поправить 0, " +
+        "на заметку 1"
+    );
+    assert.ok(whole.stdout.some(line =>
+        line.startsWith("- строка 4, Pay.Find [sql-value]: В кавычки запроса вклеено: name.")));
+    /* Строка кода рядом: агенту незачем перечитывать файл. */
+    assert.ok(whole.stdout.some(line =>
+        line.startsWith("    > return ExecSqlSelect(")));
+
+    /* Сообщения check — в том же отчёте, мелочь одной строкой. */
+    assert.ok(whole.stdout.includes(
+        "- строка 8, Empty [unused-declaration]: Объявлено, но не используется: a, b"
+    ), whole.stdout.join("\n"));
+
+    const one = await run(project, "quality", "pay.mac", "--macro", "pay.find");
+
+    assert.ok(one.summary.startsWith(
+        "# pay.mac, Find: сложность 1, вложенность 1, строк кода "
+    ), one.summary);
+    assert.ok(one.stdout.includes("- 1: строки 3–5, if (name)"));
+
+    const records = (await run(
+        project, "quality", "pay.mac", "--format", "jsonl"
+    )).stdout.map(line => JSON.parse(line));
+
+    assert.deepStrictEqual(
+        records.map(item => [
+            item.kind, item.name, item.line, item.rule, item.level,
+            item.complexity
+        ]),
+        [
+            ["unit", "Pay.Find", 2, undefined, undefined, 1],
+            ["unit", "Empty", 8, undefined, undefined, 0],
+            ["finding", "Pay.Find", 4, "sql-value", "high", undefined],
+            ["finding", "Empty", 8, "unused-declaration", "low", undefined]
+        ]
+    );
+    assert.deepStrictEqual(
+        records[3].details.map(item => item.line), [8, 8]
+    );
+
+    /* Список файлов: раньше молча брался только первый. */
+    const many = (await run(
+        project, "quality", "pay.mac", "main.mac", "--format", "jsonl"
+    )).stdout.map(line => JSON.parse(line));
+
+    assert.deepStrictEqual(
+        [...new Set(many.map(item => item.file))], ["pay.mac", "main.mac"]
+    );
+    assert.strictEqual((await run(
+        project, "quality", "pay.mac", "main.mac", "--macro", "Empty"
+    )).code, 2);
+
+    const missing = await run(project, "quality", "pay.mac", "--macro", "Нет");
+
+    assert.strictEqual(missing.code, 2);
+    assert.ok(missing.stderr.join().includes("нет макроса или класса Нет"));
+
+    fs.writeFileSync(path.join(project.root, "rsl-plus.json"), JSON.stringify({
+        quality: { maxParameters: 1, sqlConcatenation: false, maxComplexety: 3 }
+    }));
+
+    const tuned = await run(project, "quality", "pay.mac");
+
+    assert.ok(tuned.stdout.some(line =>
+        line.includes("Empty [parameters]: Параметров 2 при пороге 1")), tuned.stdout.join("\n"));
+    assert.ok(!tuned.stdout.some(line => line.includes("В кавычки запроса")));
+    /* Опечатка в настройке названа, а не проглочена. */
+    assert.ok(tuned.summary.includes("неизвестная настройка quality.maxComplexety"));
+});
+
+withProject("quality: пароль не виден, отключённого нет", async project => {
+    const value = "Qwerty987";
+    const write = lines => fs.writeFileSync(
+        path.join(project.root, "pay.mac"), lines.join("\r\n")
+    );
+    const quality = async (...rest) =>
+        (await run(project, "quality", "pay.mac", ...rest)).stdout.join("\n");
+    const settings = rules => fs.writeFileSync(
+        path.join(project.root, "rsl-plus.json"),
+        JSON.stringify({ diagnostics: { rules } })
+    );
+
+    /* На строке с паролем — и другие замечания: их код тоже без него. */
+    write([
+        "Macro T(a)",
+        "  var password;",
+        `  password = "${value}";`,
+        `  a = "select x from t where n = '" + a + "'"; password = "${value}";`,
+        "  ExecSql(a);",
+        "  return password;",
+        "End;"
+    ]);
+
+    for (const format of ["text", "jsonl"]) {
+        for (const rules of [{}, { "hardcoded-password": "none" }]) {
+            settings(rules);
+
+            const text = await quality("--format", format);
+
+            assert.ok(text.includes("overwritten-value"), text);
+            assert.ok(text.includes("*".repeat(value.length)), text);
+            assert.ok(!text.includes(value));
+        }
+    }
+
+    const glued = [
+        "Macro T(a)",
+        "  a = \"select x from t where n = '\" + a + \"'\";",
+        "  ExecSql(a);",
+        "End;"
+    ];
+
+    write(glued);
+    settings({});
+    assert.ok((await quality()).includes("[sql-value]"));
+
+    settings({ "sql-value": "none" });
+    assert.ok(!(await quality()).includes("[sql-value]"));
+
+    settings({});
+    glued.splice(1, 0, "  // rsl-disable-next-line sql-value");
+    write(glued);
+    assert.ok(!(await quality()).includes("[sql-value]"));
 });
 
 withProject("imports: прямые, замыкание и обратные", async project => {

@@ -87,7 +87,7 @@ const LOCAL_KINDS = new Set<number>([
     CompletionItemKind.Constant
 ]);
 
-interface IExtractMacroPlan {
+export interface IExtractMacroPlan {
     start: number;
     end: number;
     indent: string;
@@ -184,8 +184,9 @@ function reindent(
         .join(eol);
 }
 
-function prepareExtractMacro(
-    context: IRslRefactorContext
+/** Можно ли вынести участок и что для этого передать; иначе undefined. */
+export function prepareExtractMacro(
+    context: Pick<IRslRefactorContext, "module" | "start" | "end">
 ): IExtractMacroPlan | undefined {
     const { module } = context;
     const procedure = enclosingRslProcedure(module, context.start);

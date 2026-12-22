@@ -3,6 +3,11 @@ import * as path from "path";
 
 import { normalizeRslRuleSeverity } from "./diagnosticRules";
 import type { IRslDiagnosticSettings } from "../interfaces";
+import {
+    DEFAULT_QUALITY_SETTINGS,
+    readQualitySettings,
+    type IRslQualitySettings
+} from "../quality/qualityTypes";
 
 /**
  * Файл настроек проекта `rsl-plus.json`.
@@ -15,7 +20,8 @@ import type { IRslDiagnosticSettings } from "../interfaces";
  *
  *     {
  *       "diagnostics": { "rules": { "overwritten-value": "error" } },
- *       "imports": { "libraryPaths": ["../RS-Bank.macro/Mac"] }
+ *       "imports": { "libraryPaths": ["../RS-Bank.macro/Mac"] },
+ *       "quality": { "maxComplexity": 25 }
  *     }
  *
  * Пути библиотек считаются от каталога, где лежит проект, а не от текущего
@@ -30,6 +36,8 @@ export interface IRslProjectSettings {
     diagnostics?: IRslDiagnosticSettings;
     /** imports.libraryPaths, уже абсолютные. */
     libraryPaths?: string[];
+    /** Пороги отчёта о качестве кода. */
+    quality?: IRslQualitySettings;
     /**
      * Что в файле не так — по сообщению на ошибку.
      *
@@ -130,7 +138,37 @@ export function parseRslProjectSettings(
         }
     }
 
+    const quality = parsed.quality;
+
+    if (quality !== undefined) {
+        for (const problem of qualityProblems(quality)) {
+            result.problems.push("Файл настроек " + file + ": " + problem);
+        }
+
+        result.quality = readQualitySettings(
+            isRecord(quality) ? quality : {},
+            DEFAULT_QUALITY_SETTINGS
+        );
+    }
+
     return result;
+}
+
+function qualityProblems(quality: unknown): string[] {
+    if (!isRecord(quality)) {
+        return ["quality обязан быть объектом"];
+    }
+
+    const known: Record<string, unknown> = { ...DEFAULT_QUALITY_SETTINGS };
+
+    return Object.entries(quality).flatMap(([name, value]) =>
+        !Object.prototype.hasOwnProperty.call(known, name)
+            ? ["неизвестная настройка quality." + name]
+            : typeof value !== typeof known[name] || Number(value) < 0
+                ? ["quality." + name + (typeof known[name] === "number"
+                    ? " — число от 0"
+                    : " — true или false")]
+                : []);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -10,6 +10,7 @@ import {
 import {
     isInlineTriviaToken,
     isTriviaToken,
+    previousCodeTokenIndex,
     normalizeIdentifier,
     type IRslToken
 } from "../lexer";
@@ -126,27 +127,7 @@ export function isInsideVarScope(
     scopes: readonly IRslOffsetRange[],
     offset: number
 ): boolean {
-    let low = 0;
-    let high = scopes.length - 1;
-
-    while (low <= high) {
-        const middle = (low + high) >> 1;
-        const range = scopes[middle];
-
-        if (offset < range.start) {
-            high = middle - 1;
-            continue;
-        }
-
-        if (offset > range.end) {
-            low = middle + 1;
-            continue;
-        }
-
-        return true;
-    }
-
-    return false;
+    return rangeAt(scopes, offset) !== undefined;
 }
 
 /** Смещения имён, стоящих сразу после точки: один проход по токенам. */
@@ -418,23 +399,7 @@ export function previousRslCode(
     tokens: readonly IRslToken[],
     index: number
 ): IRslToken | undefined {
-    const found = previousRslCodeIndex(tokens, index);
-
-    return found >= 0 ? tokens[found] : undefined;
-}
-
-/** Индекс предыдущего значащего токена; -1 — его нет. */
-export function previousRslCodeIndex(
-    tokens: readonly IRslToken[],
-    index: number
-): number {
-    for (let current = index - 1; current >= 0; current--) {
-        if (!isTriviaToken(tokens[current])) {
-            return current;
-        }
-    }
-
-    return -1;
+    return tokens[previousCodeTokenIndex(tokens, index)];
 }
 
 /**
@@ -745,7 +710,7 @@ function scopeChainAt(
     let current = root;
 
     for (;;) {
-        const next = childAt(current.children, offset);
+        const next = rangeAt(current.children, offset);
 
         if (!next) {
             return chain;
@@ -756,28 +721,29 @@ function scopeChainAt(
     }
 }
 
-function childAt(
-    children: readonly IRslScopeNode[],
+/** Какой из отсортированных и не пересекающихся диапазонов здесь. */
+function rangeAt<T extends IRslOffsetRange>(
+    ranges: readonly T[],
     offset: number
-): IRslScopeNode | undefined {
+): T | undefined {
     let low = 0;
-    let high = children.length - 1;
+    let high = ranges.length - 1;
 
     while (low <= high) {
         const middle = (low + high) >> 1;
-        const child = children[middle];
+        const range = ranges[middle];
 
-        if (offset < child.start) {
+        if (offset < range.start) {
             high = middle - 1;
             continue;
         }
 
-        if (offset > child.end) {
+        if (offset > range.end) {
             low = middle + 1;
             continue;
         }
 
-        return child;
+        return range;
     }
 
     return undefined;

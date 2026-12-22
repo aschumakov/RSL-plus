@@ -134,6 +134,30 @@ test("отсутствующий член полностью известног�
     assert.deepStrictEqual(found, ["У TLocal нет члена Missing"]);
 });
 
+test("член наследника и класс, который выясняет сам файл, — не ошибка", () => {
+    const source = lines => [
+        "Class TBase2()",
+        "  Var Field;",
+        "End;",
+        "Class (TBase2) TAdd()",
+        "  Var Owner;",
+        "End;",
+        "Macro Test()",
+        "  Var r = TBase2();",
+        ...lines,
+        "End;",
+        ""
+    ].join("\n");
+    const run = (...lines) =>
+        codes(diagnose(source(lines)).diagnostics, "unknown-member");
+
+    assert.deepStrictEqual(run("  return r.Owner;"), []);
+    assert.deepStrictEqual(run("  return r.Ownr;"), ["У TBase2 нет члена Ownr"]);
+    assert.deepStrictEqual(run(
+        "  if (genClassName(r) == \"TOTHER\") return r.Remote; end;"
+    ), []);
+});
+
 test("существующий, унаследованный и метод не считаются ошибкой", () => {
     const messages = codes(diagnose(WITH_CLASS).diagnostics, "unknown-member");
 

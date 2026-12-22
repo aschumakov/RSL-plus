@@ -7,6 +7,8 @@ import {
 import { RslSymbol, isCallableKind } from "./symbols/rslSymbol";
 import {
     createWorkSlice,
+    runSteps,
+    runStepsChunked,
     type IRslWorkSlice
 } from "./core/timeSlice";
 import { isNonSymbolIdentifier } from "./language/rslLanguageReference";
@@ -122,14 +124,7 @@ export async function buildRslSemanticTokensChunked(
         isCancelled,
         () => slice.shouldYield()
     );
-    let step = steps.next();
-
-    while (!step.done) {
-        await slice.yieldIfNeeded();
-        step = steps.next();
-    }
-
-    return step.value;
+    return runStepsChunked(steps, slice);
 }
 
 export function buildRslSemanticTokens(
@@ -155,13 +150,7 @@ export function buildRslSemanticTokens(
         range,
         isCancelled
     );
-    let step = steps.next();
-
-    while (!step.done) {
-        step = steps.next();
-    }
-
-    return step.value;
+    return runSteps(steps);
 }
 
 /**

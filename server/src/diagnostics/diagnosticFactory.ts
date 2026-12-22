@@ -9,7 +9,6 @@ import {
 } from "../language/rslLanguageReference";
 import {
     IRslToken,
-    isTriviaToken,
     lowerBoundTokenIndex,
     normalizeIdentifier,
     type RslSquareKind
@@ -80,19 +79,6 @@ export function splitLongStringLiteral(raw: string): string | undefined {
     }
     parts.push(body.slice(start));
     return parts.map(part => `${quote}${part}${quote}`).join(" +\n");
-}
-
-export function nextCodeTokenIndex(
-    tokens: IRslToken[],
-    index: number
-): number {
-    for (let at = index + 1; at < tokens.length; at++) {
-        if (!isTriviaToken(tokens[at])) {
-            return at;
-        }
-    }
-
-    return -1;
 }
 
 export function someTokenInRange(

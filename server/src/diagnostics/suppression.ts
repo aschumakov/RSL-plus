@@ -104,10 +104,24 @@ export function applyRslSuppression(
     diagnostics: readonly Diagnostic[],
     tokens: readonly IRslToken[]
 ): IRslSuppressionResult {
+    const { isSuppressed, notices } = readRslSuppression(tokens);
+
+    return {
+        diagnostics: diagnostics.filter(({ code, range }) =>
+            !isSuppressed(String(code ?? "").toLowerCase(), range.start.line)),
+        notices
+    };
+}
+
+/** Что отключено директивами файла. */
+export function readRslSuppression(tokens: readonly IRslToken[]): {
+    isSuppressed(code: string, line: number): boolean;
+    notices: Diagnostic[];
+} {
     const directives = collectDirectives(tokens);
 
     if (directives.length === 0) {
-        return { diagnostics: [...diagnostics], notices: [] };
+        return { isSuppressed: () => false, notices: [] };
     }
 
     const notices: Diagnostic[] = [];
@@ -163,32 +177,15 @@ export function applyRslSuppression(
         addRange(ranges, code, from, Number.MAX_SAFE_INTEGER);
     }
 
-    const kept: Diagnostic[] = [];
-
-    for (const diagnostic of diagnostics) {
-        const code = String(diagnostic.code ?? "").toLowerCase();
-
-        if (NEVER_SUPPRESSED.has(code)) {
-            kept.push(diagnostic);
-
-            continue;
-        }
-
-        const line = diagnostic.range.start.line;
-
-        if (
+    return {
+        isSuppressed: (code, line) => !NEVER_SUPPRESSED.has(code) && (
             forFile.has(code) ||
-            forLine.get(line)?.has(code) ||
+            forLine.get(line)?.has(code) === true ||
             (ranges.get(code) || []).some(range =>
                 line >= range.from && line <= range.to)
-        ) {
-            continue;
-        }
-
-        kept.push(diagnostic);
-    }
-
-    return { diagnostics: kept, notices };
+        ),
+        notices
+    };
 }
 
 function addRange(

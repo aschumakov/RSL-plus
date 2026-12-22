@@ -537,6 +537,7 @@ export function addUnusedDeclarationDiagnostics(
     maxProblems: number
 ): void {
     const setParm = collectSetParmContracts(module, resolver, facts);
+    const errorNames = onErrorNameStarts(module);
 
     for (const declaration of facts.declarations) {
         if (result.length >= maxProblems) {
@@ -557,6 +558,7 @@ export function addUnusedDeclarationDiagnostics(
         ) {
             continue;
         }
+
         const isLocal = scope.kind === CompletionItemKind.Function ||
             scope.kind === CompletionItemKind.Method;
         const isPrivateModuleDeclaration =
@@ -577,6 +579,14 @@ export function addUnusedDeclarationDiagnostics(
             scope.range.start,
             scope.range.end,
             token => {
+                /*
+                 * OnError(err) кладёт в переменную объект ошибки, и имя там
+                 * требует сам язык: читать его дальше не обязательно.
+                 */
+                if (errorNames.has(token.start)) {
+                    return true;
+                }
+
                 if (
                     token.end > scope.range.end ||
                     facts.declarationRangeKeys.has(offsetRangeKey(

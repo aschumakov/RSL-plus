@@ -489,6 +489,26 @@ test("объявление из импортированного модуля д
     );
 });
 
+test("отчёт о качестве берёт готовые сообщения, а не прошлые", async () => {
+    const stand = createStand(WITH_UNUSED_IMPORT);
+    const ready = () => stand.coordinator.currentProblems(MAIN);
+
+    assert.strictEqual(ready(), undefined, "ещё ничего не посчитано");
+    stand.coordinator.scheduleLocal(MAIN, 0);
+    stand.coordinator.scheduleWorkspace(MAIN, 0);
+    await settle(stand, 5000);
+    assert.deepStrictEqual(ready().map(item => item.code), ["unused-import"]);
+
+    stand.change(USES_IMPORT);
+    assert.strictEqual(ready(), undefined, "текст уже другой");
+    stand.coordinator.scheduleLocal(MAIN, 0);
+    await settle(stand, 5000);
+    assert.deepStrictEqual(ready(), []);
+
+    stand.applySettings({ diagnostics: { enabled: false } });
+    assert.deepStrictEqual(ready(), []);
+});
+
 test("публикация несёт версию документа", async () => {
     const stand = createStand(WITH_LOCAL_ERROR);
     stand.coordinator.scheduleLocal(MAIN, 0);

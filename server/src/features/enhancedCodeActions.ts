@@ -25,7 +25,8 @@ import {
 import {
     isTriviaToken,
     lowerBoundTokenIndex,
-    type IRslToken
+    nextCodeTokenIndex,
+    previousCodeTokenIndex
 } from "../lexer";
 
 interface IDiagnosticData {
@@ -169,8 +170,8 @@ function createRemoveExtraDotAction(
      * следующий значимый токен. Ровно две точки — опечатка одного символа;
      * три — уже нет, и угадывать замысел нельзя.
      */
-    const next = nextSignificant(tokens, index);
-    const previous = previousSignificant(tokens, index);
+    const next = nextCodeTokenIndex(tokens, index);
+    const previous = previousCodeTokenIndex(tokens, index);
     const isDot = (at: number): boolean => at >= 0 &&
         tokens[at].kind === "symbol" && tokens[at].raw === ".";
 
@@ -181,9 +182,9 @@ function createRemoveExtraDotAction(
     /* Пара найдена: лишняя точка — вторая из них. */
     const second = isDot(next) ? next : index;
     const first = isDot(next) ? index : previous;
-    const beyond = nextSignificant(tokens, second);
+    const beyond = nextCodeTokenIndex(tokens, second);
 
-    if (isDot(beyond) || isDot(previousSignificant(tokens, first))) {
+    if (isDot(beyond) || isDot(previousCodeTokenIndex(tokens, first))) {
         return undefined;
     }
 
@@ -283,32 +284,6 @@ function findUnclosedBlocks(module: IIndexedModule): number[] {
     }
 
     return stack;
-}
-
-function nextSignificant(
-    tokens: readonly IRslToken[],
-    index: number
-): number {
-    for (let at = index + 1; at < tokens.length; at++) {
-        if (!isTriviaToken(tokens[at])) {
-            return at;
-        }
-    }
-
-    return -1;
-}
-
-function previousSignificant(
-    tokens: readonly IRslToken[],
-    index: number
-): number {
-    for (let at = index - 1; at >= 0; at--) {
-        if (!isTriviaToken(tokens[at])) {
-            return at;
-        }
-    }
-
-    return -1;
 }
 
 function offsetOfPosition(

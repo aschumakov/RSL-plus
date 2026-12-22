@@ -202,12 +202,45 @@ function suspiciousAssignments(
             if (!closed.intended && !isComparison(code[at + 1])) {
                 current.found.push(...closed.found);
             }
-        } else if (token.raw === "=") {
+        } else if (token.raw === "=" && !assignsCallResult(code, at)) {
             current.found.push(token);
         }
     });
 
     return result.sort((left, right) => left.start - right.start);
+}
+
+/** Эти только преобразуют значение: `if (a = trim(b))` похоже на описку. */
+const CONVERSIONS = new Set([
+    "abs", "date", "double", "int", "integer", "money", "round", "string",
+    "strlwr", "strupr", "substr", "trim"
+]);
+
+/**
+ * `if (node = FindNode(xml, "id"))` — запомнить ответ и сразу проверить.
+ *
+ * Так пишут намеренно: на рабочем проекте это 556 сообщений правила из 762.
+ * Описка выглядит иначе: `if (kind = 113)`, `if (cmd = DLG_KEY)`.
+ */
+function assignsCallResult(code: readonly IRslToken[], at: number): boolean {
+    let next = at + 1;
+
+    if (normalizeIdentifier(code[next]?.value || "") === "not") {
+        next++;
+    }
+
+    while (
+        code[next]?.kind === "identifier" &&
+        code[next + 1]?.raw === "." &&
+        code[next + 2]?.kind === "identifier"
+    ) {
+        next += 2;
+    }
+
+    const name = normalizeIdentifier(code[next]?.value || "");
+
+    return code[next]?.kind === "identifier" && code[next + 1]?.raw === "(" &&
+        !isRslKeyword(name) && !CONVERSIONS.has(name);
 }
 
 function isComparison(token: IRslToken | undefined): boolean {

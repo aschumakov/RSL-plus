@@ -212,6 +212,17 @@ assert.ok(findNodes(documentedSyntax.root, "DefaultPropertyExpression").length >
 assert.ok(findNodes(documentedSyntax.root, "AssignmentExpression").length >= 3);
 
 assert.ok(codes("array First Second;").includes("missing-comma"));
+/* Без ';' строка ниже — инструкция, а не ещё одно объявление. */
+for (const next of ["b = 1;", "c = 1;", "Run(1);", "rs.MoveNext();"]) {
+    assert.deepStrictEqual(codes("var a, b\n" + next), ["missing-semicolon"], next);
+}
+/* А здесь не хватает именно запятой. */
+for (const list of [
+    "var a\nb, c;", "var a = 1\nb = 2, c = 3;", "var a = 1,\nb = 2\nc = 3;",
+    "const a = 1\nb = 2;"
+]) {
+    assert.deepStrictEqual(codes(list), ["missing-comma"], list);
+}
 assert.ok(codes("file Accounts(account) sort;").includes("expected-key-number"));
 assert.ok(codes("with (this)\n Println(1);").includes("missing-end"));
 

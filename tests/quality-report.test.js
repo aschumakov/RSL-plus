@@ -1,0 +1,696 @@
+"use strict";
+
+/**
+ * Отчёт о качестве кода: расчёт, советы, текст и страница.
+ *
+ * Половина случаев — про молчание. Совет, который не к месту, учит не читать
+ * и остальные, а отчёт открывают ради нескольких строк, с которых начать.
+ */
+
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+
+const serverModulePath = require.resolve("../server/out/server");
+
+require.cache[serverModulePath] = {
+    id: serverModulePath,
+    filename: serverModulePath,
+    loaded: true,
+    exports: {
+        getTree: () => [],
+        GetFileByNameRequest: () => undefined
+    }
+};
+
+const { createOpenModuleModel } = require("../server/out/moduleModel");
+const {
+    buildRslQualityReport
+} = require("../server/out/quality/qualityReport");
+const {
+    DEFAULT_QUALITY_SETTINGS
+} = require("../server/out/quality/qualityTypes");
+const {
+    findRepeatedCode
+} = require("../server/out/quality/repeatedCode");
+const {
+    formatRslQualityText,
+    reportSource
+} = require("../server/out/quality/qualityText");
+const {
+    extractMacroRefactor
+} = require("../server/out/features/extractMacro");
+const { renderQualityHtml } = require("../client/out/qualityHtml");
+const { createCompletionRegistry } = require("./completion-harness");
+
+let passed = 0;
+let failed = 0;
+
+async function test(name, action) {
+    try {
+        await action();
+        passed++;
+        console.log("[OK] " + name);
+    } catch (error) {
+        failed++;
+        console.error("[FAIL] " + name);
+        console.error(error);
+    }
+}
+
+/** Отчёт по тексту; «|» отмечает курсор, settings меняет пороги. */
+function analyze(marked, settings = {}, request = {}) {
+    const offset = marked.indexOf("|");
+    const source = marked.replace("|", "");
+    const module = createOpenModuleModel(source);
+
+    module.uri = "file:///d%3A/project/sample.mac";
+
+    return buildRslQualityReport(module, {
+        offset: offset < 0 ? undefined : offset,
+        settings: { ...DEFAULT_QUALITY_SETTINGS, ...settings },
+        ...request
+    });
+}
+
+const of = (report, rule) =>
+    report.findings.filter(item => item.rule === rule);
+const lines = (count, text) =>
+    Array.from({ length: count }, (_, at) => text(at)).join("\n");
+
+async function main() {
+    await test("сложность растёт с глубиной, а цепочка AND стоит единицу",
+        async () => {
+            const report = await analyze(`Macro Nested(a, b, c, d)
+  if (a)
+    if (b)
+      if (c)
+        if (d)
+          Process();
+        end;
+      end;
+    end;
+  end;
+end;
+Macro Flat(a, b, c, d)
+  if (not a) return; end;
+  if (not b) return; end;
+  if (not c) return; end;
+  if (not d) return; end;
+  Process();
+end;
+Macro Logic(a, b, c)
+  if (a and b and c) x(); elif (a or b) y(); else z(); end;
+end;`);
+
+            assert.deepStrictEqual(
+                report.units.map(unit =>
+                    [unit.name, unit.complexity, unit.nesting]),
+                [["Nested", 10, 4], ["Flat", 4, 1], ["Logic", 5, 1]]
+            );
+            assert.deepStrictEqual(report.findings, []);
+        });
+
+    await test("вложенный макрос и методы меряются отдельно", async () => {
+        const report = await analyze(`Class Doc(id)
+  Macro Save(a)
+    Macro Inner() while (x) y(); end; end;
+    if (a) b(); end;
+  end;
+end;`);
+
+        assert.deepStrictEqual(
+            report.units.map(unit => [unit.name, unit.complexity]),
+            [["Doc.Save", 1], ["Doc.Save.Inner", 1]]
+        );
+    });
+
+    await test("пустые строки, комментарии и текст SQL в длину не входят",
+        async () => {
+            const report = await analyze(`Macro Load()
+  // пояснение
+
+  sql = "select t_id " +
+        "  from payments " +
+        " where t_id = 1";
+  /* ещё
+     одно */
+  return sql;
+end;`);
+            const [unit] = report.units;
+
+            assert.strictEqual(unit.codeLines, 4);
+            assert.strictEqual(unit.sqlLines, 2);
+        });
+
+    await test("длинный простой макрос — только про длину", async () => {
+        const report = await analyze(
+            "Macro Long()\n" + lines(30, at => `  a${at} = ${at};`) +
+                "\nend;",
+            { maxLines: 20 }
+        );
+
+        assert.deepStrictEqual(
+            report.findings.map(item => [item.rule, item.level]),
+            [["length", "medium"]]
+        );
+    });
+
+    await test("блок, который можно вынести, назван вместе с выигрышем",
+        async () => {
+            const report = await analyze(`Macro Big(a, b)
+  var total = 0;
+  if (a)
+    if (b)
+      while (a)
+        total = total + b;
+      end;
+    end;
+  end;
+  if (b)
+    return total;
+  end;
+  return total;
+end;`, { maxComplexity: 5 });
+            const [finding] = of(report, "complexity");
+
+            assert.strictEqual(finding.message, "Сложность 7 при пороге 5");
+            assert.strictEqual(finding.extract.start.line, 2);
+            assert.match(finding.details[0].text, /^сложность 7 → 1, передать /u);
+            assert.match(finding.details[0].text, /вернуть total$/u);
+        });
+
+    await test("вынести нельзя — назван самый сложный блок без кнопки",
+        async () => {
+            const report = await analyze(`Macro Big(a, b)
+  if (a)
+    x();
+    while (b)
+      if (a) return 1; end;
+      if (b) return 2; end;
+    end;
+  end;
+end;`, { maxComplexity: 5 });
+            const [finding] = of(report, "complexity");
+
+            assert.strictEqual(finding.extract, undefined);
+            assert.match(finding.details[0].text, /^сложность \d+: /u);
+        });
+
+    await test("ранний выход советуем, только если после IF ничего нет",
+        async () => {
+            const nested = tail => `Macro Run(a, b)
+  if (a)
+    if (b)
+      if (a) x(); end;
+    end;
+  end;${tail}
+end;`;
+            const advice = async tail =>
+                of(await analyze(nested(tail), { maxNesting: 2 }), "nesting")[0]
+                    .advice;
+
+            assert.match(await advice(""), /ранним выходом.*меньше на 3/u);
+            assert.match(await advice("\nOnError\n  y();"), /ранним выходом/u);
+            assert.doesNotMatch(await advice("\n  Finish();"), /выход/u);
+
+            /* Глубокое место — не в том IF, которым макрос кончается. */
+            const elsewhere = await analyze(`Macro Run(a, b)
+  while (a) while (b) if (a) x(); end; end; end;
+  if (a) if (b) y(); end; end;
+end;`, { maxNesting: 2 });
+
+            assert.doesNotMatch(of(elsewhere, "nesting")[0].advice, /выход/u);
+
+            /* Вне макроса RETURN пропустил бы и то, что ниже. */
+            const outside = await analyze(
+                "if (a)\n if (b)\n  if (c) x(); end;\n end;\nend;\nz();",
+                { maxNesting: 2 }
+            );
+
+            assert.doesNotMatch(of(outside, "nesting")[0].advice, /выход/u);
+        });
+
+    await test("значение в кавычках SQL важнее числа без кавычек", async () => {
+        const report = await analyze(`Macro Find(name, client)
+  a = ExecSqlSelect("select t_id from users where t_name = '" + name + "'");
+  b = ExecSqlSelect("select t_id from users where t_client = " + client);
+end;`);
+
+        assert.deepStrictEqual(
+            of(report, "sql-value").map(item => [item.level, item.message]),
+            [
+                ["high", "В кавычки запроса вклеено: name"],
+                ["low", "В запрос вклеено: client"]
+            ]
+        );
+    });
+
+    await test("запрос, собранный по частям, — одно замечание", async () => {
+        const report = await analyze(`Macro Find(name, city)
+  sql = "select t_id from users where t_name = '" + name;
+  sql = sql + "' and t_city = '" + city + "'";
+  return ExecSqlSelect(sql);
+end;`);
+        const [finding, ...rest] = of(report, "sql-value");
+
+        assert.deepStrictEqual(rest, []);
+        assert.strictEqual(
+            finding.message,
+            "В кавычки запроса вклеено: name, city"
+        );
+        assert.strictEqual(finding.details.length, 2);
+    });
+
+    await test("о том, что параметром не передать, молчим", async () => {
+        const report = await analyze(`const LIMIT = 5;
+Macro Quiet(table, sort, where, ids, value)
+  a = "select t_id from " + table + " order by " + sort;
+  b = "select t_id from users" + where;
+  c = "select t_id from users where t_id in (" + ids + ")";
+  d = "select t_id " + "from users where t_state = " + CF_CLOSED;
+  e = "select t_id from users where t_state = " + LIMIT + " and t_a = " + 1;
+  f = "select t_id from users where t_date = " + SqlDate(value);
+  g = "select t_id from users where t_id = :id" + " and t_state = :state";
+  MsgBox("select t_id from users where t_name = '" + value + "'");
+end;`);
+
+        assert.deepStrictEqual(of(report, "sql-value"), []);
+    });
+
+    await test("склейку SQL можно выключить", async () => {
+        const source = "Macro A(n)\n  s = \"select a from b where c = '\" + n;\n" +
+            "end;";
+
+        assert.strictEqual(of(await analyze(source), "sql-value").length, 1);
+        assert.strictEqual(
+            of(await analyze(source, { sqlConcatenation: false }), "sql-value")
+                .length,
+            0
+        );
+    });
+
+    await test("запрос в цикле, но не до него", async () => {
+        const report = await analyze(`Macro Run(list)
+  rs = ExecSqlSelect("select t_id from users");
+  cmd = RsdCommand("update users set t_a = 1");
+  while (rs.MoveNext())
+    ExecSql("update users set t_a = 1");
+    cmd.execute();
+    list.execute();
+  end;
+end;`);
+        const [finding] = of(report, "sql-loop");
+
+        assert.strictEqual(finding.message, "Запросов на каждом шаге цикла: 2");
+        assert.deepStrictEqual(
+            finding.details.map(item => item.range.start.line),
+            [4, 5]
+        );
+    });
+
+    await test("ONERROR: пустой, молчаливый и с обработкой", async () => {
+        const report = await analyze(`Macro A() x(); OnError end;
+Macro B() x(); OnError (e) return false; end;
+Macro C() x(); OnError (e) MsgBox(e.message); return false; end;`);
+
+        assert.deepStrictEqual(
+            of(report, "onerror").map(item => [item.unit, item.level]),
+            [[0, "medium"], [1, "low"]]
+        );
+    });
+
+    await test("одинаковые ветви IF; разный текст — не одинаковые",
+        async () => {
+            const report = await analyze(`Macro A(a)
+  if (a) x = 1; y("Да"); else X = 1; Y("Да") end;
+  if (a) x = 1; elif (b) x = 1; else x = 1; end;
+  if (a) y("Да"); else y("ДА"); end;
+  if (a) x = 1; elif (b) x = 1; end;
+  if (a) else end;
+end;`);
+
+            assert.deepStrictEqual(
+                of(report, "same-branches").map(item => item.range.start.line),
+                [1, 2]
+            );
+        });
+
+    await test("длинное условие и лишние параметры", async () => {
+        const report = await analyze(`Macro A(a, b, c, d, e, f, g, h)
+  if ((a == 1) or (a == 2) or (a == 3) or (a == 4) or (a == 5) or (a == 6))
+    x();
+  end;
+end;`);
+
+        assert.deepStrictEqual(
+            report.findings.map(item => item.message),
+            ["Параметров 8 при пороге 7", "В условии 5 AND и OR"]
+        );
+    });
+
+    await test("повтор находится сквозь пробелы, комментарии и регистр",
+        async () => {
+            const body = lines(16, at => `  Total${at} = Load(${at}, name);`);
+            const report = await analyze(
+                `Macro A(name)\n${body}\n  a();\nend;\n` +
+                `Macro B(name)\n  b();\n` +
+                body.toLowerCase().replace(/;/gu, " ; // то же") + "\nend;"
+            );
+            const [finding, ...rest] = of(report, "repeat");
+
+            assert.deepStrictEqual(rest, []);
+            assert.strictEqual(
+                finding.message,
+                "Одинаковый код в 2 местах, строк 16"
+            );
+            assert.deepStrictEqual(
+                finding.compare.map(range => range.start.line),
+                [1, 21]
+            );
+            assert.deepStrictEqual(
+                finding.details.map(item => item.text),
+                ["A", "B"]
+            );
+        });
+
+    await test("большая таблица чисел не сверяется с собой заново",
+        () => {
+            const { syntax } = createOpenModuleModel(
+                "a = MakeArray(\n" + "0,\n".repeat(3000) + "0);"
+            );
+            let reads = 0;
+
+            findRepeatedCode(new Proxy(syntax.tokens, {
+                get(target, name) {
+                    reads++;
+
+                    return Reflect.get(target, name);
+                }
+            }));
+            assert.ok(reads < syntax.tokens.length * 40, "чтений " + reads);
+        });
+
+    await test("закомментированный код, но не пояснение", async () => {
+        const code = lines(5, at => `  // a${at} = Load(${at});`);
+        const prose = lines(6, at => `  // пункт ${at};`);
+
+        assert.strictEqual(
+            of(await analyze(`Macro A()\n${code}\nend;`), "commented-code")
+                .length,
+            1
+        );
+        assert.strictEqual(
+            of(await analyze(`Macro A()\n${prose}\nend;`), "commented-code")
+                .length,
+            0
+        );
+    });
+
+    await test("блок под курсором: метод, класс и пустое место", async () => {
+        const source = `var g;
+Class Doc()
+  var id;
+  Macro Save() if (g) x(); end; end;
+end;
+`;
+        const method = await analyze(source.replace("x()", "|x()"));
+        const owner = await analyze(source.replace("var id", "var |id"));
+        const nothing = await analyze(source.replace("var g", "v|ar g"));
+
+        assert.deepStrictEqual([method.scope, method.title], ["macro", "Save"]);
+        assert.strictEqual(method.complexity.length, 1);
+        assert.deepStrictEqual([owner.scope, owner.title], ["class", "Doc"]);
+        assert.deepStrictEqual(owner.units.map(unit => unit.name), ["Doc.Save"]);
+        assert.strictEqual(nothing, undefined);
+    });
+
+    await test("ноль выключает порог, отмена прекращает расчёт", async () => {
+        const source = "Macro A(a, b, c, d, e, f, g, h)\nend;";
+
+        assert.deepStrictEqual(
+            (await analyze(source, { maxParameters: 0 })).findings,
+            []
+        );
+        assert.strictEqual(
+            await analyze(source, {}, { isCancelled: () => true }),
+            undefined
+        );
+    });
+
+    await test("значение, которое сравнивают трижды, просится в константу",
+        async () => {
+            const three = value => `Macro A(k, name)
+  if (k == ${value}) x(); end;
+  if (${value} != k) x(); end;
+  if (f(k) == ${value}) x(); end;
+end;`;
+            const messages = async source =>
+                of(await analyze(source), "constant").map(item => item.message);
+
+            assert.deepStrictEqual(await messages(three("27")), [
+                "Значение 27: сравнений 3, строки 2, 3, 4"
+            ]);
+            assert.deepStrictEqual(
+                await messages("Const OurBIC = \"EURIKZKA\";\n" +
+                    three("\"EURIKZKA\"")),
+                ["Значение \"EURIKZKA\": сравнений 3, строки 3, 4, 5; " +
+                    "константа уже есть: OurBIC"]
+            );
+
+            /* Значение общее для макросов: одному из них не приписывается. */
+            const [shared] = of(
+                await analyze(three("27") + "\n" +
+                    three("27").replace("Macro A", "Macro B")),
+                "constant"
+            );
+
+            assert.ok(shared.message.startsWith("Значение 27: сравнений 6"));
+            assert.strictEqual(shared.unit, undefined);
+
+            for (const plain of ["1", "10", "100", "0.01", "0.00", "\"\"", "\"X\"", "\"--\""]) {
+                assert.deepStrictEqual(await messages(three(plain)), [], plain);
+            }
+
+            /* Длина строки, присваивание и два сравнения — не повод. */
+            assert.deepStrictEqual(await messages(`Macro A(k)
+  if (StrLen(k) == 12) x(); end;
+  if (12 == StrLen(k)) x(); end;
+  if (StrLen(Trim(k)) == 12) x(); end;
+  a = 12; b = 12; c = 12;
+  if ((k == 12) or (a == 12)) x(); end;
+end;`), []);
+            assert.deepStrictEqual(
+                of(await analyze(three("27"), { repeatedValues: 0 }), "constant"),
+                []
+            );
+        });
+
+    await test("сообщения Problems: мелочь одной строкой, важное по одному",
+        async () => {
+            const source = `Macro A(aa, bb)
+  x();
+end;
+Macro B(cc)
+  y();
+end;`;
+            const problem = (line, start, code, severity, message) => ({
+                range: {
+                    start: { line, character: start },
+                    end: { line, character: start + 2 }
+                },
+                code, severity, message
+            });
+            const problems = [
+                problem(0, 8, "unused-declaration", 2, "Параметр aa лишний"),
+                problem(0, 12, "unused-declaration", 2, "Параметр bb лишний"),
+                problem(3, 8, "unused-declaration", 2, "Параметр cc лишний"),
+                problem(1, 2, "duplicate-branch-condition", 2, "Уже проверено"),
+                problem(4, 2, "duplicate-branch-condition", 2, "Уже проверено"),
+                problem(4, 2, "missing-end", 1, "Нет END"),
+                /* О вклеенных значениях отчёт говорит сам. */
+                problem(4, 2, "sql-value", 3, "Вклеено")
+            ];
+            const show = report => of(report, "problem")
+                .map(item => [item.level, item.unit, item.message]);
+            const file = await analyze(source, {}, { problems });
+
+            assert.deepStrictEqual(show(file), [
+                ["high", 1, "Нет END"],
+                ["medium", 0, "Уже проверено"],
+                ["medium", 1, "Уже проверено"],
+                ["low", undefined,
+                    "Объявлено, но не используется: aa, bb, cc"]
+            ]);
+            assert.deepStrictEqual(
+                of(file, "problem")[3].details.map(item => item.text),
+                ["Параметр aa лишний", "Параметр bb лишний",
+                    "Параметр cc лишний"]
+            );
+            assert.strictEqual(file.problemsPending, undefined);
+
+            const block = await analyze(source.replace("x()", "|x()"), {}, {
+                problems
+            });
+
+            assert.deepStrictEqual(show(block), [
+                ["medium", 0, "Уже проверено"],
+                ["low", 0, "Объявлено, но не используется: aa, bb"]
+            ]);
+
+            const pending = await analyze(source);
+
+            assert.ok(pending.problemsPending);
+            assert.ok(formatRslQualityText(pending).includes("Проверка файла"));
+            assert.ok(renderQualityHtml(pending, { nonce: "a", fileLink: false })
+                .includes("Проверка файла ещё идёт"));
+        });
+
+    await test("однотипное в макросе собрано в одно замечание", async () => {
+        const commented = lines(5, at => `  // a${at} = Load(${at});`);
+        const report = await analyze(`Macro A(first, second)
+  ExecSql("update t set a = 1 where b = '" + first + "'");
+  ExecSql("update t set a = 2 where b = '" + second + "'");
+${commented}
+  x();
+${commented}
+end;`);
+
+        assert.deepStrictEqual(report.findings.map(item => item.message), [
+            "В кавычки запроса вклеено: first, second (запросов: 2)",
+            "Закомментированный код: операторов 10, мест 2"
+        ]);
+        assert.deepStrictEqual(
+            report.findings.map(item => item.details.length),
+            [2, 2]
+        );
+    });
+
+    await test("недописанный код отчёт не роняет", async () => {
+        for (const source of [
+            "", "Macro", "Macro A(", "Macro A() if (", "if (a) else",
+            "s = \"select a from b where c = \" +", "Macro A() OnError",
+            "Class", "x = (((", "const", "Macro A() s = \"where a = '\" + );"
+        ]) {
+            assert.ok(await analyze(source), source);
+        }
+    });
+
+    await test("текст отчёта: важное сверху, строки с единицы", async () => {
+        const text = formatRslQualityText(await analyze(`Macro A(n)
+  s = "select a from b where c = '" + n + "'";
+OnError
+end;`));
+
+        assert.ok(text.startsWith("Качество кода: sample.mac"));
+        assert.ok(text.indexOf("Важно:") < text.indexOf("Стоит поправить:"));
+        assert.match(text, /- строка 2, A: В кавычки запроса вклеено: n\./u);
+    });
+
+    await test("текст для ИИ: дефекты раньше советов, со строкой кода",
+        async () => {
+            const source = `Macro A(a, b, c, d, e, f, g, h, i, j, k, l, m, n, o)
+  return false;
+  pwd = "Secret123";
+  ExecSql(a, null, false);
+end;`;
+            const problem = (line, code, severity) => ({
+                range: {
+                    start: { line, character: 2 }, end: { line, character: 5 }
+                },
+                code, severity, message: "Сообщение " + code
+            });
+            const report = await analyze(source, {}, {
+                problems: [
+                    problem(1, "transaction-not-closed", 2),
+                    problem(2, "hardcoded-password", 2),
+                    problem(3, "sql-error-ignored", 3)
+                ]
+            });
+            const text = formatRslQualityText(
+                report,
+                reportSource(createOpenModuleModel(source))
+            );
+
+            assert.deepStrictEqual(
+                report.findings.map(item => [item.code || item.rule, item.level]),
+                [
+                    ["transaction-not-closed", "high"],
+                    ["hardcoded-password", "medium"],
+                    ["sql-error-ignored", "medium"],
+                    ["parameters", "low"]
+                ]
+            );
+            assert.ok(text.includes(
+                "- строка 2, A [transaction-not-closed]: Сообщение " +
+                "transaction-not-closed\n    > return false;"
+            ), text);
+            assert.ok(text.includes("    > ExecSql(a, null, false);"));
+            assert.ok(!text.includes("Secret"));
+        });
+
+    await test("страница не исполняет текст из файла", async () => {
+        const report = await analyze(`Macro A(n)
+  s = "select a from b where c = '" + f("<img src=x onerror=alert(1)>") + "'";
+end;`);
+
+        report.title = "<script>alert(1)</script>.mac";
+
+        const html = renderQualityHtml(report, { nonce: "abc", fileLink: false });
+
+        assert.strictEqual(html.match(/<script/gu).length, 1);
+        assert.ok(!html.includes("<img"));
+        assert.ok(html.includes("script-src 'nonce-abc'"));
+        assert.ok(!/ style="/u.test(html), "политика запрещает стили в тегах");
+    });
+
+    await test("запрос редактора: блок, файл и пустое место", async () => {
+        const uri = "file:///d%3A/project/sample.mac";
+        /* Первые два раза проверка ещё идёт: отчёт её дожидается. */
+        let asked = 0;
+        const stand = createCompletionRegistry({
+            uri,
+            source: "var g;\nMacro A(n)\n  if (n) x(); end;\nend;\n",
+            getProblems: () => ++asked < 3 ? undefined : []
+        });
+        const ask = position => stand.handlers["rsl/quality"](
+            { textDocument: { uri }, position },
+            { isCancellationRequested: false }
+        );
+        const block = await ask({ line: 2, character: 5 });
+
+        assert.strictEqual(block.report.scope, "macro");
+        assert.ok(block.text.startsWith("Качество кода: A"));
+        assert.strictEqual(block.report.problemsPending, undefined);
+        assert.strictEqual(asked, 3);
+        assert.strictEqual((await ask()).report.scope, "file");
+        assert.strictEqual(await ask({ line: 0, character: 1 }), null);
+    });
+
+    await test("«Вынести в процедуру» зовёт действие по его названию", () => {
+        const source = "Macro A(a)\n  if (a)\n    x();\n  end;\nend;";
+        const [action] = extractMacroRefactor.applies({
+            module: createOpenModuleModel(source),
+            start: source.indexOf("if"),
+            end: source.indexOf("  end;") + 6
+        });
+        const client = fs.readFileSync(
+            path.join(__dirname, "../client/src/qualityView.ts"),
+            "utf8"
+        );
+
+        assert.ok(client.includes(JSON.stringify(action.title)));
+    });
+
+    console.log(
+        failed === 0
+            ? "\nПройдено: " + passed
+            : "\nПройдено: " + passed + ", провалено: " + failed
+    );
+
+    if (failed > 0) {
+        process.exitCode = 1;
+    }
+}
+
+void main();

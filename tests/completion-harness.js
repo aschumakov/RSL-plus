@@ -153,6 +153,7 @@ function createCompletionRegistry(options) {
         },
         requestDocumentParse: () => undefined,
         getSettings: () => options.settings || DEFAULT_SETTINGS,
+        getProblems: options.getProblems,
         supportsRefresh: () => false,
         log: () => undefined
     });

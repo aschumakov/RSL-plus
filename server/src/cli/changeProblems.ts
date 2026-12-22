@@ -2,9 +2,8 @@ import * as fs from "fs";
 import * as path from "path";
 import type { Diagnostic } from "vscode-languageserver";
 
-import { RslProjectAnalysis } from "../analysis/projectAnalysis";
-import { readRslProjectSettings } from "../core/projectSettingsFile";
 import { decodeRslSourceText } from "../core/textDecoding";
+import { openProjectCheck } from "./projectCheck";
 
 /**
  * Новые проблемы в изменённых файлах: «проверь мои изменения».
@@ -39,7 +38,9 @@ export function newProblems(
     contextRoot: string,
     libraryPaths: readonly string[],
     changed: readonly IRslChangedSource[],
-    relative: (file: string) => string
+    relative: (file: string) => string,
+    /** Файлы проекта, если их список уже составлен. */
+    projectFiles?: readonly string[]
 ): { summary: string; lines: string[] } {
     const present = changed.filter(item => fs.existsSync(item.file));
     const checked = present.slice(0, FILES_CHECKED);
@@ -48,20 +49,9 @@ export function newProblems(
         return { summary: "", lines: [] };
     }
 
-    const settings = readRslProjectSettings(
-        path.join(contextRoot, "rsl-plus.json"), contextRoot
+    const { analysis } = openProjectCheck(
+        contextRoot, libraryPaths, projectFiles
     );
-    const analysis = new RslProjectAnalysis({
-        contextRoot,
-        settings: settings && settings.problems.length === 0
-            ? settings.diagnostics
-            : undefined,
-        libraryPaths,
-        log: () => undefined
-    });
-
-    analysis.prepare();
-
     const now = analysis.analyze(checked.map(item => item.file));
     const old = checked.filter(item => item.before !== undefined);
     const was = new Map(analysis.analyze(
@@ -95,7 +85,9 @@ export function newProblems(
 
             return count <= 0;
         });
-        const broken = fresh.some(diagnostic => diagnostic.severity !== 2);
+        const broken = fresh.some(diagnostic => diagnostic.severity !== 2 &&
+            /* Ошибка в запросе разбору остального файла не мешает. */
+            !String(diagnostic.code).startsWith("sql-"));
         let echoes = 0;
 
         for (const diagnostic of fresh) {

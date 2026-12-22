@@ -159,6 +159,27 @@ export const RSL_DIAGNOSTIC_RULES: readonly IRslDiagnosticRule[] = [
         produces: true
     },
     {
+        /* BeginTrans без CommitTrans на одном из путей макроса. */
+        id: "transactions",
+        phase: "local",
+        settings: [],
+        requires: [],
+        depends: TEXT_ONLY,
+        cache: "none",
+        resumable: false,
+        produces: true
+    },
+    {
+        id: "hardcodedPasswords",
+        phase: "local",
+        settings: [],
+        requires: [],
+        depends: TEXT_ONLY,
+        cache: "none",
+        resumable: false,
+        produces: true
+    },
+    {
         id: "limits",
         phase: "local",
         settings: [],
@@ -453,6 +474,17 @@ export const RSL_DIAGNOSTIC_RULES: readonly IRslDiagnosticRule[] = [
         requires: ["resolverWarmup"],
         depends: WITH_IMPORTS,
         cache: "unit",
+        resumable: true,
+        produces: true
+    },
+    {
+        /* Один макрос целиком; последним, чтобы не вытеснять предупреждения. */
+        id: "sqlValues",
+        phase: "local",
+        settings: [],
+        requires: ["sqlParameters"],
+        depends: TEXT_ONLY,
+        cache: "none",
         resumable: true,
         produces: true
     },

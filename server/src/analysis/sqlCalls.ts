@@ -22,8 +22,12 @@ export type SqlParameterList = readonly ISqlParameter[];
 export interface ISqlCall {
     /** Имя вызова: на нём показывается сообщение. */
     token: IRslToken;
+    /** Все возможные тексты, даже если параметры неизвестны. */
+    texts: readonly string[];
     /** Текст и параметры, которые могут встретиться вместе. */
     cases: readonly ISqlCase[];
+    /** throw = false, а результат никто не читает: ошибки не увидят. */
+    silent: boolean;
 }
 
 export interface ISqlCase {
@@ -68,17 +72,19 @@ type Span = readonly [number, number];
  * Список, а не разбор тела: копии есть в разных модулях, и все повторяют
  * одну подпись.
  */
-const RUNNERS = new Set([
+export const SQL_RUNNERS: ReadonlySet<string> = new Set([
     "execsql", "execsqlselect", "existssqlselect", "loansexecsql"
 ]);
-const COMMANDS = new Set(["rsdcommand", "crsdcommand"]);
+export const SQL_COMMANDS: ReadonlySet<string> = new Set([
+    "rsdcommand", "crsdcommand"
+]);
 const RUNNER_STARTS = new Set(
-    [...RUNNERS, ...COMMANDS].map(name => name.charCodeAt(0))
+    [...SQL_RUNNERS, ...SQL_COMMANDS].map(name => name.charCodeAt(0))
 );
 const PARAMETERS = new Set(["sqlparam", "loanssqlparam"]);
 /** Не меняют то, что им передано. */
 const READERS = new Set([
-    ...RUNNERS, ...COMMANDS, ...PARAMETERS,
+    ...SQL_RUNNERS, ...SQL_COMMANDS, ...PARAMETERS,
     "asize", "makearray", "rsdrecordset", "string", "trsbdataset", "valtype"
 ]);
 const OPENERS = new Set(["if", "while", "for", "with", "macro", "class"]);
@@ -114,7 +120,7 @@ export function createSqlCallScan(
         ) {
             const name = token.raw.toLowerCase();
 
-            if (RUNNERS.has(name) || COMMANDS.has(name)) {
+            if (SQL_RUNNERS.has(name) || SQL_COMMANDS.has(name)) {
                 starts.push(at);
             }
         }
@@ -544,15 +550,19 @@ class SqlFlow implements ISqlCallScan {
 
             if (this.symbol(at - 1, ".")) {
                 this.method(at, name, close, flow);
-            } else if (RUNNERS.has(name)) {
-                const [text, list] = this.split(at + 2, close);
+            } else if (SQL_RUNNERS.has(name)) {
+                const [text, list, fails] = this.split(at + 2, close);
 
                 if (text) {
                     this.report(
                         at,
                         this.text(text[0], text[1], flow),
                         list ? this.list(list[0], list[1], flow) : NO_PARAMETERS,
-                        flow
+                        flow,
+                        /* Вызов — весь оператор: результат отброшен. */
+                        at === from && close === to - 1 &&
+                            fails?.[1] === fails?.[0] + 1 &&
+                            this.word(fails[0]) === "false"
                     );
                 }
             } else if (!READERS.has(name)) {
@@ -641,25 +651,27 @@ class SqlFlow implements ISqlCallScan {
         at: number,
         texts: Texts,
         lists: Lists | undefined,
-        flow: IFlow
+        flow: IFlow,
+        silent = false
     ): void {
-        if (!lists || flow.dead) {
+        if (flow.dead) {
             return;
         }
 
-        const cases = texts.flatMap(text => lists
-            .filter(list => together(text.arms, list.arms))
-            .map(list => ({ text: text.value, list: list.value })));
-
-        if (cases.length > 0) {
-            this.calls.push({ token: this.tokens[at], cases });
-        }
+        this.calls.push({
+            token: this.tokens[at],
+            texts: texts.map(text => text.value),
+            cases: texts.flatMap(text => (lists || [])
+                .filter(list => together(text.arms, list.arms))
+                .map(list => ({ text: text.value, list: list.value }))),
+            silent
+        });
     }
 
     private value(from: number, to: number, flow: IFlow): Value | undefined {
         const name = this.word(from);
 
-        if (COMMANDS.has(name) && this.isCall(from, to)) {
+        if (SQL_COMMANDS.has(name) && this.isCall(from, to)) {
             /* `RsdCommand(текст)` или `RsdCommand(соединение, текст)`. */
             const text = this.split(from + 2, to - 1).pop();
 

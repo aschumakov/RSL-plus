@@ -681,6 +681,28 @@ export class DiagnosticsCoordinator {
         };
     }
 
+    /**
+     * Готовые сообщения о файле; undefined — ещё не посчитаны.
+     *
+     * Считать их ради отчёта о качестве заново незачем: активный файл
+     * проверен всегда, и отчёт обязан показать то же, что Problems.
+     */
+    currentProblems(uri: string): Diagnostic[] | undefined {
+        const state = this.getCurrentState(uri);
+
+        if (state && this.diagnosticsDisabled(uri)) {
+            return [];
+        }
+
+        return state &&
+            this.localCache.has(uri) && this.workspaceCache.has(uri) &&
+            this.localKeys.get(uri) === this.localConditionKey(uri, state) &&
+            this.workspaceKeys.get(uri) ===
+                this.workspaceConditionKey(uri, state.module.version)
+            ? this.combine(uri)
+            : undefined;
+    }
+
     private publishCombined(uri: string): void {
         const diagnostics = this.combine(uri);
         this.publishPlan(planUpdatedDiagnostics(

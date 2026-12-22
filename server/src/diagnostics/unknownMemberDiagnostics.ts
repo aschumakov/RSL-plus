@@ -178,6 +178,35 @@ export function createRslMemberChecker(
         return known;
     };
 
+    const derivedDeclares = (
+        className: string,
+        memberName: string
+    ): boolean => {
+        const catalog = resolver.workspaceIndex.catalog;
+        const owners = new Set(catalog.findByName(memberName)
+            .filter(symbol => symbol.container)
+            .map(symbol => normalizeIdentifier(symbol.container)));
+        const seen = new Set<string>();
+        const queue = owners.size > 0 ? [className] : [];
+
+        while (queue.length > 0) {
+            for (const { name } of catalog.implementationsOf(queue.pop()!)) {
+                const derived = normalizeIdentifier(name);
+
+                if (owners.has(derived)) {
+                    return true;
+                }
+
+                if (!seen.has(derived)) {
+                    seen.add(derived);
+                    queue.push(derived);
+                }
+            }
+        }
+
+        return false;
+    };
+
     const chainOptions = (offset: number): IRslMemberSetOptions => ({
         resolver,
         uri: module.uri,
@@ -334,6 +363,16 @@ export function createRslMemberChecker(
             }
 
             /*
+             * Член есть у наследника, или файл сам выясняет настоящий класс:
+             * `if (genClassName(r) == "CADD")` и дальше `r.owner`. На
+             * опечатку это не похоже.
+             */
+            if (derivedDeclares(set.className, token.value) ||
+                asksRealClass(tokens, receiver)) {
+                return undefined;
+            }
+
+            /*
              * Тип, выведенный по return процедуры, пока служит подсказке,
              * переходу и описанию, но не предупреждению: ошибка вывода
              * дала бы здесь ложную жалобу. Если без вывода тип получателя
@@ -365,6 +404,20 @@ export function createRslMemberChecker(
             };
         }
     };
+}
+
+/** Есть ли в файле `genClassName(получатель)`. */
+function asksRealClass(
+    tokens: readonly IRslToken[],
+    receiver: IRslToken
+): boolean {
+    const name = normalizeIdentifier(receiver.value);
+
+    return tokens.some((token, at) =>
+        token.kind === "identifier" &&
+        normalizeIdentifier(token.value) === "genclassname" &&
+        isSymbolToken(tokens[at + 1], "(") &&
+        normalizeIdentifier(tokens[at + 2]?.value || "") === name);
 }
 
 /** Тип получателя: объявленный или выведенный моделью. */

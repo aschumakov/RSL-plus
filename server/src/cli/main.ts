@@ -21,7 +21,7 @@ export function runRslMcpWorker(): void {
 /** Совпадает с RSL_QUERY_COMMANDS: здесь, чтобы не грузить модуль ради списка. */
 const QUERY_COMMANDS = [
     "def", "symbols", "outline", "imports", "hierarchy", "refs",
-    "changes", "text", "index"
+    "changes", "text", "quality", "index"
 ];
 
 /**
@@ -38,7 +38,7 @@ const USAGE = [
     "",
     "  rsl-plus check --context <корень проекта> <файл.mac> [ещё файлы]",
     "  rsl-plus def | symbols | outline | imports | hierarchy | refs |",
-    "           changes | index",
+    "           changes | text | quality | index",
     "  rsl-plus mcp [--context <корень проекта>]   сервер MCP для ИИ-агентов",
     "",
     "Подробнее: rsl-plus check --help, rsl-plus def --help"

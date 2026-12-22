@@ -1037,19 +1037,41 @@ function unusedParameters(lines) {
 
 test("SetParm отмечает позиционный параметр использованным", () => {
     /*
-     * `SetParm(2, res)` записывает значение в третий параметр вызова: имя
+     * `SetParm(1, res)` записывает значение во второй параметр вызова: имя
      * параметра в тексте не встречается, но он — часть выходного контракта.
      */
     assert.deepStrictEqual(
         unusedParameters([
             "Macro Handler(pTypeClient, pClient, pResult)",
             "  Var res = 1;",
-            "  SetParm(2, res);",
+            "  SetParm(1, res);",
             "End;"
         ]),
-        ["pTypeClient", "pClient"],
-        "третий параметр отдан наружу, о нём предупреждать нельзя"
+        ["pResult"],
+        "второй параметр отдан наружу, и первый перед ним не убрать"
     );
+});
+
+test("имя в OnError использовано, даже если его не читают", () => {
+    const run = name => {
+        const index = new WorkspaceIndex();
+        const opened = index.updateOpenModule("file:///onerror.mac", [
+            "Macro Test()",
+            "  Var e, other;",
+            "  Run();",
+            `OnError(${name})`,
+            "  return false;",
+            "End;",
+            ""
+        ].join("\n"), 1);
+
+        return new RslDiagnosticEngine().buildLocal(opened, index)
+            .filter(item => item.code === "unused-declaration")
+            .map(item => item.data.name);
+    };
+
+    assert.deepStrictEqual(run("e"), ["other"]);
+    assert.deepStrictEqual(run("err"), ["e", "other"]);
 });
 
 test("SetParm с вычисленным номером снимает проверку параметров", () => {
@@ -1214,11 +1236,11 @@ test("метод класса с именем SetParm не считается в
             "Class TWorker()",
             "  Macro Handler(p0, p1, p2)",
             "    Var value = 1;",
-            "    SetParm(2, value);",
+            "    SetParm(1, value);",
             "  End;",
             "End;"
         ]),
-        ["p0", "p1"]
+        ["p2"]
     );
 });
 

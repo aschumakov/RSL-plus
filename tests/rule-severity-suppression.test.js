@@ -330,7 +330,7 @@ test("CLI и редактор применяют уровни и подавле�
         const fromCli = stdout
             .map(line => JSON.parse(line))
             .filter(record => record.record === "diagnostic")
-            .map(record => record.code + "@" + record.start.line + ":" +
+            .map(record => record.code + "@" + (record.start.line - 1) + ":" +
                 record.severity);
         const fromEditor = inEditor(source, {
             rules: { "self-assignment": "error" }

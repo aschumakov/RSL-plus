@@ -430,6 +430,34 @@ function isSignificantToken(token: IRslToken): boolean {
     return token.kind !== "square" && !isTriviaToken(token);
 }
 
+/** Следующий токен кода; -1 — его нет. */
+export function nextCodeTokenIndex(
+    tokens: readonly IRslToken[],
+    index: number
+): number {
+    for (let at = index + 1; at < tokens.length; at++) {
+        if (!isTriviaToken(tokens[at])) {
+            return at;
+        }
+    }
+
+    return -1;
+}
+
+/** Предыдущий токен кода; -1 — его нет. */
+export function previousCodeTokenIndex(
+    tokens: readonly IRslToken[],
+    index: number
+): number {
+    for (let at = index - 1; at >= 0; at--) {
+        if (!isTriviaToken(tokens[at])) {
+            return at;
+        }
+    }
+
+    return -1;
+}
+
 /** Пробел, перевод строки, комментарий или BOM: кода здесь нет. */
 export function isTriviaToken(token: IRslToken): boolean {
     return token.kind === "newline" || isInlineTriviaToken(token);

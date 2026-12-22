@@ -38,6 +38,7 @@ import { readRslSettings, readSetting } from "./clientSettings";
 import { registerRslDependencyView } from "./dependencyView";
 import { openRslDocument } from "./documentOpenPolicy";
 import { registerEditorCommands } from "./editorCommands";
+import { registerQualityView } from "./qualityView";
 
 
 let client: LanguageClient;
@@ -397,10 +398,13 @@ export function activate(context: ExtensionContext): void {
      * client. Enter не должен зависеть от запуска сервера или фоновой
      * инвентаризации workspace.
      */
-    registerEditorCommands(context, {
+    const editorEnvironment = {
         getClient: () => client,
         isClientReady: () => languageClientStarted
-    });
+    };
+
+    registerEditorCommands(context, editorEnvironment);
+    registerQualityView(context, editorEnvironment);
     void removeLegacyIndexCache(context.storageUri);
     /* Плагин Claude Code — в постоянный каталог, той же версии, что расширение. */
     void syncClaudePlugin(context.extensionPath).catch(() => undefined);

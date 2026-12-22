@@ -1,0 +1,167 @@
+"use strict";
+
+/**
+ * Незакрытая транзакция, пароль в коде и невозможные условия.
+ *
+ * Общее требование: сообщать только о том, что видно наверняка.
+ */
+
+const assert = require("assert");
+
+const { buildRslDiagnostics } = require("../server/out/diagnostics");
+const { WorkspaceIndex } = require("../server/out/workspaceIndex");
+
+let failed = 0;
+
+function test(name, action) {
+    try {
+        action();
+        console.log("[OK] " + name);
+    } catch (error) {
+        failed++;
+        console.error("[FAIL] " + name);
+        console.error(error);
+    }
+}
+
+const URI = "file:///d:/risks/main.mac";
+
+function found(code, source) {
+    const index = new WorkspaceIndex();
+
+    index.updateOpenModule(URI, source, 1);
+
+    return buildRslDiagnostics(index.getModule(URI), index)
+        .filter(item => item.code === code);
+}
+
+const open = (...lines) => found("transaction-not-closed", [
+    "Macro T(id, x)", ...lines, "End;", ""
+].join("\n")).map(item => item.range.start.line);
+
+test("транзакция: выход до Commit и Rollback", () => {
+    assert.deepStrictEqual(open(
+        "  RslDefCon.BeginTrans();",
+        "  if (id == 0)",
+        "    return false;",
+        "  end;",
+        "  RslDefCon.CommitTrans();"
+    ), [3]);
+    /* До конца макроса дошли с открытой. */
+    assert.deepStrictEqual(open(
+        "  RslDefCon.BeginTrans;",
+        "  if (id) RslDefCon.CommitTrans; return true; end;"
+    ), [3]);
+    assert.deepStrictEqual(open(
+        "  while (id > 0)",
+        "    BeginTrans();",
+        "    if (x) return false; end;",
+        "    CommitTrans();",
+        "  end;"
+    ), [3]);
+});
+
+test("транзакция: закрыта на каждом пути или судить нельзя", () => {
+    for (const lines of [
+        ["  BeginTrans();", "  if (id) CommitTrans(); else RollbackTrans(); end;",
+            "  return true;"],
+        /* Закрывает вызывающий. */
+        ["  BeginTrans();", "  return true;"],
+        /* В ветке «нет» транзакции уже нет. */
+        ["  BeginTrans();", "  if (IsInTrans) RollbackTrans(); return false; end;"],
+        ["  if (not IsInTrans) BeginTrans(); end;", "  if (id) return 0; end;",
+            "  CommitTrans();"],
+        /* Из вечного цикла выходят только здесь. */
+        ["  BeginTrans();", "  while (true)",
+            "    if (id) CommitTrans(); return true; end;", "  end;"],
+        ["  BeginTrans();", "  if (id) RunError(\"-\"); end;", "  CommitTrans();",
+            "OnError(e)", "  RollbackTrans();", "  return false;"],
+        ["  BeginTrans();", "  if (id) ExecSql(\"begin commit; end;\"); return 1; end;",
+            "  CommitTrans();"],
+        ["  BeginTrans();", "  if (id) MyRollback(); return 1; end;", "  CommitTrans();"]
+    ]) {
+        assert.deepStrictEqual(open(...lines), [], lines.join("\n"));
+    }
+});
+
+test("транзакцию закрывает другой макрос файла", () => {
+    assert.deepStrictEqual(found("transaction-not-closed", [
+        "Macro Finish()", "  RslDefCon.RollbackTrans();", "End;",
+        "Macro Leave()", "  Finish();", "End;",
+        "Macro T(id)", "  BeginTrans();", "  if (id) Leave(); return 1; end;",
+        "  CommitTrans();", "End;", ""
+    ].join("\n")), []);
+});
+
+test("пароль в коде: найден, но в сообщении его нет", () => {
+    const items = found("hardcoded-password", [
+        "Const pwd = \"Secret123\";",
+        "Macro T(id, rec)",
+        "  var dbPass = \"Secret123\", USER_PASSWORD = \"Secret123\";",
+        "  rec.Password = \"Secret123\";",
+        "  id = \"Provider=X;User Id=rs;Password=Secret123;\";",
+        "End;",
+        ""
+    ].join("\n"));
+
+    assert.deepStrictEqual(
+        items.map(item => item.range.start.line), [0, 2, 2, 3, 4]
+    );
+    assert.ok(items.every(item => !item.message.includes("Secret")));
+});
+
+test("пароль: пустое, имена полей, подписи и сборка — не он", () => {
+    assert.deepStrictEqual(found("hardcoded-password", [
+        "Macro T(id)",
+        "  var pwd = \"\", password = \"t_password\", bypass = \"Secret123\";",
+        "  password = \"Введите пароль\";",
+        "  password = \"Password\";",
+        "  password = \"abcd\" + id;",
+        "  id = \"select a from t where password = :p and uid = 1\";",
+        "  id = \"Data Source=x;Password=\" + password;",
+        "End;",
+        ""
+    ].join("\n")), []);
+});
+
+const conditions = (code, ...list) => found(code, [
+    "Macro T(a, b)", ...list.map(item => `  if (${item}) b = 5; end;`), "End;", ""
+].join("\n")).map(item => item.range.start.line);
+
+test("условие, которое не может меняться", () => {
+    assert.deepStrictEqual(conditions(
+        "constant-condition",
+        "(a == 1) and (a == 2)",
+        "(a != 1) or (a != 2)",
+        "b and ((\"x\" == a.kind) and (a.kind == \"y\"))"
+    ), [1, 2, 3]);
+    assert.deepStrictEqual(conditions(
+        "constant-condition",
+        "(a == 1) or (a == 2)",
+        "(a != 1) and (a != 2)",
+        "(a == 1) and (b == 2)",
+        "(a == \"Y\") and (a == \"y \")",
+        "(a == 1) and (a == \"2\")",
+        "(a(1) == 1) and (a(1) == 2)",
+        /* Приоритет без скобок не угадывается. */
+        "a == 1 or b and a == 2"
+    ), []);
+});
+
+test("одно и то же условие дважды", () => {
+    assert.deepStrictEqual(conditions(
+        "duplicate-operand",
+        "(a == 1) or (b == 1) or (A == 1)",
+        "(a > 1) and (a > 1)"
+    ), [1, 2]);
+    assert.deepStrictEqual(conditions(
+        "duplicate-operand",
+        "(a == 1) or (a == 3)",
+        "Next(a) and Next(a)",
+        "(a == 1) and b or (a == 1) and (b == 2)"
+    ), []);
+});
+
+if (failed > 0) {
+    process.exitCode = 1;
+}

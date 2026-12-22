@@ -3,6 +3,7 @@ import { DiagnosticSeverity, type Diagnostic } from "vscode-languageserver";
 import {
     compareSqlBinding,
     findSqlPlaces,
+    findWholeTableChange,
     type SqlBindingProblem
 } from "../analysis/sqlBinding";
 import {
@@ -25,10 +26,16 @@ export const RSL_SQL_PARAMETER_MISSING_CODE = "sql-parameter-missing";
 export const RSL_SQL_PARAMETER_DUPLICATE_CODE = "sql-parameter-duplicate";
 export const RSL_SQL_PARAMETER_ORDER_CODE = "sql-parameter-order";
 export const RSL_SQL_PARAMETER_EXTRA_CODE = "sql-parameter-extra";
+/** UPDATE или DELETE без WHERE: меняется вся таблица. */
+export const RSL_SQL_WITHOUT_WHERE_CODE = "sql-without-where";
+/** Ошибку запроса никто не увидит: throw = false, результат отброшен. */
+export const RSL_SQL_ERROR_IGNORED_CODE = "sql-error-ignored";
 
 export function createSqlParameterStage(
     module: IIndexedModule,
-    result: Diagnostic[]
+    result: Diagnostic[],
+    /** Сведения: их место после предупреждений остальных проверок. */
+    information: Diagnostic[]
 ): IRslDiagnosticStage {
     let scan: ISqlCallScan | undefined;
     let started = false;
@@ -48,10 +55,31 @@ export function createSqlParameterStage(
             const more = scan.step();
 
             for (; checked < scan.calls.length; checked++) {
-                const problem = problemOf(scan.calls[checked]);
+                const call = scan.calls[checked];
+                const problem = problemOf(call);
+                const table = wholeTableOf(call);
 
                 if (problem) {
-                    result.push(describe(scan.calls[checked], problem));
+                    result.push(describe(call, problem));
+                }
+
+                if (table) {
+                    result.push(createTokenDiagnostic(
+                        call.token,
+                        DiagnosticSeverity.Warning,
+                        `Запрос без WHERE изменит всю таблицу ${table}`,
+                        RSL_SQL_WITHOUT_WHERE_CODE
+                    ));
+                }
+
+                if (call.silent) {
+                    information.push(createTokenDiagnostic(
+                        call.token,
+                        DiagnosticSeverity.Information,
+                        "Ошибка запроса останется незамеченной: throw = " +
+                            "false, а результат не проверяется",
+                        RSL_SQL_ERROR_IGNORED_CODE
+                    ));
                 }
             }
 
@@ -62,6 +90,24 @@ export function createSqlParameterStage(
 
         return false;
     };
+}
+
+/** Временные таблицы чистят целиком намеренно. */
+const TEMPORARY = /te?mp/iu;
+
+/** Таблица, если без WHERE остаётся любой из возможных текстов. */
+function wholeTableOf(call: ISqlCall): string | undefined {
+    let table: string | undefined;
+
+    for (const text of call.texts) {
+        table = findWholeTableChange(text);
+
+        if (!table || TEMPORARY.test(table)) {
+            return undefined;
+        }
+    }
+
+    return table;
 }
 
 /** От безобидного к опасному. */
@@ -108,7 +154,7 @@ function describe(call: ISqlCall, problem: SqlBindingProblem): Diagnostic {
         case "missing":
             return createTokenDiagnostic(
                 call.token,
-                DiagnosticSeverity.Warning,
+                DiagnosticSeverity.Error,
                 missingMessage(problem.names) + (problem.taken
                     ? ". Повторные имена в тексте тоже занимают места: их " +
                         `${problem.taken}, параметров ${problem.given}`
@@ -118,7 +164,7 @@ function describe(call: ISqlCall, problem: SqlBindingProblem): Diagnostic {
         case "duplicate":
             return createTokenDiagnostic(
                 call.token,
-                DiagnosticSeverity.Warning,
+                DiagnosticSeverity.Error,
                 "Запрос завершится ошибкой: параметр " +
                     `"${problem.parameter}" передан дважды, имена в SqlParam ` +
                     "должны различаться",

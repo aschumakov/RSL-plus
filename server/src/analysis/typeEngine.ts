@@ -11,7 +11,11 @@ import type {
     IIndexedSymbol,
     WorkspaceIndex
 } from "../workspaceIndex";
-import { isTriviaToken, type IRslToken } from "../lexer";
+import {
+    isTriviaToken,
+    previousCodeTokenIndex,
+    type IRslToken
+} from "../lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import {
     sameRslHotStamp,
@@ -626,7 +630,7 @@ export class RslTypeEngine {
             return "";
         }
 
-        const target = previousSignificant(tokens, index);
+        const target = tokens[previousCodeTokenIndex(tokens, index)];
 
         return target && target.kind === "identifier"
             ? this.typeOfSymbolAt(module.uri, target.start)
@@ -746,17 +750,4 @@ function lastSignificantBefore(
     }
 
     return -1;
-}
-
-function previousSignificant(
-    tokens: readonly IRslToken[],
-    index: number
-): IRslToken | undefined {
-    for (let at = index - 1; at >= 0; at--) {
-        if (!isTriviaToken(tokens[at])) {
-            return tokens[at];
-        }
-    }
-
-    return undefined;
 }

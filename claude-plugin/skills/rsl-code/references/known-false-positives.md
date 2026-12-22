@@ -25,4 +25,6 @@
 
 - `custom/RepPaymentFilials.mac:52–53` — `4OnError`, лишний символ;
 - `loans/crd/crd_compl.mac:441`, `:490` — нет `;` после строки запроса;
-- `retail/count_clients_on_date.mac:16` — нет `;` после `AccCount = …`.
+- `retail/count_clients_on_date.mac:16` — нет `;` после `AccCount = …`;
+- `sql-parameter-missing`, с версии 1.5 ошибка — 11 запросов в 10 файлах:
+  `Dlng/secur/secur_risk.mac`, `custom/smarthandler.mac`, `cb/convmfo.mac`…

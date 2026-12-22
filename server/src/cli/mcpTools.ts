@@ -115,10 +115,10 @@ export const RSL_MCP_TOOLS = [
         name: "rsl_file",
         description:
             "Прочитать файл .mac в верной кодировке (CP866, UTF-8, UTF-16): " +
-            "весь, одну процедуру (macro) или строки from–to. Длинный файл без " +
-            "уточнения вернёт свой состав. view: outline — состав, imports — " +
-            "прямые Import, import_tree — всё дерево Import, check — ошибки " +
-            "и предупреждения анализатора.",
+            "весь, одну процедуру (macro) или строки from–to. Длинный файл " +
+            "вернёт свой состав. view: outline — состав, imports — прямые " +
+            "Import, import_tree — всё дерево, check — сообщения " +
+            "проверок, quality — дефекты и что упростить.",
         inputSchema: {
             type: "object",
             properties: {
@@ -131,7 +131,10 @@ export const RSL_MCP_TOOLS = [
                 to: { type: "integer", minimum: 1 },
                 view: {
                     type: "string",
-                    enum: ["text", "outline", "imports", "import_tree", "check"]
+                    enum: [
+                        "text", "outline", "imports", "import_tree", "check",
+                        "quality"
+                    ]
                 }
             },
             required: ["file"]
@@ -336,6 +339,13 @@ export class RslMcpTools {
                 );
             case "check":
                 return limited(this.check(file));
+            case "quality":
+                return limited(
+                    await this.session.query("quality", file, {
+                        macro: optionalText(args, "macro")
+                    }),
+                    "один макрос — macro"
+                );
             case "text":
                 return this.read(file, args);
             default:

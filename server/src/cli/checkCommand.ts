@@ -219,6 +219,12 @@ export function runRslCheck(
     cwd: string,
     output: IRslCheckOutput
 ): number {
+    if (argv.includes("--help") || argv.includes("-h")) {
+        output.stderr(USAGE);
+
+        return RSL_CHECK_EXIT.ok;
+    }
+
     const args = parseRslCheckArguments(argv, cwd);
 
     if (typeof args === "string") {
@@ -338,6 +344,7 @@ function writeText(
     const total = [0, 0, 0, 0];
     let incomplete = 0;
     let messages = 0;
+    let omitted = 0;
 
     for (const file of analyzed) {
         const counts = countBySeverity(file.diagnostics);
@@ -347,13 +354,16 @@ function writeText(
         }
 
         messages += file.diagnostics.length;
+        omitted += file.omitted;
 
         if (file.status === "incomplete") {
             incomplete++;
         }
 
         if (args.summary) {
-            output.stdout(file.file + " — " + formatCounts(counts));
+            output.stdout(
+                file.file + " — " + formatCounts(counts) + describeOmitted(file)
+            );
 
             continue;
         }
@@ -366,8 +376,9 @@ function writeText(
         output.stdout(
             file.status === "incomplete"
                 ? file.file + " (" + file.diagnostics.length + ", " +
-                    describeIssues(file) + ")"
-                : file.file + " (" + file.diagnostics.length + ")"
+                    describeIssues(file) + ")" + describeOmitted(file)
+                : file.file + " (" + file.diagnostics.length + ")" +
+                    describeOmitted(file)
         );
 
         for (const diagnostic of file.diagnostics) {
@@ -385,8 +396,13 @@ function writeText(
 
     output.stdout(
         "Итого: файлов " + analyzed.length + ", сообщений " + messages +
-        " — " + formatCounts(total) + ", неполный контекст: " + incomplete
+        " — " + formatCounts(total) + ", неполный контекст: " + incomplete +
+        (omitted > 0 ? ", не показано из-за maxProblems: " + omitted : "")
     );
+}
+
+function describeOmitted({ omitted }: IRslAnalyzedFile): string {
+    return omitted > 0 ? ", не показано из-за maxProblems: " + omitted : "";
 }
 
 function describeIssues(file: IRslAnalyzedFile): string {
@@ -412,7 +428,8 @@ function describeIssues(file: IRslAnalyzedFile): string {
 
 /* ───────────────────────────────── JSONL ───────────────────────────────── */
 
-const SCHEMA_VERSION = 1;
+/** 2 — строки и столбцы с единицы, как в тексте и в `quality`. */
+const SCHEMA_VERSION = 2;
 
 function writeJsonl(
     analyzed: readonly IRslAnalyzedFile[],
@@ -439,15 +456,19 @@ function writeJsonl(
     let hints = 0;
     let completeFiles = 0;
     let incompleteFiles = 0;
+    let omitted = 0;
 
     for (const file of analyzed) {
+        omitted += file.omitted;
+
         if (file.status === "complete") {
             completeFiles++;
             output.stdout(JSON.stringify({
                 schemaVersion: SCHEMA_VERSION,
                 record: "file",
                 file: file.file,
-                status: "complete"
+                status: "complete",
+                omitted: file.omitted
             }));
         } else {
             incompleteFiles++;
@@ -456,6 +477,7 @@ function writeJsonl(
                 record: "file",
                 file: file.file,
                 status: "incomplete",
+                omitted: file.omitted,
                 issues: file.issues
             }));
         }
@@ -480,12 +502,12 @@ function writeJsonl(
                 severity: SEVERITY_NAME[at],
                 code: String(diagnostic.code ?? ""),
                 start: {
-                    line: diagnostic.range.start.line,
-                    column: diagnostic.range.start.character
+                    line: diagnostic.range.start.line + 1,
+                    column: diagnostic.range.start.character + 1
                 },
                 end: {
-                    line: diagnostic.range.end.line,
-                    column: diagnostic.range.end.character
+                    line: diagnostic.range.end.line + 1,
+                    column: diagnostic.range.end.character + 1
                 },
                 message: diagnostic.message
             }));
@@ -501,7 +523,8 @@ function writeJsonl(
         errors,
         warnings,
         information,
-        hints
+        hints,
+        omitted
     }));
 }
 

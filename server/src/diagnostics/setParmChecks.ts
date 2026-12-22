@@ -1,5 +1,6 @@
 import {
     isTriviaToken,
+    nextCodeTokenIndex,
     tokenIndexStartingAt,
     type IRslToken
 } from "../lexer";
@@ -17,7 +18,6 @@ import {
     type IDeclarationInfo,
     type ILocalDiagnosticFacts
 } from "./declarationChecks";
-import { nextCodeTokenIndex } from "./diagnosticFactory";
 
 /*
  * Контракты SetParm.

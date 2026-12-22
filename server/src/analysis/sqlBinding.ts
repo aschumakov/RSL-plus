@@ -85,6 +85,20 @@ export function findSqlPlaces(sql: string): ISqlPlaces {
     };
 }
 
+/**
+ * Таблица, которую UPDATE или DELETE без WHERE меняет целиком.
+ *
+ * undefined — условие есть, запрос другой или текст известен не весь.
+ */
+export function findWholeTableChange(sql: string): string | undefined {
+    const { code, unclear } = withoutQuoted(sql);
+
+    return unclear || code.includes(UNKNOWN_SQL) || /\bwhere\b/iu.test(code)
+        ? undefined
+        : /^\s*(?:delete(?:\s+from)?|update)\s+([\p{L}\p{N}_$#.]+)/iu
+            .exec(code)?.[1];
+}
+
 const QUOTES = /['"]|--|\/\*/gu;
 const PAIRS: Record<string, string> = { "[": "]", "(": ")", "{": "}", "<": ">" };
 

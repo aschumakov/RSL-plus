@@ -499,7 +499,8 @@ export class RslRelations {
             catalog.contextRoot,
             catalog.libraryPaths,
             changed,
-            file => catalog.relative(file)
+            file => catalog.relative(file),
+            catalog.files
         );
 
         return {

@@ -92,6 +92,7 @@ import {
 import { IRslSettings } from "./interfaces";
 import { RSL_SEMANTIC_TOKENS_LEGEND } from "./semanticTokens";
 import { RslSettingsService } from "./services/settingsService";
+import { DEFAULT_QUALITY_SETTINGS } from "./quality/qualityTypes";
 import { IIndexedModule, WorkspaceIndex } from "./workspaceIndex";
 import { WorkspaceModuleLoader } from "./indexing/workspaceModuleLoader";
 import {
@@ -200,6 +201,7 @@ const defaultSettings: IRslSettings = {
         maxLineLength: 128
     },
     codeLens: { references: false },
+    quality: DEFAULT_QUALITY_SETTINGS,
     diagnostics: DEFAULT_DIAGNOSTIC_SETTINGS
 };
 const settingsService = new RslSettingsService(defaultSettings);
@@ -1030,6 +1032,7 @@ function applyProjectSettingsFile(): void {
     settingsService.updateFromConfiguration({
         rslPlus: {
             diagnostics: file?.diagnostics,
+            quality: file?.quality,
             imports: { libraryPaths: file?.libraryPaths ?? editorLibraries }
         }
     });
@@ -1206,6 +1209,7 @@ languageFeatures = new RslLanguageFeatureRegistry({
     findAutoImportModules: (symbolName, options) =>
         moduleLoader.findModulesExportingSymbol(symbolName, 10, options),
     getSettings: uri => settingsService.getAvailable(uri),
+    getProblems: uri => diagnosticsCoordinator.currentProblems(uri),
     supportsRefresh: () => hasSemanticTokensRefreshCapability,
     noteInteractiveActivity: () => {
         moduleLoader.noteInteractiveActivity();

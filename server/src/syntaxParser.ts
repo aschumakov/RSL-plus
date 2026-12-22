@@ -1244,6 +1244,7 @@ class Parser {
         complete: (declarator: IRslSyntaxNode, used: IRslToken[]) => void
     ): IRslDeclaratorList {
         const keyword = this.take();
+        const isConst = normalizeIdentifier(keyword.value) === "const";
         const used: IRslToken[] = modifier ? [modifier, keyword] : [keyword];
         const children: IRslSyntaxNode[] = [];
         let reportedNameError = false;
@@ -1314,6 +1315,11 @@ class Parser {
             }
 
             if (this.isVariableDeclaratorStart()) {
+                if (this.startsNextStatement(used, children, isConst)) {
+                    /* О пропущенной ';' скажет consumeStatementSeparator. */
+                    break;
+                }
+
                 this.missing(
                     "missing-comma",
                     text.commaMessage,
@@ -1326,6 +1332,72 @@ class Parser {
         }
 
         return { keyword, used, children, reportedNameError };
+    }
+
+    /**
+     * Список кончился, просто без ';': `var a, b` и на новой строке `b = 1;`.
+     *
+     * Читать такую строку как ещё одно объявление значило сообщать о
+     * повторном имени и неиспользуемой переменной там, где не хватает
+     * одного знака. Сомнения решаются в пользу списка.
+     */
+    private startsNextStatement(
+        used: readonly IRslToken[],
+        declared: readonly IRslSyntaxNode[],
+        isConst: boolean
+    ): boolean {
+        const name = this.current();
+        const next = this.tokens[this.index + 1];
+        const isNewLine = (left: IRslToken, right: IRslToken): boolean =>
+            this.source.slice(left.end, right.start).includes("\n");
+
+        if (
+            next?.kind !== "symbol" ||
+            !isNewLine(used[used.length - 1], name)
+        ) {
+            return false;
+        }
+
+        if (next.raw === "(" || next.raw === ".") {
+            return true;
+        }
+
+        if (next.raw !== "=") {
+            return false;
+        }
+
+        const repeated = normalizeIdentifier(name.value);
+
+        if (declared.some(({ name: known }) =>
+            normalizeIdentifier(known || "") === repeated)) {
+            return true;
+        }
+
+        /* `const a = 1` ⏎ `b = 2` и список по одному имени на строке. */
+        if (isConst || used.some((token, at) =>
+            token.kind === "symbol" && token.raw === "," &&
+            at + 1 < used.length && isNewLine(token, used[at + 1]))) {
+            return false;
+        }
+
+        /* Дальше через запятую идут другие имена: это всё ещё список. */
+        for (let at = this.index + 2, depth = 0; at < this.tokens.length; at++) {
+            const { kind, raw } = this.tokens[at];
+
+            if (kind !== "symbol") {
+                continue;
+            }
+
+            if (raw === "(") {
+                depth++;
+            } else if (raw === ")") {
+                depth--;
+            } else if (raw === ";" || (raw === "," && depth === 0)) {
+                return raw === ";";
+            }
+        }
+
+        return true;
     }
 
     private emptyDeclarator(comma: IRslToken): void {

@@ -4,7 +4,7 @@
    "description": "RSL / Object RSL language support with diagnostics, navigation and Quick Fixes",
    "author": "Veniamin Rakov + AChumakov",
    "license": "SEE LICENSE IN LICENSE.txt",
-   "version": "1.4.2",
+   "version": "1.5.0",
    "icon": "icon.png",
    "bugs": {
       "url": "https://github.com/aschumakov/RSL-plus/issues"
@@ -134,6 +134,14 @@
          {
             "command": "rsl.selectCurrentBlock",
             "title": "RSL: Выделить текущий блок"
+         },
+         {
+            "command": "rsl.quality.file",
+            "title": "RSL: Анализ качества файла"
+         },
+         {
+            "command": "rsl.quality.block",
+            "title": "RSL: Анализ качества блока кода"
          },
          {
             "command": "rsl.smartEnter",
@@ -271,6 +279,16 @@
                "when": "resourceLangId == rsl",
                "command": "rsl.foldAllMacros",
                "group": "1_modification@2"
+            },
+            {
+               "when": "resourceLangId == rsl",
+               "command": "rsl.quality.block",
+               "group": "1_modification@3"
+            },
+            {
+               "when": "resourceLangId == rsl",
+               "command": "rsl.quality.file",
+               "group": "1_modification@4"
             }
          ]
       },
@@ -359,6 +377,47 @@
                "type": "boolean",
                "default": false,
                "description": "Показывать над Macro и Class строку с числом использований по всему проекту и переходами к References и Call Hierarchy. Если процедуру из проекта никто не вызывает, строка так и говорит (точки входа зовёт ядро RS-Bank, этого по проекту не видно). Пока ссылки проекта не посчитаны в фоне, счёт идёт по одному файлу."
+            },
+            "rslPlus.quality.maxComplexity": {
+               "scope": "resource",
+               "type": "integer",
+               "minimum": 0,
+               "default": 25,
+               "description": "Анализ качества: с какой сложности макроса давать совет. Сложность считается как Cognitive Complexity в SonarQube: каждое IF и каждый цикл тем дороже, чем глубже вложены. 0 — не проверять."
+            },
+            "rslPlus.quality.maxNesting": {
+               "scope": "resource",
+               "type": "integer",
+               "minimum": 0,
+               "default": 4,
+               "description": "Анализ качества: сколько вложенных друг в друга IF, WHILE и FOR допустимо. 0 — не проверять."
+            },
+            "rslPlus.quality.maxLines": {
+               "scope": "resource",
+               "type": "integer",
+               "minimum": 0,
+               "default": 200,
+               "description": "Анализ качества: допустимая длина макроса в строках кода. Пустые строки, комментарии и строки с одним текстом SQL не считаются. 0 — не проверять."
+            },
+            "rslPlus.quality.maxParameters": {
+               "scope": "resource",
+               "type": "integer",
+               "minimum": 0,
+               "default": 7,
+               "description": "Анализ качества: допустимое число параметров макроса. 0 — не проверять."
+            },
+            "rslPlus.quality.repeatedValues": {
+               "scope": "resource",
+               "type": "integer",
+               "minimum": 0,
+               "default": 3,
+               "description": "Анализ качества: сколько раз одно значение (строка или число) должно сравниваться в файле, чтобы отчёт посоветовал вынести его в константу. Одна цифра, один символ, 10 и 100 не считаются. 0 — не проверять."
+            },
+            "rslPlus.quality.sqlConcatenation": {
+               "scope": "resource",
+               "type": "boolean",
+               "default": true,
+               "description": "Анализ качества: искать значения, вклеенные в текст SQL вместо передачи через SqlParam. Имена таблиц и куски условий не показываются: параметром их не передать."
             },
             "rslPlus.format.keywordCase": {
                "scope": "resource",

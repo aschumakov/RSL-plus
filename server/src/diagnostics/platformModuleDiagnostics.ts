@@ -102,7 +102,11 @@ export function buildRslPlatformModuleDiagnostics(
         reported.add(name);
         result.push(createTokenDiagnostic(
             token,
-            DiagnosticSeverity.Warning,
+            /*
+             * Не предупреждение: макросам шагов операций часть модулей
+             * подключает сама система, и OP_BACKOUT_STEP там работает.
+             */
+            DiagnosticSeverity.Information,
             token.value + " описан в модуле " + owner + ", который не подключён",
             RSL_PLATFORM_MODULE_NOT_IMPORTED_CODE,
             false,

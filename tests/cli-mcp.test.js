@@ -126,6 +126,25 @@ test("initialize и tools/list отвечают по протоколу", async 
     );
 });
 
+test("rsl_file quality: что упростить в файле и в одном макросе", async () => {
+    const whole = await server.call("rsl_file", { file: "long.mac", view: "quality" });
+
+    assert.ok(whole.text.startsWith("# long.mac: макросов 1; замечаний "), whole.text);
+    assert.ok(whole.text.includes("Строк кода 402 при пороге 200"), whole.text);
+
+    const one = await server.call("rsl_file", {
+        file: "main.mac", view: "quality", macro: "Run"
+    });
+
+    assert.ok(one.text.startsWith("# main.mac, Run: сложность 0"), one.text);
+
+    const missing = await server.call("rsl_file", {
+        file: "main.mac", view: "quality", macro: "Нет"
+    });
+
+    assert.ok(missing.failed && missing.text.includes("нет макроса"), missing.text);
+});
+
 test("поиск: объявление с текстом, похожие имена, вызовы, импорт", async () => {
     const found = await server.call("rsl_find", { name: "helper", body: true });
 

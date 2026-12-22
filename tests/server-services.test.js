@@ -66,7 +66,8 @@ async function testAvailableSettingsDoNotWaitForVsCode() {
             imports: { enabled: true },
             autoImport: { enabled: false },
             analysis: { workspaceIndexing: "workspaceIdle" },
-            semanticHighlighting: { maxFileSizeKb: 256 }
+            semanticHighlighting: { maxFileSizeKb: 256 },
+            quality: { maxComplexity: 0, maxNesting: -1, sqlConcatenation: false }
         }
     });
     const migrated = service.getAvailable("file:///new-settings.mac");
@@ -74,6 +75,14 @@ async function testAvailableSettingsDoNotWaitForVsCode() {
     assert.strictEqual(migrated.autoImport.enabled, false);
     assert.strictEqual(migrated.analysis.workspaceIndexing, "workspaceIdle");
     assert.strictEqual(migrated.semanticHighlighting.maxFileSizeKb, 256);
+    assert.deepStrictEqual(migrated.quality, {
+        maxComplexity: 0,
+        maxNesting: 4,
+        maxLines: 200,
+        maxParameters: 7,
+        repeatedValues: 3,
+        sqlConcatenation: false
+    });
     assert.strictEqual(
         typeof service.get,
         "undefined",

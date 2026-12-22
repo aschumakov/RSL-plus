@@ -759,7 +759,7 @@ test("JSONL разбирается построчно и стабилен", asyn
         );
 
         for (const record of records) {
-            assert.strictEqual(record.schemaVersion, 1);
+            assert.strictEqual(record.schemaVersion, 2);
             assert.ok(record.record, "у записи обязан быть вид");
         }
 
@@ -786,9 +786,18 @@ test("JSONL разбирается построчно и стабилен", asyn
             );
         }
 
+        /* Счёт строк и столбцов — с единицы, как в текстовом выводе. */
+        const self = records.find(item => item.code === "self-assignment");
+
+        assert.deepStrictEqual(
+            [self.start, self.end],
+            [{ line: 5, column: 3 }, { line: 5, column: 18 }]
+        );
+
         const summary = records[records.length - 1];
 
         assert.strictEqual(summary.files, 2);
+        assert.strictEqual(summary.omitted, 0);
         assert.strictEqual(
             summary.errors + summary.warnings + summary.information +
                 summary.hints,
@@ -803,6 +812,66 @@ test("JSONL разбирается построчно и стабилен", asyn
              * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
              * файл в каталоге создан только что — дескриптор ещё держится.
              */
+            maxRetries: 20,
+            retryDelay: 25
+        });
+    }
+});
+
+test("--help — это ответ, а не ошибка", () => {
+    const result = run(["check", "--help"]);
+
+    assert.strictEqual(result.code, RSL_CHECK_EXIT.ok);
+    assert.ok(result.stderr.join("\n").includes("--format text|jsonl"));
+    assert.ok(!result.stderr.join("\n").includes("неизвестный"));
+});
+
+test("выводятся все сообщения, а предел проекта назван", async () => {
+    const project = await createProject({
+        "many.mac": [
+            "Macro Many()",
+            ...Array.from({ length: 250 }, (_, at) => `  Var unused${at};`),
+            "End;",
+            ""
+        ].join("\n")
+    });
+    const check = (...rest) =>
+        run(["check", "--context", project, ...rest, "many.mac"]);
+
+    try {
+        const all = check();
+
+        assert.ok(all.stdout[0].startsWith("many.mac (250"), all.stdout[0]);
+        assert.ok(!all.out.includes("не показано"));
+
+        await fs.promises.writeFile(
+            path.join(project, "rsl-plus.json"),
+            JSON.stringify({ diagnostics: { maxProblems: 10 } })
+        );
+
+        const limited = check();
+
+        assert.ok(
+            limited.stdout[0].endsWith(", не показано из-за maxProblems: 240"),
+            limited.stdout[0]
+        );
+        assert.ok(limited.stdout.at(-1).endsWith("maxProblems: 240"));
+
+        const records = check("--format", "jsonl").stdout
+            .map(line => JSON.parse(line));
+
+        assert.strictEqual(
+            records.filter(item => item.record === "diagnostic").length, 10
+        );
+        assert.deepStrictEqual(
+            records.filter(item => item.omitted !== undefined)
+                .map(item => [item.record, item.omitted]),
+            [["file", 240], ["summary", 240]]
+        );
+    } finally {
+        await fs.promises.rm(project, {
+            recursive: true,
+            force: true,
             maxRetries: 20,
             retryDelay: 25
         });

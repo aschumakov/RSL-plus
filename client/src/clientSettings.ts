@@ -25,6 +25,14 @@ export interface IRslClientSettings {
     codeLens: {
         references: boolean;
     };
+    quality: {
+        maxComplexity: number;
+        maxNesting: number;
+        maxLines: number;
+        maxParameters: number;
+        repeatedValues: number;
+        sqlConcatenation: boolean;
+    };
     /*
      * Раздел обязан перечислять ВСЕ настройки диагностик из package.json.
      *
@@ -121,6 +129,18 @@ export function readRslSettings(resource?: Uri): IRslClientSettings {
             references: readSetting(
                 "codeLens.references",
                 false,
+                resource
+            )
+        },
+        quality: {
+            maxComplexity: readSetting("quality.maxComplexity", 25, resource),
+            maxNesting: readSetting("quality.maxNesting", 4, resource),
+            maxLines: readSetting("quality.maxLines", 200, resource),
+            maxParameters: readSetting("quality.maxParameters", 7, resource),
+            repeatedValues: readSetting("quality.repeatedValues", 3, resource),
+            sqlConcatenation: readSetting(
+                "quality.sqlConcatenation",
+                true,
                 resource
             )
         },

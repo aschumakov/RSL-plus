@@ -1,0 +1,521 @@
+import type { Diagnostic, Range } from "vscode-languageserver";
+
+import { createWorkSlice } from "../core/timeSlice";
+import {
+    sourceWithoutPasswords
+} from "../diagnostics/passwordDiagnostics";
+import { readRslSuppression } from "../diagnostics/suppression";
+import { rangeInModule } from "../core/documentPosition";
+import type { IRslToken } from "../lexer";
+import type { IRslSyntaxNode } from "../syntaxParser";
+import { uriFileName } from "../core/uriFileName";
+import type { IIndexedModule } from "../workspaceIndex";
+import {
+    collectCodeUnits,
+    excerpt,
+    headerEnd,
+    tokensBetween,
+    unitNodeAt,
+    unitNodeNamed,
+    type ICodeUnit
+} from "./codeUnits";
+import {
+    heaviestPart,
+    measureComplexity,
+    type IComplexityPart,
+    type IUnitComplexity
+} from "./complexity";
+import { adviseExtraction } from "./extractionAdvice";
+import { findNamelessValues } from "./namelessValues";
+import { describeProblems } from "./problemFindings";
+import {
+    DEFAULT_QUALITY_SETTINGS,
+    type IRslComplexityRow,
+    type IRslQualityFinding,
+    type IRslQualityReport,
+    type IRslQualitySettings,
+    type IRslQualityUnitRow,
+    type RslQualityLevel,
+    type RslQualityRule
+} from "./qualityTypes";
+import { findRepeatedCode } from "./repeatedCode";
+import {
+    collectSqlNames,
+    scanSqlText,
+    sqlRuns,
+    type ISqlNames,
+    type ISqlTextUse
+} from "./sqlText";
+import {
+    describeSqlUses,
+    earlyExitLevels,
+    findCommentedCode,
+    findLongConditions,
+    findSameBranches,
+    findSilentErrors,
+    findSqlInLoops
+} from "./unitChecks";
+
+/**
+ * С этой сложности макрос пора делить, а не просто иметь в виду.
+ *
+ * На рабочем проекте за ней 3,6 % макросов; порог «обратить внимание» — 15, как
+ * у SonarQube и BSL Language Server, — превышают 13 %.
+ */
+const HIGH_COMPLEXITY = 50;
+/** Повтор такой длины заметно утяжеляет файл. */
+const LONG_REPEAT = 40;
+/** Доля сложности, меньше которой строка в разборе ничего не объясняет. */
+const VISIBLE_SHARE = 0.1;
+const SPLIT_BY_MEANING = "Разделите на процедуры по смыслу.";
+const MAX_COMPLEXITY_ROWS = 20;
+const LEVELS: Record<RslQualityLevel, number> = { high: 0, medium: 1, low: 2 };
+
+export interface IRslQualityRequest {
+    /** Место курсора: отчёт о макросе или классе под ним. Нет — о файле. */
+    offset?: number;
+    /** То же по имени: «Макрос», «Класс» или «Класс.Метод». */
+    unitName?: string;
+    settings?: IRslQualitySettings;
+    /** Готовые сообщения Problems; undefined — их ещё нет. */
+    problems?: readonly Diagnostic[];
+    /** Уровни правил из настроек: выключенного нет и в отчёте. */
+    rules?: Readonly<Record<string, string>>;
+    isCancelled?(): boolean;
+}
+
+/**
+ * Отчёт о файле либо о макросе или классе под курсором.
+ *
+ * undefined — запрос отменён либо нет такого макроса или класса.
+ * Работа идёт порциями: пока считается большой файл, подсказки отвечают.
+ */
+export async function buildRslQualityReport(
+    original: IIndexedModule,
+    request: IRslQualityRequest = {}
+): Promise<IRslQualityReport | undefined> {
+    /* Отчёт пересылают: куски кода в нём берутся из текста без паролей. */
+    const module: IIndexedModule = {
+        ...original,
+        source: sourceWithoutPasswords(original)
+    };
+    const limits = request.settings || DEFAULT_QUALITY_SETTINGS;
+    const whole = module.syntax.root;
+    const root = request.unitName !== undefined
+        ? unitNodeNamed(whole, request.unitName)
+        : request.offset === undefined
+            ? whole
+            : unitNodeAt(whole, request.offset);
+
+    if (!root) {
+        return undefined;
+    }
+
+    const slice = createWorkSlice();
+    const names = collectSqlNames(module.syntax.tokens);
+    const { isSuppressed } = readRslSuppression(module.lex.tokens);
+    const sqlValues = limits.sqlConcatenation &&
+        request.rules?.["sql-value"] !== "none";
+    const units: IRslQualityUnitRow[] = [];
+    const findings: IRslQualityFinding[] = [];
+    let complexity: IRslComplexityRow[] | undefined;
+
+    for (const unit of collectCodeUnits(module, root)) {
+        const measured = measureUnit(module, unit, names, limits);
+
+        if (sqlValues) {
+            measured.findings.push(
+                ...describeSqlUses(module, measured.sqlUses).filter(item =>
+                    !isSuppressed(item.rule, item.range.start.line))
+            );
+        }
+
+        /* Код вне макросов есть почти всегда: Import и переменные. */
+        if (
+            unit.kind === "macro" || measured.findings.length > 0 ||
+            measured.row.complexity > 0
+        ) {
+            measured.findings.forEach(item => { item.unit = units.length; });
+            units.push(measured.row);
+            findings.push(...measured.findings);
+        }
+
+        if (unit.node === root && root.kind === "MacroDeclaration") {
+            complexity = complexityRows(module, measured.complexity);
+        }
+
+        await slice.yieldIfNeeded();
+
+        if (request.isCancelled?.()) {
+            return undefined;
+        }
+    }
+
+    const range = rangeInModule(module, root.start, root.end);
+
+    for (const finding of [
+        ...describeRepeats(module, root),
+        ...describeProblems(module, request.problems || [], range),
+        ...(limits.repeatedValues > 0
+            ? findNamelessValues(
+                module,
+                tokensBetween(module.syntax.tokens, root.start, root.end),
+                limits.repeatedValues
+            )
+            : []),
+        ...findCommentedCode(module, range)
+    ]) {
+        /* Группа сообщений из разных макросов ни к одному не относится. */
+        const places = new Set(
+            finding.rule === "repeat" || !finding.details
+                ? [unitAt(units, finding.range.start.line)]
+                : finding.details.map(detail =>
+                    unitAt(units, detail.range.start.line))
+        );
+        const [at] = places;
+
+        findings.push({
+            ...finding,
+            /* Константа нужна всему файлу, а не макросу первой строки. */
+            unit: places.size > 1 || at < 0 ||
+                (finding.rule === "constant" && units.length > 1)
+                ? undefined
+                : at
+        });
+    }
+
+    for (const finding of findings) {
+        const row = finding.unit === undefined
+            ? undefined
+            : units[finding.unit];
+
+        if (row) {
+            row.findings++;
+
+            if (!row.level || LEVELS[finding.level] < LEVELS[row.level]) {
+                row.level = finding.level;
+            }
+        }
+    }
+
+    findings.sort((left, right) =>
+        LEVELS[left.level] - LEVELS[right.level] ||
+        Number(ADVICE.has(left.rule)) - Number(ADVICE.has(right.rule)) ||
+        left.range.start.line - right.range.start.line);
+
+    return {
+        scope: root.kind === "MacroDeclaration"
+            ? "macro"
+            : root.kind === "ClassDeclaration" ? "class" : "file",
+        uri: module.uri,
+        title: root === whole
+            ? uriFileName(module.uri)
+            : root.name || "",
+        range,
+        limits,
+        units,
+        findings,
+        problemsPending: request.problems ? undefined : true,
+        complexity
+    };
+}
+
+/** Советы об устройстве кода: в своём уровне идут после дефектов. */
+const ADVICE: ReadonlySet<RslQualityRule> = new Set<RslQualityRule>([
+    "complexity", "nesting", "length", "parameters", "condition",
+    "commented-code", "constant", "repeat"
+]);
+
+interface IMeasuredUnit {
+    row: IRslQualityUnitRow;
+    findings: IRslQualityFinding[];
+    complexity: IUnitComplexity;
+    sqlUses: readonly ISqlTextUse[];
+}
+
+function measureUnit(
+    module: IIndexedModule,
+    unit: ICodeUnit,
+    names: ISqlNames,
+    limits: IRslQualitySettings
+): IMeasuredUnit {
+    const complexity = measureComplexity(unit);
+    const sql = scanSqlText(unit.tokens, names);
+    const runs = sqlRuns(unit.tokens);
+    const { codeLines, sqlLines } = countLines(unit.tokens, sql.literals);
+    const row: IRslQualityUnitRow = {
+        name: unit.name,
+        kind: unit.kind,
+        range: rangeInModule(module, unit.node.start, unit.node.end),
+        codeLines,
+        sqlLines,
+        complexity: complexity.total,
+        nesting: complexity.deepest.length,
+        parameters: unit.kind === "macro"
+            ? unit.node.children.filter(child =>
+                child.kind === "Parameter").length
+            : 0,
+        sqlCalls: runs.length,
+        findings: 0
+    };
+
+    return {
+        row,
+        complexity,
+        sqlUses: sql.uses,
+        findings: [
+            ...describeSize(module, unit, complexity, row, limits),
+            ...findSameBranches(module, unit, complexity),
+            ...findLongConditions(module, complexity),
+            ...findSilentErrors(module, unit, complexity),
+            ...findSqlInLoops(module, complexity, runs)
+        ]
+    };
+}
+
+/** Сложность, вложенность, длина и число параметров. */
+function describeSize(
+    module: IIndexedModule,
+    unit: ICodeUnit,
+    complexity: IUnitComplexity,
+    row: IRslQualityUnitRow,
+    limits: IRslQualitySettings
+): IRslQualityFinding[] {
+    const result: IRslQualityFinding[] = [];
+    const header = rangeInModule(
+        module,
+        unit.node.start,
+        unit.kind === "macro"
+            ? unit.node.parameterListEnd ?? headerEnd(unit.node)
+            : unit.node.start
+    );
+    const exceeds = (value: number, limit: number): boolean =>
+        limit > 0 && value > limit;
+    const complex = exceeds(row.complexity, limits.maxComplexity);
+    const long = exceeds(row.codeLines, limits.maxLines);
+    if (complex) {
+        result.push({
+            rule: "complexity",
+            level: row.complexity > HIGH_COMPLEXITY ? "high" : "medium",
+            range: header,
+            message: `Сложность ${row.complexity} при пороге ` +
+                `${limits.maxComplexity}`,
+            ...adviseSplitting(module, unit, complexity, limits)
+        });
+    }
+
+    if (long) {
+        result.push({
+            rule: "length",
+            level: "medium",
+            range: header,
+            message: `Строк кода ${row.codeLines} при пороге ` +
+                `${limits.maxLines}`,
+            /* О блоках уже сказано в замечании о сложности. */
+            ...(complex
+                ? { advice: SPLIT_BY_MEANING }
+                : adviseSplitting(module, unit, complexity, limits))
+        });
+    }
+
+    if (exceeds(row.nesting, limits.maxNesting)) {
+        const innermost = complexity.deepest[complexity.deepest.length - 1];
+        const levels = earlyExitLevels(unit, complexity.deepest);
+
+        result.push({
+            rule: "nesting",
+            level: "medium",
+            range: rangeInModule(module, innermost.start, headerEnd(innermost)),
+            message: `Вложенность ${row.nesting} при пороге ` +
+                `${limits.maxNesting}`,
+            advice: levels > 0
+                ? "Замените внешние условия ранним выходом «if (not …) " +
+                    `return; end;»: уровней станет меньше на ${levels}.`
+                : "Вынесите внутренний блок в процедуру.",
+            details: complexity.deepest.map(node => ({
+                range: rangeInModule(module, node.start, headerEnd(node)),
+                text: headerText(module, node)
+            }))
+        });
+    }
+
+    if (exceeds(row.parameters, limits.maxParameters)) {
+        result.push({
+            rule: "parameters",
+            level: "low",
+            range: header,
+            message: `Параметров ${row.parameters} при пороге ` +
+                `${limits.maxParameters}`,
+            advice: "Соберите связанные параметры в класс или запись."
+        });
+    }
+
+    return result;
+}
+
+/** Какие блоки вынести; нечего — с какого начать. */
+function adviseSplitting(
+    module: IIndexedModule,
+    unit: ICodeUnit,
+    complexity: IUnitComplexity,
+    limits: IRslQualitySettings
+): Pick<IRslQualityFinding, "advice" | "details" | "extract"> {
+    const blocks = adviseExtraction(
+        module,
+        unit,
+        complexity,
+        limits.maxParameters
+    );
+
+    if (blocks.length > 0) {
+        return {
+            advice: "Вынесите в отдельные процедуры:",
+            details: blocks,
+            extract: blocks[0].range
+        };
+    }
+
+    /* Длинный, но простой макрос делят по смыслу, а не по сложности. */
+    const heaviest = limits.maxComplexity > 0 &&
+        complexity.total > limits.maxComplexity
+        ? heaviestPart(complexity)
+        : undefined;
+
+    return heaviest
+        ? {
+            advice: "Разделите на процедуры, начните с самого сложного блока:",
+            details: [{
+                range: partRange(module, heaviest.node),
+                text: `сложность ${heaviest.total}: ` +
+                    headerText(module, heaviest.node)
+            }]
+        }
+        : { advice: SPLIT_BY_MEANING };
+}
+
+/** Строка с одним текстом запроса — данные, а не код. */
+function countLines(
+    tokens: readonly IRslToken[],
+    sql: ReadonlySet<IRslToken>
+): { codeLines: number; sqlLines: number } {
+    const code = new Set<number>();
+    const text = new Set<number>();
+
+    for (const token of tokens) {
+        const lines = sql.has(token)
+            ? text
+            : token.kind === "symbol" ? undefined : code;
+
+        for (let line = token.line; lines && line <= token.endLine; line++) {
+            lines.add(line);
+        }
+    }
+
+    for (const line of code) {
+        text.delete(line);
+    }
+
+    return { codeLines: code.size, sqlLines: text.size };
+}
+
+/** Разбор сложности: крупные части, вложенные — с отступом. */
+function complexityRows(
+    module: IIndexedModule,
+    complexity: IUnitComplexity
+): IRslComplexityRow[] {
+    const rows: IRslComplexityRow[] = [];
+    const enough = complexity.total * VISIBLE_SHARE;
+    const visit = (parts: readonly IComplexityPart[], depth: number): void => {
+        for (const { node, total, parts: inner } of parts) {
+            if (total < enough) {
+                continue;
+            }
+
+            rows.push({
+                range: partRange(module, node),
+                depth,
+                text: headerText(module, node),
+                cost: total
+            });
+            visit(inner, depth + 1);
+        }
+    };
+
+    visit(complexity.parts, 0);
+
+    /* Не больше двадцати самых дорогих строк, порядок — как в коде. */
+    const costs = rows.map(row => row.cost)
+        .sort((left, right) => right - left);
+    const cheapest = costs[MAX_COMPLEXITY_ROWS - 1] ?? 0;
+
+    return rows.filter(row => row.cost >= cheapest);
+}
+
+function partRange(module: IIndexedModule, node: IRslSyntaxNode): Range {
+    return rangeInModule(
+        module,
+        node.start,
+        Math.max(node.end, headerEnd(node))
+    );
+}
+
+function headerText(module: IIndexedModule, node: IRslSyntaxNode): string {
+    return excerpt(module.source, node.start, headerEnd(node));
+}
+
+function describeRepeats(
+    module: IIndexedModule,
+    root: IRslSyntaxNode
+): IRslQualityFinding[] {
+    const tokens = module.syntax.tokens;
+
+    return findRepeatedCode(tokens).flatMap(repeat => {
+        const places = repeat.places.map(([from, to]) => ({
+            start: tokens[from].start,
+            end: tokens[to].end
+        }));
+        /* Для блока показываем повтор, если хоть одно место внутри него. */
+        const own = places.find(place =>
+            root.start <= place.start && place.end <= root.end);
+
+        if (!own) {
+            return [];
+        }
+
+        const ranges = places.map(place =>
+            rangeInModule(module, place.start, place.end));
+        const range = ranges[places.indexOf(own)];
+        const other = ranges.find(item => item !== range) || range;
+
+        return [{
+            rule: "repeat" as const,
+            level: repeat.lines >= LONG_REPEAT
+                ? "medium" as const
+                : "low" as const,
+            range,
+            message: `Одинаковый код в ${places.length} местах, строк ` +
+                `${repeat.lines}`,
+            advice: "Вынесите общую часть в процедуру: исправлять придётся " +
+                "в одном месте.",
+            details: places.map((place, at) => ({
+                range: ranges[at],
+                text: unitNodeAt(module.syntax.root, place.start)?.name ||
+                    "код вне макросов"
+            })),
+            compare: [range, other] as [typeof range, typeof range]
+        }];
+    });
+}
+
+/** Самая внутренняя строка таблицы, в которую попадает строка файла. */
+function unitAt(units: readonly IRslQualityUnitRow[], line: number): number {
+    let found = -1;
+
+    units.forEach((unit, at) => {
+        if (unit.range.start.line <= line && line <= unit.range.end.line) {
+            found = at;
+        }
+    });
+
+    return found;
+}

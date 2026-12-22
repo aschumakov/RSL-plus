@@ -21,11 +21,12 @@ import { collectRslCallSites, countCallArguments } from "./callSiteFacts";
 import { resolveRslStringCallSite } from "./callSiteResolution";
 import { packRslGraphPlace, type IRslGraphLinks } from "./referenceGraph";
 import { extractCompactDeclarations } from "./declarationExtractor";
+import { compareRslDiagnostics } from "../diagnostics";
 import { RslDiagnosticEngine } from "../diagnostics/diagnosticEngine";
 import type { IRslDiagnosticSettings } from "../interfaces";
 import { pickDeterministicCandidate } from "../indexing/moduleNames";
 import { RslScopeResolver } from "../scopeResolver";
-import { WorkspaceIndex } from "../workspaceIndex";
+import { WorkspaceIndex, type IIndexedModule } from "../workspaceIndex";
 import { PlatformModuleCatalog } from "../builtins/platformModuleCatalog";
 
 /**
@@ -40,6 +41,9 @@ import { PlatformModuleCatalog } from "../builtins/platformModuleCatalog";
  * контекст: по нему разрешаются имена модулей и подгружаются зависимости, но
  * ни разбирать несвязанные файлы, ни публиковать их ошибки ядро не станет.
  */
+
+/** Предел расчёта: у самого шумного файла проекта сообщений 2,4 тысячи. */
+const ALL_PROBLEMS = 20_000;
 
 /** Почему контекст файла неполон. */
 export interface IRslContextIssue {
@@ -57,6 +61,8 @@ export interface IRslAnalyzedFile {
     status: "complete" | "incomplete";
     issues: IRslContextIssue[];
     diagnostics: Diagnostic[];
+    /** Сколько сообщений не вошло из-за maxProblems в настройках проекта. */
+    omitted: number;
 }
 
 export interface IRslProjectAnalysisOptions {
@@ -214,6 +220,13 @@ export class RslProjectAnalysis {
         }
 
         return result;
+    }
+
+    /** Модель проверенного файла: чтобы не разбирать его второй раз. */
+    module(file: string): IIndexedModule | undefined {
+        return this.index.getModule(
+            pathToFileURL(path.resolve(this.contextRoot, file)).toString()
+        );
     }
 
     /**
@@ -505,7 +518,8 @@ export class RslProjectAnalysis {
                 uri,
                 status: "incomplete",
                 issues: [{ code: "unreadable-file", module: file }],
-                diagnostics: []
+                diagnostics: [],
+                omitted: 0
             };
         }
 
@@ -532,27 +546,44 @@ export class RslProjectAnalysis {
             }))
         ];
         const isCancelled = this.options.isCancelled;
+        const { settings } = this.options;
+        const limit = settings?.maxProblems ?? ALL_PROBLEMS;
+        /*
+         * Предел по умолчанию бережёт список Problems. Здесь ответ разбирает
+         * программа, и о потерянных сообщениях она бы не узнала: считаются
+         * все, а предел действует, только если проект задал его сам.
+         */
+        const complete = {
+            ...settings,
+            maxProblems: limit === 0 ? 0 : ALL_PROBLEMS
+        };
         const local = this.engine.buildLocal(
             module,
             this.index,
-            this.options.settings,
+            complete,
             isCancelled,
             this.resolver
         );
         const workspace = this.engine.buildWorkspace(
             module,
             this.index,
-            this.options.settings,
+            complete,
             isCancelled,
             this.resolver
         );
+        const found = dedupe([...local, ...workspace]);
+        /* Предел оставляет самые важные, порядок ответа — по месту. */
+        const diagnostics = found.length > limit
+            ? found.sort(compareRslDiagnostics).slice(0, limit)
+            : found;
 
         return {
             file,
             uri,
             status: issues.length > 0 ? "incomplete" : "complete",
             issues,
-            diagnostics: sortDiagnostics(dedupe([...local, ...workspace]))
+            omitted: found.length - diagnostics.length,
+            diagnostics: sortDiagnostics(diagnostics)
         };
     }
 }

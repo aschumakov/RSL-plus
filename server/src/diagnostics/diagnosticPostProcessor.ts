@@ -22,15 +22,15 @@ export function applyProjectDiagnosticRules(
     module: IIndexedModule,
     diagnostics: Diagnostic[]
 ): Diagnostic[] {
-    const suppressedParameterDiagnostics =
-        collectSuppressedStandardHandlerParameters(
+    const requiredParameters =
+        collectRequiredParameters(
             module,
             collectUnusedParameters(diagnostics)
         );
 
     return diagnostics
         .filter(diagnostic =>
-            !suppressedParameterDiagnostics.has(diagnostic)
+            !requiredParameters.has(diagnostic)
         )
         .map(diagnostic => {
             if (String(diagnostic.code || "") !== "duplicate-import") {
@@ -69,18 +69,17 @@ function collectUnusedParameters(
 }
 
 /**
- * Ядро может передать стандартному обработчику больше аргументов, чем нужно
- * конкретной реализации. Поэтому для такого Macro предупреждаем только о
- * неиспользуемом хвосте сигнатуры:
+ * Неиспользуемые параметры, которые нельзя убрать, — о них молчим.
  *
- *     Macro Handler(a, b, c, d, e)
+ * У обработчика подпись задаёт тот, кто его зовёт: ядро RS-Bank или
+ * RunDialog. У остальных Macro не убрать параметр перед используемым —
+ * сдвинутся следующие:
+ *
+ *     Macro Test(a, b, c, d, e)
  *
  * Если c используется, а d и e нет — предупреждаем только о d и e.
- * Параметры a и b не проверяем: разработчик обязан сохранить позицию c.
- * Если последний параметр используется, предупреждений по параметрам нет.
- * Если не используется ни один параметр, предупреждаем обо всех.
  */
-function collectSuppressedStandardHandlerParameters(
+function collectRequiredParameters(
     module: IIndexedModule,
     unusedByStart: Map<number, Diagnostic>
 ): Set<Diagnostic> {
@@ -95,39 +94,19 @@ function collectSuppressedStandardHandlerParameters(
     );
 
     walkSyntax(module.syntax.root, node => {
-        if (
-            node.kind !== "MacroDeclaration" ||
-            (
-                !isStandardHandler(node.name) &&
-                !callbackHandlers.has(normalizeName(node.name))
-            )
-        ) {
+        if (node.kind !== "MacroDeclaration") {
             return;
         }
 
-        const parameters = node.children.filter(child =>
-            child.kind === "Parameter"
-        );
-        let firstUsedFromEnd = -1;
+        const unused = node.children
+            .filter(child => child.kind === "Parameter")
+            .map(parameter => unusedByStart.get(parameter.start));
+        const required = isStandardHandler(node.name) ||
+            callbackHandlers.has(normalizeName(node.name))
+            ? unused
+            : unused.slice(0, unused.lastIndexOf(undefined) + 1);
 
-        for (let index = parameters.length - 1; index >= 0; index--) {
-            const parameter = parameters[index];
-            const unusedDiagnostic = unusedByStart.get(parameter.start);
-
-            if (!unusedDiagnostic) {
-                firstUsedFromEnd = index;
-                break;
-            }
-        }
-
-        /*
-         * Всё до первого используемого параметра слева подавляется.
-         * Хвост после него остаётся в Problems. Если использованных параметров
-         * нет, firstUsedFromEnd остаётся -1 и предупреждаются все параметры.
-         */
-        for (let index = 0; index < firstUsedFromEnd; index++) {
-            const diagnostic = unusedByStart.get(parameters[index].start);
-
+        for (const diagnostic of required) {
             if (diagnostic) {
                 result.add(diagnostic);
             }

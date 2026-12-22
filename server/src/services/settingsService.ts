@@ -2,6 +2,10 @@ import type {
     IRslFormatSettings,
     IRslSettings
 } from "../interfaces";
+import {
+    DEFAULT_QUALITY_SETTINGS,
+    readQualitySettings
+} from "../quality/qualityTypes";
 
 /**
  * Хранит уже разрешённые клиентом настройки.
@@ -94,6 +98,7 @@ function mergeSettings(
     const inlayHints = isRecord(input.inlayHints) ? input.inlayHints : {};
     const codeLens = isRecord(input.codeLens) ? input.codeLens : {};
     const format = isRecord(input.format) ? input.format : {};
+    const quality = isRecord(input.quality) ? input.quality : {};
     const language = isRecord(input.language) ? input.language : {};
     const dialect = isLanguageDialect(language.dialect)
         ? language.dialect
@@ -153,6 +158,10 @@ function mergeSettings(
                 ? codeLens.references
                 : defaults.codeLens?.references === true
         },
+        quality: readQualitySettings(
+            quality,
+            defaults.quality || DEFAULT_QUALITY_SETTINGS
+        ),
         format: {
             keywordCase: isKeywordCase(format.keywordCase)
                 ? format.keywordCase
@@ -212,6 +221,7 @@ function cloneSettings(value: IRslSettings): IRslSettings {
             parameterNames: value.inlayHints?.parameterNames !== false
         },
         codeLens: { references: value.codeLens?.references === true },
+        quality: { ...(value.quality || DEFAULT_QUALITY_SETTINGS) },
         format: { ...value.format },
         diagnostics: {
             ...(value.diagnostics || {})
@@ -238,6 +248,8 @@ function settingsEqual(
         left.inlayHints?.parameterNames ===
             right.inlayHints?.parameterNames &&
         left.codeLens?.references === right.codeLens?.references &&
+        JSON.stringify(left.quality || {}) ===
+            JSON.stringify(right.quality || {}) &&
         JSON.stringify(left.format || {}) ===
             JSON.stringify(right.format || {}) &&
         JSON.stringify(left.diagnostics || {}) ===

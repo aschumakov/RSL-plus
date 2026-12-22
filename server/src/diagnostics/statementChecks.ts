@@ -485,6 +485,10 @@ function checkOneCondition(
         checkConstantCondition(module, tokens, report);
     }
 
+    if (shape.joined && !shape.constantOnly) {
+        checkOperands(module, tokens, options, report);
+    }
+
     if (chain && options.duplicateBranchCondition && !shape.hasCall) {
         checkDuplicateBranch(module, tokens, chain, report);
     }
@@ -497,6 +501,8 @@ interface IRslConditionShape {
     comparisons: number;
     /** Ни одного имени, кроме литералов и связок: значение вычислимо. */
     constantOnly: boolean;
+    /** Есть AND или OR, на любой глубине. */
+    joined: boolean;
 }
 
 function describeCondition(
@@ -506,6 +512,7 @@ function describeCondition(
     let hasCall = false;
     let comparisons = 0;
     let constantOnly = true;
+    let joined = false;
 
     for (let index = 0; index < tokens.length; index++) {
         const token = tokens[index];
@@ -542,9 +549,11 @@ function describeCondition(
         if (!LITERAL_WORDS.has(word) && !WORD_OPERATOR_SET.has(word)) {
             constantOnly = false;
         }
+
+        joined ||= word === "and" || word === "or";
     }
 
-    return { hasCall, comparisons, constantOnly };
+    return { hasCall, comparisons, constantOnly, joined };
 }
 
 /**
@@ -845,6 +854,140 @@ function checkConstantCondition(
         `Условие всегда ${value ? "истинно" : "ложно"}`,
         "constant-condition"
     ));
+}
+
+/**
+ * Части одного AND или OR: повтор и взаимоисключающие сравнения.
+ *
+ *   if ((kind == 1) and (kind == 2))   // всегда ложно, задуман OR
+ *   if ((kind != 1) or  (kind != 2))   // всегда истинно, задуман AND
+ *   if ((sum > 0) and (sum > 0))       // второе хотели написать про другое
+ *
+ * Где AND и OR стоят рядом без скобок, сравниваются только части внутри
+ * скобок: угадывать приоритет незачем.
+ */
+function checkOperands(
+    module: IIndexedModule,
+    condition: readonly IRslToken[],
+    options: IRslStatementCheckOptions,
+    report: (diagnostic: Diagnostic) => void
+): void {
+    const { operands, word } = splitOperands(withoutOuterParentheses(condition));
+
+    if (operands.length < 2) {
+        return;
+    }
+
+    const seen = new Set<string>();
+    const values = new Map<string, number | string>();
+    const exclusive = word === "and" ? "==" : "!=";
+
+    for (const written of operands) {
+        checkOperands(module, written, options, report);
+
+        const operand = withoutOuterParentheses(written);
+
+        if (
+            !word || operand.length === 0 || containsCall(operand) ||
+            topLevelAssignment(operand) >= 0
+        ) {
+            continue;
+        }
+
+        const text = signatureOf(operand);
+        const at = (message: string, code: string): void =>
+            report(createOffsetDiagnostic(
+                module,
+                operand[0].start,
+                operand[operand.length - 1].end,
+                DiagnosticSeverity.Warning,
+                message,
+                code
+            ));
+
+        if (seen.has(text)) {
+            if (options.duplicateBranchCondition) {
+                at(
+                    "Это условие уже есть в том же выражении: возможно, " +
+                        "хотели проверить другое",
+                    "duplicate-operand"
+                );
+            }
+
+            continue;
+        }
+
+        seen.add(text);
+
+        const comparison = singleComparison(operand);
+
+        if (!options.constantCondition || comparison?.operator !== exclusive) {
+            continue;
+        }
+
+        const turned = literalValue(comparison.right) === undefined;
+        const name = withoutOuterParentheses(
+            turned ? comparison.right : comparison.left
+        );
+        const value = literalValue(turned ? comparison.left : comparison.right);
+
+        if (value === undefined || !isPureReference(name)) {
+            continue;
+        }
+
+        const key = signatureOf(name);
+        const other = values.get(key);
+
+        if (other === undefined) {
+            values.set(key, value);
+        } else if (areDifferent(other, value)) {
+            at(
+                word === "and"
+                    ? "Условие всегда ложно: значение не может равняться " +
+                        "сразу двум. Возможно, нужен OR"
+                    : "Условие всегда истинно: от одного из двух значений " +
+                        "отличие есть всегда. Возможно, нужен AND",
+                "constant-condition"
+            );
+        }
+    }
+}
+
+/** Пробелы и регистр строк не в счёт: их сравнение в RSL бывает нестрогим. */
+function areDifferent(left: number | string, right: number | string): boolean {
+    return typeof left === "string" && typeof right === "string"
+        ? left.trim().toLowerCase() !== right.trim().toLowerCase()
+        : typeof left === typeof right && left !== right;
+}
+
+/** Части верхнего уровня; без word — AND и OR вперемешку. */
+function splitOperands(
+    tokens: readonly IRslToken[]
+): { operands: IRslToken[][]; word?: string } {
+    const operands: IRslToken[][] = [[]];
+    const words = new Set<string>();
+    let depth = 0;
+
+    for (const token of tokens) {
+        if (token.kind === "symbol") {
+            depth += OPENING.has(token.raw) ? 1 : CLOSING.has(token.raw) ? -1 : 0;
+        } else if (depth === 0 && token.kind === "identifier") {
+            const word = normalizeIdentifier(token.value);
+
+            if (word === "and" || word === "or") {
+                words.add(word);
+                operands.push([]);
+                continue;
+            }
+        }
+
+        operands[operands.length - 1].push(token);
+    }
+
+    return {
+        operands,
+        word: words.size === 1 ? [...words][0] : undefined
+    };
 }
 
 /**

@@ -1,6 +1,8 @@
 
 
 
+import type { IRslQualitySettings } from "./quality/qualityTypes";
+
 /**
  * Настройки диагностик language server.
  */
@@ -131,6 +133,8 @@ export interface IRslSettings {
     };
     format: IRslFormatSettings;
     codeLens?: IRslCodeLensSettings;
+    /** Пороги отчёта о качестве кода; считается он только по команде. */
+    quality?: IRslQualitySettings;
     diagnostics?: IRslDiagnosticSettings;
 }
 

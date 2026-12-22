@@ -8,6 +8,12 @@
     "PostStepAction",
     "CheckStepAction",
     "CalcServiceSum",
-    "CalcCommissionSum"
+    "CalcCommissionSum",
+    "ExecuteStage",
+    "PostStep",
+    "PrintStepDocs",
+    "ВыполнитьШаг",
+    "ПроверкиПользователя",
+    "УстановитьПодсказку"
   ]
 }

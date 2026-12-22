@@ -7,6 +7,8 @@ import {
 import { isRslImportContextPending } from "../analysis/importContextState";
 import {
     createWorkSlice,
+    runSteps,
+    runStepsChunked,
     type IRslWorkSlice
 } from "../core/timeSlice";
 import { normalizeIdentifier, type IRslToken } from "../lexer";
@@ -196,13 +198,7 @@ export function collectRslUndeclaredAssignments(
     options: IRslUndeclaredAssignmentOptions = {}
 ): IRslUnknownVariableFinding[] {
     const steps = undeclaredAssignmentSteps(module, resolver, options);
-    let step = steps.next();
-
-    while (!step.done) {
-        step = steps.next();
-    }
-
-    return step.value;
+    return runSteps(steps);
 }
 
 /** Тот же обход порциями: нужен audit-отчёту по всему файлу. */
@@ -213,14 +209,7 @@ export async function collectRslUndeclaredAssignmentsChunked(
     slice: IRslWorkSlice = createWorkSlice()
 ): Promise<IRslUnknownVariableFinding[]> {
     const steps = undeclaredAssignmentSteps(module, resolver, options);
-    let step = steps.next();
-
-    while (!step.done) {
-        await slice.yieldIfNeeded();
-        step = steps.next();
-    }
-
-    return step.value;
+    return runStepsChunked(steps, slice);
 }
 
 export function buildRslUndeclaredAssignmentDiagnostics(

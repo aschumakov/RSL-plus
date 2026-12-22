@@ -66,9 +66,10 @@ function check(body) {
 test("присваивание в условии находится", () => {
     for (const line of [
         "  if (i = 0)",
-        "  if (x = Func())",
+        "  if (kind = DLG_KEY)",
+        "  if (x = Trim(y))",
         "  if ((x = 1) and (y == 2))",
-        "  if (not (x = Func()))"
+        "  if (not (x = y))"
     ]) {
         const answer = check([line, "  end;"]);
 
@@ -100,7 +101,12 @@ test("задуманное присваивание описки не изобр
         "  if ((x = Func()) > 0)",
         "  if (0 != (x = Func()))",
         "  while ((x = Func()) == 0)",
-        "  if (Check(key = Func(\"party\")))"
+        "  if (Check(key = Func(\"party\")))",
+        /* Запомнить ответ и сразу проверить. */
+        "  if (x = Func())",
+        "  if (x = rs.Fields.Item(1))",
+        "  if (err = not Func())",
+        "  if (not (x = rs.MoveNext()))"
     ]) {
         assert.deepStrictEqual(
             check([line, "  end;"]).found.map(item => item.message),
@@ -113,7 +119,7 @@ test("задуманное присваивание описки не изобр
 test("присваивание в elif находится", () => {
     const answer = check([
         "  if (a == 1)",
-        "  elif (value = GetValue())",
+        "  elif (value = Other)",
         "  end;"
     ]);
 
@@ -124,7 +130,7 @@ test("присваивание в elif находится", () => {
     );
 
     /* И показано именно на `=`, а не на всём условии. */
-    const at = answer.source.indexOf("value = GetValue");
+    const at = answer.source.indexOf("value = Other");
     const line = answer.source.slice(0, at).split("\n").length - 1;
 
     assert.strictEqual(answer.found[0].range.start.line, line);

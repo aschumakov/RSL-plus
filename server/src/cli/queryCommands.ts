@@ -18,10 +18,15 @@ import {
     normalizeRslProjectRoot
 } from "../core/indexDirectory";
 import { readRslProjectConfig } from "../config/projectConfig";
-import { readRslProjectSettings } from "../core/projectSettingsFile";
+import {
+    readRslProjectSettings,
+    type IRslProjectSettings
+} from "../core/projectSettingsFile";
 import { readEditorLibraryPaths } from "../core/editorSettingsFile";
 import { canonicalRslRoot } from "../core/rslFiles";
 import { RslCatalogStore } from "../indexing/catalogStore";
+import type { IRslAnalyzedFile } from "../analysis/projectAnalysis";
+import type { IIndexedModule } from "../workspaceIndex";
 import { readRslGitSnapshot } from "../indexing/gitSnapshot";
 import { contentFingerprint } from "../analysis/contentFingerprint";
 import type {
@@ -61,7 +66,13 @@ const lazy = {
     referenceShards: () => require("../analysis/referenceShards") as
         typeof import("../analysis/referenceShards"),
     platform: () => require("../builtins/platformModuleCatalog") as
-        typeof import("../builtins/platformModuleCatalog")
+        typeof import("../builtins/platformModuleCatalog"),
+    projectCheck: () => require("./projectCheck") as
+        typeof import("./projectCheck"),
+    qualityReport: () => require("../quality/qualityReport") as
+        typeof import("../quality/qualityReport"),
+    qualityText: () => require("../quality/qualityText") as
+        typeof import("../quality/qualityText")
 };
 /* eslint-enable @typescript-eslint/no-require-imports */
 import {
@@ -72,7 +83,8 @@ import {
 import { errorMessage } from "../core/errorText";
 
 /**
- * Команды запросов: def, symbols, outline, imports, hierarchy, refs, index.
+ * Команды запросов: def, symbols, outline, imports, hierarchy, refs, quality,
+ * index.
  *
  * Отвечают агенту и человеку по индексу, который строит сервер: одна
  * строка на результат, `путь:строка  сигнатура`, или JSON Lines. Ответ на
@@ -93,6 +105,7 @@ export const RSL_QUERY_COMMANDS = [
     "refs",
     "changes",
     "text",
+    "quality",
     "index"
 ] as const;
 
@@ -105,6 +118,7 @@ export const RSL_QUERY_USAGE = [
     "  rsl-plus refs <имя> [--in <файл>] [--count] [--impact]",
     "  rsl-plus changes [<ревизия git>]",
     "  rsl-plus text <текст> [--word] [--folder <каталог>] [--limit N]",
+    "  rsl-plus quality <файл.mac> [ещё файлы] [--macro <Имя или Класс.Метод>] [--count]",
     "  rsl-plus index status|build|clean",
     "",
     "  Первая строка ответа, с «#», — итог: сколько найдено и где искали",
@@ -162,6 +176,8 @@ export interface IRslQueryArguments {
     links?: boolean;
     /** refs: кого заденет правка, с вызовами через другие процедуры. */
     impact?: boolean;
+    /** quality: только этот макрос или класс. */
+    macro?: string;
 }
 
 /** Строка ответа: путь, строка (с 1), что там. */
@@ -182,6 +198,17 @@ interface IQueryLine {
     caller?: string;
     /** Текст объявления: def --body. */
     body?: string[];
+    /** quality: правило, насколько важно, строка кода и поясняющие места. */
+    rule?: string;
+    level?: string;
+    endLine?: number;
+    source?: string;
+    details?: Array<{ line: number; text: string }>;
+    /** quality: показатели макроса. */
+    complexity?: number;
+    nesting?: number;
+    codeLines?: number;
+    parameters?: number;
     /** Место имени в файле: по нему находят связи. */
     offset?: number;
 }
@@ -652,7 +679,7 @@ export async function runRslQuery(
 /** Команды, которым нужен состав всего проекта, а не одного файла. */
 function needsWholeProject(args: IRslQueryArguments): boolean {
     /* text читает файлы сам, а сверяет только те, где нашлось. */
-    if (args.command === "outline" || args.command === "text") {
+    if (["outline", "text", "quality"].includes(args.command)) {
         return false;
     }
 
@@ -697,6 +724,8 @@ async function answer(
             return symbols(args, catalog, requireName(args, "подстрока"));
         case "outline":
             return outline(catalog, requireFile(args, catalog));
+        case "quality":
+            return quality(args, catalog);
         case "imports":
             return imports(args, catalog, requireFile(args, catalog));
         case "hierarchy":
@@ -1132,6 +1161,148 @@ function outline(catalog: RslCliCatalog, file: string): IQueryAnswer {
             full.source.split(/\r?\n/u).length + ", объявлений " + lines.length
         ],
         lines
+    };
+}
+
+/* ─────────────────────────────────── quality ──────────────────────────── */
+
+/** Отчёт о качестве кода: тот же, что показывает редактор. */
+async function quality(
+    args: IRslQueryArguments,
+    catalog: RslCliCatalog
+): Promise<IQueryAnswer> {
+    const files = [...new Set(requireFiles(args, catalog))];
+
+    if (args.macro && files.length > 1) {
+        throw new QueryError("--macro: только с одним файлом");
+    }
+
+    /* Та же проверка, что у check: её сообщения входят в отчёт. */
+    const { analysis, settings } = lazy.projectCheck()
+        .openProjectCheck(args.contextRoot, args.libraryPaths, catalog.files);
+    const answers: IQueryAnswer[] = [];
+
+    /* По одному: разобранные файлы большого списка не держатся в памяти. */
+    for (const file of files) {
+        let checked: IRslAnalyzedFile;
+
+        try {
+            [checked] = analysis.analyze([file]);
+        } catch (error) {
+            throw new QueryError(
+                errorMessage(error), RSL_CHECK_EXIT.unreadableFile
+            );
+        }
+
+        answers.push(await qualityOfFile(
+            args,
+            catalog.relative(file),
+            analysis.module(file),
+            settings,
+            checked
+        ));
+    }
+
+    const problems = settings?.problems || [];
+
+    if (answers.length === 1) {
+        const [{ summary, lines }] = answers;
+
+        return { summary: [...summary, ...problems], lines };
+    }
+
+    return {
+        summary: ["файлов " + files.length, ...problems],
+        lines: answers.flatMap(({ summary, lines }) => args.format === "text"
+            ? [
+                { file: "", line: 0, text: "" },
+                ...summary.map(line => ({ file: "", line: 0, text: "# " + line })),
+                ...lines
+            ]
+            : lines)
+    };
+}
+
+async function qualityOfFile(
+    args: IRslQueryArguments,
+    relative: string,
+    module: IIndexedModule | undefined,
+    settings: IRslProjectSettings | undefined,
+    checked: IRslAnalyzedFile
+): Promise<IQueryAnswer> {
+    const report = module && await lazy.qualityReport().buildRslQualityReport(
+        module,
+        {
+            unitName: args.macro,
+            settings: settings?.quality,
+            /* Негодные настройки не действуют и на проверку. */
+            rules: settings?.problems.length === 0
+                ? settings.diagnostics?.rules
+                : undefined,
+            problems: checked.diagnostics
+        }
+    );
+
+    if (!report) {
+        throw new QueryError("в " + relative + " нет макроса или класса " + args.macro);
+    }
+
+    const { units, findings } = report;
+    const {
+        codeOfFinding, describeRslQuality, describeRslQualityUnit,
+        reportSource, ruleOf, sentence
+    } = lazy.qualityText();
+    const count = (level: string): number =>
+        findings.filter(item => item.level === level).length;
+    const [only] = units;
+    const source = reportSource(module);
+
+    return {
+        summary: [
+            relative + (args.macro ? ", " + report.title : "") + ": " +
+            (report.scope === "macro" && only
+                ? describeRslQualityUnit(only)
+                : "макросов " + units.filter(unit => unit.kind === "macro").length) +
+            "; замечаний " + findings.length + (findings.length > 0
+                ? ": важных " + count("high") + ", стоит поправить " +
+                    count("medium") + ", на заметку " + count("low")
+                : "")
+        ],
+        lines: args.format === "text"
+            ? describeRslQuality(report, source)
+                .map(text => ({ file: "", line: 0, text }))
+            : [
+                ...units.map(unit => ({
+                    file: relative,
+                    line: unit.range.start.line + 1,
+                    endLine: unit.range.end.line + 1,
+                    kind: "unit",
+                    name: unit.name,
+                    text: describeRslQualityUnit(unit),
+                    complexity: unit.complexity,
+                    nesting: unit.nesting,
+                    codeLines: unit.codeLines,
+                    parameters: unit.parameters
+                })),
+                ...findings.map(item => ({
+                    file: relative,
+                    line: item.range.start.line + 1,
+                    character: item.range.start.character + 1,
+                    endLine: item.range.end.line + 1,
+                    kind: "finding",
+                    rule: ruleOf(item),
+                    level: item.level,
+                    name: item.unit === undefined
+                        ? undefined
+                        : units[item.unit].name,
+                    text: sentence(item),
+                    source: codeOfFinding(item, source),
+                    details: item.details?.map(detail => ({
+                        line: detail.range.start.line + 1,
+                        text: detail.text
+                    }))
+                }))
+            ]
     };
 }
 
@@ -2368,6 +2539,7 @@ function parseArguments(
                 break;
             }
             case "--folder": result.folder = value(); break;
+            case "--macro": result.macro = value(); break;
             case "--limit": {
                 const limit = Number(value());
 
@@ -2455,13 +2627,18 @@ function requireName(args: IRslQueryArguments, what: string): string {
 }
 
 function requireFile(args: IRslQueryArguments, catalog: RslCliCatalog): string {
-    const name = args.positional[0];
+    return requireFiles(args, catalog)[0];
+}
 
-    if (!name) {
+function requireFiles(
+    args: IRslQueryArguments,
+    catalog: RslCliCatalog
+): string[] {
+    if (args.positional.length === 0) {
         throw new QueryError("не задан файл");
     }
 
-    return resolveFile(name, args, catalog);
+    return args.positional.map(name => resolveFile(name, args, catalog));
 }
 
 /** Файл по пути (от cwd или корня) или по имени модуля. */

@@ -139,6 +139,13 @@ import {
 import {
     createSqlParameterStage
 } from "./diagnostics/sqlParameterDiagnostics";
+import { createSqlValueStage } from "./diagnostics/sqlValueDiagnostics";
+import {
+    buildRslTransactionDiagnostics
+} from "./diagnostics/transactionDiagnostics";
+import {
+    buildRslPasswordDiagnostics
+} from "./diagnostics/passwordDiagnostics";
 import { createShadowingStage } from "./diagnostics/shadowingChecks";
 import {
     addCoreDialectDiagnostics,
@@ -344,6 +351,8 @@ function planLocalRslDiagnostics(
     }
 
     const result: Diagnostic[] = [];
+    /* Сведения, которые уходят в результат последними. */
+    const information: Diagnostic[] = [];
     /*
      * Расчёт идёт дальше предела публикации.
      *
@@ -528,7 +537,22 @@ function planLocalRslDiagnostics(
         [
             "sqlParameters",
             true,
-            createSqlParameterStage(module, result)
+            createSqlParameterStage(module, result, information)
+        ],
+        /* Выход из макроса между BeginTrans и CommitTrans. */
+        [
+            "transactions",
+            true,
+            () => {
+                result.push(...buildRslTransactionDiagnostics(module));
+            }
+        ],
+        [
+            "hardcodedPasswords",
+            true,
+            () => {
+                result.push(...buildRslPasswordDiagnostics(module));
+            }
         ],
         /*
          * Проверки, идущие по всему потоку токенов, объявлены возобновляемыми:
@@ -842,6 +866,17 @@ function planLocalRslDiagnostics(
                 importResult,
                 importUnitTokens,
                 countImportStage
+            )
+        ],
+        /* Последней: сведения не вытесняют из Problems предупреждения. */
+        [
+            "sqlValues",
+            true,
+            createSqlValueStage(
+                module,
+                result,
+                options.maxProblems,
+                information
             )
         ]
     ];

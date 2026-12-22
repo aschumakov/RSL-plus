@@ -10,9 +10,15 @@ import {
 } from "../analysis/importContextState";
 import {
     createWorkSlice,
+    runSteps,
+    runStepsChunked,
     type IRslWorkSlice
 } from "../core/timeSlice";
-import { normalizeIdentifier, type IRslToken } from "../lexer";
+import {
+    normalizeIdentifier,
+    previousCodeTokenIndex,
+    type IRslToken
+} from "../lexer";
 import {
     collectRslDeclarationStarts,
     collectRslFileRecordRanges,
@@ -24,7 +30,6 @@ import {
     isRslDeclaredVariableName,
     isRslExpressionIdentifier,
     isRslSimpleAssignmentTarget,
-    previousRslCodeIndex,
     readKnownGlobals,
     rslScopePathAt
 } from "./nameCheckScopes";
@@ -153,13 +158,7 @@ export function collectUnknownVariables(
     options: IRslUnknownVariableOptions
 ): IRslUnknownVariableFinding[] {
     const steps = unknownVariableSteps(module, resolver, options);
-    let step = steps.next();
-
-    while (!step.done) {
-        step = steps.next();
-    }
-
-    return step.value;
+    return runSteps(steps);
 }
 
 /**
@@ -177,14 +176,7 @@ export async function collectUnknownVariablesChunked(
     slice: IRslWorkSlice = createWorkSlice()
 ): Promise<IRslUnknownVariableFinding[]> {
     const steps = unknownVariableSteps(module, resolver, options);
-    let step = steps.next();
-
-    while (!step.done) {
-        await slice.yieldIfNeeded();
-        step = steps.next();
-    }
-
-    return step.value;
+    return runStepsChunked(steps, slice);
 }
 
 /**
@@ -480,7 +472,7 @@ function receiverBeforeDot(
      * обращений проверка занимала 73 мс вместо 6, и платился этот счёт при
      * каждом пересчёте Problems.
      */
-    const dotIndex = previousRslCodeIndex(tokens, index);
+    const dotIndex = previousCodeTokenIndex(tokens, index);
     const dot = dotIndex >= 0 ? tokens[dotIndex] : undefined;
 
     if (!dot || dot.kind !== "symbol" || dot.raw !== ".") {
@@ -508,7 +500,7 @@ function receiverBeforeDot(
         return undefined;
     }
 
-    const receiverIndex = previousRslCodeIndex(tokens, dotIndex);
+    const receiverIndex = previousCodeTokenIndex(tokens, dotIndex);
     const receiver = receiverIndex >= 0
         ? tokens[receiverIndex]
         : undefined;

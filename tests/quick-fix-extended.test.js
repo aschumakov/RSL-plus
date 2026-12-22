@@ -153,6 +153,7 @@ test("Quick Fix удаляет повторную точку с запятой",
 test("Quick Fix добавляет пропущенные разделители", () => {
   for (const [source, code, expected] of [
     ["Var first second;", "missing-comma", "Var first, second;"],
+    ["Var a, b\nb = 1;", "missing-semicolon", "Var a, b;\nb = 1;"],
     [
       "Macro Test()\n  first = 1\n  second = 2;\nEnd;",
       "missing-semicolon",
@@ -194,25 +195,19 @@ test("Если последний параметр обработчика исп
   assert.deepStrictEqual(unusedParameters, []);
 });
 
-test("У стандартного обработчика проверяется только неиспользуемый хвост", () => {
+test("У стандартного обработчика параметры не проверяются: подпись задаёт ядро", () => {
   const source = [
     "Macro ExecuteStep(doc, payorder, DocKind, IdOperation, NumberStep)",
     "  Println(DocKind);",
     "End;"
   ].join("\n");
   const { diagnostics } = diagnosticsFor(source);
-  const messages = diagnostics
-    .filter(item => item.code === "unused-declaration" && item.data?.parameter)
-    .map(item => item.message.toLowerCase());
-
-  assert.strictEqual(messages.length, 2);
-  assert.ok(messages.some(message => message.includes("idoperation")));
-  assert.ok(messages.some(message => message.includes("numberstep")));
-  assert.ok(!messages.some(message => message.includes("doc объявлен")));
-  assert.ok(!messages.some(message => message.includes("payorder")));
+  assert.deepStrictEqual(diagnostics.filter(item =>
+    item.code === "unused-declaration" && item.data?.parameter
+  ), []);
 });
 
-test("Если параметры стандартного обработчика вообще не используются, проверяются все", () => {
+test("Обработчик, которому параметры не нужны вовсе, тоже не проверяется", () => {
   const source = [
     "Macro CheckStepAction(mes, primdoc, DocKind, IdOperation, IdStep)",
     "End;"
@@ -222,10 +217,10 @@ test("Если параметры стандартного обработчик�
     item.code === "unused-declaration" && item.data?.parameter
   );
 
-  assert.strictEqual(unusedParameters.length, 5);
+  assert.deepStrictEqual(unusedParameters, []);
 });
 
-test("Callback RunDialog получает позиционную семантику параметров", () => {
+test("Параметры обработчика RunDialog не проверяются", () => {
   const source = [
     'RunDialog(dlg, "DialogEvent");',
     "Macro DialogEvent(obj, cmd, id, key, tail)",
@@ -233,18 +228,12 @@ test("Callback RunDialog получает позиционную семанти�
     "End;"
   ].join("\n");
   const { diagnostics } = diagnosticsFor(source);
-  const messages = diagnostics
-    .filter(item => item.code === "unused-declaration" && item.data?.parameter)
-    .map(item => item.message.toLowerCase());
-
-  assert.strictEqual(messages.length, 1);
-  assert.ok(messages[0].includes("tail"));
-  for (const name of ["obj", "cmd", "id"]) {
-    assert.ok(!messages.some(message => message.includes(`параметр ${name}`)));
-  }
+  assert.deepStrictEqual(diagnostics.filter(item =>
+    item.code === "unused-declaration" && item.data?.parameter
+  ), []);
 });
 
-test("Callback через @ также получает позиционную семантику", () => {
+test("Параметры обработчика, переданного через @, не проверяются", () => {
   const source = [
     "RunMenu(menu, @MenuEvent);",
     "Macro MenuEvent(obj, cmd, id)",
@@ -258,10 +247,10 @@ test("Callback через @ также получает позиционную �
   assert.deepStrictEqual(unused, []);
 });
 
-test("Обычный Macro по-прежнему проверяет каждый неиспользуемый параметр", () => {
+test("У обычного Macro проверяются параметры после последнего нужного", () => {
   const source = [
-    "Macro CustomHandler(a, b, c)",
-    "  Println(c);",
+    "Macro CustomHandler(a, b, c, d)",
+    "  Println(b);",
     "End;"
   ].join("\n");
   const { diagnostics } = diagnosticsFor(source);
@@ -270,8 +259,8 @@ test("Обычный Macro по-прежнему проверяет каждый
     .map(item => item.message.toLowerCase());
 
   assert.strictEqual(messages.length, 2);
-  assert.ok(messages.some(message => message.includes("параметр a")));
-  assert.ok(messages.some(message => message.includes("параметр b")));
+  assert.ok(messages.some(message => message.includes("параметр c")));
+  assert.ok(messages.some(message => message.includes("параметр d")));
 });
 
 test("Registry выбирает AST-провайдер и fallback по коду диагностики", () => {

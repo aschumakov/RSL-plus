@@ -16,6 +16,7 @@ import {
     SelectionRangeParams,
     TextDocumentPositionParams,
     type Connection,
+    type Diagnostic,
     type TextDocuments
 } from "vscode-languageserver/node";
 import type { TextDocument } from "vscode-languageserver-textdocument";
@@ -103,11 +104,41 @@ import {
     RslEditorConfigService
 } from "../services/editorConfigService";
 import { SemanticTokensFeatureRegistry } from "./semanticTokensFeatureRegistry";
+import { buildRslQualityReport } from "../quality/qualityReport";
+import { formatRslQualityText, reportSource } from "../quality/qualityText";
+
+interface IRslQualityParams {
+    textDocument: { uri: string };
+    /** Нет — отчёт обо всём файле. */
+    position?: { line: number; character: number };
+}
 
 interface IRslCurrentBlockRangeParams {
     textDocument: { uri: string };
     position: { line: number; character: number };
     currentRange?: Range;
+}
+
+/** Проверка после правки занимает доли секунды; дольше отчёт не ждёт. */
+const PROBLEMS_WAIT_MS = 2000;
+const PROBLEMS_POLL_MS = 50;
+
+async function awaitProblems(
+    current: () => Diagnostic[] | undefined,
+    cancellationToken: CancellationToken
+): Promise<Diagnostic[] | undefined> {
+    const deadline = Date.now() + PROBLEMS_WAIT_MS;
+    let problems = current();
+
+    while (
+        !problems && Date.now() < deadline &&
+        !cancellationToken.isCancellationRequested
+    ) {
+        await new Promise(resolve => setTimeout(resolve, PROBLEMS_POLL_MS));
+        problems = current();
+    }
+
+    return problems;
 }
 
 export interface IRslLanguageFeatureEnvironment {
@@ -138,6 +169,8 @@ export interface IRslLanguageFeatureEnvironment {
         }
     ): Promise<import("../workspaceIndex").IIndexedModule[]>;
     getSettings(uri: string): IRslSettings;
+    /** Готовые сообщения Problems; undefined — ещё считаются. */
+    getProblems?(uri: string): Diagnostic[] | undefined;
     /** Клиент умеет перезапрашивать semantic tokens по просьбе сервера. */
     supportsRefresh?(): boolean;
     /** Единственный путь от имени модуля к файлу: см. WorkspaceModuleResolver. */
@@ -725,6 +758,50 @@ export class RslLanguageFeatureRegistry {
                         params.position,
                         params.currentRange
                     ) || null
+                    : null;
+            }
+        );
+
+        /* Качество кода: по команде, в Problems и в фон не попадает. */
+        connection.onRequest(
+            "rsl/quality",
+            async (
+                params: IRslQualityParams,
+                cancellationToken: CancellationToken
+            ) => {
+                const document = await parsedDocument(params, cancellationToken);
+                const { getProblems } = this.environment;
+                const problems = document && getProblems &&
+                    await awaitProblems(
+                        () => getProblems(document.uri),
+                        cancellationToken
+                    );
+                /* После ожидания: текст за это время могли изменить. */
+                const module = document && index.getCurrentModule(
+                    document.uri,
+                    document.version
+                );
+
+                if (!document || !module) {
+                    return null;
+                }
+
+                const settings = this.environment.getSettings(document.uri);
+                const report = await buildRslQualityReport(module, {
+                    offset: params.position &&
+                        document.offsetAt(params.position),
+                    settings: settings.quality,
+                    rules: settings.diagnostics?.rules,
+                    problems,
+                    isCancelled: () =>
+                        cancellationToken.isCancellationRequested
+                });
+
+                return report
+                    ? { report, text: formatRslQualityText(
+                        report,
+                        reportSource(module)
+                    ) }
                     : null;
             }
         );
