@@ -61,7 +61,7 @@ import {
 } from "./completionSession";
 import type {
     IRslLanguageFeatureEnvironment
-} from "./languageFeatureRegistry";
+} from "./languageFeatureEnvironment";
 import {
     completionTrigger,
     isBlockedToken,

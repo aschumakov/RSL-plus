@@ -6,6 +6,9 @@ import {
 import type { TextDocument } from "vscode-languageserver-textdocument";
 
 import type { IRslToken } from "../lexer";
+import type {
+    IRslLanguageFeatureEnvironment
+} from "./languageFeatureEnvironment";
 
 /*
  * Мелочи, общие для обработчиков запросов.
@@ -53,4 +56,31 @@ export function isBlockedToken(token?: IRslToken): boolean {
         token.kind === "square" ||
         token.kind === "comment"
     );
+}
+
+/**
+ * Разобранный документ запроса.
+ *
+ * undefined — документа нет или, пока шёл разбор, его изменили либо
+ * запрос отменили: ответ по прежней версии указывал бы на
+ * сдвинувшиеся позиции.
+ */
+export async function parsedRequestDocument(
+    environment: IRslLanguageFeatureEnvironment,
+    params: { textDocument: { uri: string } },
+    cancellationToken: CancellationToken
+): Promise<TextDocument | undefined> {
+    const document = environment.documents.get(params.textDocument.uri);
+
+    if (!document) {
+        return undefined;
+    }
+
+    environment.noteInteractiveActivity?.();
+    const version = document.version;
+    await environment.ensureDocumentParsed(document);
+
+    return requestIsStale(document, version, cancellationToken)
+        ? undefined
+        : document;
 }
