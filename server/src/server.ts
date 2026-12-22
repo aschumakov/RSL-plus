@@ -1,10 +1,7 @@
 import {
-    CodeActionKind,
     FileChangeType,
     InitializeParams,
-    ProposedFeatures,
-    TextDocumentSyncKind,
-    createConnection,
+    ProposedFeatures, createConnection,
     TextDocuments
 } from "vscode-languageserver/node";
 
@@ -15,50 +12,15 @@ import { fileURLToPath } from "url";
 import { TextDocument } from "vscode-languageserver-textdocument";
 
 import {
-    buildRslDependencyLevel,
-    findRslDependencyPath,
-    findRslImportRange,
-    type IRslDependencyRequest
-} from "./features/dependencyTree";
-import {
-    runRslStructuralSearch,
-    type IRslStructuralSearchEnvironment,
-    type IRslStructuralSearchRequest
-} from "./features/structuralSearchService";
-import {
-    applyRslStructuralReplace,
-    prepareRslStructuralReplace,
-    RslStructuralReplaceSession,
-    type IRslStructuralReplaceRequest
-} from "./features/structuralReplace";
-import { decodeRslSource, decodeRslSourceText } from "./core/textDecoding";
-import { readPluginVersion } from "./paths";
-import {
     readRslProjectSettings,
     RSL_PROJECT_SETTINGS_FILE
 } from "./core/projectSettingsFile";
 import { readEditorLibraryPaths } from "./core/editorSettingsFile";
 import {
-    normalizeRslProjectRoot,
-    readRslGitHead,
-    readRslIndexManifest,
-    resolveRslIndexDirectory,
-    RSL_INDEX_FILES,
-    RslIndexWriterLock,
-    setRslIndexWritable,
-    writeRslIndexManifest
-} from "./core/indexDirectory";
-import {
     cancelRslGitSnapshots,
     readRslGitSnapshot
 } from "./indexing/gitSnapshot";
 import { RslCompactFactsSink } from "./analysis/compactFactsSink";
-import { buildRslModuleStub } from "./features/stubGenerator";
-import { RslTypeEngine } from "./analysis/typeEngine";
-import {
-    buildRslInspectorReport,
-    type IRslInspectorRequest
-} from "./features/inspectorReports";
 import { RslSymbol } from "./symbols/rslSymbol";
 import { RslDiagnosticEngine } from "./diagnostics/diagnosticEngine";
 import { DiagnosticsCoordinator } from "./diagnostics/diagnosticsCoordinator";
@@ -79,18 +41,11 @@ import {
     UnknownVariableAudit
 } from "./diagnostics/unknownVariableAudit";
 import { RslLanguageFeatureRegistry } from "./features/languageFeatureRegistry";
-import { RSL_IMPORT_ACTION_KINDS } from "./features/importSourceActions";
-import { RslCatalogRestore } from "./indexing/catalogRestore";
-import {
-    GO_TO_BLOCK_END_COMMAND,
-    GO_TO_BLOCK_START_COMMAND
-} from "./features/blockNavigation";
 import { RslScopeResolver } from "./scopeResolver";
 import {
     PlatformModuleCatalog
 } from "./builtins/platformModuleCatalog";
 import { IRslSettings } from "./interfaces";
-import { RSL_SEMANTIC_TOKENS_LEGEND } from "./semanticTokens";
 import { RslSettingsService } from "./services/settingsService";
 import { DEFAULT_QUALITY_SETTINGS } from "./quality/qualityTypes";
 import { IIndexedModule, WorkspaceIndex } from "./workspaceIndex";
@@ -102,7 +57,9 @@ import {
     CompactModuleWorkerService
 } from "./indexing/compactModuleWorkerService";
 import { WorkspaceModuleResolver } from "./indexing/workspaceModuleResolver";
-import { WorkspaceFileDiscoveryService } from "./indexing/workspaceFileDiscoveryService";
+import {
+    WorkspaceFileDiscoveryService
+} from "./indexing/workspaceFileDiscoveryService";
 import {
     shouldHandleWatchedFileChange
 } from "./indexing/watchedFileRouting";
@@ -122,6 +79,17 @@ import {
 } from "./performanceLogger";
 
 import { errorDetails } from "./core/errorText";
+import { registerRslToolRequests } from "./features/toolRequests";
+import { RslCatalogStartup } from "./indexing/catalogStartup";
+import {
+    textFromDiskIfMangled,
+    reportClientEncoding
+} from "./services/documentEncoding";
+import {
+    RslIndexStorageService,
+    IRslIndexStorageOptions
+} from "./services/indexStorageService";
+import { RSL_SERVER_CAPABILITIES } from "./services/serverCapabilities";
 const connection = createConnection(ProposedFeatures.all);
 /*
  * Документы клиента — с поправкой на кодировку для клиентов, кроме VS Code.
@@ -141,7 +109,7 @@ const documents = new TextDocuments<TextDocument>({
             uri,
             languageId,
             version,
-            editorClient ? content : textFromDiskIfMangled(uri, content)
+            editorClient ? content : textFromDiskIfMangled(uri, content, logMessage)
         );
     },
     update(document, changes, version) {
@@ -156,7 +124,7 @@ const documents = new TextDocuments<TextDocument>({
                 document.uri,
                 document.languageId,
                 version,
-                textFromDiskIfMangled(document.uri, last.text)
+                textFromDiskIfMangled(document.uri, last.text, logMessage)
             );
         }
 
@@ -176,14 +144,6 @@ const scopeResolver = new RslScopeResolver(
     undefined,
     platformModules
 );
-/*
- * Слой типов для отчётов инспекторов.
- *
- * Он ленивый и ничего не считает, пока не спросят: держать его рядом с
- * резолвером дешевле, чем заводить на каждый запрос.
- */
-const inspectorTypes = new RslTypeEngine(workspaceIndex, scopeResolver);
-
 const defaultSettings: IRslSettings = {
     language: { dialect: "rsBank" },
     imports: { enabled: true, libraryPaths: [] },
@@ -302,6 +262,8 @@ function logMessage(message: string): void {
         }
     }
 }
+
+const indexStorage = new RslIndexStorageService(logMessage);
 
 logMessage(`Language server started. Node=${process.version}`);
 
@@ -480,7 +442,7 @@ const catalogWarmup = new RslCatalogWarmupService({
                 "Каталог проекта достроен: файлов " + progress.done +
                 ", пропущено " + progress.skipped
             );
-            updateIndexManifest(true);
+            indexStorage.updateManifest(true);
             referenceGraph.settle();
         }
     }
@@ -511,60 +473,14 @@ function scheduleWorkspaceRefreshForOpenDocuments(): void {
     workspaceRefreshTimer.unref?.();
 }
 
-/**
- * Возвращает в каталог состав проекта, сохранённый прошлым запуском.
- *
- * Записи о файлах, которых в проекте больше нет, отбрасываются: показать в
- * Ctrl+T символы удалённого файла хуже, чем не показать ничего.
- *
- * Перенос идёт порциями с уступкой потоку. Одним куском он занимал поток на
- * 52–94 мс при 98 640 символах — это дольше установленного бюджета
- * отзывчивости в 25 мс, и приходится это ровно на запуск, когда пользователь
- * уже набирает текст.
- */
-async function restoreCatalog(uris: readonly string[]): Promise<void> {
-    let restored = 0;
-
-    try {
-        /*
-         * Состав идёт из хранилища по одной записи и в памяти не копится:
-         * второй экземпляр состава проекта стоил около 16 МиБ.
-         */
-        const restore = new RslCatalogRestore(workspaceIndex.catalog, {
-            isOpen: uri => workspaceIndex.getModule(uri)?.isOpen === true
-        });
-
-        await catalogStore.load(uris, record => restore.add(record));
-        restored = restore.count;
-    } catch (error) {
-        logMessage("Сохранённый каталог не прочитан: " + String(error));
-
-        return;
-    }
-
-    if (restored > 0) {
-        logMessage(
-            "Каталог проекта восстановлен из сохранённого: файлов " + restored
-        );
-        scheduleWorkspaceRefreshForOpenDocuments();
-    }
-}
-
-/**
- * Сверка восстановленного состава через git: см. catalogStore.confirmByGit.
- * Обход начинается после неё и читает только то, что git не подтвердил.
- */
-async function confirmCatalogByGit(): Promise<void> {
-    try {
-        const confirmed = await catalogStore.confirmByGit();
-
-        if (confirmed > 0) {
-            logMessage("Сверено через git без чтения: файлов " + confirmed);
-        }
-    } catch (error) {
-        logMessage("Сверка через git не удалась: " + errorDetails(error));
-    }
-}
+const catalogStartup = new RslCatalogStartup({
+    index: workspaceIndex,
+    store: catalogStore,
+    warmup: catalogWarmup,
+    graph: referenceGraph,
+    onRestored: scheduleWorkspaceRefreshForOpenDocuments,
+    log: logMessage
+});
 
 const workspaceDiscovery = new WorkspaceFileDiscoveryService({
     log: logMessage,
@@ -578,33 +494,7 @@ const workspaceDiscovery = new WorkspaceFileDiscoveryService({
         workspaceIndex.setWorkspaceRoots(workspaceDiscovery.rootPaths());
         diagnosticsCoordinator.workspaceReady();
         schedulePrewarmLibraries();
-        /*
-         * Сначала сохранённый состав, потом обход. Порядок важен: иначе обход
-         * начнёт читать файлы, состав которых уже известен.
-         */
-        const graphLoaded = referenceGraph.start(uris);
-
-        void restoreCatalog(uris)
-            .then(() => {
-                /*
-                 * Файлам без сохранённой записи git ничего не скажет, и ждать
-                 * его ради них незачем: на занятой машине он отвечал 28 с, и
-                 * всё это время их имён не было в Ctrl+T.
-                 */
-                catalogWarmup.add(uris.filter(uri => !catalogStore.has(uri)));
-
-                return confirmCatalogByGit();
-            })
-            .then(() => graphLoaded)
-            .finally(() => {
-                referenceGraph.confirm();
-                catalogWarmup.add(uris);
-
-                /* Читать нечего — окончания обхода не будет. */
-                if (catalogWarmup.progress.complete) {
-                    referenceGraph.settle();
-                }
-            });
+        void catalogStartup.start(uris);
         definitionProvider?.clearCaches();
     }
 });
@@ -798,197 +688,6 @@ function activateDocument(state: IActiveDocumentState): void {
     }
 }
 
-/* Версия расширения: для manifest.json индекса. */
-const RSL_PLUS_VERSION = readPluginVersion();
-
-/** Каталог индекса этого запуска: см. configureIndexStorage. */
-let indexStorage: {
-    directory: string;
-    root: string;
-    lock: RslIndexWriterLock;
-    writable: boolean;
-} | undefined;
-
-/**
- * Где хранить индекс проекта и можно ли туда писать.
- *
- * Каталог вычисляет сервер, одинаково для любого клиента: см.
- * core/indexDirectory. Явные пути отдельных хранилищ из прежних версий
- * клиента ещё принимаются — если каталог не задан, а они заданы.
- *
- * Пишет один процесс: второй сервер над тем же проектом (VS Code и
- * Claude Code одновременно) читает сохранённое, но не пишет.
- */
-function configureIndexStorage(
-    params: InitializeParams,
-    options: {
-        referenceIndexCachePath?: string;
-        referenceShardsPath?: string;
-        catalogStorePath?: string;
-        compactModuleCachePath?: string;
-        indexDirectory?: string;
-    } | undefined
-): {
-    referenceIndex?: string;
-    referenceShards?: string;
-    referenceGraph?: string;
-    catalogStore?: string;
-    compactModules?: string;
-} {
-    const root = firstWorkspaceRoot(params);
-    const legacy = !options?.indexDirectory && (
-        options?.catalogStorePath || options?.compactModuleCachePath
-    );
-
-    if (legacy || !root) {
-        return {
-            referenceIndex: options?.referenceIndexCachePath,
-            referenceShards: options?.referenceShardsPath,
-            catalogStore: options?.catalogStorePath,
-            compactModules: options?.compactModuleCachePath
-        };
-    }
-
-    const directory = resolveRslIndexDirectory(root, options?.indexDirectory);
-    const lock = new RslIndexWriterLock(directory);
-    let writable = false;
-
-    try {
-        writable = lock.acquire();
-    } catch (error) {
-        logMessage("Каталог индекса недоступен: " + directory + "; " +
-            errorDetails(error));
-
-        return {};
-    }
-
-    setRslIndexWritable(writable);
-    indexStorage = { directory, root, lock, writable };
-    logMessage(
-        "Каталог индекса: " + directory +
-        (writable
-            ? ""
-            : " (только чтение: пишет процесс " + lock.owner().pid + ")")
-    );
-
-    if (writable) {
-        becameIndexWriter();
-    } else {
-        retryIndexWriterLock();
-    }
-
-    /*
-     * Снимок git — сразу, параллельно с обходом каталогов: к моменту, когда
-     * сохранённый состав начнут читать, он обычно готов.
-     */
-    catalogStore.useGitSnapshot(readRslGitSnapshot(root, {
-        log: logMessage,
-        inWorker: true
-    })
-        .then(snapshot => {
-            if (snapshot) {
-                logMessage(
-                    "git: неизменённых файлов " + snapshot.cleanCount +
-                    " за " + snapshot.elapsedMs + " мс"
-                );
-            }
-
-            return snapshot;
-        }));
-
-    return {
-        referenceIndex: nodePath.join(directory, RSL_INDEX_FILES.referenceIndex),
-        referenceShards: nodePath.join(directory, RSL_INDEX_FILES.referenceShards),
-        referenceGraph: nodePath.join(directory, RSL_INDEX_FILES.referenceGraph),
-        catalogStore: nodePath.join(directory, RSL_INDEX_FILES.catalogStore),
-        compactModules: nodePath.join(directory, RSL_INDEX_FILES.compactModules)
-    };
-}
-
-/** Первый корень проекта как путь на диске. */
-function firstWorkspaceRoot(params: InitializeParams): string | undefined {
-    const uri = params.workspaceFolders?.[0]?.uri || params.rootUri;
-
-    if (uri) {
-        try {
-            return fileURLToPath(uri);
-        } catch (_error) {
-            return undefined;
-        }
-    }
-
-    return params.rootPath || undefined;
-}
-
-/** Блокировка наша: записать manifest и снять её при выходе. */
-function becameIndexWriter(): void {
-    updateIndexManifest(false);
-    process.once("exit", () => indexStorage?.lock.release());
-}
-
-/** Как часто сервер без блокировки пробует её взять (переменная — для тестов). */
-const INDEX_WRITER_RETRY_MS =
-    Number(process.env.RSL_PLUS_INDEX_RETRY_MS) || 60_000;
-
-/**
- * Блокировку держит другой процесс. Это бывает не только второй редактор:
- * командная строка и сервер MCP берут её на время запроса, и сервер,
- * запущенный в эту секунду, иначе остался бы без записи на весь сеанс.
- * Поэтому он пробует снова, пока не получится: хранилища спрашивают
- * isRslIndexWritable перед каждой записью и несохранённое допишут сами.
- */
-function retryIndexWriterLock(): void {
-    const timer = setInterval(() => {
-        const storage = indexStorage;
-
-        if (!storage || storage.writable) {
-            clearInterval(timer);
-
-            return;
-        }
-
-        let acquired = false;
-
-        try {
-            acquired = storage.lock.acquire();
-        } catch (_error) {
-            /* Каталог недоступен сейчас — попробуем позже. */
-        }
-
-        if (acquired) {
-            clearInterval(timer);
-            storage.writable = true;
-            setRslIndexWritable(true);
-            becameIndexWriter();
-            logMessage("Каталог индекса освободился: сервер снова его пишет");
-        }
-    }, INDEX_WRITER_RETRY_MS);
-
-    timer.unref();
-}
-
-/** manifest.json: см. IRslIndexManifest. verified — состав сверен с диском. */
-function updateIndexManifest(verified: boolean): void {
-    if (!indexStorage?.writable) {
-        return;
-    }
-
-    const previous = readRslIndexManifest(indexStorage.directory);
-
-    try {
-        writeRslIndexManifest(indexStorage.directory, {
-            root: normalizeRslProjectRoot(indexStorage.root),
-            pluginVersion: RSL_PLUS_VERSION,
-            gitHead: readRslGitHead(indexStorage.root),
-            verifiedAt: verified
-                ? new Date().toISOString()
-                : previous?.verifiedAt
-        });
-    } catch (error) {
-        logMessage("manifest.json не записан: " + errorDetails(error));
-    }
-}
-
 /**
  * Клиент не расширение VS Code: сервер сам делает то, о чём расширение
  * сообщает уведомлениями.
@@ -1043,54 +742,6 @@ function applyProjectSettingsFile(): void {
 
     if (editorLibraries) {
         logMessage("Библиотеки из настроек VS Code: " + editorLibraries.join(", "));
-    }
-}
-
-/**
- * Текст с диска вместо присланного клиентом с символами замены.
- *
- * Только если файл на диске не в UTF-8 и в нём столько же строк: иначе
- * клиент прислал правку, которой на диске ещё нет, и она важнее.
- */
-function textFromDiskIfMangled(uri: string, text: string): string {
-    if (!text.includes("\uFFFD")) {
-        return text;
-    }
-
-    try {
-        const decoded = decodeRslSource(fs.readFileSync(fileURLToPath(uri)));
-        const lines = (value: string): number => value.split(/\r\n|\r|\n/u).length;
-
-        if (decoded.encoding !== "utf8" && lines(decoded.text) === lines(text)) {
-            logMessage(
-                "Клиент прислал " + uri + " как UTF-8, файл в " +
-                decoded.encoding.toUpperCase() + ": текст взят с диска"
-            );
-
-            return decoded.text;
-        }
-    } catch (_error) {
-        /* Файла на диске нет — сравнивать не с чем. */
-    }
-
-    return text;
-}
-
-/**
- * Текст пришёл не в той кодировке.
- *
- * Клиент, не знающий о CP866, читает файл как UTF-8, и кириллица
- * приходит знаками замены U+FFFD. Подменить текст сервер не может: позиции
- * клиента считаются в его строке, а она короче — тройка байт CP866 бывает
- * корректной последовательностью UTF-8 и становится одним символом. Поэтому
- * об этом говорится в журнале: имена с кириллицей такой клиент не найдёт.
- */
-function reportClientEncoding(uri: string, text: string): void {
-    if (text.includes("\uFFFD")) {
-        logMessage(
-            "Клиент прислал " + uri + " с символами замены, текст с диска " +
-            "не подошёл. Имена с кириллицей в нём не найдутся"
-        );
     }
 }
 
@@ -1225,32 +876,43 @@ languageFeatures.register();
 connection.onInitialize((params: InitializeParams) => {
     const capabilities = params.capabilities;
     const initializationOptions = params.initializationOptions as
-        {
-            referenceIndexCachePath?: string;
-            referenceShardsPath?: string;
-            catalogStorePath?: string;
-            compactModuleCachePath?: string;
+        IRslIndexStorageOptions & {
             performanceLogFile?: string;
             initialSettings?: IRslSettings;
             activeDocumentUri?: string | null;
             /** "vscode-rsl-plus" — см. editorClient. */
             client?: string;
-            /**
-             * Каталог индекса: настройка rslPlus.index.directory. Пусто —
-             * каталог по умолчанию, см. core/indexDirectory.
-             */
-            indexDirectory?: string;
         } | undefined;
     editorClient = initializationOptions?.client === RSL_EDITOR_CLIENT;
-    const storage = configureIndexStorage(params, initializationOptions);
+    const storage = indexStorage.configure(params, initializationOptions);
+    const { location } = indexStorage;
+
+    if (location) {
+        /*
+         * Снимок git — сразу, параллельно с обходом каталогов: к моменту,
+         * когда сохранённый состав начнут читать, он обычно готов.
+         */
+        catalogStore.useGitSnapshot(readRslGitSnapshot(location.contextRoot, {
+            log: logMessage,
+            inWorker: true
+        })
+            .then(snapshot => {
+                if (snapshot) {
+                    logMessage(
+                        "git: неизменённых файлов " + snapshot.cleanCount +
+                        " за " + snapshot.elapsedMs + " мс"
+                    );
+                }
+
+                return snapshot;
+            }));
+    }
+
     referenceIndex.configurePersistence(storage.referenceIndex);
     referenceShards.configurePersistence(storage.referenceShards);
     catalogStore.configurePersistence(storage.catalogStore);
     compactModules.configureCache(storage.compactModules);
-    referenceGraph.configure(storage.referenceGraph, indexStorage && {
-        contextRoot: indexStorage.root,
-        indexDirectory: indexStorage.directory
-    });
+    referenceGraph.configure(storage.referenceGraph, location);
     performanceLogger.configure(
         initializationOptions?.performanceLogFile
     );
@@ -1297,91 +959,7 @@ connection.onInitialize((params: InitializeParams) => {
         initialSettings.analysis.workspaceIndexing
     );
 
-    return {
-        capabilities: {
-            textDocumentSync: TextDocumentSyncKind.Incremental,
-            completionProvider: {
-                resolveProvider: true,
-                /*
-                 * `{` открывает список спецпеременных: имя целиком, вместе со
-                 * скобками, — это `{curdate}`, а не `curdate`, поэтому по
-                 * первой букве внутри скобок редактор список сам не покажет.
-                 */
-                triggerCharacters: [".", "\"", "'", "/", "\\", "{"]
-            },
-            signatureHelpProvider: {
-                triggerCharacters: ["(", ","],
-                retriggerCharacters: [","]
-            },
-            hoverProvider: true,
-            documentHighlightProvider: true,
-            selectionRangeProvider: true,
-            definitionProvider: true,
-            typeDefinitionProvider: true,
-            implementationProvider: true,
-            typeHierarchyProvider: true,
-            referencesProvider: true,
-            renameProvider: { prepareProvider: true },
-            workspaceSymbolProvider: true,
-            callHierarchyProvider: true,
-            executeCommandProvider: {
-                commands: [
-                    GO_TO_BLOCK_START_COMMAND,
-                    GO_TO_BLOCK_END_COMMAND
-                ]
-            },
-            codeLensProvider: { resolveProvider: false },
-            codeActionProvider: {
-                codeActionKinds: [
-                    CodeActionKind.QuickFix,
-                    CodeActionKind.Refactor,
-                    CodeActionKind.RefactorExtract,
-                    CodeActionKind.RefactorInline,
-                    CodeActionKind.RefactorRewrite,
-                    CodeActionKind.SourceOrganizeImports,
-                    RSL_IMPORT_ACTION_KINDS.sort,
-                    RSL_IMPORT_ACTION_KINDS.removeUnused,
-                    RSL_IMPORT_ACTION_KINDS.removeRedundant,
-                    RSL_IMPORT_ACTION_KINDS.addMissing,
-                    CodeActionKind.SourceFixAll,
-                    `${CodeActionKind.SourceFixAll}.rsl`
-                ],
-                /*
-                 * Правка рефакторинга считается по требованию.
-                 *
-                 * Редактор спрашивает действия на каждое движение курсора, а
-                 * Extract Macro обходит область видимости и собирает текст.
-                 */
-                resolveProvider: true
-            },
-            semanticTokensProvider: {
-                legend: RSL_SEMANTIC_TOKENS_LEGEND,
-                full: { delta: true },
-                range: true
-            },
-            documentSymbolProvider: true,
-            /*
-             * Переименование macro-файла правит ссылки на него.
-             *
-             * Фильтр по .mac: остальные файлы проекта к RSL отношения не
-             * имеют, и спрашивать про них сервер незачем.
-             */
-            workspace: {
-                fileOperations: {
-                    willRename: {
-                        filters: [{
-                            scheme: "file",
-                            pattern: { glob: "**/*.mac" }
-                        }]
-                    }
-                }
-            },
-            inlayHintProvider: true,
-            documentFormattingProvider: true,
-            documentRangeFormattingProvider: true,
-            foldingRangeProvider: true
-        }
-    };
+    return { capabilities: RSL_SERVER_CAPABILITIES };
 });
 
 connection.onInitialized(() => {
@@ -1412,14 +990,16 @@ connection.onInitialized(() => {
         workspaceIndex.getWorkspaceFileUris()
     );
 
-    /* Каталог индекса: для команды «RSL: Очистить индекс». */
-    connection.onRequest("rsl/indexDirectory", () => ({
-        directory: indexStorage?.directory,
-        writable: indexStorage?.writable === true,
-        owner: indexStorage && !indexStorage.writable
-            ? indexStorage.lock.owner().pid
-            : undefined
-    }));
+    connection.onRequest("rsl/indexDirectory", () => indexStorage.describe());
+
+    registerRslToolRequests({
+        connection,
+        documents,
+        index: workspaceIndex,
+        referenceIndex,
+        resolver: scopeResolver,
+        platformModules
+    });
 
     /*
      * Что сервер держит в памяти.
@@ -1428,194 +1008,6 @@ connection.onInitialized(() => {
      * «почему выросло»: постоянных структур стало много, и каждая молча
      * добавляет к сумме.
      */
-    /*
-     * Отчёты для разбора работы сервера: только по запросу.
-     *
-     * После появления интерфейса модуля и слоя типов между текстом и
-     * ответом лежат замыкание, ревизии и кэши. Отчёт показывает ровно то
-     * состояние, по которому сервер отвечал, и на обычную работу не влияет.
-     */
-    /*
-     * Дерево зависимостей: по одному уровню за раз.
-     *
-     * Всё дерево проекта не строится намеренно — на 6166 файлах это тысячи
-     * узлов, из которых пользователь раскроет пять.
-     */
-    /*
-     * Структурный поиск: только по явной команде.
-     *
-     * Кандидаты отбирает индекс ссылок, обход идёт порциями и уступает
-     * поток между ними, отмена доходит до обхода. Без этих трёх правил одна
-     * команда на проекте в шесть тысяч файлов занимает поток на секунды.
-     */
-    /** Окружение обхода: одно на поиск и на замену. */
-    const structuralEnvironment = (): IRslStructuralSearchEnvironment => ({
-        index: workspaceIndex,
-        referenceIndex,
-        yieldToInteractive: () =>
-            new Promise<void>(resolve => setImmediate(resolve)),
-        documentVersion: uri => documents.get(uri)?.version,
-        readSource: async uri => {
-            const open = documents.get(uri);
-
-            if (open) {
-                return open.getText();
-            }
-
-            try {
-                return decodeRslSourceText(
-                    await fs.promises.readFile(fileURLToPath(uri))
-                );
-            } catch (_error) {
-                return undefined;
-            }
-        }
-    });
-
-    connection.onRequest(
-        "rsl/structuralSearch",
-        async (request: IRslStructuralSearchRequest, token) =>
-            runRslStructuralSearch(
-                structuralEnvironment(),
-                request,
-                () => token.isCancellationRequested
-            )
-    );
-
-    /*
-     * Замена по структуре: подготовка и применение — два запроса.
-     *
-     * Между ними пользователь читает предпросмотр, и за это время файл
-     * могли поправить. Применять старые диапазоны нельзя — они указывают
-     * уже не туда, — поэтому применение сверяет содержимое каждого файла
-     * заново: у открытого документа по версии, у закрытого по отпечатку.
-     *
-     * И применение обязано назвать НОМЕР подготовленного. Без номера
-     * вторая подготовка, запущенная пока читают первый предпросмотр,
-     * подменяла бы то, что применится: см. RslStructuralReplaceSession.
-     */
-    const replaceSession = new RslStructuralReplaceSession();
-
-    connection.onRequest(
-        "rsl/structuralReplace",
-        async (request: IRslStructuralReplaceRequest, token) => {
-            const answer = await prepareRslStructuralReplace(
-                structuralEnvironment(),
-                request,
-                () => token.isCancellationRequested
-            );
-            const replaceId = answer.problem || !answer.replacements
-                ? undefined
-                : replaceSession.remember(answer.sources);
-
-            /* Состояние файлов наружу не отдаётся: оно нужно применению. */
-            return { ...answer, sources: undefined, replaceId };
-        }
-    );
-
-    connection.onRequest(
-        "rsl/structuralReplaceApply",
-        async (request: { replaceId?: string }, token) => {
-            const sources = replaceSession.take(request?.replaceId || "");
-
-            if (!sources) {
-                return {
-                    files: 0,
-                    replacements: 0,
-                    staleFiles: [],
-                    problem: "Предпросмотр устарел: подготовьте замену заново"
-                };
-            }
-
-            return applyRslStructuralReplace(
-                structuralEnvironment(),
-                sources,
-                () => token.isCancellationRequested
-            );
-        }
-    );
-
-    /*
-     * Заглушка модуля по его внешнему интерфейсу.
-     *
-     * Источник тот же, что и у отпечатка интерфейса: объявления без тел и
-     * без приватного. Другого источника у заглушки быть не должно — иначе
-     * они разойдутся.
-     */
-    connection.onRequest(
-        "rsl/generateStub",
-        (request: { uri: string }) => {
-            const module = workspaceIndex.getModule(request.uri);
-
-            return module
-                ? { text: buildRslModuleStub(module) }
-                : { error: "Модуль не загружен" };
-        }
-    );
-
-    connection.onRequest(
-        "rsl/dependencies",
-        (request: IRslDependencyRequest) => ({
-            items: buildRslDependencyLevel(
-                {
-                    index: workspaceIndex,
-                    platformModules
-                },
-                request
-            )
-        })
-    );
-
-    /*
-     * Где написан Import этого модуля.
-     *
-     * Отвечает общий разбор директив, а не поиск подстроки в тексте: имя
-     * модуля запросто встречается в комментарии или в вызове раньше самой
-     * директивы.
-     */
-    connection.onRequest(
-        "rsl/importRange",
-        (request: { uri: string; name: string; targetUri?: string }) => ({
-            range: findRslImportRange(
-                { index: workspaceIndex },
-                request.uri,
-                request.name,
-                request.targetUri
-            )
-        })
-    );
-
-    connection.onRequest(
-        "rsl/dependencyPath",
-        (request: { fromUri: string; toUri: string }) => ({
-            path: findRslDependencyPath(
-                workspaceIndex,
-                request.fromUri,
-                request.toUri
-            )
-        })
-    );
-
-    connection.onRequest(
-        "rsl/inspect",
-        (request: IRslInspectorRequest) => {
-            try {
-                return {
-                    report: buildRslInspectorReport(
-                        {
-                            index: workspaceIndex,
-                            resolver: scopeResolver,
-                            types: inspectorTypes
-                        },
-                        request
-                    )
-                };
-            } catch (error) {
-                return { report: "Отчёт не построен: " + String(error) };
-            }
-        }
-    );
-
     connection.onRequest("rsl/serverStatus", () => {
         const status = collectRslServerStatus({
             openModels: () => documents.all().length,
@@ -1692,7 +1084,11 @@ documents.onDidOpen(event => {
 
     if (!editorClient) {
         /* Активным считается последний открытый: см. editorClient. */
-        reportClientEncoding(event.document.uri, event.document.getText());
+        reportClientEncoding(
+            event.document.uri,
+            event.document.getText(),
+            logMessage
+        );
         activateDocument({ uri: event.document.uri });
     }
 });
@@ -1958,8 +1354,7 @@ connection.onShutdown(async () => {
 
     /* Кэш compact-модулей пишет сам worker: файлом владеет он. */
     await compactModules.dispose();
-    /* Всё записано — каталог свободен для следующего процесса. */
-    indexStorage?.lock.release();
+    indexStorage.release();
 });
 
 documents.listen(connectionWithChangeLog(

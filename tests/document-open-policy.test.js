@@ -170,7 +170,7 @@ async function main() {
         );
         assert.deepStrictEqual(
             showDocument,
-            ["languageFeatureRegistry.js"],
+            ["blockNavigationFeature.js"],
             "window/showDocument допустим только в навигации по блокам: " +
                 showDocument.join(", ")
         );
