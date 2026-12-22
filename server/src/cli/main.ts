@@ -1,4 +1,5 @@
 import { RSL_CHECK_EXIT, type IRslCheckOutput } from "./cliOutput";
+import { RSL_QUERY_COMMANDS } from "./queryCommandList";
 
 /*
  * Команды грузятся по требованию: check тянет движок диагностики, запросы —
@@ -17,12 +18,6 @@ const mcpServer = (): typeof import("./mcpServer") =>
 export function runRslMcpWorker(): void {
     mcpServer().runRslMcpWorker();
 }
-
-/** Совпадает с RSL_QUERY_COMMANDS: здесь, чтобы не грузить модуль ради списка. */
-const QUERY_COMMANDS = [
-    "def", "symbols", "outline", "imports", "hierarchy", "refs",
-    "changes", "text", "quality", "index"
-];
 
 /**
  * Точка входа `rsl-plus`.
@@ -57,7 +52,7 @@ export function runRslCli(
         return command ? RSL_CHECK_EXIT.ok : RSL_CHECK_EXIT.badArguments;
     }
 
-    if (QUERY_COMMANDS.includes(command)) {
+    if ((RSL_QUERY_COMMANDS as readonly string[]).includes(command)) {
         return queryCommands().runRslQuery(command, rest, cwd, output);
     }
 

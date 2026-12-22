@@ -1,0 +1,232 @@
+import * as path from "path";
+
+import type {
+    IRslDeclarationDescriptor
+} from "../../analysis/declarationExtractor";
+import { normalizeIdentifier } from "../../lexer";
+import { RSL_CHECK_EXIT } from "../cliOutput";
+import {
+    declarationLine,
+    findDefinitions,
+    hiddenDeclarations,
+    type IFoundDeclaration,
+    publicDeclarations,
+    searched
+} from "../declarations";
+import { readFullDeclarations, type RslCliCatalog } from "../projectCatalog";
+import {
+    type IRslQueryArguments,
+    QueryError,
+    resolveFile
+} from "../queryArguments";
+import type { IQueryAnswer, IQueryLine } from "../queryOutput";
+import { type ReferenceSession, withRelations } from "../referenceSession";
+
+/**
+ * Команды def, symbols и outline.
+ */
+
+/** Сколько строк тела печатает def --body на одно объявление. */
+const BODY_LIMIT = 80;
+/**
+ * Скольким одноимённым объявлениям def показывает текст и связи: у
+ * CheckBackout рабочего проекта 17 private-копий, и их тексты заняли бы 34 КБ.
+ */
+const DETAILED_DECLARATIONS = 3;
+
+export function definitions(
+    args: IRslQueryArguments,
+    catalog: RslCliCatalog,
+    name: string
+): IQueryAnswer {
+    const found = findDefinitions(args, catalog, name);
+    const hidden = found.filter(item => item.hidden).length;
+    const where = args.inFile
+        ? "видно из " + catalog.relative(resolveFile(args.inFile, args, catalog)) +
+            " (сам файл и его Import)"
+        : searched(catalog) + ", включая private и вложенные";
+    /* Скрипту, который разбирает jsonl, нужны все. */
+    const detailed = args.format === "jsonl"
+        ? found.length
+        : DETAILED_DECLARATIONS;
+
+    return {
+        summary: [
+            name + ": " + (found.length === 0
+                ? "не найдено"
+                : "объявлений " + found.length +
+                    (hidden > 0 ? ", из них не видны через Import: " + hidden : "")) +
+            "; " + where +
+            (args.body && found.length > detailed
+                ? "; тексты — у первых " + detailed
+                : "")
+        ],
+        lines: found.map((item, at) => ({
+            ...declarationLine(catalog, item),
+            body: args.body && at < detailed ? bodyOf(item) : undefined
+        }))
+    };
+}
+
+/** Текст объявления с номерами строк: чтобы не читать файл вторым шагом. */
+function bodyOf(item: IFoundDeclaration): string[] {
+    const full = readFullDeclarations(item.file);
+
+    if (!full) {
+        return [];
+    }
+
+    const all = flatten(full.declarations);
+    const own = all.find(entry =>
+        entry.declaration.selectionStart === item.declaration.selectionStart
+    )?.declaration;
+    const lines = full.source.split(/\r?\n/u);
+    const first = item.declaration.startLine;
+    const last = own
+        ? full.source.slice(0, own.end).split(/\r?\n/u).length - 1
+        : first;
+    const shown = Math.min(last, first + BODY_LIMIT - 1);
+    const result: string[] = [];
+
+    for (let at = first; at <= shown; at++) {
+        result.push((at + 1) + "\t" + lines[at]);
+    }
+
+    if (shown < last) {
+        result.push("… ещё строк: " + (last - shown) + ", до " + (last + 1));
+    }
+
+    return result;
+}
+
+export interface INestedDeclaration {
+    declaration: IRslDeclarationDescriptor;
+    path: string;
+}
+
+/** Дерево объявлений списком; путь — `Класс.Метод`. */
+export function flatten(
+    declarations: readonly IRslDeclarationDescriptor[],
+    prefix = ""
+): INestedDeclaration[] {
+    return declarations.flatMap(declaration => [
+        { declaration, path: prefix + declaration.name },
+        ...flatten(declaration.children, prefix + declaration.name + ".")
+    ]);
+}
+
+export function symbols(
+    args: IRslQueryArguments,
+    catalog: RslCliCatalog,
+    query: string
+): IQueryAnswer {
+    const wanted = normalizeIdentifier(query);
+    const matches: Array<{ rank: number; item: IFoundDeclaration }> = [];
+
+    for (const { file, record } of catalog.allRecords()) {
+        for (const item of [
+            ...publicDeclarations(file, record.declarations),
+            ...hiddenDeclarations(file, record.details?.hidden)
+        ]) {
+            const name = normalizeIdentifier(item.declaration.name);
+            const at = name.indexOf(wanted);
+
+            if (at < 0 || (args.kind && item.declaration.kind !== args.kind)) {
+                continue;
+            }
+
+            matches.push({
+                rank: (name === wanted ? 0 : at === 0 ? 1 : 2) +
+                    /* Скрытые — после видимых той же точности. */
+                    (item.hidden ? 0.5 : 0),
+                item
+            });
+        }
+    }
+
+    matches.sort((left, right) =>
+        left.rank - right.rank ||
+        left.item.declaration.name.localeCompare(right.item.declaration.name) ||
+        left.item.file.localeCompare(right.item.file)
+    );
+
+    const shown = matches.slice(0, args.limit);
+
+    return {
+        summary: [
+            "«" + query + "»: найдено " + matches.length +
+            (shown.length < matches.length
+                ? ", показано " + shown.length + " (--limit N)"
+                : "") +
+            "; " + searched(catalog) + ", включая private"
+        ],
+        lines: shown.map(({ item }) => declarationLine(catalog, item))
+    };
+}
+
+export function outline(catalog: RslCliCatalog, file: string): IQueryAnswer {
+    const full = readFullDeclarations(file);
+
+    if (!full) {
+        throw new QueryError("файл не прочитан: " + file, RSL_CHECK_EXIT.unreadableFile);
+    }
+
+    const lines: IQueryLine[] = [];
+    const walk = (
+        declarations: readonly IRslDeclarationDescriptor[],
+        depth: number,
+        container?: IRslDeclarationDescriptor
+    ): void => {
+        for (const declaration of declarations) {
+            lines.push({
+                ...declarationLine(catalog, {
+                    file,
+                    declaration,
+                    /* Владелец — только класс: у вложенного в Macro своего имени мало. */
+                    container: container?.kind === "class" ? container : undefined
+                }),
+                depth
+            });
+            walk(declaration.children, depth + 1, declaration);
+        }
+    };
+
+    walk(full.declarations, 0);
+
+    return {
+        summary: [
+            catalog.relative(file) + ": строк " +
+            full.source.split(/\r?\n/u).length + ", объявлений " + lines.length
+        ],
+        lines
+    };
+}
+
+/** def --links: к каждому объявлению — его связи; первым трём, чтобы не шуметь. */
+export async function withLinks(
+    args: IRslQueryArguments,
+    catalog: RslCliCatalog,
+    found: IQueryAnswer,
+    session?: ReferenceSession
+): Promise<IQueryAnswer> {
+    if (!found.lines.some(line => line.kind !== "variable")) {
+        return found;
+    }
+
+    return withRelations(args, catalog, session, async relations => {
+        for (const line of found.lines.slice(0, DETAILED_DECLARATIONS)) {
+            if (line.offset !== undefined && line.kind !== "variable") {
+                const file = path.join(catalog.contextRoot, line.file);
+
+                line.body = [
+                    ...(line.body || []),
+                    ...(args.tree
+                        ? relations.tree(file, line.offset, args.tree)
+                        : relations.around(file, line.offset))
+                ];
+            }
+        }
+
+        return found;
+    });
+}

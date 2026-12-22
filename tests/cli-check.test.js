@@ -1007,7 +1007,12 @@ test("кириллица и кавычки в сообщении не ломаю
 test("в исходниках командной строки нет обращений к Git", () => {
     const directory = path.join(__dirname, "..", "server", "src", "cli");
 
-    for (const name of fs.readdirSync(directory)) {
+    const files = fs.readdirSync(directory, { recursive: true })
+        .filter(name => name.endsWith(".ts"));
+
+    assert.ok(files.length > 10);
+
+    for (const name of files) {
         /*
          * Комментарии снимаются: слово «Git» в пояснении — это как раз то, что
          * там должно быть написано, а искать надо вызовы.
@@ -1017,16 +1022,16 @@ test("в исходниках командной строки нет обращ�
             .replace(/\/\/[^\n]*/gu, " ");
 
         /*
-         * Проверка не зависит от репозитория. Команды запросов (queryCommands
-         * и их каталог) git знают: корень проекта по умолчанию — корень git,
+         * Проверка не зависит от репозитория. Команды запросов (их аргументы,
+         * index и каталог) git знают: корень проекта по умолчанию — корень git,
          * а индекс сверяется через общий indexing/gitSnapshot, без которого
          * они просто читают файлы. Инструменты MCP называют git в описании.
          * Процессы запускают двое: relations читает прежние версии файлов
-         * для changes, queryCommands строит граф ссылок отдельным процессом.
+         * для changes, querySession строит граф ссылок отдельным процессом.
          */
         const knowsGit =
-            /^(queryCommands|projectCatalog|mcpTools|relations)\.ts$/u;
-        const startsProcesses = /^(queryCommands|relations)\.ts$/u;
+            /^(queryArguments|commands.indexCommand|projectCatalog|mcpTools|relations)\.ts$/u;
+        const startsProcesses = /^(querySession|relations)\.ts$/u;
         const forbiddenWords = [
             ...(knowsGit.test(name) ? [] : ["git"]),
             ...(startsProcesses.test(name) ? [] : ["child_process", "spawn"]),

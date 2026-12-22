@@ -10,7 +10,7 @@ import {
 } from "../core/macFile";
 import { runRslCheck } from "./checkCommand";
 import { readDeclarationsOf, readFullDeclarations } from "./projectCatalog";
-import { RslQuerySession } from "./queryCommands";
+import { RslQuerySession } from "./querySession";
 
 /**
  * Инструменты MCP: четыре действия вместо команд со своими ключами.

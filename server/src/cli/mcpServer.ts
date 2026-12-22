@@ -5,7 +5,7 @@ import { parentPort, Worker, workerData } from "worker_threads";
 import { resolveExtensionFile } from "../paths";
 import { RSL_CHECK_EXIT, type IRslCheckOutput } from "./cliOutput";
 import { RSL_MCP_TOOLS, RslMcpTools } from "./mcpTools";
-import { findContextRoot } from "./queryCommands";
+import { findContextRoot } from "./queryArguments";
 
 /**
  * `rsl-plus mcp` — сервер Model Context Protocol на stdin/stdout.

@@ -1,0 +1,303 @@
+import * as fs from "fs";
+import * as path from "path";
+
+import { readEditorLibraryPaths } from "../core/editorSettingsFile";
+import { readRslProjectSettings } from "../core/projectSettingsFile";
+import { canonicalRslRoot } from "../core/rslFiles";
+import { RSL_CHECK_EXIT } from "./cliOutput";
+import type { RslCliCatalog } from "./projectCatalog";
+
+/**
+ * Аргументы команд запросов: разбор, корень проекта, библиотеки, файлы.
+ */
+
+export const RSL_QUERY_USAGE = [
+    "  rsl-plus def <имя> [--kind macro|class|var] [--in <файл>] [--body] [--links] [--tree N]",
+    "  rsl-plus symbols <подстрока> [--limit N]",
+    "  rsl-plus outline <файл.mac>",
+    "  rsl-plus imports <файл.mac> [--closure] [--reverse]",
+    "  rsl-plus hierarchy <Класс> [--up|--down]",
+    "  rsl-plus refs <имя> [--in <файл>] [--count] [--impact]",
+    "  rsl-plus changes [<ревизия git>]",
+    "  rsl-plus text <текст> [--word] [--folder <каталог>] [--limit N]",
+    "  rsl-plus quality <файл.mac> [ещё файлы] [--macro <Имя или Класс.Метод>] [--count] [--hide-strings]",
+    "  rsl-plus index status|build|clean",
+    "",
+    "  Первая строка ответа, с «#», — итог: сколько найдено и где искали",
+    "  (при --format jsonl она идёт в stderr).",
+    "",
+    "  Общие параметры: --context <корень проекта> (по умолчанию — ближайший",
+    "  каталог с rsl-plus.json, иначе корень git, иначе текущий);",
+    "  --format text|jsonl; --library <каталог>; --index-dir <каталог>."
+];
+
+export interface IRslQueryArguments {
+    command: string;
+    positional: string[];
+    contextRoot: string;
+    format: "text" | "jsonl";
+    libraryPaths: string[];
+    indexDirectory?: string;
+    kind?: "macro" | "class" | "variable";
+    inFile?: string;
+    closure: boolean;
+    reverse: boolean;
+    up: boolean;
+    down: boolean;
+    limit: number;
+    body: boolean;
+    count: boolean;
+    /**
+     * Больше стольких мест — только счёт с разбивкой по каталогам.
+     *
+     * Для агента: ответ MCP всё равно обрезается на 16 000 символов, а
+     * список из тысяч мест требует прочитать каждый файл.
+     */
+    listLimit?: number;
+    /** Показать ссылки только из этого каталога. */
+    folder?: string;
+    /** text: только целым словом. */
+    word?: boolean;
+    /** def --links: дерево вызовов вниз на столько уровней. */
+    tree?: number;
+    /** def: что объявление зовёт и кто зовёт его. */
+    links?: boolean;
+    /** refs: кого заденет правка, с вызовами через другие процедуры. */
+    impact?: boolean;
+    /** quality: без значений строк и комментариев. */
+    hideStrings?: boolean;
+    /** quality: только этот макрос или класс. */
+    macro?: string;
+}
+
+export class QueryError extends Error {
+    constructor(message: string, readonly code: number = RSL_CHECK_EXIT.badArguments) {
+        super(message);
+    }
+}
+
+/** Связи процедур отвечает граф, а его нет: см. withRelations. */
+export class GraphMissingError extends QueryError {}
+
+export function parseArguments(
+    command: string,
+    argv: readonly string[],
+    cwd: string
+): IRslQueryArguments {
+    const result: IRslQueryArguments = {
+        command,
+        positional: [],
+        contextRoot: "",
+        format: "text",
+        libraryPaths: [],
+        closure: false,
+        reverse: false,
+        up: false,
+        down: false,
+        limit: 50,
+        body: false,
+        count: false
+    };
+    let context: string | undefined;
+
+    for (let at = 0; at < argv.length; at++) {
+        const item = argv[at];
+        const value = (): string => {
+            const next = argv[++at];
+
+            if (next === undefined) {
+                throw new QueryError("после " + item + " нужно значение");
+            }
+
+            return next;
+        };
+
+        switch (item) {
+            case "--context": context = value(); break;
+            case "--format": {
+                const format = value();
+
+                if (format !== "text" && format !== "jsonl") {
+                    throw new QueryError("--format: text или jsonl");
+                }
+
+                result.format = format;
+                break;
+            }
+            case "--library": result.libraryPaths.push(path.resolve(cwd, value())); break;
+            case "--index-dir": result.indexDirectory = path.resolve(cwd, value()); break;
+            case "--kind": {
+                const kind = value().toLowerCase();
+                const map: Record<string, IRslQueryArguments["kind"]> = {
+                    macro: "macro",
+                    class: "class",
+                    var: "variable",
+                    variable: "variable"
+                };
+
+                if (!map[kind]) {
+                    throw new QueryError("--kind: macro, class или var");
+                }
+
+                result.kind = map[kind];
+                break;
+            }
+            case "--in": result.inFile = value(); break;
+            case "--closure": result.closure = true; break;
+            case "--reverse": result.reverse = true; break;
+            case "--up": result.up = true; break;
+            case "--down": result.down = true; break;
+            case "--body": result.body = true; break;
+            case "--count": result.count = true; break;
+            case "--hide-strings": result.hideStrings = true; break;
+            case "--links": result.links = true; break;
+            case "--impact": result.impact = true; break;
+            case "--word": result.word = true; break;
+            case "--tree": {
+                const depth = Number(value());
+
+                if (!Number.isInteger(depth) || depth < 1 || depth > 5) {
+                    throw new QueryError("--tree: уровней от 1 до 5");
+                }
+
+                result.tree = depth;
+                result.links = true;
+                break;
+            }
+            case "--folder": result.folder = value(); break;
+            case "--macro": result.macro = value(); break;
+            case "--limit": {
+                const limit = Number(value());
+
+                if (!Number.isInteger(limit) || limit <= 0) {
+                    throw new QueryError("--limit: целое больше нуля");
+                }
+
+                result.limit = limit;
+                break;
+            }
+            default:
+                if (item.startsWith("--")) {
+                    throw new QueryError("неизвестный параметр " + item);
+                }
+
+                result.positional.push(item);
+        }
+    }
+
+    result.contextRoot = canonicalRslRoot(
+        context ? path.resolve(cwd, context) : findContextRoot(cwd)
+    );
+
+    if (!fs.existsSync(result.contextRoot)) {
+        throw new QueryError("каталог проекта не найден: " + result.contextRoot);
+    }
+
+    /* Библиотеки проекта — раньше заданных параметром. */
+    result.libraryPaths = [
+        ...projectLibraryPaths(result.contextRoot),
+        ...result.libraryPaths
+    ];
+
+    return result;
+}
+
+/**
+ * Библиотеки проекта: из rsl-plus.json, а нет там — из настроек VS Code.
+ *
+ * Так агент и команды видят ту же поставку, что и редактор, и задавать её
+ * второй раз не нужно. Явный rsl-plus.json сильнее: им проект фиксирует
+ * библиотеки для всех, независимо от чьих-то личных настроек.
+ */
+export function projectLibraryPaths(root: string): string[] {
+    const settings = readRslProjectSettings(
+        path.join(root, "rsl-plus.json"),
+        root
+    );
+
+    return settings?.libraryPaths ?? readEditorLibraryPaths(root) ?? [];
+}
+
+/** Ближайший каталог с rsl-plus.json, иначе корень git, иначе cwd. */
+export function findContextRoot(cwd: string): string {
+    let git: string | undefined;
+    let current = path.resolve(cwd);
+
+    for (;;) {
+        if (fs.existsSync(path.join(current, "rsl-plus.json"))) {
+            return current;
+        }
+
+        if (!git && fs.existsSync(path.join(current, ".git"))) {
+            git = current;
+        }
+
+        const parent = path.dirname(current);
+
+        if (parent === current) {
+            return git || path.resolve(cwd);
+        }
+
+        current = parent;
+    }
+}
+
+export function requireName(args: IRslQueryArguments, what: string): string {
+    const name = args.positional[0];
+
+    if (!name) {
+        throw new QueryError("не задано " + what);
+    }
+
+    return name;
+}
+
+export function requireFile(args: IRslQueryArguments, catalog: RslCliCatalog): string {
+    return requireFiles(args, catalog)[0];
+}
+
+export function requireFiles(
+    args: IRslQueryArguments,
+    catalog: RslCliCatalog
+): string[] {
+    if (args.positional.length === 0) {
+        throw new QueryError("не задан файл");
+    }
+
+    return args.positional.map(name => resolveFile(name, args, catalog));
+}
+
+/** Файл по пути (от cwd или корня) или по имени модуля. */
+export function resolveFile(
+    name: string,
+    args: IRslQueryArguments,
+    catalog: RslCliCatalog
+): string {
+    for (const candidate of [
+        path.resolve(name),
+        path.resolve(args.contextRoot, name)
+    ]) {
+        if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+            return candidate;
+        }
+    }
+
+    return moduleFile(name, catalog);
+}
+
+export function moduleFile(name: string, catalog: RslCliCatalog): string {
+    const modules = catalog.resolveModule(path.basename(name));
+
+    if (modules.length === 1) {
+        return modules[0];
+    }
+
+    if (modules.length > 1) {
+        throw new QueryError(
+            "имя файла неоднозначно, укажите путь: " +
+            modules.map(file => catalog.relative(file)).join(", ")
+        );
+    }
+
+    throw new QueryError("файл не найден: " + name, RSL_CHECK_EXIT.unreadableFile);
+}

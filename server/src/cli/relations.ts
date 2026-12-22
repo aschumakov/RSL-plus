@@ -373,7 +373,7 @@ export class RslRelations {
         return { summary, lines };
     }
 
-    /* ─────────────────────────── изменённое по git ────────────────────── */
+    
 
     /** Процедуры, изменённые относительно ревизии, и кто их зовёт. */
     async changes(
@@ -584,7 +584,7 @@ export class RslRelations {
         return result;
     }
 
-    /* ───────────────────────────────── общее ──────────────────────────── */
+    
 
     private callsOf(places: readonly IPlace[]): ICall[] {
         return places.flatMap(place =>
@@ -706,8 +706,6 @@ export class RslRelations {
     }
 }
 
-/* ────────────────────────────── идентификаторы ────────────────────────── */
-
 const keyOf = (place: IPlace): string => uriKey(place.uri) + "\n" + place.id;
 
 /** Макрос, метод или класс: см. виды в rslSymbol (3, 2, 7). */
@@ -740,8 +738,6 @@ function countArguments(calls: readonly ICall[]): string {
             " — мест " + count)
         .join(", ");
 }
-
-/* ──────────────────────────── прежнее содержимое ──────────────────────── */
 
 interface IProcedure {
     declaration: IRslDeclarationDescriptor;

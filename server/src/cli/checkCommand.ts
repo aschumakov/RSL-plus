@@ -333,8 +333,6 @@ const USAGE = [
     "  --library <путь>     библиотека модулей вне проекта; можно несколько"
 ].join("\n");
 
-/* ─────────────────────────── человекочитаемый ──────────────────────────── */
-
 const SEVERITY_LETTER = ["E", "W", "I", "H"];
 const SEVERITY_NAME = ["error", "warning", "information", "hint"];
 
@@ -455,8 +453,6 @@ function describeIssues(file: IRslAnalyzedFile): string {
     return "контекст неполный: " +
         (parts.length > 0 ? parts.join("; ") : "причина не установлена");
 }
-
-/* ───────────────────────────────── JSONL ───────────────────────────────── */
 
 /** 2 — строки и столбцы с единицы, как в тексте и в `quality`. */
 const SCHEMA_VERSION = 2;

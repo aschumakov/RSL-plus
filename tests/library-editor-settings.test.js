@@ -25,10 +25,8 @@ const {
     readEditorLibraryPaths,
     stripJsonComments
 } = require("../server/out/core/editorSettingsFile");
-const {
-    projectLibraryPaths,
-    runRslQuery
-} = require("../server/out/cli/queryCommands");
+const { projectLibraryPaths } = require("../server/out/cli/queryArguments");
+const { runRslQuery } = require("../server/out/cli/queryCommands");
 
 function write(file, text) {
     fs.mkdirSync(path.dirname(file), { recursive: true });

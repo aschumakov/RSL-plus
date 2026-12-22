@@ -21,7 +21,7 @@ const { buildRslReferenceGraph } = out("analysis/referenceGraphBuilder");
 const { ReferenceIndex } = out("analysis/referenceIndex");
 const { RslReferenceShardStore } = out("analysis/referenceShards");
 const { RslCatalogStore } = out("indexing/catalogStore");
-const { RslQuerySession } = out("cli/queryCommands");
+const { RslQuerySession } = out("cli/querySession");
 const { uriKey } = out("core/identity/uriKey");
 
 const tests = [];
