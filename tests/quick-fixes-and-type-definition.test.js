@@ -20,14 +20,7 @@ const {
 const {
     createCompletionRegistry
 } = require("./completion-harness");
-
-let passed = 0;
-let failed = 0;
-const planned = [];
-
-function test(name, action) {
-    planned.push({ name, action });
-}
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 const MAIN = "file:///d:/fixes/main.mac";
 
@@ -259,22 +252,4 @@ test("переход к типу одинаков до и после готов�
     assert.strictEqual(fast.uri, full.uri);
 });
 
-(async () => {
-    for (const item of planned) {
-        try {
-            await item.action();
-            passed++;
-            console.log("[OK] " + item.name);
-        } catch (error) {
-            failed++;
-            console.error("[FAIL] " + item.name);
-            console.error(error);
-        }
-    }
-
-    console.log("\nПройдено: " + passed + ", провалено: " + failed);
-
-    if (failed > 0) {
-        process.exit(1);
-    }
-})();
+void runPlanned();

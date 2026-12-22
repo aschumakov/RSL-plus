@@ -29,22 +29,8 @@ const {
 const {
     extractCompactDeclarations
 } = require("../server/out/analysis/declarationExtractor");
-
-let passed = 0;
-let failed = 0;
+const { test } = require("./helpers/suite");
 let counter = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
 
 /** Индекс для образца; каждый раз свой URI, чтобы кэш не мешал. */
 function indexOf(source) {
@@ -526,9 +512,3 @@ test("незакрытая скобка базы в заголовке клас�
     assert.strictEqual(index.classes.get("trsbpanel"), undefined);
     assert.strictEqual(index.classes.size, 0);
 });
-
-console.log("\nПройдено: " + passed + ", провалено: " + failed);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

@@ -27,21 +27,7 @@ const {
 const {
     rankCompletionItemsForPrefix
 } = require("../server/out/features/completionRanking");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 function items(count) {
     return Array.from({ length: count }, (ignored, index) => ({
@@ -292,9 +278,3 @@ test("замена набранного отдаётся редактору и �
     const closed = "  x = {curdate}";
     assert.strictEqual(wordAt(closed, closed.length), "{curdate}");
 });
-
-console.log("\nПройдено: " + passed + ", провалено: " + failed);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

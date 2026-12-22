@@ -16,6 +16,7 @@ const { RslScopeResolver } = require("../server/out/scopeResolver");
 const {
     RslDiagnosticEngine
 } = require("../server/out/diagnostics/diagnosticEngine");
+const { test } = require("./helpers/suite");
 
 function open(source) {
     const index = new WorkspaceIndex();
@@ -37,21 +38,6 @@ function classParameterFindings(context) {
             item.code === "local-visibility-violation"
         )
         .map(item => [item.code, item.severity, item.range.start.line]);
-}
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log(`[OK] ${name}`);
-    } catch (error) {
-        failed++;
-        console.error(`[FAIL] ${name}`);
-        console.error(error);
-    }
 }
 
 /*
@@ -182,11 +168,3 @@ test("подсказка в методе не предлагает параме�
 
     assert.ok(!labels.includes("classParam"), labels.join(","));
 });
-
-console.log("");
-console.log(`Пройдено: ${passed}`);
-console.log(`Ошибок: ${failed}`);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

@@ -21,37 +21,11 @@
 
 const assert = require("assert");
 
-const serverModulePath = require.resolve("../server/out/server");
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const {
     RslDiagnosticEngine
 } = require("../server/out/diagnostics/diagnosticEngine");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 const MAIN = "file:///d:/shadow/main.mac";
 const LIBRARY = "file:///d:/shadow/library.mac";
@@ -334,10 +308,3 @@ test("повторный анализ не удваивает находки", (
         diagnostics(CLASS_FIELD).length
     );
 });
-
-if (failed > 0) {
-    console.error("\nПройдено: " + passed + "\nОшибок: " + failed);
-    process.exitCode = 1;
-} else {
-    console.log("\nПройдено: " + passed + "\nОшибок: " + failed);
-}

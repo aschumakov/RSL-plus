@@ -31,21 +31,7 @@ const {
 const {
     buildEnhancedRslCodeActions
 } = require("../server/out/features/enhancedCodeActions");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 const MAIN = "file:///d:/members/main.mac";
 const LIB = "file:///d:/members/lib.mac";
@@ -562,7 +548,6 @@ test("проверку членов можно выключить", () => {
     );
 });
 
-
 test("проверка цепочек обращений растёт линейно", () => {
     if (!isFullTestRun()) {
         /* Замер времени — в полном наборе: см. tests/test-mode.js. */
@@ -928,9 +913,3 @@ test("пустая ветка с «;» предупреждения не даё�
         "пустая ветка — законная запись"
     );
 });
-
-console.log("\nПройдено: " + passed + ", провалено: " + failed);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

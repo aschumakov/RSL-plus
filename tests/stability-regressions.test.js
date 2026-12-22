@@ -26,21 +26,7 @@ const {
 const {
     buildRslFastMemberCompletions
 } = require("../server/out/features/fastCompletionProvider");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 /**
  * Лучшее время из нескольких прогонов.
@@ -234,9 +220,3 @@ test("проверки выражения не меняют характер р�
             smallTime.toFixed(1) + " мс -> " + largeTime.toFixed(1) + " мс"
     );
 });
-
-console.log("\nПройдено: " + passed + ", провалено: " + failed);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

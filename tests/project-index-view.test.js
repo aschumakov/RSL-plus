@@ -19,18 +19,6 @@
 
 const assert = require("assert");
 
-const serverModulePath = require.resolve("../server/out/server");
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const {
     RslProjectIndexView
 } = require("../server/out/indexing/projectIndexView");
@@ -38,21 +26,7 @@ const {
     buildKnownAutoImportCompletions
 } = require("../server/out/features/autoImportProvider");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 const MAIN = "file:///d:/view/main.mac";
 const LIB = "file:///d:/view/lib.mac";
@@ -351,13 +325,3 @@ test("написанные Import известны и без подробной 
         "состав Import каталог помнит про все прочитанные файлы"
     );
 });
-
-console.log(
-    failed === 0
-        ? "\nПройдено: " + passed
-        : "\nПройдено: " + passed + ", провалено: " + failed
-);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

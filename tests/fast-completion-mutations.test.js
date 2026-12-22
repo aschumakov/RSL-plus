@@ -33,22 +33,9 @@ const {
 const {
     extractCompactDeclarations
 } = require("../server/out/analysis/declarationExtractor");
+const { test } = require("./helpers/suite");
 
-let passed = 0;
-let failed = 0;
 let counter = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
 
 /* Места, на которых индекс ошибался: после них и делается срез. */
 const ANCHORS = [
@@ -263,9 +250,4 @@ if (REAL && fs.existsSync(REAL)) {
     });
 }
 
-console.log("\nПройдено: " + passed + ", провалено: " + failed);
 console.log("[METRIC] всего состояний: " + counter);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

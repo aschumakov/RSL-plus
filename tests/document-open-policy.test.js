@@ -18,25 +18,11 @@ const {
     decideRslDocumentOpen,
     openRslDocument
 } = require("../client/out/documentOpenPolicy");
+const { test } = require("./helpers/suite");
 
 /** С этого начинается каждый файл, который написал tsc. */
 const COMPILED =
     "\"use strict\";\nObject.defineProperty(exports, \"__esModule\"";
-
-let passed = 0;
-let failed = 0;
-
-async function test(name, action) {
-    try {
-        await action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
 
 /** Заглушка редактора: запоминает вызовы вместо открытия файла. */
 function createEditorStub() {
@@ -176,12 +162,6 @@ async function main() {
         );
     });
 
-    if (failed > 0) {
-        console.error(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-        process.exitCode = 1;
-    } else {
-        console.log(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-    }
 }
 
 main();

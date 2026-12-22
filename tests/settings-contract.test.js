@@ -25,18 +25,6 @@ const Module = require("module");
 
 const ROOT = path.join(__dirname, "..");
 
-const serverModulePath = require.resolve("../server/out/server");
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const {
     normalizeDiagnosticSettings
 } = require("../server/out/diagnostics");
@@ -71,23 +59,9 @@ Module._load = function (request, ...rest) {
 };
 
 const { readRslSettings } = require("../client/out/clientSettings");
+const { test } = require("./helpers/suite");
 
 Module._load = load;
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
 
 /** Объявленные настройки: полный ключ -> описание из package.json. */
 function declaredSettings() {
@@ -272,13 +246,3 @@ test("сервер учитывает каждую настройку диагн
         "присланы, но сервером не учтены: " + ignored.join(", ")
     );
 });
-
-console.log(
-    failed === 0
-        ? "\nПройдено: " + passed
-        : "\nПройдено: " + passed + ", провалено: " + failed
-);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

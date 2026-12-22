@@ -17,21 +17,7 @@ const assert = require("assert");
 
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log(`[OK] ${name}`);
-    } catch (error) {
-        failed++;
-        console.error(`[FAIL] ${name}`);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 /** Ответ в виде строки: сравнивать нужно и файл, и место объявления. */
 function describe(resolved) {
@@ -202,9 +188,3 @@ test("правка файла обнуляет кэш разрешения", () 
         "TStringList"
     );
 });
-
-console.log(`\nПройдено: ${passed}, провалено: ${failed}`);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

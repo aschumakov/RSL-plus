@@ -29,15 +29,7 @@ const { parseRslSyntax } = require("../server/out/syntaxParser");
 const {
     createRslModelState
 } = require("../server/out/services/incrementalModel");
-
-let passed = 0;
-let failed = 0;
-
-const tests = [];
-
-function test(name, action) {
-    tests.push({ name, action });
-}
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 const URI = "file:///service-incremental.mac";
 
@@ -167,23 +159,4 @@ test("служба разбора правит модель точечно и п
     );
 });
 
-(async () => {
-    for (const item of tests) {
-        try {
-            await item.action();
-            passed++;
-            console.log(`[OK] ${item.name}`);
-        } catch (error) {
-            failed++;
-            console.error(`[FAIL] ${item.name}`);
-            console.error(error);
-        }
-    }
-
-    if (failed > 0) {
-        console.error(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-        process.exitCode = 1;
-    } else {
-        console.log(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-    }
-})();
+void runPlanned();

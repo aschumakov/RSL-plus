@@ -22,18 +22,6 @@ const os = require("os");
 const path = require("path");
 const { pathToFileURL } = require("url");
 
-const serverModulePath = require.resolve("../server/out/server");
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const {
     collapseRoots,
     createRslSearchPolicy
@@ -42,17 +30,10 @@ const {
     WorkspaceModuleResolver
 } = require("../server/out/indexing/workspaceModuleResolver");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 /** Корень диска этой платформы с прямым слешем: `D:/` или `/`. */
 const ROOT = path.resolve("/").replace(/\\/gu, "/");
-
-let passed = 0;
-let failed = 0;
-const tests = [];
-
-function test(name, action) {
-    tests.push({ name, action });
-}
 
 function config(values = {}) {
     return {
@@ -338,26 +319,4 @@ test("файл вне moduleRoots не находится", async () => {
     }
 });
 
-(async () => {
-    for (const item of tests) {
-        try {
-            await item.action();
-            passed++;
-            console.log("[OK] " + item.name);
-        } catch (error) {
-            failed++;
-            console.error("[FAIL] " + item.name);
-            console.error(error);
-        }
-    }
-
-    console.log(
-        failed === 0
-            ? "\nПройдено: " + passed
-            : "\nПройдено: " + passed + ", провалено: " + failed
-    );
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
-})();
+void runPlanned();

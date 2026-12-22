@@ -25,6 +25,7 @@ const os = require("os");
 const path = require("path");
 const zlib = require("zlib");
 const { execFileSync, spawnSync } = require("child_process");
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 /*
  * npm на Windows — это npm.cmd, а .cmd без оболочки не запускается: spawnSync
@@ -32,14 +33,6 @@ const { execFileSync, spawnSync } = require("child_process");
  */
 const NPM = process.platform === "win32" ? "npm.cmd" : "npm";
 const NPM_OPTIONS = { shell: process.platform === "win32" };
-
-let passed = 0;
-let failed = 0;
-const tests = [];
-
-function test(name, action) {
-    tests.push({ name, action });
-}
 
 const ROOT = path.join(__dirname, "..");
 
@@ -263,26 +256,4 @@ test("распакованный пакет запускается и наход
     }
 });
 
-(async () => {
-    for (const item of tests) {
-        try {
-            await item.action();
-            passed++;
-            console.log("[OK] " + item.name);
-        } catch (error) {
-            failed++;
-            console.error("[FAIL] " + item.name);
-            console.error(error);
-        }
-    }
-
-    console.log(
-        failed === 0
-            ? "\nПройдено: " + passed
-            : "\nПройдено: " + passed + ", провалено: " + failed
-    );
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
-})();
+void runPlanned();

@@ -18,21 +18,7 @@ const {
     rslSupertypes
 } = require("../server/out/features/typeHierarchyProvider");
 const { classNameAt } = require("../server/out/features/classNameAt");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 const BASE = "file:///d:/hierarchy/base.mac";
 const MIDDLE = "file:///d:/hierarchy/middle.mac";
@@ -182,10 +168,3 @@ test("одноимённые базовые классы из разных мо�
         "иерархия вниз тоже различает одноимённые классы"
     );
 });
-
-if (failed > 0) {
-    console.error(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-    process.exitCode = 1;
-} else {
-    console.log(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-}

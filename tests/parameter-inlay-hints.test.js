@@ -15,21 +15,7 @@ const {
 } = require("../server/out/features/parameterInlayHints");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log(`[OK] ${name}`);
-    } catch (error) {
-        failed++;
-        console.error(`[FAIL] ${name}`);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 const MAIN = "file:///hints.mac";
 const WHOLE_FILE = {
@@ -270,10 +256,3 @@ test("незакрытые скобки не заставляют читать �
         "время обязано расти вместе с файлом, а не с его квадратом"
     );
 });
-
-if (failed > 0) {
-    console.error(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-    process.exitCode = 1;
-} else {
-    console.log(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-}

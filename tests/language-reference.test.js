@@ -22,21 +22,7 @@ const {
 } = require("../server/out/moduleModel");
 const { FormatCode } = require("../server/out/format");
 const { GetFoldingRanges } = require("../server/out/folding");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log(`[OK] ${name}`);
-    } catch (error) {
-        failed++;
-        console.error(`[FAIL] ${name}`);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 function names(symbols) {
     return symbols.map(item => item.name);
@@ -427,10 +413,3 @@ test("лексер собирает число целиком", () => {
     /* Минус после имени — вычитание, а не показатель степени. */
     assert.strictEqual(literalOf("count-1"), "1");
 });
-
-if (failed > 0) {
-    console.error(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-    process.exitCode = 1;
-} else {
-    console.log(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-}

@@ -17,6 +17,7 @@
  */
 
 const assert = require("assert");
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 /** Стенд над MAIN: общий для всех тестов Completion, см. harness. */
 function createRegistry({ source, others = {}, platform }) {
@@ -47,30 +48,6 @@ const { getDefaults } = require("../server/out/defaults");
 const {
     PlatformModuleCatalog
 } = require("../server/out/builtins/platformModuleCatalog");
-
-let passed = 0;
-let failed = 0;
-/* Проверки собираются, затем выполняются по порядку: они асинхронные. */
-const suite = [];
-
-function test(name, action) {
-    suite.push([name, action]);
-}
-
-async function run() {
-    for (const [name, action] of suite) {
-        try {
-            await action();
-            passed++;
-            console.log(`[OK] ${name}`);
-        } catch (error) {
-            failed++;
-            console.error(`[FAIL] ${name}`);
-            console.error(error);
-        }
-    }
-}
-
 const defaults = {
     language: { dialect: "rsBank" },
     imports: { enabled: true },
@@ -82,9 +59,6 @@ const defaults = {
 };
 
 const MAIN = "file:///d:/fast/main.mac";
-
-
-
 
 /** Список от обработчика: курсор ставится сразу после указанной точки. */
 async function completeAfterDot(registry, marker) {
@@ -1050,10 +1024,4 @@ test("одноимённая процедура членов не имеет", a
     );
 });
 
-run().then(() => {
-    console.log(`\nПройдено: ${passed}, провалено: ${failed}`);
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
-});
+void runPlanned();

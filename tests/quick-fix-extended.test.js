@@ -2,17 +2,6 @@
 
 const assert = require("assert");
 
-const serverModulePath = require.resolve("../server/out/server");
-require.cache[serverModulePath] = {
-  id: serverModulePath,
-  filename: serverModulePath,
-  loaded: true,
-  exports: {
-    getTree: () => [],
-    GetFileByNameRequest: () => undefined
-  }
-};
-
 const { createSymbolTree } = require("./test-helpers");
 const {
   applyProjectDiagnosticRules
@@ -25,21 +14,7 @@ const {
 } = require("../server/out/features/quickFixRegistry");
 const { buildRslDiagnostics } = require("../server/out/diagnostics");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-  try {
-    action();
-    passed++;
-    console.log(`[OK] ${name}`);
-  } catch (error) {
-    failed++;
-    console.error(`[FAIL] ${name}`);
-    console.error(error);
-  }
-}
+const { test } = require("./helpers/suite");
 
 function createModule(source) {
   const index = new WorkspaceIndex();
@@ -298,11 +273,3 @@ test("Registry выбирает AST-провайдер и fallback по коду
   );
   assert.deepStrictEqual(actions.map(item => item.title), ["Legacy"]);
 });
-
-console.log("");
-console.log(`Пройдено: ${passed}`);
-console.log(`Ошибок: ${failed}`);
-
-if (failed > 0) {
-  process.exitCode = 1;
-}

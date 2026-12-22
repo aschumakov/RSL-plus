@@ -19,18 +19,6 @@
 
 const assert = require("assert");
 
-const serverModulePath = require.resolve("../server/out/server");
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
 const { getDefaults } = require("../server/out/defaults");
@@ -58,14 +46,7 @@ const {
 const {
     collectRslClassMembers
 } = require("../server/out/analysis/fastClassChain");
-
-let passed = 0;
-let failed = 0;
-const tests = [];
-
-function test(name, action) {
-    tests.push({ name, action });
-}
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 const URI = "file:///d:/chainfeat/main.mac";
 
@@ -313,26 +294,4 @@ test("описка в члене по цепочке находится", async 
     }
 });
 
-(async () => {
-    for (const item of tests) {
-        try {
-            await item.action();
-            passed++;
-            console.log("[OK] " + item.name);
-        } catch (error) {
-            failed++;
-            console.error("[FAIL] " + item.name);
-            console.error(error);
-        }
-    }
-
-    console.log(
-        failed === 0
-            ? "\nПройдено: " + passed
-            : "\nПройдено: " + passed + ", провалено: " + failed
-    );
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
-})();
+void runPlanned();

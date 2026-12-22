@@ -17,18 +17,6 @@
 
 const assert = require("assert");
 
-const serverModulePath = require.resolve("../server/out/server");
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const {
     buildRslImportEditForName
 } = require("../server/out/features/autoImportProvider");
@@ -50,21 +38,7 @@ const {
     collectRslImports,
     importKey
 } = require("../server/out/features/importModel");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 const MAIN = "file:///d:/org/main.mac";
 
@@ -752,10 +726,3 @@ test("чужое действие resolve не трогает", () => {
         foreign
     );
 });
-
-if (failed > 0) {
-    console.error("\nПройдено: " + passed + "\nОшибок: " + failed);
-    process.exitCode = 1;
-} else {
-    console.log("\nПройдено: " + passed + "\nОшибок: " + failed);
-}

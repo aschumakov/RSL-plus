@@ -16,17 +16,6 @@
 const assert = require("assert");
 const fs = require("fs");
 
-const serverModulePath = require.resolve("../server/out/server");
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const {
     buildLocalRslDiagnostics,

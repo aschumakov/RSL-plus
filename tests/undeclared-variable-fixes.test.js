@@ -13,21 +13,7 @@ const assert = require("assert");
 const { buildRslCodeActions } = require("../server/out/codeActions");
 const { buildRslDiagnostics } = require("../server/out/diagnostics");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 const MAIN = "file:///d:/fixes/main.mac";
 
@@ -159,10 +145,3 @@ test("далёкое имя заменой не считается", () => {
         []
     );
 });
-
-if (failed > 0) {
-    console.error(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-    process.exitCode = 1;
-} else {
-    console.log(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-}

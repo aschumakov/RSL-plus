@@ -11,18 +11,6 @@ const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
 
-const serverModulePath = require.resolve("../server/out/server");
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const { createOpenModuleModel } = require("../server/out/moduleModel");
 const {
     buildRslQualityReport
@@ -48,21 +36,7 @@ const {
 } = require("../client/out/qualityHtml");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { createCompletionRegistry } = require("./completion-harness");
-
-let passed = 0;
-let failed = 0;
-
-async function test(name, action) {
-    try {
-        await action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 /** Отчёт по тексту; «|» отмечает курсор, settings меняет пороги. */
 function analyze(marked, settings = {}, request = {}) {
@@ -1051,15 +1025,6 @@ End;
         assert.ok(client.includes(JSON.stringify(action.title)));
     });
 
-    console.log(
-        failed === 0
-            ? "\nПройдено: " + passed
-            : "\nПройдено: " + passed + ", провалено: " + failed
-    );
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
 }
 
 void main();

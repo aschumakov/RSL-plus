@@ -31,14 +31,7 @@ const {
     createCompletionRegistry,
     DEFAULT_SETTINGS
 } = require("./completion-harness");
-
-let passed = 0;
-let failed = 0;
-const planned = [];
-
-function test(name, action) {
-    planned.push({ name, action });
-}
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 const WORKSPACE = fs.mkdtempSync(nodePath.join(os.tmpdir(), "rsl-resolve-"));
 const MAIN = pathToFileURL(nodePath.join(WORKSPACE, "main.mac")).toString();
@@ -452,17 +445,7 @@ test("при готовой модели индекс версии не стро
 });
 
 (async () => {
-    for (const item of planned) {
-        try {
-            await item.action();
-            passed++;
-            console.log("[OK] " + item.name);
-        } catch (error) {
-            failed++;
-            console.error("[FAIL] " + item.name);
-            console.error(String(error.message || error).split("\n")[0]);
-        }
-    }
+    await runPlanned();
 
     fs.rmSync(WORKSPACE, {
             recursive: true,
@@ -474,9 +457,4 @@ test("при готовой модели индекс версии не стро
             maxRetries: 20,
             retryDelay: 25
         });
-    console.log("\nПройдено: " + passed + ", провалено: " + failed);
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
 })();

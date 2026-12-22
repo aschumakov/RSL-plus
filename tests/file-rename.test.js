@@ -18,27 +18,7 @@ const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const {
     buildRslFileRenameEdit
 } = require("../server/out/features/fileRenameProvider");
-
-let passed = 0;
-let failed = 0;
-
-const tests = [];
-
-function test(name, action) {
-    tests.push([name, action]);
-}
-
-async function runTest(name, action) {
-    try {
-        await action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 /*
  * Файлы настоящие: внешние сводки не держат ни текста, ни токенов — их
@@ -143,15 +123,4 @@ test("переименование без смены имени ничего н�
     assert.strictEqual(edit, null, "имя модуля не изменилось");
 });
 
-(async () => {
-    for (const [name, action] of tests) {
-        await runTest(name, action);
-    }
-
-    if (failed > 0) {
-        console.error(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-        process.exitCode = 1;
-    } else {
-        console.log(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-    }
-})();
+void runPlanned();

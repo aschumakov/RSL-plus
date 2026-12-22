@@ -18,18 +18,6 @@
 
 const assert = require("assert");
 
-const serverModulePath = require.resolve("../server/out/server");
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
 const {
@@ -38,21 +26,7 @@ const {
 const {
     buildRslContextCompletions
 } = require("../server/out/features/contextCompletionProvider");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 const MAIN = "file:///d:/completion/main.mac";
 
@@ -241,13 +215,3 @@ test("после точки предлагаются только члены", (
         "и встроенные тоже"
     );
 });
-
-console.log(
-    failed === 0
-        ? "\nПройдено: " + passed
-        : "\nПройдено: " + passed + ", провалено: " + failed
-);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

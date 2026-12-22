@@ -14,18 +14,6 @@
 
 const assert = require("assert");
 
-const serverModulePath = require.resolve("../server/out/server");
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const lexerModule = require("../server/out/lexer");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const {
@@ -34,27 +22,7 @@ const {
 const {
     TextDocument
 } = require("../server/node_modules/vscode-languageserver-textdocument");
-
-let passed = 0;
-let failed = 0;
-
-const tests = [];
-
-function test(name, action) {
-    tests.push([name, action]);
-}
-
-async function runTest(name, action) {
-    try {
-        await action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 const USER = "file:///d:/rename/user.mac";
 const OLD = "file:///d:/rename/lib.mac";
@@ -246,18 +214,4 @@ test("разобранный документ не лексируется вто
     );
 });
 
-(async () => {
-    for (const [name, action] of tests) {
-        await runTest(name, action);
-    }
-
-    console.log(
-        failed === 0
-            ? "\nПройдено: " + passed
-            : "\nПройдено: " + passed + ", провалено: " + failed
-    );
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
-})();
+void runPlanned();

@@ -21,24 +21,10 @@ const {
     "lexer"
 ));
 
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log(`[OK] ${name}`);
-    } catch (error) {
-        failed++;
-        console.error(`[FAIL] ${name}`);
-        console.error(error);
-    }
-}
-
 const {
     tryIncrementalRelex
 } = require("../server/out/services/incrementalLex");
+const { test } = require("./helpers/suite");
 
 /** Подпись token stream: всё, что обязано совпасть с полным лексированием. */
 function tokenSignature(tokens) {
@@ -190,10 +176,3 @@ test("пересчёт строки совпадает с полным лекс�
         `[METRIC] пересчёт строки: применён ${applied}, отклонён ${refused}`
     );
 });
-
-if (failed > 0) {
-    console.error(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-    process.exitCode = 1;
-} else {
-    console.log(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-}

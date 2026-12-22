@@ -12,21 +12,7 @@ const foldingPath = path.join(
 );
 
 const { GetFoldingRanges } = require(foldingPath);
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log(`[OK] ${name}`);
-    } catch (error) {
-        failed++;
-        console.error(`[FAIL] ${name}`);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 test("Блоки сворачиваются независимо от отступов", () => {
     const source = [
@@ -230,11 +216,3 @@ test("Обычный корректно закрытый класс продол
         { startLine: 1, endLine: 3 }
     ]);
 });
-
-console.log("");
-console.log(`Пройдено: ${passed}`);
-console.log(`Ошибок: ${failed}`);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

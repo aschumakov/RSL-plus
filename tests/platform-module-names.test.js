@@ -19,18 +19,6 @@
 
 const assert = require("assert");
 
-const serverModulePath = require.resolve("../server/out/server");
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const {
     PlatformModuleCatalog
 } = require("../server/out/builtins/platformModuleCatalog");
@@ -47,14 +35,7 @@ const {
 const {
     buildRslPlatformModuleDiagnostics
 } = require("../server/out/diagnostics/platformModuleDiagnostics");
-
-let passed = 0;
-let failed = 0;
-const tests = [];
-
-function test(name, action) {
-    tests.push({ name, action });
-}
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 const MOVED = ["rsexts", "rsd", "CFormInter"];
 
@@ -519,26 +500,4 @@ test("соседние процедуры раздела остались час
     }
 });
 
-(async () => {
-    for (const item of tests) {
-        try {
-            await item.action();
-            passed++;
-            console.log("[OK] " + item.name);
-        } catch (error) {
-            failed++;
-            console.error("[FAIL] " + item.name);
-            console.error(error);
-        }
-    }
-
-    console.log(
-        failed === 0
-            ? "\nПройдено: " + passed
-            : "\nПройдено: " + passed + ", провалено: " + failed
-    );
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
-})();
+void runPlanned();

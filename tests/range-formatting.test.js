@@ -26,21 +26,7 @@ const {
 const {
     TextDocument
 } = require("../server/node_modules/vscode-languageserver-textdocument");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log(`[OK] ${name}`);
-    } catch (error) {
-        failed++;
-        console.error(`[FAIL] ${name}`);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 /** Строки верхнеуровневых блоков — так их считает сервер. */
 function blockStartLines(source) {
@@ -579,9 +565,3 @@ test("выделение с разбитой строкой отдаёт ров�
         "строка после разбитой не теряется и не повторяется"
     );
 });
-
-console.log(`\nПройдено: ${passed}, провалено: ${failed}`);
-
-if (failed > 0) {
-    process.exit(1);
-}

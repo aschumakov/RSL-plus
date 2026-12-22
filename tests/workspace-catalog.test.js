@@ -15,21 +15,7 @@ const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const {
     findRslWorkspaceSymbols
 } = require("../server/out/features/workspaceSymbolProvider");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 function moduleSource(index) {
     return [
@@ -241,10 +227,3 @@ test("порядок ответа не зависит от способа отб
 
     assert.strictEqual(all.length, 40, "нашлись все одноимённые");
 });
-
-if (failed > 0) {
-    console.error(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-    process.exitCode = 1;
-} else {
-    console.log(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-}

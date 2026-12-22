@@ -9,21 +9,7 @@ const { FormatCode } = require(path.join(
     "out",
     "format.js"
 ));
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log(`[OK] ${name}`);
-    } catch (error) {
-        failed++;
-        console.error(`[FAIL] ${name}`);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 test("Простой If форматируется", () => {
     const source = [
@@ -656,10 +642,3 @@ test("else if и IF после условия открывают свой бло
     assert.ok(result.includes("   return x;"), formatted);
     assert.strictEqual(result[result.length - 2], "end;");
 });
-
-console.log(`Пройдено: ${passed}`);
-console.log(`Ошибок: ${failed}`);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

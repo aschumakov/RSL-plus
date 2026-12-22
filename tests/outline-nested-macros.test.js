@@ -27,22 +27,8 @@ const {
     extractCompactDeclarations
 } = require("../server/out/analysis/declarationExtractor");
 const { createExternalModuleSummary } = require("../server/out/moduleModel");
-
-let passed = 0;
-let failed = 0;
+const { test } = require("./helpers/suite");
 let counter = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
 
 /** Structure так, как её отдаёт сервер: быстрый снимок, без полного разбора. */
 function outline(source) {
@@ -206,13 +192,3 @@ test("компактное сканирование по умолчанию вл
         "включённый includePrivate не должен тянуть за собой вложенные"
     );
 });
-
-console.log(
-    failed === 0
-        ? "\nПройдено: " + passed
-        : "\nПройдено: " + passed + ", провалено: " + failed
-);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

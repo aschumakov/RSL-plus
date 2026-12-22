@@ -11,38 +11,12 @@
 
 const assert = require("assert");
 
-const serverModulePath = require.resolve("../server/out/server");
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const {
     DiagnosticSeverity
 } = require("../server/node_modules/vscode-languageserver");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { buildRslDiagnostics } = require("../server/out/diagnostics");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 const URI = "file:///rules.mac";
 
@@ -526,10 +500,3 @@ test("диапазон находки указывает на само выра�
 
     assert.strictEqual(text, "a = a", "подчёркнуто выражение целиком");
 });
-
-if (failed > 0) {
-    console.error(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-    process.exitCode = 1;
-} else {
-    console.log(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-}

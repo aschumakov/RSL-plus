@@ -17,21 +17,7 @@
 const assert = require("assert");
 
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log(`[OK] ${name}`);
-    } catch (error) {
-        failed++;
-        console.error(`[FAIL] ${name}`);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 const SMALL = "Macro Small()\nEnd;";
 const LARGE = `Macro Large()\n${"  msgbox(1);\n".repeat(40)}End;`;
@@ -150,9 +136,3 @@ test("превышение объёма вытесняет самые стары
             "довело сумму до предела"
     );
 });
-
-console.log(`\nПройдено: ${passed}, провалено: ${failed}`);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

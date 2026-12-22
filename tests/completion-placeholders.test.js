@@ -13,34 +13,8 @@
 
 const assert = require("assert");
 
-const serverModulePath = require.resolve("../server/out/server");
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const { createOpenModuleModel } = require("../server/out/moduleModel");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 /* Формат вставки: 1 — обычный текст, 2 — заготовка. */
 const PLAIN = 1;
@@ -122,13 +96,3 @@ test("приватная процедура тоже получает загот
 
     assert.strictEqual(item.insertText, "Hidden(${1:value})");
 });
-
-console.log(
-    failed === 0
-        ? "\nПройдено: " + passed
-        : "\nПройдено: " + passed + ", провалено: " + failed
-);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

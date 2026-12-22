@@ -19,18 +19,6 @@
 
 const assert = require("assert");
 
-const serverModulePath = require.resolve("../server/out/server");
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const {
     findRslSymbolById,
     rslSymbolRef,
@@ -38,21 +26,7 @@ const {
 } = require("../server/out/symbols/symbolRef");
 const { sameUri } = require("../server/out/core/identity/uriKey");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 const LIB = "file:///d:/ref/lib.mac";
 
@@ -251,13 +225,3 @@ test("одинаковость идентичности учитывает фа�
     assert.strictEqual(sameRslSymbolRef(left, left, sameUri), true);
     assert.strictEqual(sameRslSymbolRef(left, undefined, sameUri), false);
 });
-
-console.log(
-    failed === 0
-        ? "\nПройдено: " + passed
-        : "\nПройдено: " + passed + ", провалено: " + failed
-);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

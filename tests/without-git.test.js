@@ -13,15 +13,9 @@ const path = require("path");
 const { spawnSync } = require("child_process");
 
 const { readRslGitSnapshot } = require("../server/out/indexing/gitSnapshot");
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 const CLI = path.join(__dirname, "..", "bin", "rsl-plus.js");
-const tests = [];
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    tests.push({ name, action });
-}
 
 /** PATH, где есть node, но нет git (на Linux git может лежать рядом с системным). */
 function pathWithoutGit() {
@@ -100,19 +94,7 @@ test("git не установлен: сверка чтением, changes наз
 });
 
 (async () => {
-    for (const item of tests) {
-        try {
-            await item.action();
-            passed++;
-            console.log("[OK] " + item.name);
-        } catch (error) {
-            failed++;
-            console.error("[FAIL] " + item.name);
-            console.error(error);
-        }
-    }
+    await runPlanned();
 
     fs.rmSync(outside, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-    console.log(failed === 0 ? "\nПройдено: " + passed : "\nПройдено: " + passed + ", провалено: " + failed);
-    process.exitCode = failed === 0 ? 0 : 1;
 })();

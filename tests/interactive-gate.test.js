@@ -17,21 +17,7 @@ const assert = require("assert");
 const {
     InteractiveActivityGate
 } = require("../server/out/core/interactiveActivityGate");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 /** Часы, которые идут только когда их просят. */
 function fakeClock(start = 1000) {
@@ -151,13 +137,3 @@ test("по умолчанию берутся системные часы", () =>
         "без внедрённых часов шлюз обязан работать так же"
     );
 });
-
-console.log(
-    failed === 0
-        ? "\nПройдено: " + passed
-        : "\nПройдено: " + passed + ", провалено: " + failed
-);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

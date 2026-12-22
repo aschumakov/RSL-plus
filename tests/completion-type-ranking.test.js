@@ -14,21 +14,7 @@ const assert = require("assert");
 const {
     rankCompletionItemsForPrefix
 } = require("../server/out/features/completionRanking");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 /** Кандидат с известным типом. */
 function candidate(label, type) {
@@ -111,13 +97,3 @@ test("неизвестный тип кандидата не мешает", () =>
         ["beta", "alpha"]
     );
 });
-
-console.log(
-    failed === 0
-        ? "\nПройдено: " + passed
-        : "\nПройдено: " + passed + ", провалено: " + failed
-);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

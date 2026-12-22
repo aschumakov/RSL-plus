@@ -12,21 +12,7 @@ const {
     "out",
     "lexer.js"
 ));
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log(`[OK] ${name}`);
-    } catch (error) {
-        failed++;
-        console.error(`[FAIL] ${name}`);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 /*
  * `[` после закрытой скобки условия — не индекс массива.
@@ -117,7 +103,6 @@ test("Комментарии не выпускают ложные ключевы
 
     assert.deepStrictEqual(identifiers, ["Macro", "Real", "End"]);
 });
-
 
 test("Вложенный блочный комментарий остаётся единым token", () => {
     const source = [
@@ -227,7 +212,6 @@ test("Денежная и шестнадцатеричная константа 
         ["-", "$12.34"]
     );
 });
-
 
 /* --- точечный relex больших файлов ---------------------------------- */
 
@@ -486,11 +470,3 @@ test("причина выбора пути lex попадает в решени�
     });
     assert.strictEqual(smallDecision.reason, "smallFile");
 });
-
-console.log("");
-console.log(`Пройдено: ${passed}`);
-console.log(`Ошибок: ${failed}`);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

@@ -27,13 +27,9 @@ const {
 const { ReferenceIndex } = require("../server/out/analysis/referenceIndex");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 const ROOT = "file:///d:/proj/";
-const tests = [];
-
-function test(name, action) {
-    tests.push([name, action]);
-}
 
 /** Тексты новых ссылок в main.mac после переименования файла. */
 async function renameFile(source, from, to, others = []) {
@@ -443,20 +439,4 @@ test("местное имя не закрывает функцию, котору
     );
 });
 
-(async () => {
-    let failed = 0;
-
-    for (const [name, action] of tests) {
-        try {
-            await action();
-            console.log("[OK] " + name);
-        } catch (error) {
-            failed++;
-            console.error("[FAIL] " + name);
-            console.error(error);
-        }
-    }
-
-    console.log(`\nПройдено: ${tests.length - failed}\nОшибок: ${failed}`);
-    process.exitCode = failed > 0 ? 1 : 0;
-})();
+void runPlanned();

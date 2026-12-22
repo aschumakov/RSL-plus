@@ -21,18 +21,6 @@ const os = require("os");
 const path = require("path");
 const { pathToFileURL } = require("url");
 
-const serverModulePath = require.resolve("../server/out/server");
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const {
     WorkspaceFileDiscoveryService
 } = require("../server/out/indexing/workspaceFileDiscoveryService");
@@ -40,14 +28,7 @@ const {
     WorkspaceModuleResolver
 } = require("../server/out/indexing/workspaceModuleResolver");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
-
-let passed = 0;
-let failed = 0;
-const tests = [];
-
-function test(name, action) {
-    tests.push({ name, action });
-}
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 function workspace(files) {
     const root = fs.realpathSync(
@@ -360,29 +341,9 @@ test("удалённая папка перестаёт обходиться", as
 });
 
 (async () => {
-    for (const item of tests) {
-        try {
-            await item.action();
-            passed++;
-            console.log("[OK] " + item.name);
-        } catch (error) {
-            failed++;
-            console.error("[FAIL] " + item.name);
-            console.error(error);
-        }
-    }
+    await runPlanned();
 
     for (const service of services) {
         service.dispose();
-    }
-
-    console.log(
-        failed === 0
-            ? "\nПройдено: " + passed
-            : "\nПройдено: " + passed + ", провалено: " + failed
-    );
-
-    if (failed > 0) {
-        process.exitCode = 1;
     }
 })();

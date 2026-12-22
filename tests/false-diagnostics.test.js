@@ -10,18 +10,6 @@
 
 const assert = require("assert");
 
-const serverModulePath = require.resolve("../server/out/server");
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const { buildRslDiagnostics } = require("../server/out/diagnostics");
 const {
     buildUnknownVariableDiagnostics
@@ -34,12 +22,7 @@ const {
 } = require("../server/out/builtins/platformModuleCatalog");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
-
-const tests = [];
-
-function test(name, action) {
-    tests.push({ name, action });
-}
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 const MAIN = "file:///d:/false/main.mac";
 const LIB = "file:///d:/false/lib.mac";
@@ -299,20 +282,4 @@ test("ответ ядру через OC_RESULT объявления не тре�
     );
 });
 
-(async () => {
-    let failed = 0;
-
-    for (const { name, action } of tests) {
-        try {
-            await action();
-            console.log("[OK] " + name);
-        } catch (error) {
-            failed++;
-            console.error("[FAIL] " + name);
-            console.error(error);
-        }
-    }
-
-    console.log(`\nПройдено: ${tests.length - failed}. Ошибок: ${failed}.`);
-    process.exitCode = failed > 0 ? 1 : 0;
-})();
+void runPlanned();

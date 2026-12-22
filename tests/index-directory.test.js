@@ -24,16 +24,9 @@ const {
     RslIndexWriterLock,
     rslUserCacheDirectory
 } = require("../server/out/core/indexDirectory");
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 const SERVER = path.join(__dirname, "..", "server", "out", "server.js");
-
-let passed = 0;
-let failed = 0;
-const tests = [];
-
-function test(name, action) {
-    tests.push({ name, action });
-}
 
 function temporary(prefix) {
     return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -323,26 +316,4 @@ test("сервер без блокировки берёт её, когда ка�
     fs.rmSync(indexDirectory, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
-(async () => {
-    for (const item of tests) {
-        try {
-            await item.action();
-            passed++;
-            console.log("[OK] " + item.name);
-        } catch (error) {
-            failed++;
-            console.error("[FAIL] " + item.name);
-            console.error(error);
-        }
-    }
-
-    console.log(
-        failed === 0
-            ? "\nПройдено: " + passed
-            : "\nПройдено: " + passed + ", провалено: " + failed
-    );
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
-})();
+void runPlanned();

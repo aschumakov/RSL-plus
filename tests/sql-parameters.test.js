@@ -16,19 +16,7 @@ const {
     findSqlPlaces
 } = require("../server/out/analysis/sql/sqlBinding");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
-
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 const URI = "file:///d:/sql/main.mac";
 
@@ -581,7 +569,3 @@ test("после ONERROR значения неизвестны", () => {
         "  ExecSqlSelect(sql);"
     ), []);
 });
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

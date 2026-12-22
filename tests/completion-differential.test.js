@@ -20,6 +20,7 @@ const {
     completeAfter,
     orderedLabels
 } = require("./completion-harness");
+const { test } = require("./helpers/suite");
 
 const MAIN = "file:///d:/differential/main.mac";
 
@@ -33,21 +34,6 @@ const SOURCE = [
     "  Var text = \"Field7.\";",
     "End;"
 ].join("\n");
-
-let passed = 0;
-let failed = 0;
-
-async function test(name, action) {
-    try {
-        await action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
 
 function stand(platform, modelReady) {
     return createCompletionRegistry({
@@ -213,11 +199,6 @@ async function main() {
         }
     });
 
-    console.log("\nПройдено: " + passed + ", провалено: " + failed);
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
 }
 
 main();

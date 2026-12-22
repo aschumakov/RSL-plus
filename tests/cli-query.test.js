@@ -15,14 +15,7 @@ const os = require("os");
 const path = require("path");
 
 const { runRslCli } = require("../server/out/cli/main");
-
-let passed = 0;
-let failed = 0;
-const tests = [];
-
-function test(name, action) {
-    tests.push({ name, action });
-}
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 const BASE = [
     "Class BaseDoc(id)",
@@ -706,26 +699,4 @@ withProject("неизвестное имя и неизвестный парам�
     assert.strictEqual(bad.code, 2);
 });
 
-(async () => {
-    for (const item of tests) {
-        try {
-            await item.action();
-            passed++;
-            console.log("[OK] " + item.name);
-        } catch (error) {
-            failed++;
-            console.error("[FAIL] " + item.name);
-            console.error(error);
-        }
-    }
-
-    console.log(
-        failed === 0
-            ? "\nПройдено: " + passed
-            : "\nПройдено: " + passed + ", провалено: " + failed
-    );
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
-})();
+void runPlanned();

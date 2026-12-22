@@ -16,17 +16,6 @@
 
 const assert = require("assert");
 
-const serverModulePath = require.resolve("../server/out/server");
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const {
     buildLocalRslDiagnostics,
@@ -49,26 +38,7 @@ const {
     mergeRslSemanticDependencies,
     RslSemanticState
 } = require("../server/out/analysis/semanticState");
-
-let passed = 0;
-let failed = 0;
-const asyncTests = [];
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log(`[OK] ${name}`);
-    } catch (error) {
-        failed++;
-        console.error(`[FAIL] ${name}`);
-        console.error(error);
-    }
-}
-
-function testAsync(name, action) {
-    asyncTests.push({ name, action });
-}
+const { plan: testAsync, runPlanned, test } = require("./helpers/suite");
 
 /* Все проверки включены: иначе часть этапов не попадёт в план. */
 const ALL_ON = {
@@ -520,26 +490,4 @@ test("объявление на уровне модуля пересчитыва
     );
 });
 
-(async () => {
-    for (const item of asyncTests) {
-        try {
-            await item.action();
-            passed++;
-            console.log(`[OK] ${item.name}`);
-        } catch (error) {
-            failed++;
-            console.error(`[FAIL] ${item.name}`);
-            console.error(error);
-        }
-    }
-
-    console.log(
-        failed === 0
-            ? `\nПройдено: ${passed}`
-            : `\nПройдено: ${passed}, провалено: ${failed}`
-    );
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
-})();
+void runPlanned();

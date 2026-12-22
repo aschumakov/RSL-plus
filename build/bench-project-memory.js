@@ -51,16 +51,6 @@ if (!PROJECT) {
 
 const out = path.join(path.resolve(VERSION), "server", "out");
 
-/* Сервер тянет vscode-languageserver: в стенде он не нужен. */
-const serverModulePath = require.resolve(path.join(out, "server"));
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: { getTree: () => [], GetFileByNameRequest: () => undefined }
-};
-
 const { WorkspaceIndex } = require(path.join(out, "workspaceIndex"));
 const {
     extractCompactDeclarations

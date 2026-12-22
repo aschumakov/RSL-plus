@@ -18,18 +18,6 @@
 
 const assert = require("assert");
 
-const serverModulePath = require.resolve("../server/out/server");
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -48,14 +36,7 @@ const {
 } = require("../server/out/diagnostics/importChecks");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
 const { getDefaults } = require("../server/out/defaults");
-
-let passed = 0;
-let failed = 0;
-const tests = [];
-
-function test(name, action) {
-    tests.push({ name, action });
-}
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 const ROOT = "file:///d:/ctx/";
 const MAIN = ROOT + "main.mac";
@@ -390,27 +371,7 @@ test("один проход даёт и видимость, и полноту", 
 });
 
 (async () => {
-    for (const item of tests) {
-        try {
-            await item.action();
-            passed++;
-            console.log("[OK] " + item.name);
-        } catch (error) {
-            failed++;
-            console.error("[FAIL] " + item.name);
-            console.error(error);
-        }
-    }
+    await runPlanned();
 
     cleanup();
-
-    console.log(
-        failed === 0
-            ? "\nПройдено: " + passed
-            : "\nПройдено: " + passed + ", провалено: " + failed
-    );
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
 })();

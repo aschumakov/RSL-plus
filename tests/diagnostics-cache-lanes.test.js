@@ -39,14 +39,7 @@ const {
 const {
     TextDocument
 } = require("../server/node_modules/vscode-languageserver-textdocument");
-
-let passed = 0;
-let failed = 0;
-const planned = [];
-
-function test(name, action) {
-    planned.push({ name, action });
-}
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 const FIRST = "file:///d:/lanes/first.mac";
 const SECOND = "file:///d:/lanes/second.mac";
@@ -577,26 +570,4 @@ test("состав Problems тот же, что и без разделения",
     assert.strictEqual(signature(byLanes), signature(whole));
 });
 
-(async () => {
-    for (const item of planned) {
-        try {
-            await item.action();
-            passed++;
-            console.log("[OK] " + item.name);
-        } catch (error) {
-            failed++;
-            console.error("[FAIL] " + item.name);
-            console.error(error);
-        }
-    }
-
-    console.log(
-        failed === 0
-            ? "\nПройдено: " + passed
-            : "\nПройдено: " + passed + ", провалено: " + failed
-    );
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
-})();
+void runPlanned();

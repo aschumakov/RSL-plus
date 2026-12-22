@@ -38,21 +38,7 @@ const {
     compareDiagnostics,
     mirrorSymbol
 } = require("./helpers/modelComparators");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log(`[OK] ${name}`);
-    } catch (error) {
-        failed++;
-        console.error(`[FAIL] ${name}`);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 /** Полная модель по тексту, без единой переиспользованной части. */
 function buildFromScratch(uri, source) {
@@ -421,10 +407,3 @@ test("отчёт по журналу считает то, что обещает"
     assert.strictEqual(summary.lexReasons.get("editTooEarly"), 5);
     assert.strictEqual(summary.peakRss, 10 * 1024 * 1024);
 });
-
-if (failed > 0) {
-    console.error(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-    process.exitCode = 1;
-} else {
-    console.log(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-}

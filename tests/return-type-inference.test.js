@@ -29,21 +29,7 @@ const {
     createCompletionRegistry,
     completeAfter
 } = require("./completion-harness");
-
-let passed = 0;
-let failed = 0;
-
-async function test(name, action) {
-    try {
-        await action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 const SOURCE = [
     "Private var inst;",
@@ -287,10 +273,4 @@ function typeAt(context, text, shift) {
             ["Send", "errorMessage"]
         );
     });
-
-    console.log("\nПройдено: " + passed + ", провалено: " + failed);
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
 })();

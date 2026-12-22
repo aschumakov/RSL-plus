@@ -19,21 +19,7 @@ const {
     GetPositionalHandlerNamesFromTokens
 } = require(modulePath);
 const { lexRsl } = require("../server/out/lexer");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log(`[OK] ${name}`);
-    } catch (error) {
-        failed++;
-        console.error(`[FAIL] ${name}`);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 function inside(source, value, occurrence = 0) {
     let offset = -1;
@@ -127,7 +113,6 @@ test("ExecMacro2 поддерживает вложенные выражения 
     );
 });
 
-
 test("Вложенный ExecMacro2 определяется отдельно", () => {
     const source =
         'ExecMacro2 ("Outer", ExecMacro2 ("Inner", value));';
@@ -215,7 +200,6 @@ test("Ложные вызовы внутри комментариев и SQL и�
         undefined
     );
 });
-
 
 test("Import переходит по каждому имени в списке", () => {
     const source =
@@ -360,11 +344,3 @@ test("Import извлекается без комментариев и SQL", () 
         ]
     );
 });
-
-console.log("");
-console.log(`Пройдено: ${passed}`);
-console.log(`Ошибок: ${failed}`);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

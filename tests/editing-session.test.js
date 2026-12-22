@@ -21,18 +21,6 @@
 
 const assert = require("assert");
 
-const serverModulePath = require.resolve("../server/out/server");
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const {
     TextDocument
 } = require("../server/node_modules/vscode-languageserver-textdocument");
@@ -47,14 +35,7 @@ const {
     createRslModelState
 } = require("../server/out/services/incrementalModel");
 const { isFullTestRun } = require("./test-mode");
-
-let passed = 0;
-let failed = 0;
-const tests = [];
-
-function test(name, action) {
-    tests.push({ name, action });
-}
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 const URI = "file:///editing-session.mac";
 const NEEDLE = "  total = total + 1;";
@@ -240,26 +221,4 @@ test("двести правок подряд: ответ верен, памят�
     );
 });
 
-(async () => {
-    for (const item of tests) {
-        try {
-            await item.action();
-            passed++;
-            console.log(`[OK] ${item.name}`);
-        } catch (error) {
-            failed++;
-            console.error(`[FAIL] ${item.name}`);
-            console.error(error);
-        }
-    }
-
-    console.log(
-        failed === 0
-            ? `\nПройдено: ${passed}`
-            : `\nПройдено: ${passed}, провалено: ${failed}`
-    );
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
-})();
+void runPlanned();

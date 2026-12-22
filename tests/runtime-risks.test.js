@@ -10,19 +10,7 @@ const assert = require("assert");
 
 const { buildRslDiagnostics } = require("../server/out/diagnostics");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
-
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 const URI = "file:///d:/risks/main.mac";
 
@@ -204,7 +192,3 @@ test("одно и то же условие дважды", () => {
         "(a == 1) and b or (a == 1) and (b == 2)"
     ), []);
 });
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

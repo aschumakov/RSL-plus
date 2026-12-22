@@ -18,21 +18,7 @@ const {
     readContents, moduleKeyOf, parseProcedure, parseConstants,
     parseInlineConstants, parseSpecialVariables, toText, parseClass
 } = require("../build/import-chm.js");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 /** Страница справки: разметка выброшена, остаётся текст построчно. */
 function page(lines) {
@@ -504,9 +490,3 @@ fs.rmSync(directory, {
             maxRetries: 20,
             retryDelay: 25
         });
-
-console.log("\nПройдено: " + passed + ", провалено: " + failed);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

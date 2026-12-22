@@ -14,18 +14,6 @@
 
 const assert = require("assert");
 
-const serverModulePath = require.resolve("../server/out/server");
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const {
     buildRslDependencyLevel,
     findRslDependencyPath,
@@ -35,14 +23,7 @@ const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const {
     PlatformModuleCatalog
 } = require("../server/out/builtins/platformModuleCatalog");
-
-let passed = 0;
-let failed = 0;
-const tests = [];
-
-function test(name, action) {
-    tests.push({ name, action });
-}
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 const MAIN = "file:///d:/tree/payment.mac";
 const COMMON = "file:///d:/tree/common.mac";
@@ -425,25 +406,5 @@ test("перезапись Import обновляет обратный индек
 
     await platformModules.ensureIndexLoaded();
 
-    for (const item of tests) {
-        try {
-            item.action();
-            passed++;
-            console.log("[OK] " + item.name);
-        } catch (error) {
-            failed++;
-            console.error("[FAIL] " + item.name);
-            console.error(error);
-        }
-    }
-
-    console.log(
-        failed === 0
-            ? "\nПройдено: " + passed
-            : "\nПройдено: " + passed + ", провалено: " + failed
-    );
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
+    await runPlanned();
 })();

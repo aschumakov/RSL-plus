@@ -19,36 +19,10 @@ const os = require("os");
 const path = require("path");
 const { pathToFileURL } = require("url");
 
-const serverModulePath = require.resolve("../server/out/server");
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const {
     WorkspaceFileDiscoveryService
 } = require("../server/out/indexing/workspaceFileDiscoveryService");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 /** Каталог проекта на диске. */
 function workspace(files) {
@@ -249,13 +223,3 @@ test("сломанная настройка не рушит обход", () => {
         board.dispose();
     }
 });
-
-console.log(
-    failed === 0
-        ? "\nПройдено: " + passed
-        : "\nПройдено: " + passed + ", провалено: " + failed
-);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

@@ -30,21 +30,7 @@ const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const {
     createRslVirtualClock
 } = require("../server/out/core/clock");
-
-let passed = 0;
-let failed = 0;
-
-async function test(name, action) {
-    try {
-        await action();
-        passed++;
-        console.log(`[OK] ${name}`);
-    } catch (error) {
-        failed++;
-        console.error(`[FAIL] ${name}`);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 const URI = "file:///scheduling.mac";
 const DEBOUNCE_MS = 60;
@@ -500,12 +486,6 @@ async function run() {
         assert.ok(index.size >= 1, "последний загруженный модуль должен остаться");
     });
 
-    if (failed > 0) {
-        console.error(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-        process.exitCode = 1;
-    } else {
-        console.log(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-    }
 }
 
 run();

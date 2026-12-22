@@ -15,18 +15,6 @@
 const assert = require("assert");
 const Module = require("module");
 
-const serverModulePath = require.resolve("../server/out/server");
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const extractorPath = require.resolve(
     "../server/out/analysis/declarationExtractor"
 );
@@ -36,21 +24,7 @@ const {
     createExternalModuleSummary,
     createOpenModuleModel
 } = require("../server/out/moduleModel");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 const SOURCE = [
     "Import alpha, \"beta.mac\";",
@@ -224,13 +198,3 @@ test("пустой файл", () => {
         "пустой файл обязан сжиматься так же"
     );
 });
-
-console.log(
-    failed === 0
-        ? "\nПройдено: " + passed
-        : "\nПройдено: " + passed + ", провалено: " + failed
-);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

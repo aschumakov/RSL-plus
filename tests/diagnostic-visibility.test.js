@@ -9,6 +9,7 @@ const {
   planUpdatedDiagnostics,
   resolveActiveDocumentUri
 } = require("../server/out/diagnostics/diagnosticVisibility");
+const { test } = require("./helpers/suite");
 
 const activeUri = "file:///active.mac";
 const otherUri = "file:///other.mac";
@@ -20,21 +21,6 @@ function byUri(plan, uri) {
   const publication = plan.find(item => item.uri === uri);
   assert.ok(publication, `Не найдена публикация для ${uri}`);
   return publication.diagnostics;
-}
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-  try {
-    action();
-    passed++;
-    console.log(`[OK] ${name}`);
-  } catch (error) {
-    failed++;
-    console.error(`[FAIL] ${name}`);
-    console.error(error);
-  }
 }
 
 test("При открытии файла без кэша остальные Problems сразу скрываются", () => {
@@ -515,25 +501,18 @@ async function testTwoWavePublicationIsStable() {
 }
 
 (async () => {
-  await testLocalPhaseIgnoresIndexState();
-  passed++;
-  console.log("[OK] локальная фаза не зависит от состояния индекса");
-
-  await testTwoWavePublicationIsStable();
-  passed++;
-  console.log("[OK] две волны Problems: порядок, объединение, без мерцания");
-
-  await testAbandonedFileDiagnosticsAreNotPublished();
-  passed++;
-  console.log("[OK] Problems покинутого файла не всплывают перед нужными");
-
-  console.log("");
-  console.log(`Пройдено: ${passed}`);
-  console.log(`Ошибок: ${failed}`);
-
-  if (failed > 0) {
-    process.exitCode = 1;
-  }
+  await test(
+    "локальная фаза не зависит от состояния индекса",
+    testLocalPhaseIgnoresIndexState
+  );
+  await test(
+    "две волны Problems: порядок, объединение, без мерцания",
+    testTwoWavePublicationIsStable
+  );
+  await test(
+    "Problems покинутого файла не всплывают перед нужными",
+    testAbandonedFileDiagnosticsAreNotPublished
+  );
 })().catch(error => {
   console.error(error);
   process.exitCode = 1;

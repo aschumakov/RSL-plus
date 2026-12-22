@@ -31,14 +31,7 @@ const {
     createCompletionRegistry,
     DEFAULT_SETTINGS
 } = require("./completion-harness");
-
-let passed = 0;
-let failed = 0;
-const planned = [];
-
-function test(name, action) {
-    planned.push({ name, action });
-}
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 /*
  * Файлы стенда лежат на диске: полный путь перехода по имени модуля в Import
@@ -585,17 +578,7 @@ test("подсказка параметров показывает правле�
 });
 
 (async () => {
-    for (const item of planned) {
-        try {
-            await item.action();
-            passed++;
-            console.log("[OK] " + item.name);
-        } catch (error) {
-            failed++;
-            console.error("[FAIL] " + item.name);
-            console.error(error);
-        }
-    }
+    await runPlanned();
 
     fs.rmSync(WORKSPACE, {
             recursive: true,
@@ -607,9 +590,4 @@ test("подсказка параметров показывает правле�
             maxRetries: 20,
             retryDelay: 25
         });
-    console.log("\nПройдено: " + passed + ", провалено: " + failed);
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
 })();

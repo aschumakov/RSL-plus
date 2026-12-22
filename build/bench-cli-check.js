@@ -20,15 +20,6 @@ const os = require("os");
 const path = require("path");
 
 const outDir = path.join(__dirname, "..", "server", "out");
-const serverModulePath = require.resolve(path.join(outDir, "server"));
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: { getTree: () => [], GetFileByNameRequest: () => undefined }
-};
-
 const {
     RslProjectAnalysis
 } = require(path.join(outDir, "analysis", "projectAnalysis"));

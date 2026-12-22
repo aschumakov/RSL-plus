@@ -48,7 +48,7 @@ import {
 import { IRslSettings } from "./interfaces";
 import { RslSettingsService } from "./services/settingsService";
 import { DEFAULT_QUALITY_SETTINGS } from "./quality/qualityTypes";
-import { IIndexedModule, WorkspaceIndex } from "./workspaceIndex";
+import { WorkspaceIndex } from "./workspaceIndex";
 import { WorkspaceModuleLoader } from "./indexing/workspaceModuleLoader";
 import {
     RslCatalogWarmupService
@@ -771,10 +771,6 @@ connection.onNotification(
         performanceLogger.mark(value.event, fields);
     }
 );
-
-export function getTree(): IIndexedModule[] {
-    return workspaceIndex.getModules();
-}
 
 function getCurDoc(uri: string): TextDocument | undefined {
     return documents.get(uri);

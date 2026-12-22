@@ -29,14 +29,7 @@ const {
 const {
     TextDocument
 } = require("../server/node_modules/vscode-languageserver-textdocument");
-
-let passed = 0;
-let failed = 0;
-const planned = [];
-
-function test(name, action) {
-    planned.push({ name, action });
-}
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 const MAIN = "file:///d:/lifecycle/main.mac";
 const LIB = "file:///d:/lifecycle/lib.mac";
@@ -541,22 +534,4 @@ test("публикация несёт версию документа", async ()
     );
 });
 
-(async () => {
-    for (const item of planned) {
-        try {
-            await item.action();
-            passed++;
-            console.log("[OK] " + item.name);
-        } catch (error) {
-            failed++;
-            console.error("[FAIL] " + item.name);
-            console.error(error);
-        }
-    }
-
-    console.log("\nПройдено: " + passed + ", провалено: " + failed);
-
-    if (failed > 0) {
-        process.exit(1);
-    }
-})();
+void runPlanned();

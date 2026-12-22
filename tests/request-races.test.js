@@ -28,21 +28,7 @@ const {
     DiagnosticsCoordinator
 } = require("../server/out/diagnostics/diagnosticsCoordinator");
 const { RslDiagnosticEngine } = require("../server/out/diagnostics/diagnosticEngine");
-
-let passed = 0;
-let failed = 0;
-
-async function test(name, action) {
-    try {
-        await action();
-        passed++;
-        console.log(`[OK] ${name}`);
-    } catch (error) {
-        failed++;
-        console.error(`[FAIL] ${name}`);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 const defaults = {
     language: { dialect: "rsBank" },
@@ -892,12 +878,4 @@ const SAME_LENGTH = SOURCE.replace("Var local = value;", "Var lokal = value;");
             coordinator.close(second);
         }
     );
-
-    console.log("");
-    console.log(`Пройдено: ${passed}`);
-    console.log(`Ошибок: ${failed}`);
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
 })();

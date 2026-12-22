@@ -15,21 +15,7 @@
 const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 const ROOTS = ["server/src", "client/src", "shared/protocol", "tests", "build", "bin"];
 const TEXT_FILES = /\.(ts|js|cjs|mjs|json|md)$/u;
@@ -92,10 +78,3 @@ test("в исходниках нет физического NUL", () => {
         "вместо байта 0x00 в тексте программы пишется escape из двух символов"
     );
 });
-
-if (failed > 0) {
-    console.error("\nПройдено: " + passed + "\nОшибок: " + failed);
-    process.exitCode = 1;
-} else {
-    console.log("\nПройдено: " + passed + "\nОшибок: " + failed);
-}

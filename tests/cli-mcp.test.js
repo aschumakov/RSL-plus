@@ -13,16 +13,9 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { execFileSync, spawn } = require("child_process");
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 const CLI = path.join(__dirname, "..", "bin", "rsl-plus.js");
-
-let passed = 0;
-let failed = 0;
-const tests = [];
-
-function test(name, action) {
-    tests.push({ name, action });
-}
 
 /* «Привет» в CP866. */
 const HELLO = Buffer.from([0x8F, 0xE0, 0xA8, 0xA2, 0xA5, 0xE2]);
@@ -411,31 +404,12 @@ test("сервер завершается, когда клиент закрыл 
 });
 
 (async () => {
-    for (const item of tests) {
-        try {
-            await item.action();
-            passed++;
-            console.log("[OK] " + item.name);
-        } catch (error) {
-            failed++;
-            console.error("[FAIL] " + item.name);
-            console.error(error);
-        }
-    }
+    await runPlanned();
 
     server.child.kill();
     for (const directory of [ROOT, INDEX]) {
         fs.rmSync(directory, {
             recursive: true, force: true, maxRetries: 20, retryDelay: 25
         });
-    }
-    console.log(
-        failed === 0
-            ? "\nПройдено: " + passed
-            : "\nПройдено: " + passed + ", провалено: " + failed
-    );
-
-    if (failed > 0) {
-        process.exitCode = 1;
     }
 })();

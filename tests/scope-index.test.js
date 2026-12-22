@@ -3,17 +3,6 @@
 const assert = require("assert");
 const path = require("path");
 
-const serverModulePath = require.resolve("../server/out/server");
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const { createSymbolTree } = require("./test-helpers");
 const { parseRslSyntax } = require("../server/out/syntaxParser");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
@@ -24,21 +13,7 @@ const {
 const {
     buildRslSemanticTokens
 } = require("../server/out/semanticTokens");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log(`[OK] ${name}`);
-    } catch (error) {
-        failed++;
-        console.error(`[FAIL] ${name}`);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 function offsetInside(source, value, occurrence = 0) {
     let offset = -1;
@@ -698,11 +673,3 @@ test("ResolveAt кэшируется, Semantic Tokens Range не выходит 
         `Range semantic tokens не должны разрешать другие строки: ${lines.join(",")}`
     );
 });
-
-console.log("");
-console.log(`Пройдено: ${passed}`);
-console.log(`Ошибок: ${failed}`);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

@@ -31,14 +31,7 @@ const {
     hashReferenceIdentifier
 } = require("../server/out/analysis/referenceSourceFacts");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
-
-let passed = 0;
-let failed = 0;
-const tests = [];
-
-function test(name, action) {
-    tests.push({ name, action });
-}
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 function withWorkspace(action) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-facts-"));
@@ -236,26 +229,4 @@ test("открытый документ у worker не спрашивают", ()
         );
     }));
 
-(async () => {
-    for (const item of tests) {
-        try {
-            await item.action();
-            passed++;
-            console.log("[OK] " + item.name);
-        } catch (error) {
-            failed++;
-            console.error("[FAIL] " + item.name);
-            console.error(error);
-        }
-    }
-
-    console.log(
-        failed === 0
-            ? "\nПройдено: " + passed
-            : "\nПройдено: " + passed + ", провалено: " + failed
-    );
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
-})();
+void runPlanned();

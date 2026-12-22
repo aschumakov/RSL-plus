@@ -18,21 +18,7 @@ const { lexRsl } = require("../server/out/lexer");
 const {
     collectRslCallSites
 } = require("../server/out/analysis/callSiteFacts");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 /** Места вызова по тексту, в удобном для сравнения виде. */
 function sites(source) {
@@ -183,13 +169,3 @@ test("незакрытая скобка не уводит разбор", () => {
         "разбор обязан остановиться на конце предложения"
     );
 });
-
-console.log(
-    failed === 0
-        ? "\nПройдено: " + passed
-        : "\nПройдено: " + passed + ", провалено: " + failed
-);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

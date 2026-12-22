@@ -26,18 +26,6 @@
 
 const assert = require("assert");
 
-const serverModulePath = require.resolve("../server/out/server");
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const {
     applyRslReplacementTemplate,
     applyRslStructuralReplace,
@@ -48,14 +36,7 @@ const {
 } = require("../server/out/features/structuralReplace");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const lexer = require("../server/out/lexer");
-
-let passed = 0;
-let failed = 0;
-const planned = [];
-
-function test(name, action) {
-    planned.push({ name, action });
-}
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 /**
  * Проект в памяти: файлы, чтение и счётчик разборов.
@@ -610,26 +591,4 @@ test("пустой и чужой номер не принимаются", async 
     );
 });
 
-(async () => {
-    for (const item of planned) {
-        try {
-            await item.action();
-            passed++;
-            console.log("[OK] " + item.name);
-        } catch (error) {
-            failed++;
-            console.error("[FAIL] " + item.name);
-            console.error(error);
-        }
-    }
-
-    console.log(
-        failed === 0
-            ? "\nПройдено: " + passed
-            : "\nПройдено: " + passed + ", провалено: " + failed
-    );
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
-})();
+void runPlanned();

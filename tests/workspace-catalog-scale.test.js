@@ -19,21 +19,7 @@ const assert = require("assert");
 const { WorkspaceCatalog } = require("../server/out/indexing/workspaceCatalog");
 const { normalizeIdentifier } = require("../server/out/lexer");
 const { isFullTestRun } = require("./test-mode");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 const MODULES = 2000;
 const PER_MODULE = 50;
@@ -402,10 +388,3 @@ timed("цена запроса определяется выдачей, а не 
             popular.toFixed(2) + " против " + reference.toFixed(2) + " мс"
     );
 });
-
-if (failed > 0) {
-    console.error("\nПройдено: " + passed + "\nОшибок: " + failed);
-    process.exitCode = 1;
-} else {
-    console.log("\nПройдено: " + passed + "\nОшибок: " + failed);
-}

@@ -18,27 +18,13 @@ const assert = require("assert");
 const { parseRslSyntax } = require("../server/out/syntaxParser");
 const { buildRslDiagnostics } = require("../server/out/diagnostics");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
+const { test } = require("./helpers/suite");
 
 const CODES = new Set([
     "missing-member-name",
     "missing-operand",
     "invalid-assignment-target"
 ]);
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
 
 /** Замечания выражения; дерево выражений выключено, как в открытом документе. */
 function checks(body, options) {
@@ -147,9 +133,3 @@ test("замечания доходят до Problems", () => {
     assert.strictEqual(found[0].severity, 1);
     assert.strictEqual(found[0].range.start.line, 2);
 });
-
-console.log("\nПройдено: " + passed + ", провалено: " + failed);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

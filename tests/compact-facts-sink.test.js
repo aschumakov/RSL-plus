@@ -29,14 +29,7 @@ const {
 } = require("../server/out/analysis/compactFactsSink");
 const { ReferenceIndex } = require("../server/out/analysis/referenceIndex");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
-
-let passed = 0;
-let failed = 0;
-const tests = [];
-
-function test(name, action) {
-    tests.push({ name, action });
-}
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 function withWorkspace(action) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-sink-"));
@@ -254,26 +247,4 @@ test("ответ без сканирования потерей не счита�
         assert.strictEqual(sink.stats.discarded, 0);
     }));
 
-(async () => {
-    for (const item of tests) {
-        try {
-            await item.action();
-            passed++;
-            console.log("[OK] " + item.name);
-        } catch (error) {
-            failed++;
-            console.error("[FAIL] " + item.name);
-            console.error(error);
-        }
-    }
-
-    console.log(
-        failed === 0
-            ? "\nПройдено: " + passed
-            : "\nПройдено: " + passed + ", провалено: " + failed
-    );
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
-})();
+void runPlanned();

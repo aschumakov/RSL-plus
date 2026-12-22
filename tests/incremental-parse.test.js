@@ -24,21 +24,7 @@ const {
     extractDeclarationsFromSyntax
 } = require("../server/out/analysis/declarationExtractor");
 const { isFullTestRun } = require("./test-mode");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 /** Файл из count процедур: больше порога инкрементального пути. */
 function sample(count) {
@@ -255,7 +241,6 @@ function compare(previousText, nextText) {
 
     return { decision, applied: true };
 }
-
 
 /*
  * Перенос хвоста обязан прерываться внутри поддерева процедуры.
@@ -514,10 +499,3 @@ test("направленные мутации совпадают с полным
         "хотя бы часть правок обязана идти точечным путём"
     );
 });
-
-if (failed > 0) {
-    console.error(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-    process.exitCode = 1;
-} else {
-    console.log(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-}

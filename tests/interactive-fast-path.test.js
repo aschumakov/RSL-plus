@@ -22,14 +22,7 @@ const {
     createCompletionRegistry,
     DEFAULT_SETTINGS
 } = require("./completion-harness");
-
-let passed = 0;
-let failed = 0;
-const planned = [];
-
-function test(name, action) {
-    planned.push({ name, action });
-}
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 const MAIN = "file:///d:/fast/main.mac";
 const LIB = "file:///d:/fast/lib.mac";
@@ -217,22 +210,4 @@ test("незавершённый вызов не мешает ответу", asy
     assert.ok(answer, "переход обязан работать при незакрытом вызове выше");
 });
 
-(async () => {
-    for (const item of planned) {
-        try {
-            await item.action();
-            passed++;
-            console.log("[OK] " + item.name);
-        } catch (error) {
-            failed++;
-            console.error("[FAIL] " + item.name);
-            console.error(error);
-        }
-    }
-
-    console.log("\nПройдено: " + passed + ", провалено: " + failed);
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
-})();
+void runPlanned();

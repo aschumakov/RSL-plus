@@ -7,17 +7,6 @@ const {
 const { assertLinearGrowth } = require("./measure");
 const { isFullTestRun } = require("./test-mode");
 
-const serverModulePath = require.resolve("../server/out/server");
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const { createSymbolTree } = require("./test-helpers");
 const { getDefaults } = require("../server/out/defaults");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
@@ -29,21 +18,7 @@ const {
 const {
     RslDiagnosticEngine
 } = require("../server/out/diagnostics/diagnosticEngine");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log(`[OK] ${name}`);
-    } catch (error) {
-        failed++;
-        console.error(`[FAIL] ${name}`);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 function createModule(index, uri, source, open = true) {
     return open
@@ -1265,7 +1240,6 @@ test("SetParm вне процедуры ничьих параметров не �
     );
 });
 
-
 test("много вызовов SetParm вне процедур — рост линейный", () => {
     if (!isFullTestRun()) {
         /* Замер времени — в полном наборе: см. tests/test-mode.js. */
@@ -1576,11 +1550,3 @@ test("одиночный нулевой символ в макросе не де
         "// комментарий\n".repeat(20);
     assert.ok(!codes(engineDiagnosticsFor(source)).includes("binary-file"));
 });
-
-console.log("");
-console.log(`Пройдено: ${passed}`);
-console.log(`Ошибок: ${failed}`);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

@@ -21,18 +21,6 @@
 
 const assert = require("assert");
 
-const serverModulePath = require.resolve("../server/out/server");
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { parseRslSyntax, getImportNamesFromSyntax } =
     require("../server/out/syntaxParser");
@@ -47,21 +35,7 @@ const { collectRslImports } = require("../server/out/features/importModel");
 const {
     TextDocument
 } = require("../server/node_modules/vscode-languageserver-textdocument");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 const URI = "file:///d:/project/main.mac";
 
@@ -274,13 +248,3 @@ test("повтор одного модуля разными написаниям
         "три написания одного модуля"
     );
 });
-
-console.log(
-    failed === 0
-        ? "\nПройдено: " + passed
-        : "\nПройдено: " + passed + ", провалено: " + failed
-);
-
-if (failed > 0) {
-    process.exitCode = 1;
-}

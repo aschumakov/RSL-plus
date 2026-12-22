@@ -28,21 +28,7 @@ const {
     createExternalModuleSummary
 } = require("../server/out/moduleModel");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
-
-let passed = 0;
-let failed = 0;
-
-async function test(name, action) {
-    try {
-        await action();
-        passed++;
-        console.log(`[OK] ${name}`);
-    } catch (error) {
-        failed++;
-        console.error(`[FAIL] ${name}`);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 function externalSource(macroCount) {
     const chunks = ["Import shared, helpers;"];
@@ -1399,12 +1385,4 @@ function writeModule(directory, name, source) {
             );
         })
     );
-
-    console.log("");
-    console.log(`Пройдено: ${passed}`);
-    console.log(`Ошибок: ${failed}`);
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
 })();

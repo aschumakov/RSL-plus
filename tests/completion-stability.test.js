@@ -28,16 +28,9 @@ const {
     orderedLabels,
     DEFAULT_SETTINGS
 } = require("./completion-harness");
-
-let passed = 0;
-let failed = 0;
-const planned = [];
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 /* Тесты объявляются подряд, а выполняются по очереди: часть из них async. */
-function test(name, action) {
-    planned.push({ name, action });
-}
-
 /* --- Разрешение описаний --- */
 
 test("длинный список разрешается целиком, включая первый элемент", () => {
@@ -474,22 +467,4 @@ test("одноимённые из разных модулей усекаются
     assert.strictEqual(whole.truncated, false);
 });
 
-(async () => {
-    for (const item of planned) {
-        try {
-            await item.action();
-            passed++;
-            console.log("[OK] " + item.name);
-        } catch (error) {
-            failed++;
-            console.error("[FAIL] " + item.name);
-            console.error(error);
-        }
-    }
-
-    console.log("\nПройдено: " + passed + ", провалено: " + failed);
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
-})();
+void runPlanned();

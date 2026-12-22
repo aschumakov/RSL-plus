@@ -4,18 +4,6 @@ const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
 
-/* Language server подменяется, чтобы unit-тест не запускал IPC transport. */
-const serverModulePath = require.resolve("../server/out/server");
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const { createSymbolTree } = require("./test-helpers");
 const { lexRsl, tokenAtOffset } = require("../server/out/lexer");
 const { parseRslSyntax } = require("../server/out/syntaxParser");

@@ -19,21 +19,7 @@ const {
 const {
     extractCompactDeclarations
 } = require("../server/out/analysis/declarationExtractor");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log(`[OK] ${name}`);
-    } catch (error) {
-        failed++;
-        console.error(`[FAIL] ${name}`);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 /** Кодирование в CP866: обратное преобразование к тому, что делает декодер. */
 function encodeCp866(text) {
@@ -274,10 +260,3 @@ test("идентичность URI не зависит от того, спраш
         "rsl:builtin"
     );
 });
-
-if (failed > 0) {
-    console.error(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-    process.exitCode = 1;
-} else {
-    console.log(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-}

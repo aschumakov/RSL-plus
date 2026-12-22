@@ -24,21 +24,7 @@ const {
     parseEditorConfig,
     RslEditorConfigService
 } = require("../server/out/services/editorConfigService");
-
-let passed = 0;
-let failed = 0;
-
-function test(name, action) {
-    try {
-        action();
-        passed++;
-        console.log(`[OK] ${name}`);
-    } catch (error) {
-        failed++;
-        console.error(`[FAIL] ${name}`);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 const EDITOR = { tabSize: 4, insertSpaces: true };
 
@@ -317,10 +303,3 @@ test("регистр вставляемого слова следует наст
     assert.strictEqual(applyRslKeywordCase("end;", "upper"), "END;");
     assert.strictEqual(applyRslKeywordCase("end;", "capitalize"), "End;");
 });
-
-if (failed > 0) {
-    console.error(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-    process.exitCode = 1;
-} else {
-    console.log(`\nПройдено: ${passed}\nОшибок: ${failed}`);
-}

@@ -19,18 +19,6 @@ const os = require("os");
 const path = require("path");
 const { pathToFileURL } = require("url");
 
-const serverModulePath = require.resolve("../server/out/server");
-
-require.cache[serverModulePath] = {
-    id: serverModulePath,
-    filename: serverModulePath,
-    loaded: true,
-    exports: {
-        getTree: () => [],
-        GetFileByNameRequest: () => undefined
-    }
-};
-
 const {
     compactOpenModuleModel,
     createOpenModuleModel
@@ -39,21 +27,7 @@ const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const {
     RslDefinitionProvider
 } = require("../server/out/features/definitionProvider");
-
-let passed = 0;
-let failed = 0;
-
-async function test(name, action) {
-    try {
-        await action();
-        passed++;
-        console.log("[OK] " + name);
-    } catch (error) {
-        failed++;
-        console.error("[FAIL] " + name);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 const SOURCE = [
     "Macro Run(value)",
@@ -185,14 +159,4 @@ function find(tree, ...names) {
             fs.rmSync(directory, { recursive: true, force: true });
         }
     });
-
-    console.log(
-        failed === 0
-            ? "\nПройдено: " + passed
-            : "\nПройдено: " + passed + ", провалено: " + failed
-    );
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
 })();

@@ -51,21 +51,7 @@ const {
 const { RslScopeResolver } = require("../server/out/scopeResolver");
 const { parseRslSyntax } = require("../server/out/syntaxParser");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
-
-let passed = 0;
-let failed = 0;
-
-async function test(name, action) {
-    try {
-        await action();
-        passed++;
-        console.log(`[OK] ${name}`);
-    } catch (error) {
-        failed++;
-        console.error(`[FAIL] ${name}`);
-        console.error(error);
-    }
-}
+const { test } = require("./helpers/suite");
 
 function createModule(index, uri, source) {
     const syntax = parseRslSyntax(source, undefined, {
@@ -484,12 +470,4 @@ function applyTextEdit(document, edit) {
             "End;"
         ]);
     });
-
-    console.log("");
-    console.log(`Пройдено: ${passed}`);
-    console.log(`Ошибок: ${failed}`);
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    }
 })();
