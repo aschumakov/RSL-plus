@@ -21,7 +21,8 @@ export function statementChecksEnabled(
         options.selfComparison ||
         options.constantCondition ||
         options.duplicateBranchCondition ||
-        options.unusedExpression;
+        options.unusedExpression ||
+        options.overwrittenValue;
 }
 
 /**

@@ -79,6 +79,22 @@ function body(lines) {
     return ["Macro Run(flag, other)", ...lines, "  return status;", "End;"];
 }
 
+test("работает и при выключенных соседних проверках оператора", () => {
+    const found = findings(body([
+        "  Var status = 0;",
+        "  status = 1;",
+        "  status = 2;"
+    ]), {
+        selfAssignment: false,
+        selfComparison: false,
+        constantCondition: false,
+        duplicateBranchCondition: false,
+        unusedExpression: false
+    });
+
+    assert.deepStrictEqual(found, [3]);
+});
+
 test("перезапись без чтения находится", () => {
     const found = findings(body([
         "  Var status = 0;",
