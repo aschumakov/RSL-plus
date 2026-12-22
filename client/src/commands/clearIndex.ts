@@ -3,6 +3,7 @@ import * as path from "path";
 
 import { commands, window, type ExtensionContext } from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
+import { sendRslRequest } from "../rslRequests";
 
 /**
  * Кэш версий до 1.4 в workspaceStorage. Его больше никто не читает: индекс
@@ -46,10 +47,8 @@ export function registerClearIndex(
 ): void {
     context.subscriptions.push(
         commands.registerCommand("rsl.clearIndex", async () => {
-            const answer = await client.sendRequest("rsl/indexDirectory")
-                .catch(() => undefined) as
-                { directory?: string; writable?: boolean; owner?: number } |
-                undefined;
+            const answer = await sendRslRequest(client, "rsl/indexDirectory")
+                .catch(() => undefined);
             const targets: string[] = [];
 
             if (answer?.directory && answer.writable) {

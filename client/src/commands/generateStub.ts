@@ -1,5 +1,6 @@
 import { commands, window, workspace, type ExtensionContext } from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
+import { sendRslRequest } from "../rslRequests";
 
 export function registerGenerateStub(
     context: ExtensionContext,
@@ -24,10 +25,7 @@ export function registerGenerateStub(
                 return;
             }
 
-            const answer = await client.sendRequest<{
-                text?: string;
-                error?: string;
-            }>("rsl/generateStub", {
+            const answer = await sendRslRequest(client, "rsl/generateStub", {
                 uri: editor.document.uri.toString()
             });
 

@@ -1,8 +1,6 @@
 import type {
     CancellationToken,
-    ExecuteCommandParams,
-    Range,
-    SelectionRangeParams
+    ExecuteCommandParams, SelectionRangeParams
 } from "vscode-languageserver/node";
 
 import {
@@ -16,12 +14,7 @@ import type {
     IRslLanguageFeatureEnvironment
 } from "./languageFeatureEnvironment";
 import { parsedRequestDocument } from "./requestHelpers";
-
-interface IRslCurrentBlockRangeParams {
-    textDocument: { uri: string };
-    position: { line: number; character: number };
-    currentRange?: Range;
-}
+import { onRslRequest } from "./rslRequests";
 
 /** Выделение и переходы по блокам кода. */
 export function registerRslBlockNavigation(
@@ -49,12 +42,10 @@ export function registerRslBlockNavigation(
             : [];
     });
 
-    connection.onRequest(
+    onRslRequest(
+        connection,
         "rsl/currentBlockRange",
-        async (
-            params: IRslCurrentBlockRangeParams,
-            cancellationToken: CancellationToken
-        ) => {
+        async (params, cancellationToken) => {
             const document = await parsedRequestDocument(
                 environment, params, cancellationToken
             );

@@ -1,39 +1,12 @@
 import { Uri, workspace } from "vscode";
 
-export interface IRslClientSettings {
-    language: { dialect: "rsBank" | "coreRsl" };
-    imports: {
-        enabled: boolean;
-        /** Каталоги библиотек модулей вне проекта, по порядку. */
-        libraryPaths: string[];
-    };
-    autoImport: { enabled: boolean };
-    analysis: {
-        workspaceIndexing: "activeImports" | "workspaceIdle" | "full";
-    };
-    semanticHighlighting: { maxFileSizeKb: number };
-    inlayHints: { variableTypes: boolean; parameterNames: boolean };
-    format: {
-        keywordCase: string;
-        spaceAroundOperators: boolean;
-        alignAssignments: boolean;
-        useEditorConfig: boolean;
-        indentStyle: string;
-        indentSize: number;
-        maxLineLength: number;
-    };
-    codeLens: {
-        references: boolean;
-    };
-    quality: {
-        maxComplexity: number;
-        maxNesting: number;
-        maxLines: number;
-        maxParameters: number;
-        repeatedValues: number;
-        sqlConcatenation: boolean;
-        hideStrings: boolean;
-    };
+import type {
+    IRslDiagnosticSettings,
+    IRslSettings
+} from "../../shared/protocol/settings";
+
+/** Настройки целиком: необязательных полей у клиента нет. */
+export interface IRslClientSettings extends Required<IRslSettings> {
     /*
      * Раздел обязан перечислять ВСЕ настройки диагностик из package.json.
      *
@@ -44,39 +17,12 @@ export interface IRslClientSettings {
      * unknownSpecialVariables и unknownMembers.
      *
      * Пять раз подряд требование соблюдалось вручную и пять раз нарушалось,
-     * поэтому теперь его держат двое. Поле здесь обязательное — пропуск чтения
+     * поэтому теперь его держат двое. Все поля здесь обязательные — пропуск чтения
      * становится ошибкой сборки. А settings-contract.test.js сверяет три места
      * сразу: объявление, чтение клиентом и разбор на сервере, вместе со
      * значениями по умолчанию.
      */
-    diagnostics: {
-        enabled: boolean;
-        deprecatedDeclarations: boolean;
-        structure: boolean;
-        unusedVariables: boolean;
-        unusedImports: boolean;
-        debugBreak: boolean;
-        selfAssignment: boolean;
-        selfComparison: boolean;
-        constantCondition: boolean;
-        duplicateBranchCondition: boolean;
-        unusedExpression: boolean;
-        overwrittenValue: boolean;
-        argumentCount: boolean;
-        incompatibleOverride: boolean;
-        shadowedDeclaration: boolean;
-        /** Уровень отдельных проверок по их коду; см. rslPlus.diagnostics.rules. */
-        rules: Record<string, string>;
-        useBeforeDeclaration: boolean;
-        ambiguousReferences: boolean;
-        redundantImports: boolean;
-        unknownVariables: string;
-        unknownMembers: boolean;
-        unknownVariablesKnownGlobalsFile: string;
-        unknownVariablesAuditFile: string;
-        unknownSpecialVariables: string;
-        maxProblems: number;
-    };
+    diagnostics: Required<Omit<IRslDiagnosticSettings, "dialect">>;
 }
 
 /** Единственная точка чтения публичных настроек rslPlus. */

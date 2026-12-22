@@ -9,6 +9,7 @@ import type { RslSymbol } from "../symbols/rslSymbol";
 import type { RslTypeEngine } from "../analysis/typeEngine";
 
 import { isCallableKind } from "../symbols/rslSymbol";
+import type { IRslInspectorRequest } from "../../../shared/protocol/serverStatus";
 /**
  * Отчёты для разбора работы сервера.
  *
@@ -21,20 +22,10 @@ import { isCallableKind } from "../symbols/rslSymbol";
  * греют, ни индексации не запускают, ни моделей не строят — что в индексе
  * есть, то и показывают.
  */
-export type RslInspectorKind =
-    | "syntaxTree"
-    | "symbolTree"
-    | "moduleInterface"
-    | "importClosure"
-    | "explainSymbol"
-    | "explainType";
-
-export interface IRslInspectorRequest {
-    kind: RslInspectorKind;
-    uri: string;
-    /** Смещение курсора; нужно только для двух последних отчётов. */
-    offset?: number;
-}
+export type {
+    IRslInspectorRequest,
+    RslInspectorKind
+} from "../../../shared/protocol/serverStatus";
 
 export interface IRslInspectorEnvironment {
     index: WorkspaceIndex;

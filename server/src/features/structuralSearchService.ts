@@ -8,6 +8,11 @@ import {
 import type { ReferenceIndex } from "../analysis/referenceIndex";
 import { rangeInModule } from "../core/documentPosition";
 import type { WorkspaceIndex } from "../workspaceIndex";
+import type {
+    IRslStructuralSearchRequest,
+    IRslStructuralSearchAnswer,
+    IRslStructuralSearchHit
+} from "../../../shared/protocol/structuralSearch";
 
 /**
  * Обход проекта для структурного поиска.
@@ -17,32 +22,11 @@ import type { WorkspaceIndex } from "../workspaceIndex";
  * Иначе одна команда на проекте в шесть тысяч файлов занимает поток на
  * секунды, и всё это время редактор не отвечает.
  */
-export interface IRslStructuralSearchRequest {
-    /** Образец: вызов с заполнителями. */
-    pattern: string;
-    /** Сколько совпадений показывать; остальное не ищется. */
-    limit?: number;
-}
-
-export interface IRslStructuralSearchHit {
-    uri: string;
-    range: ReturnType<typeof rangeInModule>;
-    /** Текст совпавшего вызова: показывается в списке. */
-    text: string;
-    bindings: Record<string, string>;
-}
-
-export interface IRslStructuralSearchAnswer {
-    hits: IRslStructuralSearchHit[];
-    /** Сколько файлов действительно прочитано. */
-    scannedFiles: number;
-    /** Сколько отсеяно до чтения. */
-    skippedFiles: number;
-    problem?: string;
-    cancelled?: boolean;
-    /** Достигнут предел: показано не всё. */
-    truncated?: boolean;
-}
+export type {
+    IRslStructuralSearchAnswer,
+    IRslStructuralSearchHit,
+    IRslStructuralSearchRequest
+} from "../../../shared/protocol/structuralSearch";
 
 export interface IRslStructuralSearchEnvironment {
     index: WorkspaceIndex;

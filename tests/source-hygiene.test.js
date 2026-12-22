@@ -31,7 +31,7 @@ function test(name, action) {
     }
 }
 
-const ROOTS = ["server/src", "client/src", "tests", "build", "bin"];
+const ROOTS = ["server/src", "client/src", "shared/protocol", "tests", "build", "bin"];
 const TEXT_FILES = /\.(ts|js|cjs|mjs|json|md)$/u;
 
 /** Все текстовые исходники проекта. */

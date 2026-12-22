@@ -7,6 +7,7 @@ import {
     type ExtensionContext
 } from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
+import { sendRslRequest } from "../rslRequests";
 
 export function registerStructuralCommands(
     context: ExtensionContext,
@@ -52,18 +53,12 @@ function registerSearch(
                     title: "RSL: структурный поиск",
                     cancellable: true
                 },
-                (_progress, token) => client.sendRequest<{
-                    hits?: Array<{
-                        uri: string;
-                        range: { start: { line: number; character: number } };
-                        text: string;
-                    }>;
-                    scannedFiles?: number;
-                    skippedFiles?: number;
-                    problem?: string;
-                    cancelled?: boolean;
-                    truncated?: boolean;
-                }>("rsl/structuralSearch", { pattern }, token)
+                (_progress, token) => sendRslRequest(
+                    client,
+                    "rsl/structuralSearch",
+                    { pattern },
+                    token
+                )
             );
 
             if (answer?.problem) {
@@ -140,24 +135,8 @@ function registerReplace(
                     title: "RSL: структурная замена",
                     cancellable: true
                 },
-                (_progress, token) => client.sendRequest<{
-                    previews?: Array<{
-                        uri: string;
-                        range: { start: { line: number } };
-                        before: string;
-                        after: string;
-                    }>;
-                    files?: number;
-                    replacements?: number;
-                    scannedFiles?: number;
-                    skippedFiles?: number;
-                    overlapping?: number;
-                    problem?: string;
-                    cancelled?: boolean;
-                    truncated?: boolean;
-                    /* Номер подготовленного: его называет применение. */
-                    replaceId?: string;
-                }>(
+                (_progress, token) => sendRslRequest(
+                    client,
                     "rsl/structuralReplace",
                     { pattern, replacement },
                     token
@@ -216,13 +195,8 @@ function registerReplace(
                 return;
             }
 
-            const applied = await client.sendRequest<{
-                edit?: unknown;
-                files?: number;
-                replacements?: number;
-                staleFiles?: string[];
-                problem?: string;
-            }>(
+            const applied = await sendRslRequest(
+                client,
                 "rsl/structuralReplaceApply",
                 { replaceId: prepared.replaceId }
             );

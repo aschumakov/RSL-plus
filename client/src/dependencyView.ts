@@ -15,6 +15,11 @@ import {
     type TreeDataProvider
 } from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
+import { sendRslRequest } from "./rslRequests";
+import type {
+    RslDependencyState,
+    IRslDependencyNode
+} from "../../shared/protocol/dependencies";
 
 /**
  * Панель зависимостей файла.
@@ -27,27 +32,8 @@ import type { LanguageClient } from "vscode-languageclient/node";
  * не строится: на настоящем проекте это тысячи узлов, из которых пользователь
  * раскроет пять.
  */
-type DependencyState =
-    | "resolved"
-    | "unloaded"
-    | "missing"
-    | "ambiguous"
-    | "platform";
-
-interface IDependencyNode {
-    name: string;
-    uri?: string;
-    state: DependencyState;
-    cycle?: boolean;
-    expandable?: boolean;
-}
-
-interface IDependencyAnswer {
-    items?: IDependencyNode[];
-}
-
 /** Что показывать рядом с именем. */
-const STATE_TEXT: Record<DependencyState, string> = {
+const STATE_TEXT: Record<RslDependencyState, string> = {
     resolved: "",
     unloaded: "не прочитан",
     missing: "не найден",
@@ -55,7 +41,7 @@ const STATE_TEXT: Record<DependencyState, string> = {
     platform: "платформа"
 };
 
-const STATE_ICON: Record<DependencyState, string> = {
+const STATE_ICON: Record<RslDependencyState, string> = {
     resolved: "file-code",
     unloaded: "clock",
     missing: "error",
@@ -65,7 +51,7 @@ const STATE_ICON: Record<DependencyState, string> = {
 
 class DependencyItem extends TreeItem {
     constructor(
-        readonly node: IDependencyNode,
+        readonly node: IRslDependencyNode,
         /**
          * Путь URI от корня: по нему сервер видит цикл, а последний в
          * нём — это файл, где написан Import этого узла.
@@ -149,7 +135,8 @@ class DependencyProvider implements TreeDataProvider<DependencyItem> {
         const direction = item ? "dependencies" : this.direction;
 
         try {
-            const answer = await this.client.sendRequest<IDependencyAnswer>(
+            const answer = await sendRslRequest(
+                this.client,
                 "rsl/dependencies",
                 { uri, direction, ancestors }
             );
@@ -242,7 +229,8 @@ async function goToImport(
         return;
     }
 
-    const answer = await client.sendRequest<{ range?: Range }>(
+    const answer = await sendRslRequest(
+        client,
         "rsl/importRange",
         {
             uri: sourceUri,
@@ -295,7 +283,8 @@ async function showPath(
         return;
     }
 
-    const answer = await client.sendRequest<{ path?: string[] }>(
+    const answer = await sendRslRequest(
+        client,
         "rsl/dependencyPath",
         { fromUri: rootUri, toUri: item.node.uri }
     );

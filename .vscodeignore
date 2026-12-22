@@ -6,6 +6,7 @@
 tests/**
 client/src/**
 server/src/**
+shared/**
 build/**
 **/*.ts
 **/*.map

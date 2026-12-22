@@ -27,5 +27,8 @@
     "exclude": [
         "node_modules",
         "out"
+    ],
+    "references": [
+        { "path": "../shared" }
     ]
 }

@@ -13,6 +13,7 @@ import {
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import { openRslDocument } from "./documentOpenPolicy";
+import { sendRslRequest } from "./rslRequests";
 
 let myStatusBarItem: StatusBarItem;
 
@@ -98,9 +99,7 @@ async function quickOpen(value: string): Promise<void> {
 /** Показывает список файлов, известных language server. */
 async function showQuickPick(client: LanguageClient): Promise<void> {
     try {
-        const macros = await client.sendRequest<string[]>(
-            "getMacros"
-        );
+        const macros = await sendRslRequest(client, "getMacros");
 
         const input = window.createQuickPick<FileItem>();
 

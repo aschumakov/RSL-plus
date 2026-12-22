@@ -5,6 +5,8 @@ import {
     type OutputChannel
 } from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
+import { sendRslRequest } from "../rslRequests";
+import type { RslInspectorKind } from "../../../shared/protocol/serverStatus";
 
 /* Окно вывода одно на окно VS Code, а не новое при каждом запуске. */
 let memoryChannel: OutputChannel | undefined;
@@ -26,11 +28,9 @@ export function registerInspectors(
             const channel = memoryChannel ??=
                 window.createOutputChannel("RSL-plus: память");
 
-            void client.sendRequest("rsl/serverStatus").then(
-                (answer: unknown) => {
-                    const report = (answer as { report?: string })?.report;
-
-                    channel.appendLine(report || "Сервер не ответил");
+            void sendRslRequest(client, "rsl/serverStatus").then(
+                answer => {
+                    channel.appendLine(answer?.report || "Сервер не ответил");
                     channel.show(true);
                 },
                 error => {
@@ -51,7 +51,7 @@ export function registerInspectors(
      * неверным: между текстом и ответом лежат замыкание Import, ревизии
      * интерфейсов и кэши, и без такого отчёта разбираться в этом тяжело.
      */
-    const inspectors: Array<[string, string, string]> = [
+    const inspectors: Array<[string, RslInspectorKind, string]> = [
         ["rsl.showSyntaxTree", "syntaxTree", "Синтаксическое дерево"],
         ["rsl.showSymbolTree", "symbolTree", "Дерево символов"],
         ["rsl.showModuleInterface", "moduleInterface", "Интерфейс модуля"],
@@ -77,15 +77,15 @@ export function registerInspectors(
                     "RSL-plus: " + title
                 );
 
-                void client.sendRequest("rsl/inspect", {
+                void sendRslRequest(client, "rsl/inspect", {
                     kind,
                     uri: editor.document.uri.toString(),
                     offset: editor.document.offsetAt(editor.selection.active)
                 }).then(
-                    (answer: unknown) => {
-                        const report = (answer as { report?: string })?.report;
-
-                        channel.appendLine(report || "Сервер не ответил");
+                    answer => {
+                        channel.appendLine(
+                            answer?.report || "Сервер не ответил"
+                        );
                         channel.show(true);
                     },
                     error => {

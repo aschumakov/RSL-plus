@@ -23,13 +23,9 @@ import {
     plainEnterIndent,
     type RslEnterKind
 } from "./smartEnter";
+import { sendRslRequest } from "./rslRequests";
 
 const SMART_ENTER_LOOKAHEAD_LINES = 128;
-
-interface IRslBlockRange {
-    start: { line: number; character: number };
-    end: { line: number; character: number };
-}
 
 type RslDocumentSymbol = DocumentSymbol | SymbolInformation;
 
@@ -311,7 +307,8 @@ async function selectCurrentBlock(
     }
 
     try {
-        const selected = await client.sendRequest<IRslBlockRange | null>(
+        const selected = await sendRslRequest(
+            client,
             "rsl/currentBlockRange",
             {
                 textDocument: { uri: editor.document.uri.toString() },

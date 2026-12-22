@@ -23,21 +23,18 @@ import type { IEditorCommandEnvironment } from "./editorCommands";
 import {
     measureQuality,
     renderQualityHtml,
-    type IQualityMetrics,
-    type IQualityPosition,
-    type IQualityRange,
-    type IQualityReport
+    type IQualityMetrics
 } from "./qualityHtml";
-
-/** Ответ сервера: сам отчёт и он же текстом для буфера обмена. */
-interface IQualityAnswer {
-    report: IQualityReport;
-    text: string;
-}
+import type { IRslRange, IRslPosition } from "../../shared/protocol/position";
+import type {
+    IRslQualityAnswer,
+    IRslQualityReport
+} from "../../shared/protocol/quality";
+import { sendRslRequest } from "./rslRequests";
 
 type QualityMessage =
     | { type: "refresh" | "copy" | "file" | "remember" }
-    | { type: "go" | "block"; range: IQualityRange }
+    | { type: "go" | "block"; range: IRslRange }
     | { type: "extract" | "compare"; index: number };
 
 const FRAGMENT_SCHEME = "rsl-quality";
@@ -71,9 +68,9 @@ export function registerQualityView(
 
 class QualityView implements Disposable {
     private panel: WebviewPanel | undefined;
-    private answer: IQualityAnswer | undefined;
+    private answer: IRslQualityAnswer | undefined;
     /** Начало макроса или класса; нет — отчёт о файле. */
-    private block: IQualityPosition | undefined;
+    private block: IRslPosition | undefined;
     private stale = false;
     /** Участки, открытые в сравнении: живут, пока оно открыто. */
     private readonly fragments = new Map<string, string>();
@@ -144,7 +141,7 @@ class QualityView implements Disposable {
 
     private async show(
         document: TextDocument,
-        position: IQualityPosition | undefined
+        position: IRslPosition | undefined
     ): Promise<void> {
         const client = this.environment.getClient();
 
@@ -155,7 +152,7 @@ class QualityView implements Disposable {
         }
 
         const version = document.version;
-        let answer: IQualityAnswer | null;
+        let answer: IRslQualityAnswer | null;
 
         try {
             answer = await window.withProgress(
@@ -163,7 +160,7 @@ class QualityView implements Disposable {
                     location: ProgressLocation.Window,
                     title: "RSL: анализ качества кода"
                 },
-                () => client.sendRequest<IQualityAnswer | null>("rsl/quality", {
+                () => sendRslRequest(client, "rsl/quality", {
                     textDocument: { uri: document.uri.toString() },
                     position: position && {
                         line: position.line,
@@ -196,7 +193,7 @@ class QualityView implements Disposable {
 
     private async explainEmpty(
         document: TextDocument,
-        position: IQualityPosition | undefined,
+        position: IRslPosition | undefined,
         version: number
     ): Promise<void> {
         if (document.version !== version || !position) {
@@ -217,7 +214,7 @@ class QualityView implements Disposable {
         }
     }
 
-    private render(report: IQualityReport): void {
+    private render(report: IRslQualityReport): void {
         if (!this.panel) {
             this.panel = window.createWebviewPanel(
                 "rslQuality",
@@ -305,7 +302,7 @@ class QualityView implements Disposable {
     /** Правку делает то же действие, что и лампочка редактора. */
     private async extract(
         document: TextDocument,
-        range: IQualityRange | undefined
+        range: IRslRange | undefined
     ): Promise<void> {
         if (!range || this.warnStale()) {
             return;
@@ -352,7 +349,7 @@ class QualityView implements Disposable {
 
     private async compare(
         document: TextDocument,
-        ranges: [IQualityRange, IQualityRange] | undefined
+        ranges: [IRslRange, IRslRange] | undefined
     ): Promise<void> {
         if (!ranges || this.warnStale()) {
             return;
@@ -397,7 +394,7 @@ class QualityView implements Disposable {
 }
 
 /** Файл, макрос и класс сравниваются каждый со своим прежним отчётом. */
-function baselineKey({ uri, scope, title }: IQualityReport): string {
+function baselineKey({ uri, scope, title }: IRslQualityReport): string {
     return [uri, scope, title].join("\n");
 }
 
@@ -408,7 +405,7 @@ function visibleEditor(document: TextDocument): TextEditor | undefined {
 
 async function reveal(
     document: TextDocument,
-    range: IQualityRange
+    range: IRslRange
 ): Promise<void> {
     const editor = await window.showTextDocument(document, {
         viewColumn: visibleEditor(document)?.viewColumn || ViewColumn.One
@@ -419,7 +416,7 @@ async function reveal(
     editor.revealRange(target, TextEditorRevealType.InCenterIfOutsideViewport);
 }
 
-function toRange(range: IQualityRange): Range {
+function toRange(range: IRslRange): Range {
     return new Range(
         range.start.line,
         range.start.character,

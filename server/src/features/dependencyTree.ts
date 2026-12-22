@@ -21,6 +21,10 @@ import {
     RslProjectIndexView,
     type IRslProjectDependent
 } from "../indexing/projectIndexView";
+import type {
+    IRslDependencyRequest,
+    IRslDependencyNode
+} from "../../../shared/protocol/dependencies";
 
 /**
  * Дерево зависимостей проекта.
@@ -32,37 +36,11 @@ import {
  * Отвечает ЛЕНИВО, по узлу. Дерево проекта целиком не строится: на 6166 файлах
  * это тысячи узлов, из которых пользователь раскроет пять.
  */
-export type RslDependencyState =
-    | "resolved"
-    | "unloaded"
-    | "missing"
-    | "ambiguous"
-    | "platform";
-
-export interface IRslDependencyNode {
-    /** Имя, как написано в Import. */
-    name: string;
-    /** Файл, если имя разрешилось однозначно. */
-    uri?: string;
-    state: RslDependencyState;
-    /**
-     * Узел уже встречался выше по ветке.
-     *
-     * Цикл в Import — не ошибка сам по себе, но раскрывать его дальше нечего:
-     * дерево ушло бы в бесконечность.
-     */
-    cycle?: boolean;
-    /** Есть ли что раскрывать: считается по одному уровню вперёд. */
-    expandable?: boolean;
-}
-
-export interface IRslDependencyRequest {
-    uri: string;
-    /** Куда смотреть: на кого ссылается файл или кто ссылается на него. */
-    direction?: "dependencies" | "dependents";
-    /** Путь URI от корня: по нему видно цикл. */
-    ancestors?: readonly string[];
-}
+export type {
+    IRslDependencyNode,
+    IRslDependencyRequest,
+    RslDependencyState
+} from "../../../shared/protocol/dependencies";
 
 export interface IRslDependencyEnvironment {
     index: WorkspaceIndex;

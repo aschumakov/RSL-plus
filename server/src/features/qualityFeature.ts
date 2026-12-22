@@ -6,12 +6,7 @@ import type {
     IRslLanguageFeatureEnvironment
 } from "./languageFeatureEnvironment";
 import { parsedRequestDocument } from "./requestHelpers";
-
-interface IRslQualityParams {
-    textDocument: { uri: string };
-    /** Нет — отчёт обо всём файле. */
-    position?: { line: number; character: number };
-}
+import { onRslRequest } from "./rslRequests";
 
 /** Проверка после правки занимает доли секунды; дольше отчёт не ждёт. */
 const PROBLEMS_WAIT_MS = 2000;
@@ -42,12 +37,10 @@ export function registerRslQuality(
     const { connection, index } = environment;
 
     /* Качество кода: по команде, в Problems и в фон не попадает. */
-    connection.onRequest(
+    onRslRequest(
+        connection,
         "rsl/quality",
-        async (
-            params: IRslQualityParams,
-            cancellationToken: CancellationToken
-        ) => {
+        async (params, cancellationToken) => {
             const document = await parsedRequestDocument(
                 environment, params, cancellationToken
             );

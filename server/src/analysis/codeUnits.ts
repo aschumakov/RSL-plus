@@ -1,4 +1,3 @@
-import type { Range } from "vscode-languageserver";
 
 import {
     isSymbolToken,
@@ -9,11 +8,7 @@ import {
 import type { IRslSyntaxNode } from "../syntaxParser";
 import type { IIndexedModule } from "../workspaceIndex";
 
-/** Место в файле и что о нём сказать. */
-export interface ISourceNote {
-    range: Range;
-    text: string;
-}
+export type { IRslSourceNote as ISourceNote } from "../../../shared/protocol/position";
 
 /** Кусок кода, который меряется сам по себе. */
 export interface ICodeUnit {

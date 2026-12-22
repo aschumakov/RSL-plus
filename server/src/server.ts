@@ -78,6 +78,12 @@ import {
     type IPerformanceFields
 } from "./performanceLogger";
 
+import type {
+    IRslActiveDocumentState,
+    IRslClientPerformanceEvent,
+    IRslInitializationOptions,
+    RslEditorClient
+} from "../../shared/protocol/session";
 import { errorDetails } from "./core/errorText";
 import { registerRslToolRequests } from "./features/toolRequests";
 import { RslCatalogStartup } from "./indexing/catalogStartup";
@@ -90,6 +96,7 @@ import {
     IRslIndexStorageOptions
 } from "./services/indexStorageService";
 import { RSL_SERVER_CAPABILITIES } from "./services/serverCapabilities";
+import { onRslRequest } from "./features/rslRequests";
 const connection = createConnection(ProposedFeatures.all);
 /*
  * Документы клиента — с поправкой на кодировку для клиентов, кроме VS Code.
@@ -226,22 +233,10 @@ let clientReady = false;
  * startWithoutEditorClient.
  */
 let editorClient = false;
-/* То же значение шлёт client/src/extension.ts в initializationOptions.client. */
-const RSL_EDITOR_CLIENT = "vscode-rsl-plus";
+const RSL_EDITOR_CLIENT: RslEditorClient = "vscode-rsl-plus";
 let activeDocumentUri: string | undefined;
 let lastReportedModuleCount = -1;
 let moduleCountTimer: NodeJS.Timeout | undefined;
-
-interface IActiveDocumentState {
-    uri?: string | null;
-    settings?: IRslSettings;
-    clientAtMs?: number;
-}
-
-interface IClientPerformanceEvent extends IPerformanceFields {
-    event?: string;
-    clientAtMs?: number;
-}
 
 /*
  * Журнал в файл — для клиентов, у которых журнал сервера не увидеть
@@ -631,8 +626,8 @@ function startWorkspaceDiscovery(): void {
 
 connection.onNotification(
     "activeDocumentChanged",
-    (value: IActiveDocumentState | string | null | undefined) => {
-        let state: IActiveDocumentState;
+    (value: IRslActiveDocumentState | string | null | undefined) => {
+        let state: IRslActiveDocumentState;
 
         if (typeof value === "string") {
             state = { uri: value };
@@ -646,7 +641,7 @@ connection.onNotification(
 );
 
 /** Активный документ сменился: см. activeDocumentChanged и didOpen. */
-function activateDocument(state: IActiveDocumentState): void {
+function activateDocument(state: IRslActiveDocumentState): void {
     {
         const uri = state.uri || undefined;
         activeDocumentUri = uri;
@@ -747,7 +742,7 @@ function applyProjectSettingsFile(): void {
 
 connection.onNotification(
     "clientPerformance",
-    (value: IClientPerformanceEvent | undefined) => {
+    (value: IRslClientPerformanceEvent | undefined) => {
         if (!value || typeof value.event !== "string") {
             return;
         }
@@ -876,13 +871,7 @@ languageFeatures.register();
 connection.onInitialize((params: InitializeParams) => {
     const capabilities = params.capabilities;
     const initializationOptions = params.initializationOptions as
-        IRslIndexStorageOptions & {
-            performanceLogFile?: string;
-            initialSettings?: IRslSettings;
-            activeDocumentUri?: string | null;
-            /** "vscode-rsl-plus" — см. editorClient. */
-            client?: string;
-        } | undefined;
+        IRslIndexStorageOptions & IRslInitializationOptions | undefined;
     editorClient = initializationOptions?.client === RSL_EDITOR_CLIENT;
     const storage = indexStorage.configure(params, initializationOptions);
     const { location } = indexStorage;
@@ -986,11 +975,13 @@ connection.onInitialized(() => {
         });
     }
 
-    connection.onRequest("getMacros", () =>
+    onRslRequest(connection, "getMacros", () =>
         workspaceIndex.getWorkspaceFileUris()
     );
 
-    connection.onRequest("rsl/indexDirectory", () => indexStorage.describe());
+    onRslRequest(connection, "rsl/indexDirectory", () =>
+        indexStorage.describe()
+    );
 
     registerRslToolRequests({
         connection,
@@ -1008,7 +999,7 @@ connection.onInitialized(() => {
      * «почему выросло»: постоянных структур стало много, и каждая молча
      * добавляет к сумме.
      */
-    connection.onRequest("rsl/serverStatus", () => {
+    onRslRequest(connection, "rsl/serverStatus", () => {
         const status = collectRslServerStatus({
             openModels: () => documents.all().length,
             externalModules: () => ({

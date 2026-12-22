@@ -13,24 +13,19 @@ import type { WorkspaceIndex } from "../workspaceIndex";
 import {
     buildRslDependencyLevel,
     findRslDependencyPath,
-    findRslImportRange,
-    type IRslDependencyRequest
+    findRslImportRange
 } from "./dependencyTree";
-import {
-    buildRslInspectorReport,
-    type IRslInspectorRequest
-} from "./inspectorReports";
+import { buildRslInspectorReport } from "./inspectorReports";
 import {
     applyRslStructuralReplace,
-    type IRslStructuralReplaceRequest,
     prepareRslStructuralReplace,
     RslStructuralReplaceSession
 } from "./structuralReplace";
 import {
     type IRslStructuralSearchEnvironment,
-    type IRslStructuralSearchRequest,
     runRslStructuralSearch
 } from "./structuralSearchService";
+import { onRslRequest } from "./rslRequests";
 import { buildRslModuleStub } from "./stubGenerator";
 
 export interface IRslToolRequestEnvironment {
@@ -88,9 +83,10 @@ export function registerRslToolRequests({
      * поток между ними, отмена доходит до обхода. Без этих трёх правил одна
      * команда на проекте в шесть тысяч файлов занимает поток на секунды.
      */
-    connection.onRequest(
+    onRslRequest(
+        connection,
         "rsl/structuralSearch",
-        async (request: IRslStructuralSearchRequest, token) =>
+        async (request, token) =>
             runRslStructuralSearch(
                 structuralEnvironment(),
                 request,
@@ -112,9 +108,10 @@ export function registerRslToolRequests({
      */
     const replaceSession = new RslStructuralReplaceSession();
 
-    connection.onRequest(
+    onRslRequest(
+        connection,
         "rsl/structuralReplace",
-        async (request: IRslStructuralReplaceRequest, token) => {
+        async (request, token) => {
             const answer = await prepareRslStructuralReplace(
                 structuralEnvironment(),
                 request,
@@ -125,13 +122,16 @@ export function registerRslToolRequests({
                 : replaceSession.remember(answer.sources);
 
             /* Состояние файлов наружу не отдаётся: оно нужно применению. */
-            return { ...answer, sources: undefined, replaceId };
+            const { sources: _sources, ...prepared } = answer;
+
+            return { ...prepared, replaceId };
         }
     );
 
-    connection.onRequest(
+    onRslRequest(
+        connection,
         "rsl/structuralReplaceApply",
-        async (request: { replaceId?: string }, token) => {
+        async (request, token) => {
             const sources = replaceSession.take(request?.replaceId || "");
 
             if (!sources) {
@@ -158,9 +158,10 @@ export function registerRslToolRequests({
      * без приватного. Другого источника у заглушки быть не должно — иначе
      * они разойдутся.
      */
-    connection.onRequest(
+    onRslRequest(
+        connection,
         "rsl/generateStub",
-        (request: { uri: string }) => {
+        request => {
             const module = index.getModule(request.uri);
 
             return module
@@ -175,9 +176,10 @@ export function registerRslToolRequests({
      * Всё дерево проекта не строится намеренно — на 6166 файлах это тысячи
      * узлов, из которых пользователь раскроет пять.
      */
-    connection.onRequest(
+    onRslRequest(
+        connection,
         "rsl/dependencies",
-        (request: IRslDependencyRequest) => ({
+        request => ({
             items: buildRslDependencyLevel(
                 {
                     index,
@@ -195,9 +197,10 @@ export function registerRslToolRequests({
      * модуля запросто встречается в комментарии или в вызове раньше самой
      * директивы.
      */
-    connection.onRequest(
+    onRslRequest(
+        connection,
         "rsl/importRange",
-        (request: { uri: string; name: string; targetUri?: string }) => ({
+        request => ({
             range: findRslImportRange(
                 { index },
                 request.uri,
@@ -207,9 +210,10 @@ export function registerRslToolRequests({
         })
     );
 
-    connection.onRequest(
+    onRslRequest(
+        connection,
         "rsl/dependencyPath",
-        (request: { fromUri: string; toUri: string }) => ({
+        request => ({
             path: findRslDependencyPath(
                 index,
                 request.fromUri,
@@ -225,9 +229,10 @@ export function registerRslToolRequests({
      * ответом лежат замыкание, ревизии и кэши. Отчёт показывает ровно то
      * состояние, по которому сервер отвечал, и на обычную работу не влияет.
      */
-    connection.onRequest(
+    onRslRequest(
+        connection,
         "rsl/inspect",
-        (request: IRslInspectorRequest) => {
+        request => {
             try {
                 return {
                     report: buildRslInspectorReport(

@@ -13,36 +13,13 @@
  * содержимому и годится, чтобы увидеть, кто вырос.
  */
 
-/** Одна строка отчёта: что это и сколько его. */
-export interface IRslStatusEntry {
-    name: string;
-    /** Сколько записей: файлов, документов, символов. */
-    count: number;
-    /** Учтённый объём в байтах, если он известен. */
-    bytes?: number;
-    /** Предел, при достижении которого начинается вытеснение. */
-    limit?: number;
-    /** Чем измеряются записи: для читаемости отчёта. */
-    unit?: string;
-}
+import type { IRslServerStatus } from "../../../shared/protocol/serverStatus";
 
-export interface IRslServerStatus {
-    entries: IRslStatusEntry[];
-    /** Почему вытеснялись внешние сводки. */
-    evictions: {
-        byCount: number;
-        byBytes: number;
-        /** Сколько раз вытеснение остановилось: всё остальное закреплено. */
-        blockedByPinned: number;
-    };
-    memory: {
-        heapUsedBytes: number;
-        heapTotalBytes: number;
-        rssBytes: number;
-        /** Собран ли мусор перед замером: без --expose-gc нет. */
-        collected: boolean;
-    };
-}
+/** Одна строка отчёта: что это и сколько его. */
+export type {
+    IRslServerStatus,
+    IRslStatusEntry
+} from "../../../shared/protocol/serverStatus";
 
 /** Что нужно отчёту от сервера: ровно счётчики, ничего больше. */
 export interface IRslStatusSources {

@@ -32,5 +32,8 @@
     "node_modules",
     "out",
     ".vscode-test"
+  ],
+  "references": [
+    { "path": "../shared" }
   ]
 }

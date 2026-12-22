@@ -5,69 +5,15 @@
  * файла, экранируется, а код страницы запускается лишь с одноразовой меткой.
  */
 
-export interface IQualityPosition {
-    line: number;
-    character: number;
-}
+import type { IRslRange } from "../../shared/protocol/position";
+import type {
+    RslQualityLevel,
+    IRslQualityReport,
+    IRslQualityUnitRow,
+    IRslQualityFinding
+} from "../../shared/protocol/quality";
 
-export interface IQualityRange {
-    start: IQualityPosition;
-    end: IQualityPosition;
-}
-
-type QualityLevel = "high" | "medium" | "low";
-
-export interface IQualityFinding {
-    rule: string;
-    level: QualityLevel;
-    unit?: number;
-    range: IQualityRange;
-    message: string;
-    advice: string;
-    details?: Array<{ range: IQualityRange; text: string }>;
-    fix?: Array<{ range: IQualityRange; text: string }>;
-    compare?: [IQualityRange, IQualityRange];
-    extract?: IQualityRange;
-}
-
-interface IQualityUnit {
-    name: string;
-    kind: "macro" | "body";
-    range: IQualityRange;
-    codeLines: number;
-    sqlLines: number;
-    complexity: number;
-    nesting: number;
-    parameters: number;
-    sqlCalls: number;
-    findings: number;
-    level?: QualityLevel;
-}
-
-export interface IQualityReport {
-    scope: "file" | "macro" | "class";
-    uri: string;
-    title: string;
-    range: IQualityRange;
-    limits: {
-        maxComplexity: number;
-        maxNesting: number;
-        maxLines: number;
-        maxParameters: number;
-        hideStrings: boolean;
-    };
-    units: IQualityUnit[];
-    findings: IQualityFinding[];
-    problemsPending?: boolean;
-    complexity?: Array<{
-        range: IQualityRange;
-        depth: number;
-        text: string;
-        cost: number;
-    }>;
-}
-
-const LEVELS: Array<[QualityLevel, string]> = [
+const LEVELS: Array<[RslQualityLevel, string]> = [
     ["high", "Важно"],
     ["medium", "Стоит поправить"],
     ["low", "На заметку"]
@@ -91,9 +37,9 @@ const OPEN_DETAILS = 5;
 /** Показатели отчёта, по которым видно, помогла ли правка. */
 export type IQualityMetrics = ReadonlyArray<readonly [string, number]>;
 
-export function measureQuality(report: IQualityReport): IQualityMetrics {
+export function measureQuality(report: IRslQualityReport): IQualityMetrics {
     const { units, findings } = report;
-    const max = (value: (unit: IQualityUnit) => number): number =>
+    const max = (value: (unit: IRslQualityUnitRow) => number): number =>
         units.reduce((most, unit) => Math.max(most, value(unit)), 0);
     const count = (rule: string): number =>
         findings.filter(item => item.rule === rule).length;
@@ -112,7 +58,7 @@ export function measureQuality(report: IQualityReport): IQualityMetrics {
 }
 
 export function renderQualityHtml(
-    report: IQualityReport,
+    report: IRslQualityReport,
     options: {
         nonce: string;
         fileLink: boolean;
@@ -157,7 +103,7 @@ ${findingsList(report)}
 
 /** Что изменилось с запомненного отчёта; ничего — раздела нет. */
 function changes(
-    report: IQualityReport,
+    report: IRslQualityReport,
     baseline: IQualityMetrics | undefined
 ): string {
     const now = measureQuality(report);
@@ -190,7 +136,7 @@ function changes(
         button("remember", "Запомнить текущий результат");
 }
 
-function macroFacts(report: IQualityReport): string {
+function macroFacts(report: IRslQualityReport): string {
     const [unit] = report.units;
 
     if (!unit) {
@@ -218,7 +164,7 @@ function macroFacts(report: IQualityReport): string {
         (report.units.length > 1 ? unitTable(report) : "");
 }
 
-function unitTable(report: IQualityReport): string {
+function unitTable(report: IRslQualityReport): string {
     const { limits, units } = report;
     const clean = units.filter(unit => unit.findings === 0).length;
     const columns = [
@@ -262,7 +208,7 @@ function unitTable(report: IQualityReport): string {
         `</tr></thead><tbody>${rows}</tbody></table>`;
 }
 
-function complexityTree(report: IQualityReport): string {
+function complexityTree(report: IRslQualityReport): string {
     const rows = report.complexity || [];
 
     if (rows.length === 0) {
@@ -278,7 +224,7 @@ function complexityTree(report: IQualityReport): string {
         "</ul>";
 }
 
-function findingsList(report: IQualityReport): string {
+function findingsList(report: IRslQualityReport): string {
     if (report.findings.length === 0) {
         return "<h2>Замечаний нет</h2>";
     }
@@ -318,8 +264,8 @@ function findingsList(report: IQualityReport): string {
 }
 
 function findingItem(
-    report: IQualityReport,
-    finding: IQualityFinding,
+    report: IRslQualityReport,
+    finding: IRslQualityFinding,
     index: number
 ): string {
     const unit = finding.unit === undefined
@@ -369,7 +315,7 @@ function button(command: string, title: string): string {
     return `<button data-command="${command}">${title}</button>`;
 }
 
-function place(range: IQualityRange, whole = false): string {
+function place(range: IRslRange, whole = false): string {
     const first = range.start.line + 1;
     const last = range.end.line + 1;
 
@@ -378,7 +324,7 @@ function place(range: IQualityRange, whole = false): string {
         "</button>";
 }
 
-function at(range: IQualityRange): string {
+function at(range: IRslRange): string {
     return [
         range.start.line, range.start.character,
         range.end.line, range.end.character

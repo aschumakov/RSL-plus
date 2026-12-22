@@ -11,6 +11,12 @@ import {
     walkRslStructuralCandidates,
     type IRslStructuralSearchEnvironment
 } from "./structuralSearchService";
+import type {
+    IRslPreparedReplacement,
+    IRslAppliedReplacement,
+    IRslStructuralReplaceRequest,
+    IRslStructuralReplacePreview
+} from "../../../shared/protocol/structuralSearch";
 
 /**
  * Замена по структуре кода.
@@ -55,21 +61,6 @@ export interface IRslReplacementTemplateResult {
     problem?: string;
 }
 
-export interface IRslStructuralReplaceRequest {
-    pattern: string;
-    replacement: string;
-    /** Сколько замен готовить; остальное не ищется. */
-    limit?: number;
-}
-
-/** Одна замена: что было и что станет. */
-export interface IRslStructuralReplacePreview {
-    uri: string;
-    range: ReturnType<typeof rangeInModule>;
-    before: string;
-    after: string;
-}
-
 /** Состояние файла на момент подготовки: по нему сверяется применение. */
 export interface IRslStructuralReplaceSource {
     uri: string;
@@ -80,28 +71,18 @@ export interface IRslStructuralReplaceSource {
     edits: TextEdit[];
 }
 
-export interface IRslStructuralReplaceAnswer {
-    previews: IRslStructuralReplacePreview[];
+export type {
+    IRslStructuralReplacePreview,
+    IRslStructuralReplaceRequest
+} from "../../../shared/protocol/structuralSearch";
+
+export interface IRslStructuralReplaceAnswer extends IRslPreparedReplacement {
     /** Состояние файлов: нужно применению, наружу не показывается. */
     sources: IRslStructuralReplaceSource[];
-    files: number;
-    replacements: number;
-    scannedFiles: number;
-    skippedFiles: number;
-    problem?: string;
-    cancelled?: boolean;
-    truncated?: boolean;
-    /** Совпадения, вложенные в другие: заменять их нельзя. */
-    overlapping: number;
 }
 
-export interface IRslStructuralApplyAnswer {
+export interface IRslStructuralApplyAnswer extends IRslAppliedReplacement {
     edit?: WorkspaceEdit;
-    files: number;
-    replacements: number;
-    /** Файлы, изменившиеся после подготовки: их правки отброшены. */
-    staleFiles: string[];
-    problem?: string;
 }
 
 const DEFAULT_LIMIT = 500;

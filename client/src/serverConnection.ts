@@ -14,6 +14,11 @@ import {
     TransportKind
 } from "vscode-languageclient/node";
 
+import type {
+    IRslActiveDocumentState,
+    IRslClientPerformanceEvent,
+    IRslInitializationOptions
+} from "../../shared/protocol/session";
 import { readRslSettings, readSetting } from "./clientSettings";
 import { updateStatusBarItem } from "./macroList";
 
@@ -31,10 +36,6 @@ export const serverEnvironment = {
     isClientReady: () => languageClientStarted
 };
 
-interface IClientPerformanceFields {
-    [name: string]: string | number | boolean | null | undefined;
-}
-
 function activeRslDocumentUri(): string | null {
     if (
         activeEditor === undefined ||
@@ -48,7 +49,7 @@ function activeRslDocumentUri(): string | null {
 
 function sendClientPerformance(
     event: string,
-    fields: IClientPerformanceFields = {}
+    fields: IRslClientPerformanceEvent = {}
 ): void {
     if (!languageClientStarted || client === undefined) {
         return;
@@ -140,7 +141,7 @@ async function notifyActiveDocument(): Promise<void> {
         uri,
         settings: resource ? readRslSettings(resource) : undefined,
         clientAtMs
-    });
+    } satisfies IRslActiveDocumentState);
 }
 
 /** Создаёт клиент и запускает сервер; готовности не ждёт. */
@@ -249,7 +250,7 @@ export function startLanguageClient(context: ExtensionContext): LanguageClient {
              * см. editorClient в server.ts.
              */
             client: "vscode-rsl-plus"
-        }
+        } satisfies IRslInitializationOptions
     };
 
     client = new LanguageClient(
