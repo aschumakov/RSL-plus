@@ -16,8 +16,7 @@ import { lexRsl, type IRslToken } from "../lexer";
 import { rangeAtOffsets } from "../core/documentPosition";
 import {
     decodeRslModulePath,
-    normalizeModuleName,
-    rslModuleBaseName
+    normalizeModuleName
 } from "../core/language/moduleName";
 import { resolveByModuleName } from "../indexing/moduleNames";
 import { sameUri, uriPathKey } from "../core/identity/uriKey";
@@ -70,6 +69,8 @@ export interface IRslRenameEnvironment {
 
 /** Переименование вместе с тем, что для правки ссылок нужно выяснить раз. */
 interface IRenameTask extends IRslFileRename {
+    /** Другие файлы, у которых сейчас такое же имя. */
+    homonyms: readonly string[];
     /** Другие файлы, у которых после всех переименований будет это же имя. */
     namesakes: readonly string[];
     /** Сколько ссылок осталось без правки из-за них. */
@@ -82,17 +83,22 @@ export async function buildRslFileRenameEdit(
     isCancelled: () => boolean = () => false
 ): Promise<WorkspaceEdit | null> {
     const changes: Record<string, TextEdit[]> = {};
+    const done: string[] = [];
 
     for (const rename of renames) {
         const oldName = moduleNameOf(rename.oldUri);
         const newName = moduleNameOf(rename.newUri);
 
-        if (!oldName || !newName || rename.oldUri === rename.newUri) {
+        if (!oldName || !newName || rename.oldUri === rename.newUri ||
+            done.some(uri => sameUri(uri, rename.oldUri))) {
             continue;
         }
 
+        done.push(rename.oldUri);
+
         const task: IRenameTask = {
             ...rename,
+            homonyms: homonymsOf(environment.index, rename, renames),
             namesakes: namesakesOf(environment.index, rename, renames),
             skipped: 0
         };
@@ -134,6 +140,34 @@ export async function buildRslFileRenameEdit(
 }
 
 /**
+ * Кто ещё носит старое имя: известные файлы проекта и файлы, которые
+ * переименовывают вместе с этим, — их индекс может ещё не знать.
+ */
+function homonymsOf(
+    index: WorkspaceIndex,
+    { oldUri }: IRslFileRename,
+    renames: readonly IRslFileRename[]
+): string[] {
+    const oldName = moduleNameOf(oldUri);
+
+    return [
+        ...projectFilesNamed(index, oldName),
+        ...renames.map(item => item.oldUri).filter(uri =>
+            moduleNameOf(uri).toLowerCase() === oldName.toLowerCase())
+    ].filter(uri => !sameUri(uri, oldUri));
+}
+
+/** Одноимённый файл поставки сюда не входит: проект ищется первым. */
+function projectFilesNamed(index: WorkspaceIndex, name: string): string[] {
+    const found = index.resolveWorkspaceFile(name);
+    const uris = found.kind === "ambiguous"
+        ? found.candidates
+        : found.kind === "resolved" ? [found.value] : [];
+
+    return uris.filter(uri => index.hasWorkspaceFile(uri));
+}
+
+/**
  * Кто ещё будет носить новое имя, когда переименуется всё выбранное: файлы
  * проекта, которые остаются на месте, и другие переименованные вместе с этим.
  */
@@ -143,13 +177,7 @@ function namesakesOf(
     renames: readonly IRslFileRename[]
 ): string[] {
     const newName = moduleNameOf(newUri);
-    const found = index.resolveWorkspaceFile(newName);
-    const uris = found.kind === "ambiguous"
-        ? found.candidates
-        : found.kind === "resolved" ? [found.value] : [];
-
-    /* Одноимённый файл поставки не мешает: проект ищется первым. */
-    const staying = uris.filter(uri => index.hasWorkspaceFile(uri) &&
+    const staying = projectFilesNamed(index, newName).filter(uri =>
         !renames.some(item =>
             sameUri(uri, item.oldUri) || sameUri(uri, item.newUri)));
     const arriving = renames.map(item => item.newUri).filter(uri =>
@@ -406,17 +434,15 @@ function renamedReference(
     index: WorkspaceIndex,
     rename: IRenameTask
 ): string | undefined {
-    const resolution = index.resolveWorkspaceFile(decodeRslModulePath(written));
-
     const oldName = moduleNameOf(rename.oldUri);
     const newName = moduleNameOf(rename.newUri);
 
-    /* «Не найдено» — состав проекта ещё не обойдён: судить остаётся по имени. */
-    if (resolution.kind === "resolved"
-        ? !sameUri(resolution.value, rename.oldUri)
-        : resolution.kind === "ambiguous" ||
-            rslModuleBaseName(written) !== oldName.toLowerCase() ||
-            !fitsWrittenPath(written, rename.oldUri)) {
+    /*
+     * Пока состав проекта не обойдён, другой файл с этим именем может быть
+     * ещё неизвестен: записанный путь обязан сойтись целиком.
+     */
+    if (!leadsTo(written, rename.oldUri, rename.homonyms) ||
+        !index.workspaceFilesReady && !fitsWrittenPath(written, rename.oldUri)) {
         return undefined;
     }
 
@@ -433,7 +459,7 @@ function renamedReference(
         return undefined;
     }
 
-    if (leadsElsewhere(next, rename)) {
+    if (!leadsTo(next, rename.newUri, rename.namesakes)) {
         rename.skipped++;
         return undefined;
     }
@@ -453,21 +479,27 @@ function fitsWrittenPath(written: string, uri: string): boolean {
     return uriPathKey(uri).endsWith("/" + target);
 }
 
-/** Подойдёт ли новая ссылка другому файлу с тем же именем. */
-function leadsElsewhere(next: string, rename: IRenameTask): boolean {
-    if (rename.namesakes.length === 0) {
-        return false;
-    }
-
-    /* По тем же правилам, что и настоящий Import, но среди будущих файлов. */
-    const uris = new Set([rename.newUri, ...rename.namesakes]);
+/**
+ * Ведёт ли ссылка именно к этому файлу, когда рядом есть одноимённые.
+ *
+ * Правила те же, что у настоящего Import, но список файлов свой: до
+ * переименования или после него.
+ */
+function leadsTo(
+    written: string,
+    uri: string,
+    others: readonly string[]
+): boolean {
     const found = resolveByModuleName(
-        next,
-        new Map([[moduleNameOf(rename.newUri).toLowerCase() + ".mac", uris]]),
-        uri => uri
+        written,
+        new Map([[
+            moduleNameOf(uri).toLowerCase() + ".mac",
+            new Set([uri, ...others])
+        ]]),
+        item => item
     );
 
-    return found.kind !== "resolved" || found.value !== rename.newUri;
+    return found.kind === "resolved" && found.value === uri;
 }
 
 /** Записанный каталог ссылки после переноса файла. */

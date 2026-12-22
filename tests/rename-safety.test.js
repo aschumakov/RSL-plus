@@ -233,6 +233,66 @@ test("пока состав проекта не обойдён, сравнива
     );
 });
 
+test("частично известный проект: чужой путь не трогается", async () => {
+    const rename = async (source, known, renames) => {
+        const index = new WorkspaceIndex();
+        const main = ROOT + "main.mac";
+
+        /* Открытый файл попадает в индекс раньше обхода проекта. */
+        for (const name of known) {
+            index.updateOpenModule(ROOT + name, "Macro Lib()\nEnd;\n", 1);
+        }
+
+        index.catalog.record(index.updateOpenModule(main, source, 1));
+        assert.strictEqual(index.workspaceFilesReady, false);
+
+        const edit = await buildRslFileRenameEdit(
+            { index, getDocument: () => undefined },
+            renames.map(([from, to]) =>
+                ({ oldUri: ROOT + from, newUri: ROOT + to }))
+        );
+
+        return (edit?.changes[main] || []).map(item => item.newText);
+    };
+    const a = "a/common/lib.mac";
+    const b = "b/common/lib.mac";
+    const one = [[a, "a/common/util.mac"]];
+    const both = [...one, [b, "b/common/helper.mac"]];
+
+    for (const known of [[], [a], [b], [a, b]]) {
+        const label = "известны: " + known.join(", ");
+
+        assert.deepStrictEqual(
+            await rename(`Import "${b}";\n`, known, one), [], label
+        );
+        assert.deepStrictEqual(
+            await rename(`Import "${a}";\n`, known, one),
+            ["a/common/util.mac"],
+            label
+        );
+        assert.deepStrictEqual(
+            await rename(`ExecMacroFile("${b}", "Lib");\n`, known, one),
+            [],
+            label
+        );
+        /* Чья это ссылка, неизвестно: двух правок одного места не бывает. */
+        assert.deepStrictEqual(
+            await rename("Import lib;\n", known, both), [], label
+        );
+        assert.deepStrictEqual(
+            await rename(`Import "${a}", "${b}";\n`, known, both),
+            ["a/common/util.mac", "b/common/helper.mac"],
+            label
+        );
+    }
+
+    /* Файл назван в запросе дважды: правка одна. */
+    assert.deepStrictEqual(
+        await rename("Import lib;\n", [a], [...one, ...one]),
+        ["util"]
+    );
+});
+
 test("пока состав проекта не обойдён, чужой каталог не трогается", async () => {
     const index = new WorkspaceIndex();
     const main = ROOT + "main.mac";
