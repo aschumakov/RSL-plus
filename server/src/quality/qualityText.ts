@@ -1,7 +1,7 @@
 import type { Range } from "vscode-languageserver";
 
 import type { IIndexedModule } from "../workspaceIndex";
-import { publicSource } from "./hiddenStrings";
+import { publicLines } from "./hiddenStrings";
 import type {
     IRslQualityFinding,
     IRslQualityReport,
@@ -143,7 +143,7 @@ export function reportSource(
     module: IIndexedModule,
     { limits }: IRslQualityReport
 ): string[] {
-    return publicSource(module, limits.hideStrings).split(/\r\n|\r|\n/u);
+    return publicLines(module, limits.hideStrings);
 }
 
 /** Строка кода с замечанием. */

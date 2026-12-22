@@ -88,7 +88,36 @@ const PLAIN_TYPES = new Set([
     "date", "time", "datetime", "dttm", "bool"
 ]);
 
-export function scanSqlText(
+const scansByUnit = new WeakMap<IRslSyntaxNode, ISqlTextScan>();
+const namesByRoot = new WeakMap<
+    IRslSyntaxNode,
+    (unit: ICodeUnit) => ISqlNames
+>();
+
+/**
+ * Имена и вклеенные значения блока: один разбор на версию файла.
+ *
+ * Об одном и том же спрашивают и Problems, и отчёт о качестве.
+ */
+export function sqlTextOf(
+    module: IIndexedModule,
+    unit: ICodeUnit
+): ISqlTextScan {
+    let scan = scansByUnit.get(unit.node);
+
+    if (!scan) {
+        const { root } = module.syntax;
+        const names = namesByRoot.get(root) || createSqlNames(module);
+
+        namesByRoot.set(root, names);
+        scan = scanSqlText(unit.tokens, names(unit));
+        scansByUnit.set(unit.node, scan);
+    }
+
+    return scan;
+}
+
+function scanSqlText(
     tokens: readonly IRslToken[],
     names: ISqlNames
 ): ISqlTextScan {
@@ -347,7 +376,7 @@ function inner(token: IRslToken): string {
 type SqlNameKind = "constant" | "plain" | "other";
 
 /** Что известно об имени по его объявлению; undefined — не объявлено. */
-export type ISqlNames = (name: string) => SqlNameKind | undefined;
+type ISqlNames = (name: string) => SqlNameKind | undefined;
 
 /**
  * Имена, видимые из макроса: свои, затем охватывающих макросов, класса и файла.
@@ -355,7 +384,7 @@ export type ISqlNames = (name: string) => SqlNameKind | undefined;
  * Ближайшее объявление закрывает внешние, а соседние макросы не
  * учитываются: `Const name` в одном ничего не говорит о `name` в другом.
  */
-export function createSqlNames(
+function createSqlNames(
     module: IIndexedModule
 ): (unit: ICodeUnit) => ISqlNames {
     const known = new Map<IRslSyntaxNode, Map<string, SqlNameKind>>();

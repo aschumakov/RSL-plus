@@ -89,35 +89,50 @@ export function collectUnitNodes(root: IRslSyntaxNode): IRslSyntaxNode[] {
     return [...scopesOf(root).keys()].slice(1);
 }
 
-/** Макросы, методы, тела классов и код файла — в порядке текста. */
+const unitsByRoot = new WeakMap<IRslSyntaxNode, readonly ICodeUnit[]>();
+
+/**
+ * Макросы, методы, тела классов и код файла — в порядке текста.
+ *
+ * Файл делится один раз на версию: блоки нужны проверкам SQL и транзакций, а
+ * затем и отчёту. Для одного макроса или класса — он сам и всё внутри него.
+ */
 export function collectCodeUnits(
     module: IIndexedModule,
     root: IRslSyntaxNode
-): ICodeUnit[] {
-    const units: ICodeUnit[] = [];
-    const visit = ({ node, name, children }: ICodeScope): void => {
-        units.push({
-            name: node.kind === "MacroDeclaration"
-                ? name
-                : node.kind === "ClassDeclaration"
-                    ? "Тело класса " + name
-                    : "Код вне макросов",
-            kind: node.kind === "MacroDeclaration" ? "macro" : "body",
-            node,
-            tokens: ownTokens(
-                module.syntax.tokens, node, children.map(child => child.node)
-            )
-        });
+): readonly ICodeUnit[] {
+    const whole = module.syntax.root;
+    let units = unitsByRoot.get(whole);
 
-        children.forEach(visit);
-    };
-    const start = scopesOf(module.syntax.root).get(root);
-
-    if (start) {
-        visit(start);
+    if (!units) {
+        units = [...scopesOf(whole).values()]
+            .map(scope => unitOf(module, scope))
+            .sort((left, right) => left.node.start - right.node.start);
+        unitsByRoot.set(whole, units);
     }
 
-    return units.sort((left, right) => left.node.start - right.node.start);
+    return root === whole
+        ? units
+        : units.filter(({ node }) => node !== whole &&
+            root.start <= node.start && node.end <= root.end);
+}
+
+function unitOf(
+    module: IIndexedModule,
+    { node, name, children }: ICodeScope
+): ICodeUnit {
+    return {
+        name: node.kind === "MacroDeclaration"
+            ? name
+            : node.kind === "ClassDeclaration"
+                ? "Тело класса " + name
+                : "Код вне макросов",
+        kind: node.kind === "MacroDeclaration" ? "macro" : "body",
+        node,
+        tokens: ownTokens(
+            module.syntax.tokens, node, children.map(child => child.node)
+        )
+    };
 }
 
 /** Свои переменные и параметры, без вложенных макросов и классов. */

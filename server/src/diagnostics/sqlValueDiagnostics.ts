@@ -5,10 +5,7 @@ import {
 
 import { isSymbolToken, type IRslToken } from "../lexer";
 import { collectCodeUnits, type ICodeUnit } from "../analysis/codeUnits";
-import {
-    createSqlNames,
-    scanSqlText
-} from "../analysis/sql/sqlText";
+import { sqlTextOf } from "../analysis/sql/sqlText";
 import { describeQuotedSql } from "../analysis/sql/sqlSummary";
 import type { IIndexedModule } from "../workspaceIndex";
 import type { IRslDiagnosticStage } from "./stages";
@@ -30,7 +27,6 @@ export function createSqlValueStage(
     postponed: readonly Diagnostic[] = []
 ): IRslDiagnosticStage {
     let units: ICodeUnit[] | undefined;
-    let names: ReturnType<typeof createSqlNames> | undefined;
     let next = 0;
 
     return (_isCancelled, shouldYield) => {
@@ -41,18 +37,15 @@ export function createSqlValueStage(
                 ? collectCodeUnits(module, module.syntax.root)
                     .filter(canQuoteValue)
                 : [];
-            names = units.length > 0
-                ? createSqlNames(module)
-                : undefined;
         }
 
-        while (names && next < units.length && result.length < maxProblems) {
+        while (next < units.length && result.length < maxProblems) {
             if (shouldYield?.() === true) {
                 return true;
             }
 
             const unit = units[next++];
-            const { uses } = scanSqlText(unit.tokens, names(unit));
+            const { uses } = sqlTextOf(module, unit);
 
             for (const finding of describeQuotedSql(module, uses)) {
                 result.push({

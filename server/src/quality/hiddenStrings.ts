@@ -1,8 +1,6 @@
 import type { Diagnostic } from "vscode-languageserver";
 
-import {
-    sourceWithoutPasswords
-} from "../diagnostics/passwordDiagnostics";
+import { sourceWithoutPasswords } from "../analysis/passwords";
 import { normalizeIdentifier } from "../lexer";
 import type { IIndexedModule } from "../workspaceIndex";
 
@@ -18,12 +16,34 @@ import type { IIndexedModule } from "../workspaceIndex";
 const MEANINGFUL = 3;
 const HIDDEN = "***";
 
-/** Текст файла для отчёта; смещения и номера строк не меняются. */
+const sources = new WeakMap<IIndexedModule, Map<boolean, string>>();
+
+/**
+ * Текст файла для отчёта; смещения и номера строк не меняются.
+ *
+ * Готовится один раз на версию файла: его просят и сам отчёт, и его вывод, и
+ * номера замечаний.
+ */
 export function publicSource(module: IIndexedModule, hide = false): string {
-    if (!hide) {
-        return sourceWithoutPasswords(module);
+    const known = sources.get(module) || new Map<boolean, string>();
+    let source = known.get(hide);
+
+    if (source === undefined) {
+        source = hide
+            ? sourceWithoutStrings(module)
+            : sourceWithoutPasswords(module);
+        sources.set(module, known.set(hide, source));
     }
 
+    return source;
+}
+
+/** Он же по строкам. */
+export function publicLines(module: IIndexedModule, hide = false): string[] {
+    return publicSource(module, hide).split(/\r\n|\r|\n/u);
+}
+
+function sourceWithoutStrings(module: IIndexedModule): string {
     let result = "";
     let from = 0;
 

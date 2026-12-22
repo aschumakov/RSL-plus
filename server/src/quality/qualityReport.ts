@@ -42,10 +42,8 @@ import {
 } from "./qualityTypes";
 import { findRepeatedCode } from "./repeatedCode";
 import {
-    createSqlNames,
-    scanSqlText,
     sqlRuns,
-    type ISqlNames,
+    sqlTextOf,
     type ISqlTextUse
 } from "../analysis/sql/sqlText";
 import {
@@ -116,7 +114,6 @@ export async function buildRslQualityReport(
     }
 
     const slice = createWorkSlice();
-    const names = createSqlNames(module);
     const waitsOf = findTransactionWaits(module);
     const { isSuppressed } = readRslSuppression(module.lex.tokens);
     const units: IRslQualityUnitRow[] = [];
@@ -124,7 +121,7 @@ export async function buildRslQualityReport(
     let complexity: IRslComplexityRow[] | undefined;
 
     for (const unit of collectCodeUnits(module, root)) {
-        const measured = measureUnit(module, unit, names(unit), limits);
+        const measured = measureUnit(module, unit, limits);
 
         measured.findings.push(
             ...describeTransactionWaits(module, waitsOf(unit))
@@ -248,11 +245,10 @@ interface IMeasuredUnit {
 function measureUnit(
     module: IIndexedModule,
     unit: ICodeUnit,
-    names: ISqlNames,
     limits: IRslQualitySettings
 ): IMeasuredUnit {
     const complexity = measureComplexity(unit);
-    const sql = scanSqlText(unit.tokens, names);
+    const sql = sqlTextOf(module, unit);
     const runs = sqlRuns(unit.tokens);
     const { codeLines, sqlLines } = countLines(unit.tokens, sql.literals);
     const row: IRslQualityUnitRow = {

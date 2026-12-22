@@ -2,7 +2,7 @@ import { createHash } from "crypto";
 import type { Range } from "vscode-languageserver";
 
 import type { IIndexedModule } from "../workspaceIndex";
-import { publicSource } from "./hiddenStrings";
+import { publicLines } from "./hiddenStrings";
 
 /**
  * Постоянные номера замечаний: по ним отчёты сравнивают между собой.
@@ -21,9 +21,7 @@ export function fingerprintFindings(
      * Без паролей: номер уходит наружу, а короткий пароль по нему подбирают.
      * Поэтому и со скрытыми строками номера другие.
      */
-    const lines = module
-        ? publicSource(module, hideStrings).split(/\r\n|\r|\n/u)
-        : [];
+    const lines = module ? publicLines(module, hideStrings) : [];
     const seen = new Map<string, number>();
     const result: string[] = new Array(findings.length);
     const order = findings.map((_, at) => at).sort((left, right) => {
