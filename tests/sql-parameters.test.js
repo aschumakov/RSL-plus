@@ -64,11 +64,18 @@ test("UPDATE и DELETE без WHERE", () => {
         "  ExecSql(sql);",
         "  ExecSql(\"delete dpay_dbt\");",
         "  if (id) sql = \"delete from dpay_dbt\"; end;",
-        "  ExecSql(sql);"
+        "  ExecSql(sql);",
+        /* WHERE вложенного запроса строк UPDATE не отбирает. */
+        "  ExecSql(\"update t set a = (select max(b) from r where c = 1)\");",
+        "  ExecSql(\"delete from payment_templates\");",
+        "  ExecSql(\"delete from login_attempts\");"
     ), [
         ["sql-without-where", 2, 2],
         ["sql-without-where", 2, 3],
-        ["sql-without-where", 2, 5]
+        ["sql-without-where", 2, 5],
+        ["sql-without-where", 2, 6],
+        ["sql-without-where", 2, 7],
+        ["sql-without-where", 2, 8]
     ]);
     assert.deepStrictEqual(risks(
         "  var sql = \"delete from dpay_dbt\";",
@@ -76,6 +83,9 @@ test("UPDATE и DELETE без WHERE", () => {
         "  ExecSql(sql);",
         "  ExecSql(\"delete from dpay_dbt \" + x);",
         "  ExecSql(\"delete from dpay_tmp\");",
+        "  ExecSql(\"delete from DTMP2SB_DBT\");",
+        "  ExecSql(\"delete from temporary_docs\");",
+        "  ExecSql(\"update t set a = (select max(b) from r where c = 1) where d = 2\");",
         "  ExecSql(\"update dpay_dbt set a = 1 WHERE b = 2\");",
         "  ExecSql(\"insert into dpay_dbt values (1)\");",
         "  ExecSql(\"begin delete from dpay_dbt; end;\");"

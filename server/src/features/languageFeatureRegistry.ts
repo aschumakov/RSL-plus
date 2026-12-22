@@ -791,7 +791,6 @@ export class RslLanguageFeatureRegistry {
                     offset: params.position &&
                         document.offsetAt(params.position),
                     settings: settings.quality,
-                    rules: settings.diagnostics?.rules,
                     problems,
                     isCancelled: () =>
                         cancellationToken.isCancellationRequested

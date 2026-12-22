@@ -26,6 +26,8 @@ export interface IComplexityPart {
     own: number;
     /** Вместе со всем вложенным. */
     total: number;
+    /** Сложность этого блока, если вынести его в свою процедуру. */
+    alone: number;
     parts: IComplexityPart[];
 }
 
@@ -74,6 +76,7 @@ export function measureComplexity(unit: ICodeUnit): IUnitComplexity {
                 node: child,
                 own: nesting ? chain.length + 1 : 1,
                 total: 0,
+                alone: 0,
                 parts: []
             };
             const inner = nesting ? [...chain, child] : chain;
@@ -108,20 +111,11 @@ export function measureComplexity(unit: ICodeUnit): IUnitComplexity {
 
     walk(unit.node, [], false, parts);
 
-    let loose = 0;
-
-    for (const offset of logicalChains(unit.tokens)) {
-        const part = innermost(parts, offset);
-
-        if (part) {
-            part.own++;
-        } else {
-            loose++;
-        }
-    }
+    const chains = logicalChains(unit.tokens);
+    const loose = addChains(parts, chains, 0, chains.length);
 
     return {
-        total: loose + sum(parts),
+        total: loose + sum(parts, 0).total,
         parts,
         deepest,
         loops,
@@ -195,23 +189,59 @@ function logicalChains(tokens: readonly IRslToken[]): number[] {
     return result;
 }
 
-function innermost(
+/**
+ * Отнести цепочки [from, to) к самым внутренним блокам.
+ *
+ * И блоки, и цепочки идут по порядку текста, поэтому хватает одного прохода.
+ * Возвращает, сколько цепочек не попало ни в один блок.
+ */
+function addChains(
     parts: readonly IComplexityPart[],
-    offset: number
-): IComplexityPart | undefined {
-    const part = parts.find(item =>
-        item.node.start <= offset && offset < item.node.end);
-
-    return part && (innermost(part.parts, offset) || part);
-}
-
-function sum(parts: readonly IComplexityPart[]): number {
-    let total = 0;
+    chains: readonly number[],
+    from: number,
+    to: number
+): number {
+    let at = from;
+    let loose = 0;
 
     for (const part of parts) {
-        part.total = part.own + sum(part.parts);
-        total += part.total;
+        for (; at < to && chains[at] < part.node.start; at++) {
+            loose++;
+        }
+
+        const first = at;
+
+        while (at < to && chains[at] < part.node.end) {
+            at++;
+        }
+
+        if (at > first) {
+            part.own += addChains(part.parts, chains, first, at);
+        }
     }
 
-    return total;
+    return loose + to - at;
+}
+
+/** Посчитать total и alone; levels — сколько блоков снаружи. */
+function sum(
+    parts: readonly IComplexityPart[],
+    levels: number
+): { total: number; blocks: number } {
+    let total = 0;
+    let blocks = 0;
+
+    for (const part of parts) {
+        const own = Number(NESTING.has(part.node.kind));
+        const inside = sum(part.parts, levels + own);
+        const count = own + inside.blocks;
+
+        part.total = part.own + inside.total;
+        /* Без внешних уровней каждый вложенный блок станет дешевле. */
+        part.alone = part.total - levels * count;
+        total += part.total;
+        blocks += count;
+    }
+
+    return { total, blocks };
 }

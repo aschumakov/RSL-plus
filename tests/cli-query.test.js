@@ -355,6 +355,8 @@ withProject("quality: файл, один макрос, пороги проект
     assert.deepStrictEqual(
         records[3].details.map(item => item.line), [8, 8]
     );
+    assert.match(records[2].fingerprint, /^[0-9a-f]{32}$/u);
+    assert.notStrictEqual(records[2].fingerprint, records[3].fingerprint);
 
     /* Список файлов: раньше молча брался только первый. */
     const many = (await run(
@@ -367,6 +369,26 @@ withProject("quality: файл, один макрос, пороги проект
     assert.strictEqual((await run(
         project, "quality", "pay.mac", "main.mac", "--macro", "Empty"
     )).code, 2);
+
+    /* Два одинаковых метода: молча взять первый — ответить не о том. */
+    fs.writeFileSync(path.join(project.root, "twins.mac"), [
+        "Class A()", "  Macro Run()", "  end;", "  Macro Go()", "  end;", "end;",
+        "Class B()", "  Macro Run()", "  end;", "  Macro Go()", "  end;", "end;",
+        "Macro Go()", "end;", ""
+    ].join("\r\n"));
+
+    const twins = await run(project, "quality", "twins.mac", "--macro", "run");
+
+    assert.strictEqual(twins.code, 2);
+    assert.ok(twins.stderr.join().includes(
+        "несколько «run»: A.Run (строка 2), B.Run (строка 8)"
+    ), twins.stderr.join());
+
+    for (const name of ["B.Run", "Go"]) {
+        assert.strictEqual((await run(
+            project, "quality", "twins.mac", "--macro", name
+        )).code, 0, name);
+    }
 
     const missing = await run(project, "quality", "pay.mac", "--macro", "Нет");
 
@@ -432,8 +454,9 @@ withProject("quality: пароль не виден, отключённого н�
     settings({});
     assert.ok((await quality()).includes("[sql-value]"));
 
+    /* Правило выключает сообщение в Problems, у отчёта настройка своя. */
     settings({ "sql-value": "none" });
-    assert.ok(!(await quality()).includes("[sql-value]"));
+    assert.ok((await quality()).includes("[sql-value]"));
 
     settings({});
     glued.splice(1, 0, "  // rsl-disable-next-line sql-value");

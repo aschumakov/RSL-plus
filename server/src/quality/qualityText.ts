@@ -121,7 +121,11 @@ function describe(
             `    - строка ${lineOf(detail.range)}: ${detail.text}`),
         ...(details.length > MAX_DETAILS
             ? [`    - и ещё мест: ${details.length - MAX_DETAILS}`]
-            : [])
+            : []),
+        ...(finding.fix || []).flatMap(fix => [
+            `    Готовый вариант, строка ${lineOf(fix.range)}:`,
+            ...fix.text.split("\n").map(line => "      " + line)
+        ])
     ];
 }
 

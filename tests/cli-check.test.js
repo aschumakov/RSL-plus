@@ -126,6 +126,53 @@ const BASIC = {
 
 /* ─────────────────────────────── интерфейс ─────────────────────────────── */
 
+test("jsonl: номер замечания не зависит от правок выше", async () => {
+    const project = await createProject(BASIC);
+    const secret = "Qwerty987";
+    const body = [
+        "Macro Pay()",
+        "  Var amount = 0;",
+        "  amount = amount;",
+        "  amount = amount;",
+        `  var password: string = "${secret}";`,
+        "  return amount;",
+        "End;",
+        ""
+    ];
+    const diagnostics = lines => {
+        fs.writeFileSync(path.join(project, "src/payment.mac"), lines.join("\n"));
+
+        const { out } = run([
+            "check", "--context", project, "--format", "jsonl",
+            "src/payment.mac"
+        ]);
+
+        assert.ok(!out.includes(secret), out);
+
+        return out.split("\n").map(line => JSON.parse(line))
+            .filter(item => item.record === "diagnostic");
+    };
+
+    try {
+        const before = diagnostics(body);
+        const after = diagnostics(["Macro New()", "  x = 1;", "End;", ...body]);
+        const ids = before.map(item => item.fingerprint);
+
+        assert.ok(ids.length > 3);
+        assert.ok(ids.every(id => /^[0-9a-f]{32}$/u.test(id)));
+        /* Одинаковые строки различаются порядком. */
+        assert.strictEqual(new Set(ids).size, ids.length);
+
+        const kept = new Set(after.map(item => item.fingerprint));
+
+        assert.deepStrictEqual(ids.filter(id => !kept.has(id)), []);
+    } finally {
+        await fs.promises.rm(project, {
+            recursive: true, force: true, maxRetries: 20, retryDelay: 25
+        });
+    }
+});
+
 test("один файл и несколько файлов", async () => {
     const project = await createProject(BASIC);
 

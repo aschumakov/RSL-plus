@@ -3,6 +3,9 @@ import type { Range } from "vscode-languageserver";
 import { isSymbolToken, type IRslToken } from "../lexer";
 import { rangeInModule } from "../core/documentPosition";
 import type { IRslSyntaxNode } from "../syntaxParser";
+import type {
+    IRslTransactionWait
+} from "../diagnostics/transactionDiagnostics";
 import type { IIndexedModule } from "../workspaceIndex";
 import {
     excerpt,
@@ -17,13 +20,20 @@ import {
     logicalOperators,
     type IUnitComplexity
 } from "./complexity";
-import type { IRslQualityFinding, RslQualityLevel } from "./qualityTypes";
+import type {
+    IRslQualityDetail,
+    IRslQualityFinding,
+    RslQualityLevel
+} from "./qualityTypes";
+import { rewriteWithParameters } from "./sqlRewrite";
 import type { ISqlTextUse, ISqlValue } from "./sqlText";
 
 /** Сколько AND и OR в условии ещё читается с первого раза. */
 const MAX_LOGICAL_OPERATORS = 4;
 /** Столько вклеенных значений называем по именам. */
 const NAMED_VALUES = 4;
+/** Дальше исправление повторяется, и образца хватает. */
+const MAX_FIXES = 2;
 /** Меньше операторов в комментарии — скорее пример, чем брошенный код. */
 const MIN_COMMENTED_LINES = 5;
 
@@ -173,15 +183,56 @@ export function findSqlInLoops(
                     "одним запросом до цикла.",
                 details: inside.map(token => ({
                     range: rangeInModule(module, token.start, token.end),
-                    text: excerpt(
-                        module.source,
-                        module.lex.lineStarts[token.line],
-                        lineEnd(module.source, token.end)
-                    )
+                    text: lineOf(module, token)
                 }))
             }]
             : [];
     });
+}
+
+/** Окна и ввод, пока транзакция открыта: одно замечание на макрос. */
+export function describeTransactionWaits(
+    module: IIndexedModule,
+    waits: readonly IRslTransactionWait[]
+): IRslQualityFinding[] {
+    if (waits.length === 0) {
+        return [];
+    }
+
+    /* Свои окна важнее тех, что покажет вызванный макрос. */
+    const direct = waits.filter(wait => wait.direct);
+    const names = [...new Set((direct.length > 0 ? direct : waits)
+        .map(({ token }) => token.value))].slice(0, NAMED_VALUES).join(", ");
+    const rangeOf = ({ token }: IRslTransactionWait): Range =>
+        rangeInModule(module, token.start, token.end);
+
+    return [{
+        rule: "transaction-wait",
+        level: direct.length > 0 ? "medium" : "low",
+        range: rangeOf(direct[0] || waits[0]),
+        message: direct.length > 0
+            ? `Транзакция открыта, а макрос ждёт пользователя: ${names}`
+            : "Транзакция открыта, а вызванный макрос может показать окно: " +
+                names,
+        advice: "Пока окно открыто, изменённые строки заблокированы для " +
+            "других. Спросите до BeginTrans, а сообщите после CommitTrans " +
+            "или RollbackTrans.",
+        details: waits.length > 1
+            ? waits.map(wait => ({
+                range: rangeOf(wait),
+                text: lineOf(module, wait.token)
+            }))
+            : undefined
+    }];
+}
+
+/** Строка кода с этим словом. */
+function lineOf(module: IIndexedModule, token: IRslToken): string {
+    return excerpt(
+        module.source,
+        module.lex.lineStarts[token.line],
+        lineEnd(module.source, token.end)
+    );
 }
 
 /**
@@ -192,19 +243,43 @@ export function findSqlInLoops(
  */
 export function describeSqlUses(
     module: IIndexedModule,
+    unit: ICodeUnit,
     uses: readonly ISqlTextUse[]
 ): IRslQualityFinding[] {
+    const bare = uses.filter(use => !isQuoted(use));
+
     return [
-        ...describeQuotedSql(module, uses),
+        ...describeQuotedSql(module, uses).map(finding => ({
+            ...finding,
+            fix: fixesOf(module, unit, uses.filter(isQuoted))
+        })),
         ...describeSqlLevel(
             module,
-            uses.filter(use => !isQuoted(use)).map(use => use.values),
+            bare.map(use => use.values),
             "low",
             "В запрос вклеено: ",
             "Лучше передать через SqlParam: запрос не зависит от формата " +
                 "чисел и дат, и базе не нужно разбирать его каждый раз."
-        )
+        ).map(finding => ({ ...finding, fix: fixesOf(module, unit, bare) }))
     ];
+}
+
+function fixesOf(
+    module: IIndexedModule,
+    unit: ICodeUnit,
+    uses: readonly ISqlTextUse[]
+): IRslQualityDetail[] | undefined {
+    const fixes: IRslQualityDetail[] = [];
+
+    for (const use of uses) {
+        const fix = rewriteWithParameters(module, unit.tokens, use);
+
+        if (fix && fixes.push(fix) === MAX_FIXES) {
+            break;
+        }
+    }
+
+    return fixes.length > 0 ? fixes : undefined;
 }
 
 /** То же, но только о значениях в кавычках: их показывает и Problems. */

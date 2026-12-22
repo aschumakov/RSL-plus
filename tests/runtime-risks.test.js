@@ -39,6 +39,18 @@ const open = (...lines) => found("transaction-not-closed", [
     "Macro T(id, x)", ...lines, "End;", ""
 ].join("\n")).map(item => item.range.start.line);
 
+test("транзакция: слово commit в сообщении и в имени её не закрывает", () => {
+    for (const line of [
+        "MsgBox(\"commit later\");", "MsgBox(\"Нет rollback, повторите\");",
+        "id = commitDate;"
+    ]) {
+        assert.strictEqual(open(
+            "  BeginTrans();", `  if (id) ${line} return 1; end;`,
+            "  CommitTrans();"
+        ).length, 1, line);
+    }
+});
+
 test("транзакция: выход до Commit и Rollback", () => {
     assert.deepStrictEqual(open(
         "  RslDefCon.BeginTrans();",
@@ -78,7 +90,13 @@ test("транзакция: закрыта на каждом пути или с�
             "OnError(e)", "  RollbackTrans();", "  return false;"],
         ["  BeginTrans();", "  if (id) ExecSql(\"begin commit; end;\"); return 1; end;",
             "  CommitTrans();"],
-        ["  BeginTrans();", "  if (id) MyRollback(); return 1; end;", "  CommitTrans();"]
+        ["  BeginTrans();", "  if (id) MyRollback(); return 1; end;", "  CommitTrans();"],
+        ["  BeginTrans();", "  if (id) ExecSql(\"rollback to savepoint a\"); return 1; end;",
+            "  CommitTrans();"],
+        ["  BeginTrans();", "  if (id) ExecSql(\"call pkg.commit_all(1)\"); return 1; end;",
+            "  CommitTrans();"],
+        ["  BeginTrans();", "  if (id) ExecMacro(\"DoCommit\"); return 1; end;",
+            "  CommitTrans();"]
     ]) {
         assert.deepStrictEqual(open(...lines), [], lines.join("\n"));
     }
@@ -97,6 +115,8 @@ test("пароль в коде: найден, но в сообщении его 
     const items = found("hardcoded-password", [
         "Const pwd = \"Secret123\";",
         "Macro T(id, rec)",
+        "  var typedPassword: string = \"Secret123\";",
+        "  id = 1; dbPwd = (\"Secret123\");",
         "  var dbPass = \"Secret123\", USER_PASSWORD = \"Secret123\";",
         "  rec.Password = \"Secret123\";",
         "  id = \"Provider=X;User Id=rs;Password=Secret123;\";",
@@ -105,7 +125,7 @@ test("пароль в коде: найден, но в сообщении его 
     ].join("\n"));
 
     assert.deepStrictEqual(
-        items.map(item => item.range.start.line), [0, 2, 2, 3, 4]
+        items.map(item => item.range.start.line), [0, 2, 3, 4, 4, 5, 6]
     );
     assert.ok(items.every(item => !item.message.includes("Secret")));
 });

@@ -21,7 +21,9 @@ import {
 
 import type { IEditorCommandEnvironment } from "./editorCommands";
 import {
+    measureQuality,
     renderQualityHtml,
+    type IQualityMetrics,
     type IQualityPosition,
     type IQualityRange,
     type IQualityReport
@@ -34,7 +36,7 @@ interface IQualityAnswer {
 }
 
 type QualityMessage =
-    | { type: "refresh" | "copy" | "file" }
+    | { type: "refresh" | "copy" | "file" | "remember" }
     | { type: "go" | "block"; range: IQualityRange }
     | { type: "extract" | "compare"; index: number };
 
@@ -60,6 +62,7 @@ export function registerQualityView(
         commands.registerCommand("rsl.quality.block", () => view.open(true)),
         workspace.onDidChangeTextDocument(event =>
             view.onChange(event.document, event.contentChanges)),
+        workspace.onDidCloseTextDocument(document => view.onClose(document)),
         workspace.registerTextDocumentContentProvider(FRAGMENT_SCHEME, {
             provideTextDocumentContent: uri => view.fragment(uri)
         })
@@ -72,8 +75,11 @@ class QualityView implements Disposable {
     /** Начало макроса или класса; нет — отчёт о файле. */
     private block: IQualityPosition | undefined;
     private stale = false;
-    /** Участки, открытые в сравнении: левый и правый. */
-    private fragments: string[] = [];
+    /** Участки, открытые в сравнении: живут, пока оно открыто. */
+    private readonly fragments = new Map<string, string>();
+    private nextFragment = 0;
+    /** Показатели, с которыми сравнивается отчёт: до закрытия окна. */
+    private readonly baselines = new Map<string, IQualityMetrics>();
 
     constructor(private readonly environment: IEditorCommandEnvironment) {}
 
@@ -82,7 +88,13 @@ class QualityView implements Disposable {
     }
 
     fragment(uri: Uri): string {
-        return this.fragments[Number(uri.query)] || "";
+        return this.fragments.get(uri.query) || "";
+    }
+
+    onClose({ uri }: TextDocument): void {
+        if (uri.scheme === FRAGMENT_SCHEME) {
+            this.fragments.delete(uri.query);
+        }
     }
 
     async open(block: boolean): Promise<void> {
@@ -224,7 +236,16 @@ class QualityView implements Disposable {
         }
 
         this.panel.title = "Качество: " + report.title;
+
+        const key = baselineKey(report);
+
+        /* Без сообщений Problems счёт замечаний неполный: не с чего мерить. */
+        if (!report.problemsPending && !this.baselines.has(key)) {
+            this.baselines.set(key, measureQuality(report));
+        }
+
         this.panel.webview.html = renderQualityHtml(report, {
+            baseline: this.baselines.get(key),
             nonce: randomBytes(16).toString("hex"),
             fileLink: report.scope !== "file"
         });
@@ -254,6 +275,10 @@ class QualityView implements Disposable {
                 break;
             case "block":
                 await this.show(document, message.range.start);
+                break;
+            case "remember":
+                this.baselines.delete(baselineKey(answer.report));
+                this.render(answer.report);
                 break;
             case "copy":
                 await env.clipboard.writeText(answer.text);
@@ -333,20 +358,22 @@ class QualityView implements Disposable {
             return;
         }
 
-        const first = this.fragments.length;
+        const [left, right] = ranges.map(range => {
+            const query = String(this.nextFragment++);
 
-        this.fragments.push(...ranges.map(range => document.getText(new Range(
-            range.start.line,
-            0,
-            range.end.line,
-            range.end.character
-        ))));
+            this.fragments.set(query, document.getText(new Range(
+                range.start.line,
+                0,
+                range.end.line,
+                range.end.character
+            )));
 
-        const [left, right] = ranges.map((range, side) => Uri.from({
-            scheme: FRAGMENT_SCHEME,
-            path: `/строка ${range.start.line + 1}.mac`,
-            query: String(first + side)
-        }));
+            return Uri.from({
+                scheme: FRAGMENT_SCHEME,
+                path: `/строка ${range.start.line + 1}.mac`,
+                query
+            });
+        });
 
         await commands.executeCommand(
             "vscode.diff",
@@ -367,6 +394,11 @@ class QualityView implements Disposable {
 
         return this.stale;
     }
+}
+
+/** Файл, макрос и класс сравниваются каждый со своим прежним отчётом. */
+function baselineKey({ uri, scope, title }: IQualityReport): string {
+    return [uri, scope, title].join("\n");
 }
 
 function visibleEditor(document: TextDocument): TextEditor | undefined {

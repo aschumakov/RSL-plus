@@ -64,9 +64,7 @@ function passwordTokens(tokens: readonly IRslToken[]): IRslToken[] {
             continue;
         }
 
-        const owner = isSymbolToken(tokens[at - 1], "=")
-            ? tokens[at - 2]
-            : undefined;
+        const owner = assignedName(tokens, at);
 
         if (
             (owner?.kind === "identifier" && isPassword(owner, token) &&
@@ -80,6 +78,26 @@ function passwordTokens(tokens: readonly IRslToken[]): IRslToken[] {
     }
 
     return result;
+}
+
+/** Чему присваивают строку: `a = "…"`, `a: string = "…"`, `a = ("…")`. */
+function assignedName(
+    tokens: readonly IRslToken[],
+    index: number
+): IRslToken | undefined {
+    let at = index - 1;
+
+    while (isSymbolToken(tokens[at], "(")) {
+        at--;
+    }
+
+    if (!isSymbolToken(tokens[at], "=")) {
+        return undefined;
+    }
+
+    return isSymbolToken(tokens[at - 2], ":")
+        ? tokens[at - 3]
+        : tokens[at - 1];
 }
 
 function isPassword(owner: IRslToken, { value }: IRslToken): boolean {

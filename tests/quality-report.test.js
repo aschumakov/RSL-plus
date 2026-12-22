@@ -40,7 +40,10 @@ const {
 const {
     extractMacroRefactor
 } = require("../server/out/features/extractMacro");
-const { renderQualityHtml } = require("../client/out/qualityHtml");
+const {
+    measureQuality,
+    renderQualityHtml
+} = require("../client/out/qualityHtml");
 const { createCompletionRegistry } = require("./completion-harness");
 
 let passed = 0;
@@ -167,17 +170,97 @@ end;`);
       end;
     end;
   end;
-  if (b)
-    return total;
+  if (b and a)
+    while (b)
+      if (a)
+        total = total - 1;
+      end;
+    end;
   end;
   return total;
 end;`, { maxComplexity: 5 });
             const [finding] = of(report, "complexity");
 
-            assert.strictEqual(finding.message, "Сложность 7 при пороге 5");
+            assert.strictEqual(finding.message, "Сложность 13 при пороге 5");
             assert.strictEqual(finding.extract.start.line, 2);
-            assert.match(finding.details[0].text, /^сложность 7 → 1, передать /u);
+            assert.match(finding.details[0].text,
+                /^сложность 13 → 7, у новой процедуры 6, передать /u);
             assert.match(finding.details[0].text, /вернуть total$/u);
+        });
+
+    await test("прогноз сбывается: вынесенный блок меряется отдельно",
+        async () => {
+            const source = `Macro Big(a, b)
+  var total = 0;
+  while (a)
+    if (b)
+      while (a and b)
+        if (a > 1)
+          total = total + b;
+        else
+          total = 0;
+        end;
+      end;
+    end;
+    if (b > 2)
+      if (a)
+        total = 5;
+      end;
+    end;
+  end;
+  return total;
+end;
+`;
+            const module = createOpenModuleModel(source);
+            const { details: [detail] } = of(
+                await analyze(source, { maxComplexity: 5 }), "complexity"
+            )[0];
+            const [, before, rest, alone] =
+                /^сложность (\d+) → (\d+), у новой процедуры (\d+)/u
+                    .exec(detail.text).map(Number);
+            const at = position =>
+                module.lex.lineStarts[position.line] + position.character;
+            const { changes } = extractMacroRefactor.resolve({
+                module,
+                start: at(detail.range.start),
+                end: at(detail.range.end),
+                options: {}
+            });
+            const text = Object.values(changes)[0]
+                .sort((left, right) => at(right.range.start) -
+                    at(left.range.start))
+                .reduce((result, edit) =>
+                    result.slice(0, at(edit.range.start)) + edit.newText +
+                    result.slice(at(edit.range.end)), source);
+            const { units } = await analyze(text);
+
+            assert.strictEqual(before, 17);
+            assert.deepStrictEqual(
+                units.map(unit => unit.complexity),
+                [rest, alone]
+            );
+            assert.ok(Math.max(rest, alone) < before);
+        });
+
+    await test("блок со всей сложностью макроса вынести не советуем",
+        async () => {
+            const report = await analyze(`Macro Big(a, b)
+  if (a)
+    x();
+    if (b)
+      y();
+    end;
+    if (a > b)
+      z();
+    end;
+    if (a > 2)
+      z();
+    end;
+  end;
+end;`, { maxComplexity: 5 });
+            const [finding] = of(report, "complexity");
+
+            assert.strictEqual(finding.extract, undefined);
         });
 
     await test("вынести нельзя — назван самый сложный блок без кнопки",
@@ -276,6 +359,208 @@ Macro Quiet(table, sort, where, ids, value)
 end;`);
 
         assert.deepStrictEqual(of(report, "sql-value"), []);
+    });
+
+    await test("соседний макрос о переменной ничего не говорит", async () => {
+        const find = `Macro Find(name: String)
+  return ExecSqlSelect("select a from t where b = '" + name + "'");
+End;
+`;
+        const levels = async source =>
+            of(await analyze(source), "sql-value").map(item => item.level);
+
+        for (const other of [
+            "", "Macro Other(name: Integer)\n  return name;\nEnd;\n",
+            "Macro Other()\n  Const name = \"abcd\";\n  return name;\nEnd;\n",
+            /* Свой параметр закрывает одноимённую константу файла. */
+            "Const name = \"abcd\";\n"
+        ]) {
+            assert.deepStrictEqual(await levels(other + find), ["high"], other);
+        }
+
+        const shared = find.replace("name: String", "");
+
+        assert.deepStrictEqual(
+            await levels("Const name = \"abcd\";\n" + shared), []
+        );
+        assert.deepStrictEqual(
+            await levels("Var name: Integer;\n" + shared), ["low"]
+        );
+        assert.deepStrictEqual(await levels(
+            "Class A()\n  Var name: Integer;\n" + shared + "End;\n"
+        ), ["low"]);
+    });
+
+    await test("пароля нет нигде в отчёте", async () => {
+        const value = "Qwerty987";
+        const line = `"Provider=X;Password=${value}"`;
+        const source = `Const pwd = "${value}";
+Macro T(a)
+  var password: string = "${value}";
+  var dbPassword = ("${value}"), unused = "${value}";
+  if (a == ${line}) b = 1; end;
+  if (a == ${line}) b = 2; end;
+  if (a == ${line}) b = 3; end;
+  a.Password = "${value}"; ExecSql("select a from t where b = '" + a + "'");
+End;
+`.replace(`, unused = "${value}"`, ", unused = 1");
+        const module = createOpenModuleModel(source);
+        const problems = [2, 3, 4, 7].map(at => ({
+            code: "unused-declaration",
+            severity: 2,
+            message: "Не используется",
+            range: {
+                start: { line: at, character: 2 },
+                end: { line: at, character: 5 }
+            }
+        }));
+        const report = await analyze(source, { maxComplexity: 1 }, { problems });
+
+        assert.strictEqual(of(report, "constant").length, 1);
+
+        for (const text of [
+            JSON.stringify(report),
+            formatRslQualityText(report, reportSource(module))
+        ]) {
+            assert.ok(text.includes("*".repeat(value.length)));
+            assert.ok(!text.includes(value), text);
+        }
+    });
+
+    await test("готовый вариант с SqlParam", async () => {
+        const fix = async (...body) => {
+            const report = await analyze(
+                ["Macro T(id, name, day: Date)", ...body, "End;"].join("\n")
+            );
+
+            return of(report, "sql-value")
+                .flatMap(item => item.fix || []).map(item => item.text);
+        };
+
+        assert.deepStrictEqual(await fix(
+            "  return ExecSqlSelect(\"select a from t where b = '\" + name + \"' and c = \" + id);"
+        ), [
+            "return ExecSqlSelect(\"select a from t where b = :name and c = :id\", " +
+                "MakeArray(SqlParam(\"name\", name), SqlParam(\"id\", id)));"
+        ]);
+
+        /* Имена разные, хотя значение одно; слово Oracle именем не станет. */
+        assert.deepStrictEqual(await fix(
+            "  var sql = \"update t set a = \" + rs.value(\"date\") + \", b = '\" + name +",
+            "    \"' where c = '\" + name + \"'\";",
+            "  ExecSql(sql, null, false);"
+        ), [
+            "var sql = \"update t set a = :p_date, b = :name where c = :name2\";\n" +
+                "ExecSql(sql, MakeArray(SqlParam(\"p_date\", rs.value(\"date\")), " +
+                "SqlParam(\"name\", name), SqlParam(\"name2\", name)), false);"
+        ]);
+
+        /* В кавычках база получала строку: дата остаётся строкой. */
+        assert.deepStrictEqual(await fix(
+            "  ExecSql(\"delete from t where b < to_date('\" + day + \"', 'dd.mm.yyyy') and c = \" + String(id));"
+        ), [
+            "ExecSql(\"delete from t where b < to_date(:day, 'dd.mm.yyyy') and c = :id\", " +
+                "MakeArray(SqlParam(\"day\", String(day)), SqlParam(\"id\", id)));"
+        ]);
+
+        for (const body of [
+            /* Шаблон LIKE и DATE '…' — не целое значение. */
+            ["  ExecSql(\"delete from t where b like '%\" + name + \"%'\");"],
+            ["  ExecSql(\"delete from t where b = date '\" + name + \"'\");"],
+            /* Параметры уже есть: важен их порядок. */
+            ["  ExecSql(\"delete from t where a = :a and b = '\" + name + \"'\", MakeArray(SqlParam(\"a\", id)));"],
+            ["  ExecSql(\"delete from t where a = '\" + name + \"'\", id);"],
+            /* Текст собирают по частям или применяют дважды. */
+            ["  var sql = \"delete from t where a = '\" + name + \"'\";", "  if (id) sql = sql + \" and b = 1\"; end;", "  ExecSql(sql);"],
+            ["  var sql = \"delete from t where a = '\" + name + \"'\";", "  ExecSql(sql);", "  ExecSql(sql);"],
+            ["  var sql = \"delete from t where a = '\" + name + \"'\";", "  name = 1;", "  ExecSql(sql);"],
+            ["  ExecSql(\"begin update t set a = '\" + name + \"' where b = 1; end;\");"]
+        ]) {
+            assert.deepStrictEqual(await fix(...body), [], body.join("\n"));
+        }
+
+        /* Команда схемы параметров не принимает: и советовать нечего. */
+        assert.deepStrictEqual(of(await analyze(`Macro T(name)
+  var sql = "create or replace view v as select a from t ";
+  sql = sql + " where b = '" + name + "'";
+  ExecSql(sql);
+  ExecSql("create view v as select a from t where b = '" + name + "'");
+End;`), "sql-value"), []);
+    });
+
+    await test("окно внутри открытой транзакции", async () => {
+        const waits = async source =>
+            of(await analyze(source), "transaction-wait")
+                .map(item => [item.level, item.range.start.line]);
+
+        assert.deepStrictEqual(await waits(`Macro Ask()
+  return ConfWin("Да?");
+End;
+Macro T(id)
+  MsgBox("до");
+  BeginTrans();
+  if (id)
+    MsgBox("внутри");
+  end;
+  CommitTrans();
+  MsgBox("после");
+End;
+Macro U(id)
+  BeginTrans();
+  Ask();
+  RollbackTrans();
+  Ask();
+End;`), [["medium", 7], ["low", 14]]);
+
+        /* Свой Run окон не показывает, хотя встроенный — показывает. */
+        assert.deepStrictEqual(await waits(`Macro Run(id)
+  return id;
+End;
+Macro T(id)
+  BeginTrans();
+  Run(id);
+  CommitTrans();
+End;`), []);
+
+        /* Транзакция могла закрыться: наверняка сказать нельзя. */
+        assert.deepStrictEqual(await waits(`Macro T(id)
+  BeginTrans();
+  if (id) CommitTrans(); end;
+  MsgBox("?");
+  dlg.Run();
+End;`), []);
+    });
+
+    await test("было и стало: видно только изменение", async () => {
+        const source = `Macro Big(a)
+  if (a)
+    if (a > 1)
+      x = 1;
+    end;
+  end;
+End;`;
+        const before = await analyze(source, {}, { problems: [] });
+        const after = await analyze(
+            source.replace("if (a > 1)", "if (true) y = 1; end; if (a > 1)"),
+            {}, { problems: [] }
+        );
+        const page = (report, baseline) => renderQualityHtml(
+            report, { nonce: "n", fileLink: false, baseline }
+        );
+        const metrics = measureQuality(before);
+
+        assert.ok(!page(before).includes("Было и стало"));
+        assert.ok(!page(before, metrics).includes("Было и стало"));
+
+        const html = page(after, metrics);
+
+        assert.ok(html.includes("Было и стало"));
+        assert.match(html, /Наибольшая сложность макроса<\/th><td class="number">3<\/td><td class="number">5<\/td><td class="number over">\+2</u);
+        assert.ok(html.includes("data-command=\"remember\""));
+        assert.match(page(before, measureQuality(after)), /number better">−2</u);
+        /* Пока проверка не закончена, счёт замечаний неполный. */
+        assert.ok(!page({ ...after, problemsPending: true }, metrics)
+            .includes("Было и стало"));
     });
 
     await test("склейку SQL можно выключить", async () => {

@@ -19,6 +19,10 @@ const {
     openRslDocument
 } = require("../client/out/documentOpenPolicy");
 
+/** С этого начинается каждый файл, который написал tsc. */
+const COMPILED =
+    "\"use strict\";\nObject.defineProperty(exports, \"__esModule\"";
+
 let passed = 0;
 let failed = 0;
 
@@ -136,6 +140,14 @@ async function main() {
                 }
 
                 const text = fs.readFileSync(full, "utf8");
+
+                /*
+                 * После упаковки server.js и рабочие процессы — сборки с
+                 * чужими библиотеками внутри: свои файлы лежат рядом.
+                 */
+                if (!text.startsWith(COMPILED)) {
+                    continue;
+                }
 
                 for (const pattern of forbidden) {
                     if (pattern.test(text)) {

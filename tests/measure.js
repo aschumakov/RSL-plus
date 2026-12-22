@@ -109,7 +109,19 @@ function assertLinearGrowth(
      * Замеры чередуются, а не идут блоками: помеха длится дольше одного
      * замера и блоками попадала бы целиком в один размер.
      */
-    for (let round = 1; round < ROUNDS; round++) {
+    const factor = largeCount / smallCount;
+    /* Линейному росту позволяется полуторный запас от идеального. */
+    const limit = factor * 1.5;
+
+    /*
+     * Не сошлось — меряем дальше: минимум помеху переживёт, а настоящая
+     * квадратичность останется при любом числе повторов.
+     */
+    for (
+        let round = 1;
+        round < ROUNDS || (round < ROUNDS * 4 && large >= small * limit);
+        round++
+    ) {
         small = Math.min(small, elapsed(
             () => measure(smallCount),
             iterations
@@ -120,10 +132,7 @@ function assertLinearGrowth(
         ));
     }
 
-    const factor = largeCount / smallCount;
     const ratio = large / Math.max(small, 0.001);
-    /* Линейному росту позволяется полуторный запас от идеального. */
-    const limit = factor * 1.5;
 
     assert.ok(
         ratio < limit,

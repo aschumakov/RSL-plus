@@ -93,10 +93,27 @@ export function findSqlPlaces(sql: string): ISqlPlaces {
 export function findWholeTableChange(sql: string): string | undefined {
     const { code, unclear } = withoutQuoted(sql);
 
-    return unclear || code.includes(UNKNOWN_SQL) || /\bwhere\b/iu.test(code)
+    return unclear || code.includes(UNKNOWN_SQL) || hasOwnWhere(code)
         ? undefined
         : /^\s*(?:delete(?:\s+from)?|update)\s+([\p{L}\p{N}_$#.]+)/iu
             .exec(code)?.[1];
+}
+
+/** WHERE самого запроса: у вложенного SELECT в скобках — свой. */
+function hasOwnWhere(code: string): boolean {
+    let depth = 0;
+
+    for (const [word] of code.matchAll(/[()]|\bwhere\b/giu)) {
+        if (word === "(") {
+            depth++;
+        } else if (word === ")") {
+            depth = Math.max(0, depth - 1);
+        } else if (depth === 0) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 const QUOTES = /['"]|--|\/\*/gu;

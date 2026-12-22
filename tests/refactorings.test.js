@@ -385,6 +385,53 @@ check(
     null
 );
 
+check(
+    "вторая переменная того же VAR тоже объявлена внутри",
+    "extractMacro",
+    "Macro Run(x)\n[  Var a = 1, b = 2;\n  MsgBox(a);]\n  return b;\nEnd;\n",
+    null
+);
+
+check(
+    "весь VAR нужен только внутри",
+    "extractMacro",
+    "Macro Run(x)\n[  Var a = F(x, 1), b = 2;\n  MsgBox(a, b);]\n  return x;\nEnd;\n",
+    "Macro Run(x)\n  Extracted(x);\n  return x;\nEnd;\n" +
+    "\nMacro Extracted(x)\n  Var a = F(x, 1), b = 2;\n  MsgBox(a, b);\nEnd;\n"
+);
+
+for (const line of ["GetParm(0, x);", "SetParm(0, 5);", "x = Parmcount();"]) {
+    check(
+        "параметры своей процедуры: " + line,
+        "extractMacro",
+        `Macro Run(x)\n  Log(1);\n[  ${line}]\n  Log(x);\nEnd;\n`,
+        null
+    );
+}
+
+check(
+    "переменная без объявления, которую читают дальше",
+    "extractMacro",
+    "Macro Run(x)\n[  total = x + 1;]\n  Log(total);\nEnd;\n",
+    null
+);
+
+check(
+    "переменная файла видна и из новой процедуры",
+    "extractMacro",
+    "Var total;\nMacro Run(x)\n[  total = x + 1;]\n  Log(total);\nEnd;\n",
+    "Var total;\nMacro Run(x)\n  Extracted(x);\n  Log(total);\nEnd;\n" +
+    "\nMacro Extracted(x)\n  total = x + 1;\nEnd;\n"
+);
+
+check(
+    "SetParm в вызванной процедуре меняет переданную переменную",
+    "extractMacro",
+    "Macro Fill(v)\n  SetParm(0, 5);\nEnd;\nMacro Run()\n  Var a = 1;\n[  Fill(a);]\n  Log(a);\nEnd;\n",
+    "Macro Fill(v)\n  SetParm(0, 5);\nEnd;\nMacro Run()\n  Var a = 1;\n  a = Extracted(a);\n  Log(a);\nEnd;\n" +
+    "\nMacro Extracted(a)\n  Fill(a);\n  return a;\nEnd;\n"
+);
+
 /* ── Generate Override ──────────────────────────────────────────────────── */
 
 const BASE = [

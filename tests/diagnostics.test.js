@@ -1,6 +1,9 @@
 "use strict";
 
 const assert = require("assert");
+const {
+    buildRslTransactionDiagnostics
+} = require("../server/out/diagnostics/transactionDiagnostics");
 const { assertLinearGrowth } = require("./measure");
 const { isFullTestRun } = require("./test-mode");
 
@@ -1308,6 +1311,30 @@ test("много вызовов SetParm вне процедур — рост л�
         1000,
         2000,
         "удвоение вызовов вне процедур"
+    );
+});
+
+test("транзакция: цепочка вызовов — рост линейный", () => {
+    if (!isFullTestRun()) {
+        return;
+    }
+
+    /* Закрывает транзакцию последний, а узнать об этом обязан первый. */
+    const chains = new Map([800, 1600].map(count => [count, createModule(
+        new WorkspaceIndex(),
+        "file:///chain.mac",
+        Array.from({ length: count }, (_, at) =>
+            `Macro P${at}()\n  ${at === count - 1
+                ? "BeginTrans();\n  CommitTrans"
+                : "P" + (at + 1)}();\nEnd;`).join("\n")
+    )]));
+
+    assertLinearGrowth(
+        assert,
+        count => buildRslTransactionDiagnostics(chains.get(count)),
+        800,
+        1600,
+        "цепочка закрывающих макросов"
     );
 });
 

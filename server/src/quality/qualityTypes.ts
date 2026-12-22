@@ -19,6 +19,7 @@ export type RslQualityRule =
     | "condition"
     | "sql-value"
     | "sql-loop"
+    | "transaction-wait"
     | "onerror"
     | "same-branches"
     | "commented-code"
@@ -85,6 +86,8 @@ export interface IRslQualityFinding {
     /** Пусто, если всё сказано в сообщении. */
     advice: string;
     details?: IRslQualityDetail[];
+    /** Готовый код вместо нынешнего: место и новый текст. */
+    fix?: IRslQualityDetail[];
     /** Два одинаковых участка: их можно открыть в сравнении. */
     compare?: [Range, Range];
     /** Участок, который умеет вынести «Вынести операторы в процедуру». */

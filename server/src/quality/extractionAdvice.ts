@@ -16,6 +16,8 @@ const MAX_LINES = 150;
 const MIN_SHARE = 0.15;
 const MIN_COST = 5;
 const ENOUGH_COST = 15;
+/** Блок со всей сложностью макроса её не убавит, а только перенесёт. */
+const MAX_SHARE = 0.75;
 const MAX_ADVICE = 3;
 /** Проверка блока проходит весь макрос: в огромных пробуем не все. */
 const MAX_ATTEMPTS = 25;
@@ -45,20 +47,26 @@ export function adviseExtraction(
     const collect = (parts: readonly IComplexityPart[]): void => {
         for (const part of parts) {
             if (part.total >= enough) {
-                candidates.push(part);
+                if (part.alone <= complexity.total * MAX_SHARE) {
+                    candidates.push(part);
+                }
+
                 collect(part.parts);
             }
         }
     };
+    /** Сложнейшая из двух процедур, которые получатся. */
+    const worst = ({ total, alone }: IComplexityPart): number =>
+        Math.max(complexity.total - total, alone);
 
     collect(complexity.parts);
-    candidates.sort((left, right) => right.total - left.total);
+    candidates.sort((left, right) => worst(left) - worst(right));
 
     const chosen: Array<{ node: IRslSyntaxNode; detail: IRslQualityDetail }> =
         [];
     let attempts = 0;
 
-    for (const { node, total } of candidates) {
+    for (const { node, total, alone } of candidates) {
         if (chosen.length === MAX_ADVICE || attempts === MAX_ATTEMPTS) {
             break;
         }
@@ -71,7 +79,7 @@ export function adviseExtraction(
             node.kind.endsWith("Clause") ||
             lines < MIN_LINES || lines > MAX_LINES ||
             chosen.some(item =>
-                item.node.start <= node.start && node.end <= item.node.end)
+                item.node.start < node.end && node.start < item.node.end)
         ) {
             continue;
         }
@@ -95,7 +103,7 @@ export function adviseExtraction(
             detail: {
                 range,
                 text: `сложность ${complexity.total} → ` +
-                    `${complexity.total - total}` +
+                    `${complexity.total - total}, у новой процедуры ${alone}` +
                     (plan.parameters.length > 0
                         ? ", передать " + plan.parameters.join(", ")
                         : "") +

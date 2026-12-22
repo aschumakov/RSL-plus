@@ -5,6 +5,9 @@ import {
     sourceWithoutPasswords
 } from "../diagnostics/passwordDiagnostics";
 import { readRslSuppression } from "../diagnostics/suppression";
+import {
+    findTransactionWaits
+} from "../diagnostics/transactionDiagnostics";
 import { rangeInModule } from "../core/documentPosition";
 import type { IRslToken } from "../lexer";
 import type { IRslSyntaxNode } from "../syntaxParser";
@@ -16,7 +19,7 @@ import {
     headerEnd,
     tokensBetween,
     unitNodeAt,
-    unitNodeNamed,
+    unitsNamed,
     type ICodeUnit
 } from "./codeUnits";
 import {
@@ -40,7 +43,7 @@ import {
 } from "./qualityTypes";
 import { findRepeatedCode } from "./repeatedCode";
 import {
-    collectSqlNames,
+    createSqlNames,
     scanSqlText,
     sqlRuns,
     type ISqlNames,
@@ -48,6 +51,7 @@ import {
 } from "./sqlText";
 import {
     describeSqlUses,
+    describeTransactionWaits,
     earlyExitLevels,
     findCommentedCode,
     findLongConditions,
@@ -79,8 +83,6 @@ export interface IRslQualityRequest {
     settings?: IRslQualitySettings;
     /** Готовые сообщения Problems; undefined — их ещё нет. */
     problems?: readonly Diagnostic[];
-    /** Уровни правил из настроек: выключенного нет и в отчёте. */
-    rules?: Readonly<Record<string, string>>;
     isCancelled?(): boolean;
 }
 
@@ -102,7 +104,7 @@ export async function buildRslQualityReport(
     const limits = request.settings || DEFAULT_QUALITY_SETTINGS;
     const whole = module.syntax.root;
     const root = request.unitName !== undefined
-        ? unitNodeNamed(whole, request.unitName)
+        ? unitsNamed(whole, request.unitName)[0]?.node
         : request.offset === undefined
             ? whole
             : unitNodeAt(whole, request.offset);
@@ -112,20 +114,23 @@ export async function buildRslQualityReport(
     }
 
     const slice = createWorkSlice();
-    const names = collectSqlNames(module.syntax.tokens);
+    const names = createSqlNames(module);
+    const waitsOf = findTransactionWaits(module);
     const { isSuppressed } = readRslSuppression(module.lex.tokens);
-    const sqlValues = limits.sqlConcatenation &&
-        request.rules?.["sql-value"] !== "none";
     const units: IRslQualityUnitRow[] = [];
     const findings: IRslQualityFinding[] = [];
     let complexity: IRslComplexityRow[] | undefined;
 
     for (const unit of collectCodeUnits(module, root)) {
-        const measured = measureUnit(module, unit, names, limits);
+        const measured = measureUnit(module, unit, names(unit), limits);
 
-        if (sqlValues) {
+        measured.findings.push(
+            ...describeTransactionWaits(module, waitsOf(unit))
+        );
+
+        if (limits.sqlConcatenation) {
             measured.findings.push(
-                ...describeSqlUses(module, measured.sqlUses).filter(item =>
+                ...describeSqlUses(module, unit, measured.sqlUses).filter(item =>
                     !isSuppressed(item.rule, item.range.start.line))
             );
         }

@@ -71,6 +71,10 @@ const lazy = {
         typeof import("./projectCheck"),
     qualityReport: () => require("../quality/qualityReport") as
         typeof import("../quality/qualityReport"),
+    codeUnits: () => require("../quality/codeUnits") as
+        typeof import("../quality/codeUnits"),
+    fingerprint: () => require("../quality/fingerprint") as
+        typeof import("../quality/fingerprint"),
     qualityText: () => require("../quality/qualityText") as
         typeof import("../quality/qualityText")
 };
@@ -80,6 +84,7 @@ import {
     readFullDeclarations,
     RslCliCatalog
 } from "./projectCatalog";
+import { rangeInModule } from "../core/documentPosition";
 import { errorMessage } from "../core/errorText";
 
 /**
@@ -201,9 +206,12 @@ interface IQueryLine {
     /** quality: правило, насколько важно, строка кода и поясняющие места. */
     rule?: string;
     level?: string;
+    /** quality: постоянный номер замечания. */
+    fingerprint?: string;
     endLine?: number;
     source?: string;
     details?: Array<{ line: number; text: string }>;
+    fix?: Array<{ line: number; text: string }>;
     /** quality: показатели макроса. */
     complexity?: number;
     nesting?: number;
@@ -1223,6 +1231,12 @@ async function quality(
     };
 }
 
+function placeOf(
+    { range, text }: { range: { start: { line: number } }; text: string }
+): { line: number; text: string } {
+    return { line: range.start.line + 1, text };
+}
+
 async function qualityOfFile(
     args: IRslQueryArguments,
     relative: string,
@@ -1230,15 +1244,27 @@ async function qualityOfFile(
     settings: IRslProjectSettings | undefined,
     checked: IRslAnalyzedFile
 ): Promise<IQueryAnswer> {
+    const same = module && args.macro
+        ? lazy.codeUnits().unitsNamed(module.syntax.root, args.macro)
+        : [];
+
+    if (module && same.length > 1) {
+        const lineOf = (offset: number): number =>
+            rangeInModule(module, offset, offset).start.line + 1;
+
+        throw new QueryError(
+            `в ${relative} несколько «${args.macro}»: ` +
+            same.map(({ name, node }) =>
+                `${name} (строка ${lineOf(node.start)})`).join(", ") +
+            ". Укажите полное имя"
+        );
+    }
+
     const report = module && await lazy.qualityReport().buildRslQualityReport(
         module,
         {
             unitName: args.macro,
             settings: settings?.quality,
-            /* Негодные настройки не действуют и на проверку. */
-            rules: settings?.problems.length === 0
-                ? settings.diagnostics?.rules
-                : undefined,
             problems: checked.diagnostics
         }
     );
@@ -1256,6 +1282,13 @@ async function qualityOfFile(
         findings.filter(item => item.level === level).length;
     const [only] = units;
     const source = reportSource(module);
+    const fingerprints = args.format === "text"
+        ? []
+        : lazy.fingerprint().fingerprintFindings(
+            relative,
+            module,
+            findings.map(item => ({ rule: ruleOf(item), range: item.range }))
+        );
 
     return {
         summary: [
@@ -1284,7 +1317,7 @@ async function qualityOfFile(
                     codeLines: unit.codeLines,
                     parameters: unit.parameters
                 })),
-                ...findings.map(item => ({
+                ...findings.map((item, at) => ({
                     file: relative,
                     line: item.range.start.line + 1,
                     character: item.range.start.character + 1,
@@ -1292,15 +1325,14 @@ async function qualityOfFile(
                     kind: "finding",
                     rule: ruleOf(item),
                     level: item.level,
+                    fingerprint: fingerprints[at],
                     name: item.unit === undefined
                         ? undefined
                         : units[item.unit].name,
                     text: sentence(item),
                     source: codeOfFinding(item, source),
-                    details: item.details?.map(detail => ({
-                        line: detail.range.start.line + 1,
-                        text: detail.text
-                    }))
+                    details: item.details?.map(placeOf),
+                    fix: item.fix?.map(placeOf)
                 }))
             ]
     };

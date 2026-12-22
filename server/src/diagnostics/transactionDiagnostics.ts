@@ -1,6 +1,11 @@
 import { DiagnosticSeverity, type Diagnostic } from "vscode-languageserver";
 
-import { isSymbolToken, type IRslToken } from "../lexer";
+import {
+    isAfterDot,
+    isSymbolToken,
+    normalizeIdentifier,
+    type IRslToken
+} from "../lexer";
 import {
     collectCodeUnits,
     wordOf,
@@ -27,13 +32,34 @@ const UNKNOWN = 4;
 
 const BEGIN = "begintrans";
 const FINISH = new Set(["committrans", "rollbacktrans"]);
-/** Слово или текст SQL, из-за которого транзакция могла закончиться. */
-const MAY_FINISH = /commit|rollback/iu;
+/** Вызов с таким именем мог закончить транзакцию. */
+const FINISHING_NAME = /commit|rollback/iu;
+/**
+ * То же о строке: команда SQL, вызов процедуры базы либо имя макроса целиком.
+ * Сообщение `"commit later"` транзакцию не закроет.
+ */
+const FINISHING_TEXT = new RegExp(
+    [
+        "(?:^|;|\\b(?:begin|then|else|loop)\\b)\\s*(?:commit|rollback)" +
+            "(?:\\s+(?:work|to)\\b[^;]*)?\\s*(?:;|$)",
+        "^[\\w.:]*(?:commit|rollback)\\w*$",
+        "(?:commit|rollback)\\w*\\s*\\("
+    ].join("|"),
+    "iu"
+);
 /** Спросили, открыта ли транзакция: в ветке «нет» она уже закрыта. */
 const ASKS = "isintrans";
 /** Дальше выполнение не идёт: управление уходит в ONERROR. */
 const THROWS = new Set(["runerror", "rsbthrow"]);
 const BLOCK_ENDS = new Set(["end", "else", "elif", "onerror"]);
+/** Показывают окно и ждут человека либо другую программу. */
+const WAITS = new Set([
+    "msgbox", "msgboxex", "confwin", "errbox", "showrscomerror",
+    "getint", "getdouble", "getmoney", "getnumeric", "getstring",
+    "getstringr", "gettime", "getdate", "gettrue",
+    "rundialog", "runscroll", "runmenu", "menu", "selectfile", "selectfolder",
+    "viewfile", "run"
+]);
 
 export function buildRslTransactionDiagnostics(
     module: IIndexedModule
@@ -56,32 +82,127 @@ export function buildRslTransactionDiagnostics(
         .flatMap(unit => new TransactionFlow(unit.tokens, finishing).check());
 }
 
+/** Ожидание внутри открытой транзакции. */
+export interface IRslTransactionWait {
+    /** Вызов, который ждёт сам либо через другие макросы файла. */
+    token: IRslToken;
+    direct: boolean;
+}
+
+/**
+ * Где макрос ждёт человека, не закрыв транзакцию.
+ *
+ * Пока окно открыто, изменённые строки заблокированы для остальных. Это
+ * вопрос качества, а не ошибка, поэтому в Problems его нет.
+ */
+export function findTransactionWaits(
+    module: IIndexedModule
+): (unit: ICodeUnit) => IRslTransactionWait[] {
+    let macros: {
+        finishing: Set<string>;
+        windows: Set<string>;
+        waiting: Set<string>;
+    } | undefined;
+
+    return unit => {
+        if (
+            unit.kind !== "macro" ||
+            !unit.tokens.some(token => wordOf(token) === BEGIN)
+        ) {
+            return [];
+        }
+
+        if (!macros) {
+            const units = collectCodeUnits(module, module.syntax.root)
+                .filter(({ kind }) => kind === "macro");
+
+            /* Свой макрос Run или GetDate закрывает встроенный. */
+            const windows = new Set(WAITS);
+
+            units.forEach(({ node }) =>
+                windows.delete(normalizeIdentifier(node.name || "")));
+            macros = {
+                finishing: finishingMacros(units),
+                windows,
+                waiting: callersOf(units, tokens =>
+                    tokens.some((_, at) => isCallOf(windows, tokens, at)))
+            };
+        }
+
+        const flow = new TransactionFlow(
+            unit.tokens, macros.finishing, macros.windows, macros.waiting
+        );
+
+        flow.check();
+        return [...flow.waits.values()];
+    };
+}
+
+function isCallOf(
+    names: ReadonlySet<string>,
+    tokens: readonly IRslToken[],
+    at: number
+): boolean {
+    return names.has(wordOf(tokens[at])) &&
+        isSymbolToken(tokens[at + 1], "(") && !isAfterDot(tokens, at);
+}
+
 /** Макросы файла, которые закрывают транзакцию сами или через другие. */
 function finishingMacros(units: readonly ICodeUnit[]): Set<string> {
+    return callersOf(units, tokens =>
+        tokens.some((_, at) => mayFinish(tokens, at)));
+}
+
+/**
+ * Имена макросов с этим признаком и всех, кто их вызывает.
+ *
+ * Сначала строится «кого кто вызывает», затем признак расходится по этим
+ * связям: каждая проходится один раз, в каком бы порядке ни стояли макросы.
+ */
+function callersOf(
+    units: readonly ICodeUnit[],
+    matches: (tokens: readonly IRslToken[]) => boolean
+): Set<string> {
+    const nameOf = ({ node }: ICodeUnit): string =>
+        normalizeIdentifier(node.name || "");
+    const callers = new Map<string, Set<string>>(
+        units.map(unit => [nameOf(unit), new Set()])
+    );
     const found = new Set<string>();
-    let before = -1;
 
-    while (found.size > before) {
-        before = found.size;
+    for (const unit of units) {
+        const name = nameOf(unit);
 
-        for (const { node, tokens } of units) {
-            const name = (node.name || "").toLowerCase();
-
-            if (!found.has(name) && tokens.some(token =>
-                mayFinish(token) || found.has(wordOf(token)))) {
-                found.add(name);
-            }
+        if (matches(unit.tokens)) {
+            found.add(name);
         }
+
+        for (const token of unit.tokens) {
+            callers.get(wordOf(token))?.add(name);
+        }
+    }
+
+    /* Set обходит и то, что добавлено по ходу. */
+    for (const name of found) {
+        callers.get(name)?.forEach(caller => found.add(caller));
     }
 
     return found;
 }
 
-function mayFinish(token: IRslToken): boolean {
-    return token.kind !== "symbol" && MAY_FINISH.test(token.raw);
+function mayFinish(tokens: readonly IRslToken[], at: number): boolean {
+    const token = tokens[at];
+
+    return token.kind === "string"
+        ? FINISHING_TEXT.test(token.raw.slice(1, -1))
+        : token.kind === "identifier" && FINISHING_NAME.test(token.raw) &&
+            /* `commitDate` — просто переменная. */
+            (isSymbolToken(tokens[at + 1], "(") || isAfterDot(tokens, at) ||
+                isSymbolToken(tokens[at - 1], "@"));
 }
 
 class TransactionFlow {
+    readonly waits = new Map<IRslToken, IRslTransactionWait>();
     private readonly result = new Map<IRslToken, Diagnostic>();
     private at = 0;
     /** С чем в текущем цикле доходят до BREAK и до CONTINUE. */
@@ -91,7 +212,9 @@ class TransactionFlow {
 
     constructor(
         private readonly tokens: readonly IRslToken[],
-        private readonly finishing: ReadonlySet<string>
+        private readonly finishing: ReadonlySet<string>,
+        private readonly windows: ReadonlySet<string> = new Set(),
+        private readonly waiting: ReadonlySet<string> = new Set()
     ) {}
 
     check(): Diagnostic[] {
@@ -223,12 +346,13 @@ class TransactionFlow {
         }
 
         do {
-            const token = this.tokens[this.at++];
+            const token = this.tokens[this.at];
 
             depth += isSymbolToken(token, "(")
                 ? 1
                 : isSymbolToken(token, ")") ? -1 : 0;
-            state = this.after(token, state);
+            state = this.after(state);
+            this.at++;
         } while (depth > 0 && this.at < this.tokens.length);
 
         return state;
@@ -249,28 +373,37 @@ class TransactionFlow {
                 return state;
             }
 
-            this.at++;
-
             if (isSymbolToken(token, "(")) {
                 depth++;
             } else if (isSymbolToken(token, ")")) {
                 depth--;
             } else if (isSymbolToken(token, ";") && depth <= 0) {
+                this.at++;
                 return state;
             }
 
-            state = this.after(token, state);
+            state = this.after(state);
+            this.at++;
         }
 
         return state;
     }
 
-    /** Что стало с транзакцией после этого слова. */
-    private after(token: IRslToken, state: number): number {
+    /** Что стало с транзакцией после текущего слова. */
+    private after(state: number): number {
+        const token = this.tokens[this.at];
         const word = wordOf(token);
 
         if (state === 0 || token.kind === "symbol") {
             return state;
+        }
+
+        if (state === OPEN && this.windows.size > 0) {
+            const direct = isCallOf(this.windows, this.tokens, this.at);
+
+            if (direct || isCallOf(this.waiting, this.tokens, this.at)) {
+                this.waits.set(token, { token, direct });
+            }
         }
 
         if (word === BEGIN) {
@@ -284,7 +417,7 @@ class TransactionFlow {
 
         return FINISH.has(word)
             ? CLOSED
-            : word === ASKS || mayFinish(token) || this.finishing.has(word)
+            : word === ASKS || mayFinish(this.tokens, this.at) || this.finishing.has(word)
                 ? UNKNOWN
                 : state;
     }

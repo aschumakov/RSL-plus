@@ -59,7 +59,8 @@ export function findNamelessValues(
 
         return {
             range: rangeInModule(module, first.start, first.end),
-            text: excerpt(first.raw, 0, first.raw.length) +
+            /* Из текста отчёта: пароля в строке подключения там уже нет. */
+            text: excerpt(module.source, first.start, first.end) +
                 `: сравнений ${places.length}, ` +
                 describeLines(places) +
                 (constant ? `; константа уже есть: ${constant}` : "")

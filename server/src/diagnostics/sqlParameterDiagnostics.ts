@@ -92,8 +92,12 @@ export function createSqlParameterStage(
     };
 }
 
-/** Временные таблицы чистят целиком намеренно. */
-const TEMPORARY = /te?mp/iu;
+/**
+ * Временные таблицы чистят целиком намеренно: `tmp_doc`, `DTMP2SB_DBT`.
+ *
+ * `payment_templates` и `login_attempts` к ним не относятся.
+ */
+const TEMPORARY = /(?<!at)te?mp(?!l|o(?!rar))/iu;
 
 /** Таблица, если без WHERE остаётся любой из возможных текстов. */
 function wholeTableOf(call: ISqlCall): string | undefined {

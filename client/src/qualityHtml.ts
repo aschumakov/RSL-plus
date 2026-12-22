@@ -25,6 +25,7 @@ export interface IQualityFinding {
     message: string;
     advice: string;
     details?: Array<{ range: IQualityRange; text: string }>;
+    fix?: Array<{ range: IQualityRange; text: string }>;
     compare?: [IQualityRange, IQualityRange];
     extract?: IQualityRange;
 }
@@ -77,16 +78,46 @@ const CATEGORIES: Array<[string, string, string[]]> = [
     ]],
     ["sql", "Запросы", ["sql-value", "sql-loop"]],
     ["problem", "Problems", ["problem"]],
-    ["logic", "Возможные ошибки", ["same-branches", "onerror"]],
+    ["logic", "Возможные ошибки", [
+        "same-branches", "onerror", "transaction-wait"
+    ]],
     ["repeat", "Повторы", ["repeat"]],
     ["comment", "Закомментированный код", ["commented-code"]]
 ];
 /** Больше мест сразу не раскрываем. */
 const OPEN_DETAILS = 5;
 
+/** Показатели отчёта, по которым видно, помогла ли правка. */
+export type IQualityMetrics = ReadonlyArray<readonly [string, number]>;
+
+export function measureQuality(report: IQualityReport): IQualityMetrics {
+    const { units, findings } = report;
+    const max = (value: (unit: IQualityUnit) => number): number =>
+        units.reduce((most, unit) => Math.max(most, value(unit)), 0);
+    const count = (rule: string): number =>
+        findings.filter(item => item.rule === rule).length;
+
+    return [
+        ["Наибольшая сложность макроса", max(unit => unit.complexity)],
+        ["Сложность всех макросов", units.reduce((total, unit) =>
+            total + unit.complexity, 0)],
+        ["Наибольшая вложенность", max(unit => unit.nesting)],
+        ["Повторы кода", count("repeat")],
+        ["Замечания о склейке SQL", count("sql-value")],
+        ["Важные замечания", findings.filter(item =>
+            item.level === "high").length],
+        ["Всего замечаний", findings.length]
+    ];
+}
+
 export function renderQualityHtml(
     report: IQualityReport,
-    options: { nonce: string; fileLink: boolean }
+    options: {
+        nonce: string;
+        fileLink: boolean;
+        /** Показатели, с которыми сравнить; нет — сравнивать не с чем. */
+        baseline?: IQualityMetrics;
+    }
 ): string {
     return `<!DOCTYPE html>
 <html lang="ru">
@@ -110,12 +141,48 @@ ${report.problemsPending
         ? "<p class=\"advice\">Проверка файла ещё идёт: сообщений Problems в " +
             "отчёте нет. Обновите его чуть позже.</p>"
         : ""}
+${changes(report, options.baseline)}
 ${report.scope === "macro" ? macroFacts(report) : unitTable(report)}
 ${complexityTree(report)}
 ${findingsList(report)}
 <script nonce="${options.nonce}">${SCRIPT}</script>
 </body>
 </html>`;
+}
+
+/** Что изменилось с запомненного отчёта; ничего — раздела нет. */
+function changes(
+    report: IQualityReport,
+    baseline: IQualityMetrics | undefined
+): string {
+    const now = measureQuality(report);
+
+    if (
+        !baseline || report.problemsPending ||
+        now.every(([, value], at) => value === baseline[at][1])
+    ) {
+        return "";
+    }
+
+    return `<h2>Было и стало</h2><table class="facts"><thead><tr>` +
+        ["Показатель", "Было", "Стало", "Изменение"].map(title =>
+            `<th scope="col">${title}</th>`).join("") +
+        "</tr></thead><tbody>" +
+        now.map(([title, value], at) => {
+            const before = baseline[at][1];
+            const change = value - before;
+
+            return `<tr><th scope="row">${title}</th>${number(before, 0)}` +
+                number(value, 0) +
+                `<td class="number${change < 0
+                    ? " better"
+                    : change > 0 ? " over" : ""}">` +
+                `${change < 0
+                    ? "−" + -change
+                    : change > 0 ? "+" + change : "—"}</td></tr>`;
+        }).join("") +
+        "</tbody></table>" +
+        button("remember", "Запомнить текущий результат");
 }
 
 function macroFacts(report: IQualityReport): string {
@@ -275,6 +342,9 @@ function findingItem(
             ? `<details><summary>Места (${details.length})</summary>` +
                 `${list}</details>`
             : list) +
+        (finding.fix || []).map(fix =>
+            `<p class="advice">Готовый вариант, ${place(fix.range)}</p>` +
+            `<pre>${escapeHtml(fix.text)}</pre>`).join("") +
         (finding.extract
             ? `<button data-extract="${index}">Вынести первый блок в ` +
                 "процедуру</button>"
@@ -338,6 +408,9 @@ button.sort { background: none; border: 0; padding: 0; color: inherit; text-alig
 th[aria-sort="descending"] button::after { content: " ↓"; }
 th[aria-sort="ascending"] button::after { content: " ↑"; }
 .number { font-variant-numeric: tabular-nums; }
+.better { color: var(--vscode-charts-green); font-weight: 600; }
+table + button { margin-top: 8px; }
+pre { font-family: var(--vscode-editor-font-family); font-size: .95em; margin: 4px 0 0 12px; padding: 6px 10px; overflow-x: auto; background: var(--vscode-textCodeBlock-background); }
 .over { color: var(--vscode-editorWarning-foreground); font-weight: 600; }
 #units:not(.all) .clean { display: none; }
 code { font-family: var(--vscode-editor-font-family); font-size: .95em; overflow-wrap: anywhere; background: none; color: inherit; }

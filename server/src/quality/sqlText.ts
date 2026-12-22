@@ -1,6 +1,19 @@
-import { isAfterDot, isSymbolToken, type IRslToken } from "../lexer";
+import {
+    isAfterDot,
+    isSymbolToken,
+    normalizeIdentifier,
+    type IRslToken
+} from "../lexer";
+import type { IRslSyntaxNode } from "../syntaxParser";
+import type { IIndexedModule } from "../workspaceIndex";
 import { SQL_COMMANDS, SQL_RUNNERS } from "../analysis/sqlCalls";
-import { isSemicolon, openBracketBefore, wordOf } from "./codeUnits";
+import {
+    isUnitNode,
+    openBracketBefore,
+    unitNodesAround,
+    wordOf,
+    type ICodeUnit
+} from "./codeUnits";
 
 /**
  * Значения, вклеенные в текст SQL: `"... = '" + name + "'"`.
@@ -18,10 +31,16 @@ export interface ISqlValue {
     last: IRslToken;
     /** Стоит внутри кавычек SQL и может оказаться любым текстом. */
     text: boolean;
+    /** Стоит внутри кавычек SQL. */
+    quoted: boolean;
+    /** Номера токенов: первый и следующий за последним. */
+    at: Part;
 }
 
 export interface ISqlTextUse {
     values: ISqlValue[];
+    /** Выражение с запросом; нет — запрос собирают в нескольких местах. */
+    expression?: Part;
 }
 
 export interface ISqlTextScan {
@@ -44,6 +63,8 @@ const SQL_TEXT = new RegExp(
     ].join("|"),
     "iu"
 );
+/** CREATE VIEW и прочие команды схемы параметров не принимают. */
+const SCHEMA = /^\s*(?:create|alter|drop|truncate|grant|revoke|comment)\b/iu;
 /** Сюда текст отдают человеку, а не базе. */
 const SHOWN = /^(print|println|message|msgbox|msgboxex|confwin|error|runerror)$|log|msg|ошиб|сообщ/iu;
 const COMPARISON = /(=|<|>|\blike|\bbetween\s+\S+\s+and|\bbetween)\s*\(?\s*$/iu;
@@ -73,6 +94,8 @@ export function scanSqlText(
     const literals = new Set<IRslToken>();
     /** Какой переменной принадлежит запрос, который собирают по частям. */
     const open = new Map<string, ISqlTextUse>();
+    /** Переменные, в которых собирают команду схемы. */
+    const schema = new Set<string>();
     let next = 0;
 
     for (let at = 0; at < tokens.length; at++) {
@@ -101,13 +124,20 @@ export function scanSqlText(
 
         const values = valuesOf(tokens, parts, names);
         const target = targetOf(tokens, parts[0][0]);
-        const continued = wordOf(tokens[parts[0][0]]) === target;
+        const continued = target !== "" &&
+            wordOf(tokens[parts[0][0]]) === target;
 
         if (target && !continued) {
             open.delete(target);
+            schema.delete(target);
         }
 
-        if (values.length === 0) {
+        if (!continued && SCHEMA.test(inner(texts[0]))) {
+            schema.add(target);
+            continue;
+        }
+
+        if (values.length === 0 || (continued && schema.has(target))) {
             continue;
         }
 
@@ -115,10 +145,14 @@ export function scanSqlText(
 
         if (known) {
             known.values.push(...values);
+            known.expression = undefined;
             continue;
         }
 
-        const use = { values };
+        const use: ISqlTextUse = {
+            values,
+            expression: continued ? undefined : [parts[0][0], next]
+        };
 
         uses.push(use);
 
@@ -239,11 +273,13 @@ function valuesOf(
         )) {
             const operand = tokens.slice(from, to);
 
-            if (!isPrepared(operand, names.constants)) {
+            if (!isPrepared(operand, names)) {
                 result.push({
                     first: token,
                     last: tokens[to - 1],
-                    text: quoted && !isPlain(operand, names.plain)
+                    text: quoted && !isPlain(operand, names),
+                    quoted,
+                    at: [from, to]
                 });
             }
         }
@@ -257,13 +293,13 @@ function valuesOf(
 
 function isPrepared(
     operand: readonly IRslToken[],
-    constants: ReadonlySet<string>
+    names: ISqlNames
 ): boolean {
     const [first] = operand;
 
     if (operand.length === 1) {
         return first.kind === "number" || first.kind === "string" ||
-            constants.has(wordOf(first)) ||
+            names(wordOf(first)) === "constant" ||
             /* CF_COMPLIT, LO_DUTY, cf_storno: так пишут константы из Import. */
             /^(\p{Lu}[\p{Lu}\d]*_[\p{Lu}\d_]+|cf_\w+)$/u.test(first.value);
     }
@@ -277,13 +313,13 @@ function isPrepared(
 
 function isPlain(
     operand: readonly IRslToken[],
-    plain: ReadonlySet<string>
+    names: ISqlNames
 ): boolean {
     return operand.some(token =>
         token.raw.startsWith("{") ||
         (token.kind === "identifier" && (
             PLAIN.test(token.value) || NUMBER_NAME.test(token.value) ||
-            plain.has(wordOf(token))
+            names(wordOf(token)) === "plain"
         )));
 }
 
@@ -291,48 +327,80 @@ function inner(token: IRslToken): string {
     return token.raw.slice(1, -1);
 }
 
-/** Что известно об именах файла по их объявлениям. */
-export interface ISqlNames {
-    /** Объявлены через CONST. */
-    constants: ReadonlySet<string>;
-    /** Объявлены числом или датой: `client: integer`. */
-    plain: ReadonlySet<string>;
-}
+type SqlNameKind = "constant" | "plain" | "other";
 
-const CONST_LENGTH = "const".length;
+/** Что известно об имени по его объявлению; undefined — не объявлено. */
+export type ISqlNames = (name: string) => SqlNameKind | undefined;
 
-export function collectSqlNames(tokens: readonly IRslToken[]): ISqlNames {
-    const constants = new Set<string>();
-    const plain = new Set<string>();
+/**
+ * Имена, видимые из макроса: свои, затем охватывающих макросов, класса и файла.
+ *
+ * Ближайшее объявление закрывает внешние, а соседние макросы не
+ * учитываются: `Const name` в одном ничего не говорит о `name` в другом.
+ */
+export function createSqlNames(
+    module: IIndexedModule
+): (unit: ICodeUnit) => ISqlNames {
+    const known = new Map<IRslSyntaxNode, Map<string, SqlNameKind>>();
+    const namesIn = (scope: IRslSyntaxNode): Map<string, SqlNameKind> => {
+        let names = known.get(scope);
 
-    for (let at = 0; at < tokens.length; at++) {
-        if (
-            isSymbolToken(tokens[at], ":") &&
-            PLAIN_TYPES.has(wordOf(tokens[at + 1]))
-        ) {
-            plain.add(wordOf(tokens[at - 1]));
+        if (!names) {
+            names = new Map();
+            collectNames(scope, false, names);
+            known.set(scope, names);
         }
 
-        /* Длина — чтобы не нормализовать каждое слово файла. */
-        if (
-            tokens[at].raw.length !== CONST_LENGTH ||
-            wordOf(tokens[at]) !== "const"
-        ) {
+        return names;
+    };
+
+    return ({ node }) => {
+        const scopes = unitNodesAround(module.syntax.root, node);
+
+        return name => {
+            for (const scope of scopes) {
+                const kind = namesIn(scope).get(name);
+
+                if (kind) {
+                    return kind;
+                }
+            }
+
+            return undefined;
+        };
+    };
+}
+
+function collectNames(
+    node: IRslSyntaxNode,
+    constant: boolean,
+    names: Map<string, SqlNameKind>
+): void {
+    for (const child of node.children) {
+        if (isUnitNode(child)) {
             continue;
         }
 
-        for (; at + 1 < tokens.length && !isSemicolon(tokens[at]); at++) {
-            const name = wordOf(tokens[at + 1]);
-            const opens = wordOf(tokens[at]) === "const" ||
-                isSymbolToken(tokens[at], ",");
-
-            if (name && opens) {
-                constants.add(name);
-            }
+        if (
+            child.name &&
+            (child.kind === "VariableDeclarator" || child.kind === "Parameter")
+        ) {
+            names.set(
+                normalizeIdentifier(child.name),
+                constant
+                    ? "constant"
+                    : PLAIN_TYPES.has((child.typeName || "").toLowerCase())
+                        ? "plain"
+                        : "other"
+            );
         }
-    }
 
-    return { constants, plain };
+        collectNames(
+            child,
+            child.kind === "VariableDeclaration" && child.name === "const",
+            names
+        );
+    }
 }
 
 /** Места, где запрос уходит в базу. */

@@ -23,10 +23,7 @@ export function collectCodeUnits(
 ): ICodeUnit[] {
     const units: ICodeUnit[] = [];
     const visit = (node: IRslSyntaxNode, owner: string): void => {
-        const inner: IRslSyntaxNode[] = [];
-
-        collectInner(node, inner);
-
+        const inner = innerUnits(node);
         const name = node.name || "";
         const full = owner ? owner + "." + name : name;
 
@@ -51,6 +48,14 @@ export function collectCodeUnits(
     return units.sort((left, right) => left.node.start - right.node.start);
 }
 
+function innerUnits(node: IRslSyntaxNode): IRslSyntaxNode[] {
+    const inner: IRslSyntaxNode[] = [];
+
+    collectInner(node, inner);
+
+    return inner;
+}
+
 export function isUnitNode(node: IRslSyntaxNode): boolean {
     return node.kind === "MacroDeclaration" || node.kind === "ClassDeclaration";
 }
@@ -73,35 +78,58 @@ export function unitNodeAt(
     return undefined;
 }
 
-/** Макрос или класс по имени либо «Класс.Метод», на любой глубине. */
-export function unitNodeNamed(
+/** Этот макрос или класс и всё, во что он вложен, вплоть до файла. */
+export function unitNodesAround(
+    root: IRslSyntaxNode,
+    node: IRslSyntaxNode
+): IRslSyntaxNode[] {
+    const result = [root];
+    let scope: IRslSyntaxNode | undefined = root;
+
+    while (scope && scope !== node) {
+        scope = innerUnits(scope).find(child =>
+            child.start <= node.start && node.end <= child.end);
+
+        if (scope) {
+            result.unshift(scope);
+        }
+    }
+
+    return result;
+}
+
+/**
+ * Макросы и классы с таким именем либо «Класс.Метод», на любой глубине.
+ *
+ * Полное совпадение одно и побеждает: `Run` — это макрос файла, даже если
+ * методы Run есть и у классов. Без него подходят все.
+ */
+export function unitsNamed(
     root: IRslSyntaxNode,
     name: string
-): IRslSyntaxNode | undefined {
-    const [last, owner] = name.split(".").map(normalizeIdentifier).reverse();
-    const visit = (
-        node: IRslSyntaxNode,
-        parent: string
-    ): IRslSyntaxNode | undefined => {
-        const inner: IRslSyntaxNode[] = [];
+): Array<{ name: string; node: IRslSyntaxNode }> {
+    const wanted = name.split(".").map(normalizeIdentifier);
+    const full = wanted.join(".");
+    const found: Array<{ name: string; node: IRslSyntaxNode; key: string }> =
+        [];
+    const visit = (node: IRslSyntaxNode, owner: string): void => {
+        for (const child of innerUnits(node)) {
+            const own = owner + (child.name || "");
+            const key = own.split(".").map(normalizeIdentifier).join(".");
 
-        collectInner(node, inner);
-
-        for (const child of inner) {
-            const own = normalizeIdentifier(child.name || "");
-            const found = own === last && (!owner || owner === parent)
-                ? child
-                : visit(child, own);
-
-            if (found) {
-                return found;
+            if (key === full || key.endsWith("." + full)) {
+                found.push({ name: own, node: child, key });
             }
-        }
 
-        return undefined;
+            visit(child, own + ".");
+        }
     };
 
-    return visit(root, "");
+    visit(root, "");
+
+    const exact = found.find(item => item.key === full);
+
+    return exact ? [exact] : found;
 }
 
 function collectInner(node: IRslSyntaxNode, found: IRslSyntaxNode[]): void {

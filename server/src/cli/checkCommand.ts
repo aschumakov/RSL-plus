@@ -12,6 +12,7 @@ import {
 import { readRslProjectConfig } from "../config/projectConfig";
 import { readRslProjectSettings } from "../core/projectSettingsFile";
 import type { IRslDiagnosticSettings } from "../interfaces";
+import { fingerprintFindings } from "../quality/fingerprint";
 
 /**
  * Команда `rsl-plus check`: анализ выбранных файлов вне редактора.
@@ -283,7 +284,7 @@ export function runRslCheck(
     );
 
     if (args.format === "jsonl") {
-        writeJsonl(analyzed, output);
+        writeJsonl(analyzed, analysis, output);
     } else {
         writeText(args, analyzed, output);
     }
@@ -433,6 +434,7 @@ const SCHEMA_VERSION = 2;
 
 function writeJsonl(
     analyzed: readonly IRslAnalyzedFile[],
+    analysis: RslProjectAnalysis,
     output: IRslCheckOutput
 ): void {
     /*
@@ -482,7 +484,14 @@ function writeJsonl(
             }));
         }
 
-        for (const diagnostic of file.diagnostics) {
+        const fingerprints = fingerprintFindings(
+            file.file,
+            analysis.module(file.file),
+            file.diagnostics.map(({ code, range }) =>
+                ({ rule: String(code ?? ""), range }))
+        );
+
+        for (const [index, diagnostic] of file.diagnostics.entries()) {
             const at = severityIndex(diagnostic);
 
             if (at === 0) {
@@ -501,6 +510,7 @@ function writeJsonl(
                 file: file.file,
                 severity: SEVERITY_NAME[at],
                 code: String(diagnostic.code ?? ""),
+                fingerprint: fingerprints[index],
                 start: {
                     line: diagnostic.range.start.line + 1,
                     column: diagnostic.range.start.character + 1
