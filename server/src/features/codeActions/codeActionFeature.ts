@@ -110,7 +110,8 @@ export class RslCodeActionFeature {
             return [
                 ...buildEnhancedRslCodeActions(module, params, {
                     keywordCase: this.environment
-                        .getSettings(module.uri).format?.keywordCase
+                        .getSettings(module.uri).format?.keywordCase,
+                    index
                 }),
                 ...navigation,
                 ...autoImports,

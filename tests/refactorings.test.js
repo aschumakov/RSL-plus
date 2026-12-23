@@ -312,10 +312,61 @@ check(
     "местное значение переживает чужие вызовы и цикл",
     "inlineVariable",
     "Macro Run(a, b)\n  Var [sum] = a + 1;\n  Reset(b);\n" +
-        "  while (b)\n    Log(sum);\n    b = b - 1;\n  end;\nEnd;\n",
+        "  while (b)\n    Message(sum);\n    b = b - 1;\n  end;\nEnd;\n",
     "Macro Run(a, b)\n  Reset(b);\n" +
-        "  while (b)\n    Log((a + 1));\n    b = b - 1;\n  end;\nEnd;\n"
+        "  while (b)\n    Message((a + 1));\n    b = b - 1;\n  end;\nEnd;\n"
 );
+
+/* Процедура меняет переданную переменную, вызов бывает и без скобок. */
+for (const [name, head, body, expected] of [
+    ["SetParm меняет переменную", "Macro Fill(p)\n  SetParm(0, 7);\nEnd;\n",
+        "  Var [x] = 1;\n  Fill(x);\n  Return x;\n", null],
+    ["параметр по ссылке", "Macro Fill(p:@Integer)\n  p = 7;\nEnd;\n",
+        "  Var [x] = 1;\n  Fill(x);\n  Return x;\n", null],
+    ["неизвестная процедура", "",
+        "  Var [x] = 1;\n  Alien(x);\n  Return x;\n", null],
+    ["процедура только читает", "Macro Look(p)\n  Message(p);\nEnd;\n",
+        "  Var [x] = 1;\n  Look(x);\n  Return x;\n",
+        "  Look(1);\n  Return 1;\n"],
+    ["вызов без скобок дважды", "Macro Create\n  Return 1;\nEnd;\n",
+        "  Var [x] = Create;\n  Return x + x;\n", null],
+    ["вызов без скобок один раз", "Macro Create\n  Return 1;\nEnd;\n",
+        "  Var [x] = Create;\n  Return x;\n", "  Return Create;\n"],
+    ["вызов без скобок меняет общую", "Var common;\nMacro Reset\n" +
+        "  common = 2;\nEnd;\n",
+    "  Var [x] = common, y;\n  y = Reset;\n  Return x;\n", null]
+]) {
+    check(
+        "подстановка: " + name,
+        "inlineVariable",
+        head + "Macro Run(b)\n" + body + "End;\n",
+        expected && head + "Macro Run(b)\n" + expected + "End;\n"
+    );
+}
+
+/* Выражение переезжает вперёд оператора: не всегда это то же самое. */
+for (const [name, body, expected] of [
+    ["нужна переменная того же объявления",
+        "  Var tmp = 1, other = [tmp + b];\n", null],
+    ["соседи по объявлению не нужны", "  Var tmp = 1, other = [b + 1] * 2;\n",
+        "  Var value = b + 1;\n  Var tmp = 1, other = value * 2;\n"],
+    ["раньше стоит чужой вызов", "  b = Alien(1) + [common + 1];\n", null],
+    ["раньше стоит читающий вызов", "  b = Abs(1) + [common + 1];\n",
+        "  Var value = common + 1;\n  b = Abs(1) + value;\n"],
+    ["вызовы слева от присваивания",
+        "  b.Cells(1, 2).Value = [Alien(1)] + 1;\n",
+        "  Var value = Alien(1);\n  b.Cells(1, 2).Value = value + 1;\n"],
+    ["метод чужого объекта", "  b.Find(1).Add([String(common)] + \"\");\n",
+        "  Var value = String(common);\n  b.Find(1).Add(value + \"\");\n"],
+    ["деление за and", "  b = b != 0 and [1 / b] > 1;\n", null]
+]) {
+    check(
+        "вынос: " + name,
+        "extractVariable",
+        "Var common = 1;\nMacro Run(b)\n" + body + "End;\n",
+        expected && "Var common = 1;\nMacro Run(b)\n" + expected + "End;\n"
+    );
+}
 
 /* ── Extract Macro ──────────────────────────────────────────────────────── */
 

@@ -11,18 +11,16 @@ import {
     lowerBoundTokenIndex,
     normalizeIdentifier
 } from "../parsing/lexer";
-import { SQL_COMMANDS, SQL_RUNNERS } from "./sql/sqlCalls";
+import { changedArguments, type IChangedArguments } from "./callEffects";
 import {
     referenceParameterIndexes
 } from "../language/argumentList";
 import { isSemicolon } from "./codeUnits";
-import { parameterEffectsByName } from "./parameterEffects";
 import { isCallableKind, type RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";
 import {
     enclosingRslProcedure,
     lineIndent,
-    RSL_RESERVED_WORDS,
     rslTokensIn,
     startsRslLine
 } from "./procedureScope";
@@ -69,33 +67,6 @@ const CONTROL_WORDS = new Set(["return", "break", "continue", "exit"]);
 
 /** Работают с параметрами той процедуры, в которой стоят. */
 const OWN_PARAMETER_WORDS = new Set(["getparm", "setparm", "parmcount"]);
-
-/**
- * Вызовы, которые не меняют переданных им переменных.
- *
- * Процедура из другого файла сюда не входит: что она делает с параметром,
- * отсюда не видно, и лишний возврат переменной безопаснее потерянного.
- */
-const READING_CALLS = new Set([
-    /* Строки, числа, даты. */
-    "string", "mkstr", "strlen", "substr", "strset", "strupr", "strlwr",
-    "strsubst", "strbrk", "strisnumber", "index", "trim", "ltrim", "rtrim",
-    "codefor", "numtostr", "monname", "int", "double", "money", "numeric",
-    "decimal", "floor", "abs", "round", "pow", "min", "max", "mod",
-    "makedouble", "makemoney", "checkbits", "date", "time", "dttm",
-    "dateshift", "valtype", "zerovalue", "ifthenelse", "asize",
-    /* Сообщения. */
-    "print", "println", "message", "msgbox", "msgboxex", "confwin", "errbox",
-    "trace", "runerror", "exit",
-    /* SQL и коллекции. */
-    ...SQL_RUNNERS, ...SQL_COMMANDS, "sqlparam", "loanssqlparam",
-    "makearray", "rsdrecordset", "trsbdataset", "tarray", "existfile",
-    "getenv"
-]);
-/** Методы, чьи аргументы — номер, имя поля или добавляемое значение. */
-const READING_METHODS = new Set([
-    "value", "execute", "addparam", "additem", "item", "field"
-]);
 
 /**
  * Объявления, которые нельзя переносить.
@@ -435,45 +406,6 @@ function classify(
     }
 
     return { used, written, others };
-}
-
-type IChangedArguments = (argument: number) => boolean;
-
-const NOTHING: IChangedArguments = () => false;
-const ANYTHING: IChangedArguments = () => true;
-
-/** Какие аргументы может изменить вызов, открытый этой скобкой. */
-function changedArguments(
-    module: IIndexedModule,
-    tokens: readonly IRslToken[],
-    open: number
-): IChangedArguments {
-    const callee = tokens[open - 1];
-
-    if (callee?.kind !== "identifier") {
-        /* `F(1)(a)` — вызов неизвестно чего; прочее — просто скобки. */
-        return isSymbolToken(callee, ")") ? ANYTHING : NOTHING;
-    }
-
-    const name = normalizeIdentifier(callee.value);
-
-    if (RSL_RESERVED_WORDS.has(name)) {
-        return NOTHING;
-    }
-
-    const effects = parameterEffectsByName(module).get(name);
-    const own: IChangedArguments = argument => effects !== undefined &&
-        (effects.any || effects.positions.has(argument));
-
-    if (isAfterDot(tokens, open - 1)) {
-        /* Чей это метод, по имени не узнать. */
-        return READING_METHODS.has(name) && !effects?.any &&
-            !effects?.positions.size ? NOTHING : ANYTHING;
-    }
-
-    return effects?.procedure
-        ? own
-        : READING_CALLS.has(name) ? NOTHING : ANYTHING;
 }
 
 /** Имена файла и классов вокруг процедуры: видны и из новой процедуры. */

@@ -174,6 +174,14 @@ function formatPass(
     let statementExpressionColumn: number | undefined;
     /* Выравнивание «=» оператора, который ещё продолжается. */
     let statementAlignment: IAssignmentAlignment | undefined;
+    /*
+     * Пробелы перед «=» от прошлого выравнивания. Без пробелов у операторов
+     * они остаются в тексте, и второе форматирование сочло бы строку длиннее,
+     * чем первое, — и разбило бы её.
+     */
+    const keepsPadding = options.spaceAroundOperators === false &&
+        options.alignAssignments !== false && maxLineLength > 0;
+    let padding = 0;
     let indentLevel = 0;
 
     const processLine = (
@@ -208,6 +216,13 @@ function formatPass(
         const continuesStatement = parenthesisStack.length > 0 ||
             continuation !== undefined || literalTail > 0;
 
+        if (keepsPadding && !continuesStatement) {
+            const target = /^(?:"[^"]*"|'[^']*'|[^"'=])*(?==(?!=))/u
+                .exec(normalizedLine)?.[0] || "";
+
+            padding = target.length - target.trimEnd().length;
+        }
+
         if (literalTail > 0) {
             /* Пробелы в начале строки — часть литерала, а не отступ. */
             indentLevelForLine = 0;
@@ -237,7 +252,7 @@ function formatPass(
             ? planLineSplit(
                 normalizedLine,
                 indentColumn,
-                maxLineLength,
+                maxLineLength + padding,
                 !continuesStatement,
                 parenthesisStack.length > 0
             )

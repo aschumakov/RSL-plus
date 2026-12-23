@@ -125,6 +125,28 @@ test("транзакция: переменная с именем встроен�
     }
 });
 
+test("транзакция: поле объекта с похожим именем её не закрывает", () => {
+    for (const name of [
+        "CommitDate", "CommitTrans", "RollbackTrans", "IsInTrans"
+    ]) {
+        const leaks = line => found("transaction-not-closed", [
+            "Class Doc", `  Var ${name} = 0;`, "End;",
+            "Macro T(id, d, other)", "  BeginTrans();", `  ${line}`,
+            "  if (id) return 1; end;", "  CommitTrans();", "End;", ""
+        ].join("\n")).length;
+
+        /* Запись — всегда поле; чтение — если в файле это поле, а не метод. */
+        assert.strictEqual(leaks(`d.${name} = 5;`), 1, name);
+        assert.strictEqual(leaks(`other = d.${name};`), 1, name);
+        assert.strictEqual(leaks(`d.${name}();`), 0, name);
+    }
+
+    /* Член неизвестного класса может быть и вызовом. */
+    assert.strictEqual(open(
+        "  BeginTrans();", "  id.CommitTrans;", "  if (id) return 1; end;"
+    ).length, 0);
+});
+
 test("транзакция: команда базы и вызов без скобок её закрывают", () => {
     for (const line of ["ExecSql(\"commit\");", "Done;", "Done();"]) {
         assert.deepStrictEqual(found("transaction-not-closed", [

@@ -1,3 +1,5 @@
+import { CompletionItemKind } from "vscode-languageserver";
+
 import {
     isAfterDot,
     isSymbolToken,
@@ -14,6 +16,7 @@ import {
 import { RslExecutionFlow } from "./flow/executionFlow";
 import { ownNamesOf } from "./flow/ownNames";
 import { isCallAt } from "./flow/wordUse";
+import { isCallableKind } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";
 
 /**
@@ -87,7 +90,8 @@ export function findTransactionLeaks(
 
     const units = collectCodeUnits(module, root)
         .filter(unit => unit.kind === "macro");
-    const finishing = finishingMacros(units);
+    const fields = fieldNamesOf(module);
+    const finishing = finishingMacros(units, fields);
 
     return units
         .filter(({ tokens: own }) =>
@@ -96,7 +100,7 @@ export function findTransactionLeaks(
             own.some((token, at) =>
                 FINISH.has(wordOf(token)) && isCallAt(own, at)))
         .flatMap(unit => new TransactionFlow(
-            module, unit, withoutVariables(finishing, unit)
+            module, unit, withoutVariables(finishing, unit), fields
         ).leaks());
 }
 
@@ -117,6 +121,7 @@ export function findTransactionWaits(
     module: IIndexedModule
 ): (unit: ICodeUnit) => IRslTransactionWait[] {
     let macros: {
+        fields: ReadonlySet<string>;
         finishing: Set<string>;
         windows: Set<string>;
         waiting: Set<string>;
@@ -139,8 +144,11 @@ export function findTransactionWaits(
 
             units.forEach(({ node }) =>
                 windows.delete(normalizeIdentifier(node.name || "")));
+            const fields = fieldNamesOf(module);
+
             macros = {
-                finishing: finishingMacros(units),
+                fields,
+                finishing: finishingMacros(units, fields),
                 windows,
                 waiting: callersOf(units, tokens =>
                     tokens.some((_, at) => isCallOf(windows, tokens, at)))
@@ -151,6 +159,7 @@ export function findTransactionWaits(
             module,
             unit,
             withoutVariables(macros.finishing, unit),
+            macros.fields,
             macros.windows,
             macros.waiting
         );
@@ -170,9 +179,42 @@ function isCallOf(
 }
 
 /** Макросы файла, которые закрывают транзакцию сами или через другие. */
-function finishingMacros(units: readonly ICodeUnit[]): Set<string> {
+function finishingMacros(
+    units: readonly ICodeUnit[],
+    fields: ReadonlySet<string>
+): Set<string> {
     return callersOf(units, tokens =>
-        tokens.some((_, at) => mayFinish(tokens, at)));
+        tokens.some((_, at) => mayFinish(tokens, at, fields)));
+}
+
+/**
+ * Поля классов файла: `doc.CommitDate` с ними транзакцию не закрывает.
+ *
+ * Имя, которое есть и у метода, полем не считается: чей это член, по одному
+ * имени не узнать.
+ */
+function fieldNamesOf(module: IIndexedModule): ReadonlySet<string> {
+    const members = module.symbolTree.children
+        .filter(({ kind }) => kind === CompletionItemKind.Class)
+        .flatMap(({ children }) => children);
+    const methods = new Set(members
+        .filter(({ kind }) => isCallableKind(kind))
+        .map(({ name }) => normalizeIdentifier(name)));
+
+    return new Set(members
+        .filter(({ isParameter }) => !isParameter)
+        .map(({ name }) => normalizeIdentifier(name))
+        .filter(name => !methods.has(name)));
+}
+
+/** Член объекта, который здесь пишут или который заведомо не метод. */
+function isFieldAt(
+    tokens: readonly IRslToken[],
+    at: number,
+    fields: ReadonlySet<string>
+): boolean {
+    return isAfterDot(tokens, at) && !isSymbolToken(tokens[at + 1], "(") &&
+        (isSymbolToken(tokens[at + 1], "=") || fields.has(wordOf(tokens[at])));
 }
 
 /**
@@ -223,13 +265,18 @@ function callersOf(
     return found;
 }
 
-function mayFinish(tokens: readonly IRslToken[], at: number): boolean {
+function mayFinish(
+    tokens: readonly IRslToken[],
+    at: number,
+    fields: ReadonlySet<string>
+): boolean {
     const token = tokens[at];
 
     return token.kind === "string"
         ? FINISHING_TEXT.test(token.raw.slice(1, -1)) &&
             isExecutedText(tokens, at)
         : token.kind === "identifier" && FINISHING_NAME.test(token.raw) &&
+            !isFieldAt(tokens, at, fields) &&
             /* `commitDate` — просто переменная. */
             (isSymbolToken(tokens[at + 1], "(") || isAfterDot(tokens, at) ||
                 isSymbolToken(tokens[at - 1], "@"));
@@ -282,6 +329,7 @@ class TransactionFlow extends RslExecutionFlow<number> {
         module: IIndexedModule,
         unit: ICodeUnit,
         private readonly finishing: ReadonlySet<string>,
+        private readonly fields: ReadonlySet<string>,
         private readonly windows: ReadonlySet<string> = new Set(),
         private readonly waiting: ReadonlySet<string> = new Set()
     ) {
@@ -318,6 +366,10 @@ class TransactionFlow extends RslExecutionFlow<number> {
     protected word(state: number, token: IRslToken): number {
         const word = this.wordHere();
 
+        if (isFieldAt(this.tokens, this.at, this.fields)) {
+            return state;
+        }
+
         if (state === OPEN && this.windows.size > 0) {
             const direct = isCallOf(this.windows, this.tokens, this.at);
 
@@ -336,7 +388,8 @@ class TransactionFlow extends RslExecutionFlow<number> {
 
         return called
             ? CLOSED
-            : word === ASKS || mayFinish(this.tokens, this.at) ||
+            : word === ASKS ||
+                mayFinish(this.tokens, this.at, this.fields) ||
                 (this.finishing.has(word) &&
                     /* Необъявленная переменная с именем макроса. */
                     !isSymbolToken(this.tokens[this.at + 1], "="))

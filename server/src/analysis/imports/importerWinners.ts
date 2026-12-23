@@ -1,4 +1,5 @@
 import type { PlatformModuleCatalog } from "../../builtins/platformModuleCatalog";
+import { uriKey } from "../../core/identity/uriKey";
 import { pickDeterministicCandidate } from "../../indexing/moduleNames";
 import { RslProjectIndexView } from "../../indexing/projectIndexView";
 import {
@@ -12,6 +13,14 @@ export interface IRslImporterProblem {
     name: string;
     importer: string;
 }
+
+interface IImportLink {
+    from: string;
+    to: string;
+}
+
+/** Больше чужих Import — перебор их наборов стоит дороже совета. */
+const MAX_WEAK_LINKS = 5;
 
 /** Модули цепочки Import в порядке поиска: файл → место. */
 type SearchOrder = ReadonlyMap<string, number>;
@@ -53,7 +62,7 @@ export class RslImporterWinners {
             return undefined;
         }
 
-        this.importers ||= this.allImporters();
+        this.importers ||= this.allImporters(this.uri);
 
         if (this.importers.length > RSL_MAX_LISTED_IMPORTERS) {
             return { name: "", importer: "" };
@@ -82,6 +91,99 @@ export class RslImporterWinners {
         }
 
         return undefined;
+    }
+
+    /**
+     * Изменит ли такой набор Import чужое имя, если выполнят и советы для
+     * других файлов — все или часть.
+     *
+     * Каждый совет верен порознь, а вместе они отодвигают один и тот же
+     * модуль дальше одноимённого. Поэтому файл оглядывается на советы файлов,
+     * которые по порядку раньше: первому оглядываться не на кого, и вместе
+     * они остаются верны в любом составе.
+     *
+     * Какие советы у соседа, без его текста не узнать. Перебираются все
+     * Import, без которых модуль остался бы виден; если их много — отказ.
+     */
+    shakyWithOthers(after: readonly string[]): IRslImporterProblem | undefined {
+        const names = this.doubledNames(this.moved(after));
+
+        if (names.size === 0) {
+            return undefined;
+        }
+
+        this.importers ||= this.allImporters(this.uri);
+
+        for (const importer of [this.uri, ...this.importers]) {
+            const own = this.index.projectExports.of(importer);
+            const seen = this.searchOrder(importer, this.before);
+            const weak = this.weakLinks(importer, seen);
+
+            for (const [name, owners] of weak.length > 0 ? names : []) {
+                const visible = [...owners].filter(uri => seen.has(uri));
+
+                if (
+                    visible.length > 1 && !own.has(name) &&
+                    !this.isSteady(importer, after, visible, weak)
+                ) {
+                    return { name, importer };
+                }
+            }
+        }
+
+        return undefined;
+    }
+
+    /** Один ли победитель до и после правки при любом наборе чужих советов. */
+    private isSteady(
+        importer: string,
+        after: readonly string[],
+        owners: readonly string[],
+        weak: readonly IImportLink[]
+    ): boolean {
+        /* Путь, который ни к одному объявлению не ведёт, ничего не решает. */
+        const links = weak.filter(({ to }) => {
+            const below = this.searchOrder(to, this.before);
+
+            return owners.some(uri => below.has(uri));
+        });
+
+        if (links.length > MAX_WEAK_LINKS) {
+            return false;
+        }
+
+        for (let set = 1; set < 1 << links.length; set++) {
+            const without = links.filter((_, at) => set & 1 << at);
+
+            if (
+                firstOf(owners,
+                    this.searchOrder(importer, this.before, without)) !==
+                firstOf(owners, this.searchOrder(importer, after, without))
+            ) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** Import более ранних файлов, которые мог бы убрать их собственный совет. */
+    private weakLinks(importer: string, seen: SearchOrder): IImportLink[] {
+        const own = uriKey(this.uri);
+        const sources = new Map<string, number>();
+
+        for (const uri of seen.keys()) {
+            for (const target of new Set(this.linksOf(uri))) {
+                sources.set(target, (sources.get(target) || 0) + 1);
+            }
+        }
+
+        /* Общему файлу такой совет не дают вовсе: см. problem. */
+        return [...seen.keys()]
+            .filter(uri => uriKey(uri) < own && !this.isShared(uri))
+            .flatMap(from => [...new Set(this.linksOf(from))]
+                .filter(to => to !== importer && (sources.get(to) || 0) > 1)
+                .map(to => ({ from, to })));
     }
 
     /** Модули, до которых путь через Import файла стал другим. */
@@ -130,8 +232,8 @@ export class RslImporterWinners {
     }
 
     /** Все, кто подключает файл сам или через других. */
-    private allImporters(): string[] {
-        const result = new Set<string>([this.uri]);
+    private allImporters(file: string): string[] {
+        const result = new Set<string>([file]);
 
         for (const uri of result) {
             for (const importer of this.view.dependentsOf(uri)) {
@@ -143,21 +245,36 @@ export class RslImporterWinners {
             }
         }
 
-        result.delete(this.uri);
+        result.delete(file);
 
         return [...result];
     }
 
-    private searchOrder(from: string, own: readonly string[]): SearchOrder {
+    private isShared(uri: string): boolean {
+        const { shared } = linksIn(this.index);
+        let result = shared.get(uri);
+
+        if (result === undefined) {
+            result = this.allImporters(uri).length > RSL_MAX_LISTED_IMPORTERS;
+            shared.set(uri, result);
+        }
+
+        return result;
+    }
+
+    private searchOrder(
+        from: string,
+        own: readonly string[],
+        without: readonly IImportLink[] = []
+    ): SearchOrder {
         const order = new Map<string, number>([[from, 0]]);
 
         for (const uri of order.keys()) {
-            const targets = uri === this.uri
-                ? this.targetsOf(own)
-                : this.linksOf(uri);
-
-            for (const target of targets) {
-                if (!order.has(target)) {
+            for (const target of this.linksFrom(uri, own)) {
+                if (
+                    !order.has(target) &&
+                    !without.some(link => link.from === uri && link.to === target)
+                ) {
                     order.set(target, order.size);
                 }
             }
@@ -166,8 +283,13 @@ export class RslImporterWinners {
         return order;
     }
 
+    /** own — Import самого файла: в каталоге они ещё прежние. */
+    private linksFrom(uri: string, own: readonly string[]): readonly string[] {
+        return uri === this.uri ? this.targetsOf(own) : this.linksOf(uri);
+    }
+
     private linksOf(uri: string): readonly string[] {
-        const links = linksIn(this.index);
+        const { links } = linksIn(this.index);
         let result = links.get(uri);
 
         if (!result) {
@@ -203,7 +325,7 @@ export class RslImporterWinners {
 }
 
 function firstOf(
-    owners: ReadonlySet<string>,
+    owners: Iterable<string>,
     order: SearchOrder
 ): string | undefined {
     let first: string | undefined;
@@ -222,19 +344,23 @@ function firstOf(
 }
 
 /** Связи Import одни на все файлы, пока не изменился состав проекта. */
-const linksByIndex = new WeakMap<WorkspaceIndex, {
+const linksByIndex = new WeakMap<WorkspaceIndex, IKnownLinks>();
+
+interface IKnownLinks {
     key: string;
     links: Map<string, readonly string[]>;
-}>();
+    /** Подключают ли файл больше RSL_MAX_LISTED_IMPORTERS других. */
+    shared: Map<string, boolean>;
+}
 
-function linksIn(index: WorkspaceIndex): Map<string, readonly string[]> {
+function linksIn(index: WorkspaceIndex): IKnownLinks {
     const key = `${index.catalog.revision}:${index.workspaceFilesRevision}`;
     let known = linksByIndex.get(index);
 
     if (known?.key !== key) {
-        known = { key, links: new Map() };
+        known = { key, links: new Map(), shared: new Map() };
         linksByIndex.set(index, known);
     }
 
-    return known.links;
+    return known;
 }

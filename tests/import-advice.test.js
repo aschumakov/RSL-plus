@@ -393,6 +393,83 @@ test("случайные проекты: у подключающих файло�
     assert.ok(removed > 60 && guarded > 60, `${removed} и ${guarded}`);
 });
 
+/*
+ * Советы разных файлов выполняют пачкой или по одному, в любом составе.
+ * Каждый порознь верен, а вместе они отодвигают модуль дальше одноимённого.
+ */
+test("случайные проекты: советы разных файлов вместе не меняют имён", () => {
+    const random = randomFrom(20261226);
+    const uriOf = name => `file:///d:/advice/${name}.mac`;
+    const names = ["a", "b", "c", "d", "e", "f", "g"];
+    const shared = ["Same", "Other"];
+    let removed = 0;
+    let together = 0;
+
+    for (let round = 0; round < 600; round++) {
+        const index = new WorkspaceIndex();
+        const order = names.slice().sort(() => random(2) - 0.5);
+
+        index.registerWorkspaceFiles(names.map(uriOf));
+
+        order.forEach((name, at) => {
+            const imports = names.filter(other => other !== name &&
+                (round % 6 === 0 || order.indexOf(other) > at) &&
+                random(100) < 50).sort(() => random(2) - 0.5);
+
+            index.updateOpenModule(uriOf(name),
+                (imports.length > 0 ? `Import ${imports.join(", ")};\n` : "") +
+                (at < 3 ? "" : shared.filter(() => random(100) < 40)
+                    .map(own => `Macro ${own}(x)\n  return x;\nEnd;\n`)
+                    .join("")) +
+                `Macro Do_${name}(x)\n` + shared.map(own =>
+                    `  x = ${own}(x);\n`).join("") + "  return x;\nEnd;\n", 1);
+        });
+
+        const sources = names.map(name =>
+            name + ": " + index.getModule(uriOf(name)).source).join("\n");
+        const winners = () => {
+            const resolver = new RslScopeResolver(index);
+
+            return names.map(name => {
+                const module = index.getModule(uriOf(name));
+
+                return shared.map(own => resolver.resolveAt(
+                    module.uri, module.symbolTree,
+                    module.source.lastIndexOf(" " + own) + 1
+                )?.uri);
+            });
+        };
+        const before = winners();
+        const edits = names.flatMap(name => [
+            removeRedundantImportsRefactor, removeUnusedImportsRefactor
+        ].map(action => ({
+            name,
+            edit: action.resolve({
+                module: index.getModule(uriOf(name)), index,
+                start: 0, end: 0, options: {}, isCancelled: () => false
+            })
+        })).filter(({ edit }) => edit).slice(0, 1));
+        /* Половина прогонов — все советы, половина — случайная часть. */
+        const chosen = edits.filter(() => round % 2 === 0 || random(2) > 0);
+
+        removed += chosen.length;
+        together += chosen.length > 1 ? 1 : 0;
+
+        for (const { name, edit } of chosen) {
+            const { uri, source } = index.getModule(uriOf(name));
+
+            index.updateOpenModule(uri, TextDocument.applyEdits(
+                TextDocument.create(uri, "rsl", 1, source), edit.changes[uri]
+            ), 2);
+        }
+
+        assert.deepStrictEqual(winners(), before,
+            chosen.map(({ name }) => name).join(", ") + "\n" + sources);
+    }
+
+    assert.ok(removed > 150 && together > 30, `${removed} и ${together}`);
+});
+
 test("совет убрать Import молчит, если подменит процедуру соседу", async () => {
     const files = {
         main: "Import middle, other;\nMacro M()\n  Same();\nEnd;\n",

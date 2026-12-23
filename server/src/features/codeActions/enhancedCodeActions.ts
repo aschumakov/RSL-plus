@@ -14,7 +14,7 @@ import {
     RslQuickFixRegistry,
     type IRslQuickFixOptions
 } from "./quickFixRegistry";
-import { isCallAt } from "../../analysis/flow/wordUse";
+import { RslCallEffects } from "../../analysis/callEffects";
 import { hasRslOperator } from "./extractRefactors";
 import type { IRslSyntaxNode } from "../../parsing/syntaxParser";
 import type { IIndexedModule } from "../../workspaceIndex";
@@ -47,10 +47,12 @@ interface IVariableDeclarationMatch {
 const quickFixRegistry = new RslQuickFixRegistry();
 quickFixRegistry.register(
     "unused-declaration",
-    (module, diagnostic) => createRemoveUnusedDeclarationAction(
-        module,
-        diagnostic
-    )
+    (module, diagnostic, _params, { index }) =>
+        createRemoveUnusedDeclarationAction(
+            module,
+            diagnostic,
+            new RslCallEffects(module, index)
+        )
 );
 quickFixRegistry.register(
     "string-literal-too-long",
@@ -336,7 +338,8 @@ function createSplitLongStringAction(
 
 function createRemoveUnusedDeclarationAction(
     module: IIndexedModule,
-    diagnostic: Diagnostic
+    diagnostic: Diagnostic,
+    effects: RslCallEffects
 ): CodeAction[] | undefined {
     if (String(diagnostic.code || "") !== "unused-declaration") {
         return undefined;
@@ -376,7 +379,9 @@ function createRemoveUnusedDeclarationAction(
         edit: { changes: { [module.uri]: [change] } }
     });
     const single = match.declarators.length === 1;
-    const { called, callStart } = declaredCall(module, match.declarator);
+    const { called, callStart } = declaredCall(
+        module, match.declarator, effects
+    );
 
     if (!called) {
         return [action(single
@@ -400,7 +405,8 @@ function createRemoveUnusedDeclarationAction(
 /** Есть ли вызов в значении переменной и где он начат, если он там один. */
 function declaredCall(
     module: IIndexedModule,
-    declarator: IRslSyntaxNode
+    declarator: IRslSyntaxNode,
+    effects: RslCallEffects
 ): { called: boolean; callStart?: number } {
     const tokens = module.syntax.tokens;
     const last = lowerBoundTokenIndex(tokens, declarator.end);
@@ -411,8 +417,7 @@ function declaredCall(
     }
 
     const value = tokens.slice(at + 1, last);
-    const called = value.some((token, index) =>
-        token.kind === "identifier" && isCallAt(tokens, at + 1 + index));
+    const called = value.some((_, index) => effects.mayCall(at + 1 + index));
 
     return {
         called,

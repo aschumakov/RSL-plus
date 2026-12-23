@@ -110,7 +110,7 @@ export function findRedundantImports(
             { context, platformModules: resolver.platformModuleCatalog }
         );
 
-        if (change.problem(next)) {
+        if (change.adviceProblem(next)) {
             return;
         }
 

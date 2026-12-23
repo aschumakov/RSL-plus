@@ -8,11 +8,13 @@ import {
 import { LITERAL_KEYWORDS, WORD_OPERATORS } from "../../language/rslLanguageReference";
 import {
     type IRslToken,
+    isAfterDot,
     isSymbolToken,
     lowerBoundTokenIndex,
     normalizeIdentifier,
     tokenIndexAtOffset
 } from "../../parsing/lexer";
+import { RslCallEffects } from "../../analysis/callEffects";
 import type { RslSymbol } from "../../symbols/rslSymbol";
 import type { IIndexedModule } from "../../workspaceIndex";
 import {
@@ -244,6 +246,10 @@ function prepareExtractVariable(
         return undefined;
     }
 
+    if (!isSameBefore(context, statement.start, tokens)) {
+        return undefined;
+    }
+
     return {
         start,
         end,
@@ -251,6 +257,91 @@ function prepareExtractVariable(
         indent: lineIndent(module, statement.start),
         procedure
     };
+}
+
+/**
+ * Даст ли выражение то же самое, если посчитать его перед оператором.
+ *
+ * Нет, если до него оператор успевает объявить нужную переменную —
+ * `Var tmp = 1, other = tmp + b`, — выполнить вызов, который что-то меняет,
+ * или решить, считать ли его вовсе: `b != 0 and a / b > 1`.
+ */
+function isSameBefore(
+    { module, index }: IRslRefactorContext,
+    from: number,
+    value: readonly IRslToken[]
+): boolean {
+    const tokens = module.syntax.tokens;
+    const effects = new RslCallEffects(module, index);
+    const at = lowerBoundTokenIndex(tokens, value[0].start);
+    const names = valueNames(value);
+    const pure = !value.some((token, order) => isSymbolToken(token, ".") ||
+        effects.mayCall(at + order) && !effects.isPureCall(at + order));
+    const procedure = enclosingRslProcedure(module, value[0].start);
+    const steady = pure && procedure !== undefined &&
+        [...names].every(name => isLocalName(module, procedure, name));
+    const safe = pure && !value.some(token => isSymbolToken(token, "/"));
+    /*
+     * Куда присваивают — `doc.Cells(1, 2).Value = …` — считается отдельно от
+     * значения: вызовы там ему не предшествуют.
+     */
+    let started = false;
+    let traced = false;
+    /* По открытым скобкам: где стоит скобка и было ли в ней and или or. */
+    const levels = [{ open: -1, choice: false }];
+
+    for (
+        let current = lowerBoundTokenIndex(tokens, from);
+        current < at;
+        current++
+    ) {
+        const token = tokens[current];
+        const word = token.kind === "identifier"
+            ? normalizeIdentifier(token.value)
+            : "";
+
+        if (isSymbolToken(token, "(") || isSymbolToken(token, "[")) {
+            levels.push({ open: current, choice: false });
+        } else if (isSymbolToken(token, ")") || isSymbolToken(token, "]")) {
+            const closed = levels.pop();
+
+            if (!steady && closed && isSymbolToken(tokens[closed.open], "(") &&
+                effects.leavesTrace(closed.open, pure)) {
+                traced = true;
+            }
+        } else if (
+            isSymbolToken(token, "=") && levels.length === 1 && !started
+        ) {
+            started = true;
+            traced = false;
+        } else if (word === "and" || word === "or") {
+            levels[levels.length - 1].choice = true;
+        } else if (names.has(word) && !isAfterDot(tokens, current) && (
+            isSymbolToken(tokens[current - 1], ",") && levels.length === 1 ||
+            isDeclaredAt(tokens, current) || effects.mayChange(current) ||
+            isSymbolToken(tokens[current - 1], "@")
+        )) {
+            return false;
+        } else if (
+            !steady && !isSymbolToken(tokens[current + 1], "(") &&
+            !(pure && (isAfterDot(tokens, current) ||
+                isSymbolToken(tokens[current + 1], "."))) &&
+            effects.mayCall(current)
+        ) {
+            traced = true;
+        }
+    }
+
+    if (traced) {
+        return false;
+    }
+
+    return safe || !levels.some(({ choice }) => choice);
+}
+
+function isDeclaredAt(tokens: readonly IRslToken[], at: number): boolean {
+    return tokens[at - 1]?.kind === "identifier" &&
+        normalizeIdentifier(tokens[at - 1].value) === "var";
 }
 
 /* ── Inline Variable ────────────────────────────────────────────────────── */
@@ -344,8 +435,17 @@ function prepareInlineVariable(
         return undefined;
     }
 
-    /* Запись в переменную где-то ещё: к моменту чтения значение уже другое. */
-    if (references.some(index => isWritten(tokens, index))) {
+    const effects = new RslCallEffects(module, context.index);
+
+    /*
+     * Запись в переменную где-то ещё: к моменту чтения значение уже другое.
+     * Последнее чтение вправе быть и вызовом: после него она не нужна.
+     */
+    if (references.some((index, order) =>
+        isWritten(tokens, index) || effects.mayChange(index) && (
+            order < references.length - 1 ||
+            hasLoopBetween(tokens, declaration.statement.end, index)
+        ))) {
         return undefined;
     }
 
@@ -360,7 +460,8 @@ function prepareInlineVariable(
     }
 
     if (!keepsValue(
-        module, procedure, valueTokens, declaration.statement.end, references
+        module, procedure, effects, valueTokens, declaration.statement.end,
+        references
     )) {
         return undefined;
     }
@@ -534,6 +635,7 @@ const WRITING_BUILTINS = new Set([
 function keepsValue(
     module: IIndexedModule,
     procedure: RslSymbol,
+    effects: RslCallEffects,
     value: readonly IRslToken[],
     from: number,
     references: readonly number[]
@@ -541,14 +643,10 @@ function keepsValue(
     const tokens = module.syntax.tokens;
     const first = lowerBoundTokenIndex(tokens, from);
     const last = references[references.length - 1];
-    const names = new Set(
-        value
-            .filter((token, at) => token.kind === "identifier" &&
-                !WORD_OPERATOR_SET.has(normalizeIdentifier(token.value)) &&
-                !isSymbolToken(value[at - 1], "."))
-            .map(token => normalizeIdentifier(token.value))
+    const names = valueNames(value);
+    const pure = isPureValue(
+        effects, lowerBoundTokenIndex(tokens, value[0].start), value
     );
-    const pure = isPureValue(value);
     const callsMatter = [...names].some(name =>
         !isLocalName(module, procedure, name));
 
@@ -599,7 +697,14 @@ function keepsValue(
 
         const word = normalizeIdentifier(token.value);
 
-        if (names.has(word) && isWritten(tokens, at)) {
+        if (names.has(word) &&
+            (isWritten(tokens, at) || effects.mayChange(at))) {
+            return false;
+        }
+
+        /* Вызов без скобок; со скобками выполнится на закрывающей. */
+        if (callsMatter && !isSymbolToken(tokens[at + 1], "(") &&
+            effects.mayCall(at)) {
             return false;
         }
 
@@ -651,30 +756,47 @@ function isLocalName(
             !procedure.children.some(symbol => symbol.isContainer));
 }
 
+/** Имена, которые читает выражение: без операторов и членов объектов. */
+function valueNames(value: readonly IRslToken[]): Set<string> {
+    return new Set(value
+        .filter((token, at) => token.kind === "identifier" &&
+            !WORD_OPERATOR_SET.has(normalizeIdentifier(token.value)) &&
+            !isAfterDot(value, at))
+        .map(token => normalizeIdentifier(token.value)));
+}
+
 /** Значение без вызовов, индексов и обращений к членам. */
-function isPureValue(tokens: readonly IRslToken[]): boolean {
-    for (let index = 0; index < tokens.length; index++) {
-        const token = tokens[index];
+function isPureValue(
+    effects: RslCallEffects,
+    /** Номер первого токена значения в файле. */
+    first: number,
+    value: readonly IRslToken[]
+): boolean {
+    return !value.some((token, at) =>
+        isSymbolToken(token, ".") || isSymbolToken(token, "[") ||
+        effects.mayCall(first + at));
+}
 
-        if (token.kind !== "symbol") {
-            continue;
-        }
+/** Начался ли между объявлением и чтением цикл, который ещё не кончился. */
+function hasLoopBetween(
+    tokens: readonly IRslToken[],
+    from: number,
+    to: number
+): boolean {
+    const blocks: boolean[] = [];
 
-        if (token.raw === "." || token.raw === "[") {
-            return false;
-        }
+    for (let at = lowerBoundTokenIndex(tokens, from); at < to; at++) {
+        const word = tokens[at].kind === "identifier" && !isAfterDot(tokens, at)
+            ? normalizeIdentifier(tokens[at].value)
+            : "";
 
-        if (token.raw === "(" && index > 0) {
-            const previous = tokens[index - 1];
-
-            if (
-                previous.kind === "identifier" &&
-                !WORD_OPERATOR_SET.has(normalizeIdentifier(previous.value))
-            ) {
-                return false;
-            }
+        if (RSL_HEADER_WORDS.has(word) && word !== "elif" &&
+            word !== "onerror") {
+            blocks.push(word === "while" || word === "for");
+        } else if (word === "end") {
+            blocks.pop();
         }
     }
 
-    return true;
+    return blocks.includes(true);
 }

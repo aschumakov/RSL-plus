@@ -69,11 +69,18 @@ function isValueSign(token: IRslToken | undefined): boolean {
 
 /**
  * Вызов ли это: `Имя(…)`, отдельный оператор `Имя;` или член объекта —
- * `rslDefCon.CommitTrans` пишут и без скобок.
+ * `rslDefCon.CommitTrans` пишут и без скобок. `d.CommitDate = …` — поле.
+ *
+ * Процедуру без скобок внутри выражения узнают по объявлению: см.
+ * RslCallEffects.
  */
 export function isCallAt(tokens: readonly IRslToken[], at: number): boolean {
     const next = tokens[at + 1];
     const previous = tokens[at - 1];
+
+    if (isSymbolToken(next, "=")) {
+        return false;
+    }
 
     if (isAfterDot(tokens, at) || isSymbolToken(next, "(")) {
         return !NOT_A_STATEMENT.has(wordOf(previous)) ||

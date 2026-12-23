@@ -4,7 +4,7 @@ import type {
     Diagnostic
 } from "vscode-languageserver";
 
-import type { IIndexedModule } from "../../workspaceIndex";
+import type { IIndexedModule, WorkspaceIndex } from "../../workspaceIndex";
 
 /**
  * Настройки, влияющие на вставляемый текст.
@@ -14,6 +14,8 @@ import type { IIndexedModule } from "../../workspaceIndex";
  */
 export interface IRslQuickFixOptions {
     keywordCase?: string;
+    /** Объявления других файлов; без него незнакомое имя — вызов. */
+    index?: WorkspaceIndex;
 }
 
 export type RslQuickFixProvider = (

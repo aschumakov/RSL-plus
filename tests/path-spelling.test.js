@@ -14,7 +14,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { runRslCli } = require("../server/out/cli/main");
-const { parseArguments } = require("../server/out/cli/queryArguments");
+const { moduleFile, parseArguments } = require("../server/out/cli/queryArguments");
 const { RslCliCatalog } = require("../server/out/indexing/projectCatalog");
 const {
     buildRslReferenceGraph
@@ -175,6 +175,29 @@ test("каталог и граф ссылок берут записи из ин�
         }
 
         assert.ok(links.some(uri => /lib\.mac$/iu.test(uri)), contextRoot);
+    }
+});
+
+test("папка в имени файла: обе косые черты в любой системе", () => {
+    /* Каталог Linux: `path` там обратную черту папкой не считает. */
+    for (const root of ["/srv/Mac", "D:\\Mac"]) {
+        const separator = root[0] === "/" ? "/" : "\\";
+        const far = [root, "Lib", "far.mac"].join(separator);
+        const other = [root, "Other", "far.mac"].join(separator);
+        const catalog = {
+            resolveModule: name =>
+                /^far(\.mac)?$/iu.test(name) ? [far, other] : [],
+            relative: file => file
+        };
+
+        for (const name of [
+            "LIB\\far", "lib/far.mac", "Lib\\.\\FAR.MAC", "x\\..\\lib/far"
+        ]) {
+            assert.strictEqual(moduleFile(name, catalog), far, name);
+        }
+
+        assert.throws(() => moduleFile("far", catalog), /неоднозначно/u);
+        assert.throws(() => moduleFile("no\\far", catalog), /не найден/u);
     }
 });
 

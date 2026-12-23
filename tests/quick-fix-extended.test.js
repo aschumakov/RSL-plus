@@ -282,11 +282,17 @@ test("удаление переменной не убирает вызов мо�
     ["Var q = 5 + F(b);", "Удалить объявление вместе с вызовом", ""],
     ["Var q = F(b), w = b; b = w;",
       "Удалить переменную вместе с вызовом", "Var w = b; b = w;"],
-    ["Var q = 5 + b;", "Удалить неиспользуемое объявление", ""]
+    ["Var q = 5 + b;", "Удалить неиспользуемое объявление", ""],
+    /* Вызов без скобок: процедуру узнают по объявлению. */
+    ["Var q = Own;", KEEP, "Own;"],
+    ["Var q = Own + 1;", "Удалить объявление вместе с вызовом", ""],
+    ["Var q = Unknown;", KEEP, "Unknown;"],
+    ["Var q = common;", "Удалить неиспользуемое объявление", ""]
   ];
 
   for (const [code, title, expected] of cases) {
-    const wrap = line => "Macro T(b)\n" + (line && `  ${line}\n`) +
+    const wrap = line => "Var common = 1;\nMacro Own\n  common = 2;\nEnd;\n" +
+      "Macro T(b)\n" + (line && `  ${line}\n`) +
       "  Return b;\nEnd;\n";
     const source = wrap(code);
     const { module, diagnostics } = diagnosticsFor(source);

@@ -280,6 +280,7 @@ export function runRslCheck(
             contextRoot: args.contextRoot,
             settings,
             libraryPaths,
+            files: catalog?.files,
             log: message => output.stderr(message),
             importSource: importSourceOf(files => catalog ||
                 new RslCliCatalog({

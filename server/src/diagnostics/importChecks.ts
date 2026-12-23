@@ -517,7 +517,10 @@ export function findUnusedImportInfos(
 
         next.delete(moduleReferenceKey(info.reference.moduleName));
 
-        if (importers.problem([...next.values()])) {
+        if (
+            importers.problem([...next.values()]) ||
+            importers.shakyWithOthers([...next.values()])
+        ) {
             return false;
         }
 

@@ -2,6 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 
 import { canonicalPath } from "../core/identity/filePath";
+import { decodeRslSourceText } from "../core/textDecoding";
 import type { IRslDeclarationDescriptor } from "../analysis/declarationExtractor";
 import {
     createRslMacFile,
@@ -478,7 +479,10 @@ export class RslMcpTools {
                 stdout: line => answer.push(line),
                 stderr: line => problems.push(line)
             },
-            await this.session.openedCatalog()
+            /* Кто что подключает, спрашивают только об Import файла. */
+            /\bimport\b/iu.test(decodeRslSourceText(fs.readFileSync(file)))
+                ? await this.session.openedCatalog()
+                : undefined
         );
 
         return code === 0

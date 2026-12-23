@@ -302,14 +302,18 @@ export function resolveFile(
  * Папка в имени — часть вопроса: на `missing/main.mac` отвечать файлом
  * `other/main.mac` нельзя, отчёт был бы о другом макросе. Но начало пути
  * писать не обязаны: `crd/plan.mac` — это `loans/crd/plan.mac`.
+ *
+ * Обе косые черты разделяют папки в любой системе: `path` на Linux обратную
+ * считает частью имени, а в командах и ответах её пишут по привычке.
  */
 export function moduleFile(name: string, catalog: RslCliCatalog): string {
-    const wanted = path.normalize(name).toLowerCase();
-    const named = catalog.resolveModule(path.basename(name));
-    const modules = path.dirname(name) === "."
+    const wanted = path.posix.normalize(name.replace(/\\/gu, "/"))
+        .toLowerCase();
+    const named = catalog.resolveModule(path.posix.basename(wanted));
+    const modules = path.posix.dirname(wanted) === "."
         ? named
-        : named.filter(file => file.toLowerCase().endsWith(
-            path.sep + (/\.mac$/u.test(wanted) ? wanted : wanted + ".mac")
+        : named.filter(file => file.replace(/\\/gu, "/").toLowerCase().endsWith(
+            "/" + (wanted.endsWith(".mac") ? wanted : wanted + ".mac")
         ));
 
     if (modules.length === 1) {

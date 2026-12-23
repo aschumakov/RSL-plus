@@ -86,16 +86,32 @@ export class RslImportChange {
         return this.ownProblem(after) || this.importerProblem(after);
     }
 
+    /** То же для совета: его выполняют вместе с советами других файлов. */
+    adviceProblem(after: RslImportNames): RslImportChangeProblem | undefined {
+        const found = this.problem(after);
+
+        if (found) {
+            return found;
+        }
+
+        const shaky = this.importerWinners()
+            .shakyWithOthers([...after.values()]);
+
+        return shaky && { kind: "importer", ...shaky };
+    }
+
     private importerProblem(
         after: RslImportNames
     ): RslImportChangeProblem | undefined {
-        this.importers ||= new RslImporterWinners(
-            this.index, this.uri, [...this.before.values()], this.platform
-        );
-
-        const found = this.importers.problem([...after.values()]);
+        const found = this.importerWinners().problem([...after.values()]);
 
         return found && { kind: "importer", ...found };
+    }
+
+    private importerWinners(): RslImporterWinners {
+        return this.importers ||= new RslImporterWinners(
+            this.index, this.uri, [...this.before.values()], this.platform
+        );
     }
 
     private ownProblem(
