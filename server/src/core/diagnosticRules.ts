@@ -26,6 +26,7 @@ const SEVERITY_NAMES = new Set<RslRuleSeverity>([
 export const RSL_KNOWN_DIAGNOSTIC_CODES: readonly string[] = [
     "ambiguous-import",
     "argument-count",
+    "argument-type",
     "binary-file",
     "ambiguous-reference",
     "assignment-to-constant",
@@ -90,6 +91,7 @@ export const RSL_KNOWN_DIAGNOSTIC_CODES: readonly string[] = [
     "unknown-variable",
     "unreachable-code",
     "unreachable-after-unit-end",
+    "unset-variable",
     "unused-declaration",
     "unused-expression",
     "unused-import",

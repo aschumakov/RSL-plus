@@ -108,6 +108,26 @@ test("с --context все команды берут один и тот же фа
     }
 
     fs.unlinkSync(outside);
+
+    /* В проекте такого файла нет: чужой с тем же именем вместо него не берут. */
+    const stranger = path.join(base, "stranger.mac");
+
+    fs.writeFileSync(stranger, "Macro Outside()\nEnd;\n");
+
+    for (const command of ["check", "quality", "outline"]) {
+        const { code, out } = await run(
+            command, "--context", "Project", "stranger.mac"
+        );
+
+        assert.notStrictEqual(code, 0, command);
+        assert.ok(!out.includes("Outside"), command);
+    }
+
+    const { code, out } = await run("outline", "--context", "Project", stranger);
+
+    assert.strictEqual(code, 0, "полный путь работает");
+    assert.ok(out.includes("Outside"));
+    fs.unlinkSync(stranger);
 });
 
 test("готовый индекс находится при любом написании корня", async () => {

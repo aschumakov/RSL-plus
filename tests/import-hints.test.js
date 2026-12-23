@@ -221,11 +221,24 @@ const context = (stand, start = 0) => ({
             [],
             "без первого lib раньше загрузился бы twin"
         );
+        assert.deepStrictEqual(
+            project("Import via, lib;\n", files).find("redundant-import"),
+            [],
+            "свой Import ближе: без него Helper нашёлся бы в twin"
+        );
+        assert.deepStrictEqual(
+            project("Import via, lib, twin;\n", {
+                ...files, via: "Import lib;\n" + macro("Via")
+            }).find("redundant-import"),
+            [],
+            "без него первым стал бы свой Import twin"
+        );
         assert.strictEqual(
-            project("Import via, lib;\n", files)
-                .find("redundant-import").length,
+            project(
+                "Import via, lib;\n" + macro("Helper"), files
+            ).find("redundant-import").length,
             1,
-            "via и так первый: порядок не меняется"
+            "своё объявление сильнее обоих"
         );
     });
 

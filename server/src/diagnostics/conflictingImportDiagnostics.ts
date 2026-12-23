@@ -16,7 +16,7 @@ import { lexRsl, normalizeIdentifier, type IRslToken } from "../parsing/lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import { createImportDiagnostic } from "./diagnosticFactory";
-import { findDoubledNames } from "./doubledNames";
+import { findDoubledNames } from "../analysis/imports/doubledNames";
 
 /**
  * Две одноимённые функции сошлись в одном файле через его Import.

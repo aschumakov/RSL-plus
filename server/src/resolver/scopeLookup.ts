@@ -126,6 +126,45 @@ function findContainingObject(
     return offset <= symbol.range.end ? symbol : undefined;
 }
 
+/**
+ * Объявления области, пересекающие диапазон: без просмотра остальных.
+ *
+ * Дети лежат по порядку текста. Раньше начала диапазона может начаться только
+ * вложенная область, внутри которой он лежит: она одна.
+ */
+export function* childrenInRange(
+    scope: RslSymbol,
+    from: number,
+    to: number
+): IterableIterator<RslSymbol> {
+    const { children } = scope;
+    const around = findContainingObject(getObjectChildren(scope), from);
+    let left = 0;
+    let right = children.length;
+
+    while (left < right) {
+        const middle = (left + right) >>> 1;
+
+        if (children[middle].selectionRange.start < from) {
+            left = middle + 1;
+        } else {
+            right = middle;
+        }
+    }
+
+    if (around && around.selectionRange.start < from) {
+        yield around;
+    }
+
+    for (let at = left; at < children.length; at++) {
+        if (children[at].range.start > to) {
+            return;
+        }
+
+        yield children[at];
+    }
+}
+
 export function getChildrenByName(scope: RslSymbol): Map<string, RslSymbol[]> {
     let result = childrenByNameCache.get(scope);
 

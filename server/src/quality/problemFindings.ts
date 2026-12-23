@@ -14,6 +14,7 @@ const MINOR = new Set([
 /** Для ревью важнее, чем их уровень в Problems. */
 const RAISED = new Map<string, RslQualityLevel>([
     ["transaction-not-closed", "high"],
+    ["unset-variable", "high"],
     ["sql-error-ignored", "medium"]
 ]);
 /** Остальное видно по отдельности, пока его немного. */

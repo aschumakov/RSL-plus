@@ -3,6 +3,7 @@ import type {
 } from "../../builtins/platformModuleCatalog";
 import { CodeActionKind, type WorkspaceEdit } from "vscode-languageserver";
 
+import { findRedundantImports } from "../../analysis/imports/redundantImports";
 import {
     isRslDirectImportComplete,
     resolveRslImportContext
@@ -12,7 +13,6 @@ import {
     prepareUnusedImports,
     scanImportUsage
 } from "../../diagnostics/importChecks";
-import { findRedundantImports } from "../../diagnostics/redundantImportDiagnostics";
 import { GetImportDefinitionTargetsFromTokens } from "../../execMacroDefinition";
 import { KEYWORDS } from "../../language/rslLanguageReference";
 import { normalizeIdentifier } from "../../parsing/lexer";

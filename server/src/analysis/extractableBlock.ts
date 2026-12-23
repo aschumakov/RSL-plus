@@ -17,11 +17,10 @@ import {
 } from "../language/argumentList";
 import { isSemicolon } from "./codeUnits";
 import { parameterEffectsByName } from "./parameterEffects";
-import type { RslSymbol } from "../symbols/rslSymbol";
+import { isCallableKind, type RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";
 import {
     enclosingRslProcedure,
-    isRslProcedure,
     lineIndent,
     RSL_RESERVED_WORDS,
     rslTokensIn,
@@ -576,7 +575,7 @@ function neededFrom(
 ): number {
     const { tokens } = module.syntax;
 
-    if (procedure.children.some(isRslProcedure) || rslTokensIn(
+    if (procedure.children.some(({ kind }) => isCallableKind(kind)) || rslTokensIn(
         tokens, procedure.range.start, procedure.range.end
     ).some(token => token.kind === "identifier" &&
         normalizeIdentifier(token.value) === "getparm")) {

@@ -270,3 +270,35 @@ test("повторный анализ не удваивает находки", (
         "повторный расчёт обязан дать столько же"
     );
 });
+
+test("строка вместо числа и даты", () => {
+    const types = lines => {
+        const index = new WorkspaceIndex();
+        const module = index.updateOpenModule(MAIN, [
+            "Macro Sum(a: Integer, d: Date, s: String, m: @Money, any)",
+            "  return a;",
+            "End;",
+            ...lines
+        ].join("\n") + "\n", 1);
+
+        return new RslDiagnosticEngine().buildLocal(module, index)
+            .filter(item => item.code === "argument-type")
+            .map(({ range, message }) =>
+                [range.start.character, message.split(",")[0]]);
+    };
+
+    assert.deepStrictEqual(types(["Sum(\"текст\", \"завтра\", 1, \"много\");"]), [
+        [4, "Параметр 1 объявлен как integer"],
+        [13, "Параметр 2 объявлен как date"],
+        [26, "Параметр 4 объявлен как money"]
+    ]);
+    /* Это RSL приводит сам. */
+    for (const call of [
+        "Sum(\"12\", \"31.12.2010\", 5, \"-1.5\", \"x\");",
+        "Sum(\" 7 \", \"20101231\", \"x\", \"1,5\");",
+        "Sum(\"\", \"\", \"\", \"\");",
+        "Sum(\"текст\" + 1);", "Sum(,,\"x\");", "Sum(a);"
+    ]) {
+        assert.deepStrictEqual(types([call]), [], call);
+    }
+});

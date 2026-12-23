@@ -1,5 +1,3 @@
-import { CompletionItemKind } from "vscode-languageserver";
-
 import {
     BLOCK_BOUNDARY_KEYWORDS,
     KEYWORDS,
@@ -11,7 +9,8 @@ import {
     lowerBoundTokenIndex,
     normalizeIdentifier
 } from "../parsing/lexer";
-import type { RslSymbol } from "../symbols/rslSymbol";
+import { getScopeChain } from "../resolver/scopeLookup";
+import { isCallableKind, type RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";
 
 /**
@@ -41,39 +40,14 @@ export const RSL_HEADER_WORDS = new Set<string>([
     "onerror"
 ]);
 
-const PROCEDURE_KINDS = new Set<number>([
-    CompletionItemKind.Function,
-    CompletionItemKind.Method
-]);
-
-export function isRslProcedure({ kind }: RslSymbol): boolean {
-    return PROCEDURE_KINDS.has(kind);
-}
-
 /** Процедура, внутри которой лежит смещение; самая внутренняя. */
 export function enclosingRslProcedure(
     module: IIndexedModule,
     offset: number
 ): RslSymbol | undefined {
-    let found: RslSymbol | undefined;
-
-    const visit = (symbol: RslSymbol): void => {
-        for (const child of symbol.children) {
-            if (child.range.start > offset || child.range.end < offset) {
-                continue;
-            }
-
-            if (isRslProcedure(child)) {
-                found = child;
-            }
-
-            visit(child);
-        }
-    };
-
-    visit(module.symbolTree);
-
-    return found;
+    return getScopeChain(module.symbolTree, offset)
+        .filter(({ kind }) => isCallableKind(kind))
+        .pop();
 }
 
 /**

@@ -13,6 +13,7 @@ const { buildRslDiagnostics } = require("../server/out/diagnostics");
 const {
     buildRslInlayHints
 } = require("../server/out/features/inlayHintProvider");
+const { childrenInRange } = require("../server/out/resolver/scopeLookup");
 const {
     findRslRenameConflict
 } = require("../server/out/features/renameProvider");
@@ -263,23 +264,37 @@ test("подсказка не зависит от размера файла", ()
 
     const visible = { start: { line: 3, character: 0 }, end: { line: 3, character: 99 } };
     /*
-     * Медиана нескольких прогонов, а не один замер: единственная пауза
-     * сборщика мусора на загруженной машине давала 25 мс и роняла проверку,
-     * ничего при этом не найдя.
+     * Считаются просмотренные объявления, а не миллисекунды: время на
+     * загруженной машине роняло проверку, ничего при этом не найдя.
      */
     const measure = lines => {
         const context = open(lines);
-        const times = [];
-        let hints = [];
+        const hints = buildRslInlayHints(
+            context.module, context.resolver, visible
+        );
+        const { children } = context.module.symbolTree.children
+            .find(({ name }) => name === "Test");
+        const from = children[0].selectionRange.start;
+        const scope = {
+            children: new Proxy(children, {
+                get(target, key) {
+                    seen += /^\d+$/u.test(String(key)) ? 1 : 0;
 
-        for (let attempt = 0; attempt < 5; attempt++) {
-            const started = process.hrtime.bigint();
-            hints = buildRslInlayHints(context.module, context.resolver, visible);
-            times.push(Number(process.hrtime.bigint() - started) / 1e6);
+                    return target[key];
+                }
+            })
+        };
+        let seen = 0;
+
+        /* Первый запрос готовит указатель областей: он один на модель. */
+        for (let attempt = 0; attempt < 2; attempt++) {
+            seen = 0;
+            assert.strictEqual(
+                [...childrenInRange(scope, from, from + 5)].length, 1
+            );
         }
 
-        times.sort((left, right) => left - right);
-        return { ms: times[2], hints };
+        return { seen, hints };
     };
 
     const small = measure([...declarations, "End;"]);
@@ -290,15 +305,11 @@ test("подсказка не зависит от размера файла", ()
         small.hints.map(hint => hint.label),
         "подсказка для видимой строки не зависит от того, что ниже"
     );
-    /*
-     * Сравнивается характер, а не абсолютная разница: обход всего файла даёт
-     * рост в сотни раз, а шум измерения — единицы.
-     */
+    assert.ok(small.seen > 0, "счётчик ничего не увидел");
     assert.ok(
-        large.ms < Math.max(5, small.ms * 20),
-        "запрос для одной видимой строки не имеет права сканировать весь файл; " +
-            `${small.ms.toFixed(2)} мс против ${large.ms.toFixed(2)} мс на ` +
-            `${tail.length} строк ниже`
+        large.seen < 40,
+        "запрос для одной видимой строки не имеет права просматривать весь " +
+            `файл: просмотрено ${large.seen} из ${tail.length / 2}`
     );
 });
 

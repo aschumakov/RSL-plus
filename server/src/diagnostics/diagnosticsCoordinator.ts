@@ -103,6 +103,7 @@ const READY_WORKSPACE_DELAY_MS = 60;
 const WORKSPACE_HOLD_MS = 300;
 
 export class DiagnosticsCoordinator {
+    private readonly running = new Set<Promise<void>>();
     private localTimers = new Map<string, IRslTimerHandle>();
     private workspaceTimers = new Map<string, IRslTimerHandle>();
     private workspaceFirstScheduled = new Map<string, number>();
@@ -279,7 +280,8 @@ export class DiagnosticsCoordinator {
             : Math.max(0, delay);
         this.localTimers.set(uri, this.clock.setTimeout(() => {
             this.localTimers.delete(uri);
-            this.runLocal(uri).catch(error => this.logFailure("Local", uri, error));
+            this.track(this.runLocal(uri).catch(error =>
+                this.logFailure("Local", uri, error)));
         }, actualDelay));
     }
 
@@ -303,9 +305,8 @@ export class DiagnosticsCoordinator {
         this.cancelWorkspaceTimer(uri);
         this.workspaceTimers.set(uri, this.clock.setTimeout(() => {
             this.workspaceTimers.delete(uri);
-            this.runWorkspace(uri).catch(error =>
-                this.logFailure("Workspace", uri, error)
-            );
+            this.track(this.runWorkspace(uri).catch(error =>
+                this.logFailure("Workspace", uri, error)));
         }, actualDelay));
     }
 
@@ -366,6 +367,24 @@ export class DiagnosticsCoordinator {
         return result.length > 0 || this.localCache.has(uri) || this.workspaceCache.has(uri)
             ? result
             : undefined;
+    }
+
+    /**
+     * Когда закончатся уже начатые расчёты.
+     *
+     * Нужно тестам: сколько тиков займёт порционный расчёт, зависит от
+     * загрузки машины, и ждать надо его конца, а не заданное число тиков.
+     */
+    async whenIdle(): Promise<void> {
+        while (this.running.size > 0) {
+            await Promise.all(this.running);
+        }
+    }
+
+    private track(run: Promise<void>): void {
+        const tracked = run.finally(() => this.running.delete(tracked));
+
+        this.running.add(tracked);
     }
 
     private async runLocal(uri: string): Promise<void> {

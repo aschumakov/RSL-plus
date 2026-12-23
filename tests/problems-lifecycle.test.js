@@ -138,7 +138,9 @@ function codes(publication) {
  * Стенд у каждого теста свой, поэтому часы передаются явно.
  */
 async function settle(stand, milliseconds = 400) {
-    await stand.clock.advance(milliseconds);
+    await stand.clock.advance(
+        milliseconds, () => stand.coordinator.whenIdle()
+    );
 }
 
 const WITH_UNUSED_IMPORT = [

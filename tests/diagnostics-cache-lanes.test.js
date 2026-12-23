@@ -126,7 +126,9 @@ function createStand() {
 }
 
 async function settle(stand, milliseconds = 4000) {
-    await stand.clock.advance(milliseconds);
+    await stand.clock.advance(
+        milliseconds, () => stand.coordinator.whenIdle()
+    );
 }
 
 /** Разница счётчиков кэша между двумя моментами. */

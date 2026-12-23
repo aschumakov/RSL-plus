@@ -35,8 +35,11 @@ export interface IRslVirtualClock extends IRslClock {
      * Между таймерами отдаётся управление микрозадачам: службы между
      * задержками делают `await`, и без этого продолжение не успело бы
      * выполниться до следующего шага времени.
+     *
+     * whenIdle ждёт работу, начатую таймерами: она идёт порциями, и сколько
+     * тиков займёт, зависит от загрузки машины.
      */
-    advance(deltaMs: number): Promise<void>;
+    advance(deltaMs: number, whenIdle?: () => Promise<void>): Promise<void>;
     /** Сколько таймеров ещё ждут: тест видит незавершённую работу. */
     readonly pending: number;
 }
@@ -122,7 +125,7 @@ export function createRslVirtualClock(startMs = 0): IRslVirtualClock {
         get pending() {
             return timers.filter(timer => !timer.cancelled).length;
         },
-        async advance(deltaMs) {
+        async advance(deltaMs, whenIdle) {
             const until = current + Math.max(0, deltaMs);
 
             for (;;) {
@@ -143,6 +146,7 @@ export function createRslVirtualClock(startMs = 0): IRslVirtualClock {
                  * Даём ей несколько настоящих тиков и смотрим снова.
                  */
                 await pump(QUIET_TICKS);
+                await whenIdle?.();
 
                 if (!earliest(until)) {
                     break;
@@ -151,6 +155,7 @@ export function createRslVirtualClock(startMs = 0): IRslVirtualClock {
 
             current = Math.max(current, until);
             await pump(QUIET_TICKS);
+            await whenIdle?.();
         }
     };
 }

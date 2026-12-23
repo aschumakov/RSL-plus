@@ -28,7 +28,10 @@ function withoutLimit(
 export function openProjectCheck(
     contextRoot: string,
     libraryPaths: readonly string[],
-    /** Состав проекта: из него берутся список файлов и их Import. */
+    /**
+     * Состав проекта: из него берутся список файлов и их Import.
+     * Открыт или сверен в этом же запросе.
+     */
     catalog: RslCliCatalog
 ): { analysis: RslProjectAnalysis; settings?: IRslProjectSettings } {
     const settings = readRslProjectSettings(
@@ -43,7 +46,7 @@ export function openProjectCheck(
         libraryPaths,
         /* Порядок тот же, что у собственного обхода. */
         files: [...catalog.files].sort(),
-        importSource: importSourceOf(() => catalog),
+        importSource: importSourceOf(() => catalog, undefined, true),
         log: () => undefined
     });
 

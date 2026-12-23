@@ -27,7 +27,7 @@ import {
     createEndScanner
 } from "./syntaxChecks";
 import { buildRslTransactionDiagnostics } from "./transactionDiagnostics";
-import { createUnreachableCodeScanner } from "./unreachableCodeDiagnostics";
+import { createExecutionFlowStage } from "./executionFlowDiagnostics";
 
 /** Проверки по тексту файла: разбор, скобки, Import, запросы. */
 export function rslTextStages({
@@ -152,19 +152,11 @@ export function rslTextStages({
                 );
             })()
         ],
+        /* Недостижимый код и незаданные переменные: порядок выполнения. */
         [
             "unreachable",
-            options.structure,
-            (() => {
-                /* Состояние обхода живёт между порциями: см. createScanStage. */
-                const scanner = createUnreachableCodeScanner(module, result);
-
-                return createScanStage(
-                    () => module.syntax.tokens,
-                    token => scanner.step(token),
-                    () => scanner.finish()
-                );
-            })()
+            true,
+            createExecutionFlowStage(module, result, options.structure)
         ],
         [
             "duplicates",

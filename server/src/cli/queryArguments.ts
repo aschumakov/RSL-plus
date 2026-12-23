@@ -273,23 +273,20 @@ export function requireFiles(
 /**
  * Файл по пути или по имени модуля.
  *
- * С --context путь — от корня проекта, как у check: иначе одни и те же
- * аргументы называли бы разным командам разные файлы. Без него привычнее путь
- * от текущего каталога.
+ * С --context путь — только от корня проекта, как у check: иначе одни и те
+ * же аргументы называли бы разным командам разные файлы. Без него привычнее
+ * путь от текущего каталога.
  */
 export function resolveFile(
     name: string,
     args: IRslQueryArguments,
     catalog: RslCliCatalog
 ): string {
-    const candidates = [
-        canonicalPath(name),
-        canonicalPath(args.contextRoot, name)
-    ];
+    const inProject = canonicalPath(args.contextRoot, name);
 
     for (const candidate of args.fromRoot
-        ? candidates.reverse()
-        : candidates
+        ? [inProject]
+        : [canonicalPath(name), inProject]
     ) {
         if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
             return candidate;

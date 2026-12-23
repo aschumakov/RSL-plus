@@ -29,6 +29,8 @@ import {
 import {
     IIndexedModule
 } from "../workspaceIndex";
+import { parameterTypeAt } from "../analysis/typeEngine";
+import { isCallableKind, type RslSymbol } from "../symbols/rslSymbol";
 import * as path from "path";
 import {
     RSL_DECLARATION_HEADER_KEYWORDS,
@@ -406,13 +408,60 @@ export function addArgumentCountDiagnostics(
             continue;
         }
 
-        addExtraArgumentDiagnostic(
-            callee,
-            resolved,
-            givenArguments(tokens, index + 1).length,
-            result
-        );
+        const given = givenArguments(tokens, index + 1);
+
+        addExtraArgumentDiagnostic(callee, resolved, given.length, result);
+        addArgumentTypeDiagnostics(resolved.symbol, given, result);
     }
+}
+
+/** Из какой строки получится значение этого типа: см. addArgumentTypeDiagnostics. */
+const NUMBER_TEXT = /^\s*[-+]?(?:\d+[.,]?\d*|[.,]\d+)(?:e[-+]?\d+)?\s*$/iu;
+const READABLE_TEXT = new Map<string, RegExp>([
+    ...["integer", "double", "doublel", "numeric", "money", "moneyl"]
+        .map((type): [string, RegExp] => [type, NUMBER_TEXT]),
+    ["date", /\d\D+\d|^\s*\d{6,8}\s*$/u],
+    ["time", /\d/u]
+]);
+
+/**
+ * Строка там, где параметр объявлен числом или датой: `Sum("текст", 2)`.
+ *
+ * RSL приводит типы сам, поэтому сообщается только о том, что привести
+ * нельзя: "12" числом станет, а "текст" — нет. Смотрится лишь строка,
+ * написанная прямо в вызове: значение переменной отсюда не видно. Пустую
+ * строку передают вместо «ничего».
+ */
+function addArgumentTypeDiagnostics(
+    symbol: RslSymbol,
+    given: readonly IRslArgument[],
+    result: Diagnostic[]
+): void {
+    if (!isCallableKind(symbol.kind) || !symbol.parameterText?.includes(":")) {
+        return;
+    }
+
+    given.forEach(({ tokens }, at) => {
+        const [token] = tokens;
+
+        if (tokens.length !== 1 || token.kind !== "string") {
+            return;
+        }
+
+        const type = parameterTypeAt(symbol, at).replace(/^@\s*/u, "");
+        const readable = READABLE_TEXT.get(type.toLowerCase());
+        const text = token.raw.slice(1, -1);
+
+        if (readable && text.trim() && !readable.test(text)) {
+            result.push(createTokenDiagnostic(
+                token,
+                DiagnosticSeverity.Warning,
+                `Параметр ${at + 1} объявлен как ${type}, а эту строку ` +
+                    "в такое значение не превратить",
+                "argument-type"
+            ));
+        }
+    });
 }
 
 function addExtraArgumentDiagnostic(
@@ -423,11 +472,7 @@ function addExtraArgumentDiagnostic(
 ): void {
     const symbol = resolved?.symbol;
 
-    if (
-        !symbol ||
-        (symbol.kind !== CompletionItemKind.Function &&
-            symbol.kind !== CompletionItemKind.Method)
-    ) {
+    if (!symbol || !isCallableKind(symbol.kind)) {
         return;
     }
 

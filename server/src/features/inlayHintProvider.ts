@@ -7,6 +7,7 @@ import { CompletionItemKind } from "vscode-languageserver";
 
 import { lineStartOffset, positionAtOffset } from "../core/documentPosition";
 import { displayTypeName } from "../language/rslLanguageReference";
+import { childrenInRange } from "../resolver/scopeLookup";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";
@@ -39,19 +40,13 @@ export function buildRslInlayHints(
             return;
         }
 
-        for (const child of scope.children) {
+        for (const child of childrenInRange(scope, from, to)) {
             if (child.isContainer) {
-                /* Внутрь контейнера, который не пересекает диапазон, не идём. */
-                if (child.range.end >= from && child.range.start <= to) {
-                    visit(child);
-                }
+                visit(child);
                 continue;
             }
 
-            if (
-                child.selectionRange.start < from ||
-                child.selectionRange.end > to
-            ) {
+            if (child.selectionRange.end > to) {
                 continue;
             }
 

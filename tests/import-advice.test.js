@@ -12,7 +12,20 @@ const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const {
+    TextDocument
+} = require("../server/node_modules/vscode-languageserver-textdocument");
 const { runRslCli } = require("../server/out/cli/main");
+const {
+    removeRedundantImportsRefactor,
+    removeUnusedImportsRefactor
+} = require("../server/out/features/codeActions/importSourceActions");
+const { resolveRslIndexDirectory } = require("../server/out/core/indexDirectory");
+const {
+    importSourceOf, RslCliCatalog
+} = require("../server/out/indexing/projectCatalog");
+const { RslScopeResolver } = require("../server/out/scopeResolver");
+const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { plan: test, runPlanned } = require("./helpers/suite");
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-advice-"));
@@ -86,6 +99,51 @@ test("файл изменился после индекса: совет счит
     }
 });
 
+test("сверенный каталог второй раз диск не спрашивает", async () => {
+    const root = project({ common: COMMON, middle: MIDDLE });
+
+    await run(root, "index", "build");
+
+    const catalog = new RslCliCatalog({
+        contextRoot: root, indexDirectory: resolveRslIndexDirectory(root)
+    });
+
+    await catalog.refresh();
+
+    const { statSync } = fs;
+    let asked = 0;
+
+    fs.statSync = (...argv) => {
+        asked++;
+
+        return statSync(...argv);
+    };
+
+    try {
+        const source = trust => importSourceOf(
+            () => catalog, undefined, trust
+        )(catalog.files);
+
+        assert.strictEqual(source(true).length, 2);
+        assert.strictEqual(asked, 0, "каталог сверен в этом же запросе");
+        assert.strictEqual(source(false).length, 2);
+        assert.strictEqual(asked, 2, "а check после правки сверяет заново");
+    } finally {
+        fs.statSync = statSync;
+    }
+});
+
+/** Повторяемая случайность: тот же seed — те же проекты. */
+function randomFrom(seed) {
+    let value = seed;
+
+    return limit => {
+        value = (value * 1103515245 + 12345) % 2147483648;
+
+        return Math.floor(value / 2147483648 * limit);
+    };
+}
+
 /** Файлы, видимые из каждого файла по всей цепочке. */
 function reachable(graph, from) {
     const seen = new Set([from]);
@@ -151,12 +209,7 @@ test("два соседа не полагаются друг на друга", a
 });
 
 test("случайные проекты: все советы вместе ничего не ломают", async () => {
-    let seed = 20261223;
-    const random = limit => {
-        seed = (seed * 1103515245 + 12345) % 2147483648;
-
-        return Math.floor(seed / 2147483648 * limit);
-    };
+    const random = randomFrom(20261223);
     let total = 0;
 
     for (let round = 0; round < 150; round++) {
@@ -183,6 +236,94 @@ test("случайные проекты: все советы вместе нич
     }
 
     assert.ok(total > 100, "советов мало, проверка ничего не проверила: " + total);
+});
+
+/*
+ * Имя, объявленное в двух модулях: после правки обязано сработать то же
+ * объявление, что и до неё.
+ */
+test("случайные проекты: одинаковые имена находятся там же", () => {
+    const random = randomFrom(20261224);
+    const uriOf = name => `file:///d:/advice/${name}.mac`;
+    const declare = [
+        name => `Macro ${name}(x)\n  return x;\nEnd;\n`,
+        name => `Var ${name} = 1;\n`,
+        name => `Class ${name}\nEnd;\n`
+    ];
+    let kept = 0;
+    let removed = 0;
+
+    for (let round = 0; round < 400; round++) {
+        const names = ["main", "a", "b", "c", "d", "e"];
+        const index = new WorkspaceIndex();
+        const shared = ["Same", "Other", "Third"];
+        const read = shared.map((name, at) => `  x = ${name}${at ? "" : "(x)"};\n`);
+
+        index.registerWorkspaceFiles(names.map(uriOf));
+
+        for (const name of names.slice().reverse()) {
+            const others = names.filter((other, at) => other !== name &&
+                (round % 5 === 0 || at > names.indexOf(name)));
+            const imports = others.filter(() => random(100) < 50)
+                .sort(() => random(2) - 0.5);
+            const source =
+                (imports.length > 0 ? `Import ${imports.join(", ")};\n` : "") +
+                (name === "main" ? "" : shared
+                    .filter(() => random(100) < 40)
+                    .map((own, at) => declare[(at + round) % 3](own)).join("")) +
+                `Macro Do_${name}(x)\n${read.join("")}  return x;\nEnd;\n`;
+
+            if (name === "main") {
+                index.updateOpenModule(uriOf(name), source, 1);
+            } else {
+                index.updateExternalModule(uriOf(name), source, 1);
+            }
+        }
+
+        const winners = () => {
+            const module = index.getModule(uriOf("main"));
+            const resolver = new RslScopeResolver(index);
+
+            return shared.map(name => resolver.resolveAt(
+                module.uri,
+                module.symbolTree,
+                module.source.lastIndexOf(" " + name) + 1
+            )?.uri);
+        };
+        const before = winners();
+        const module = index.getModule(uriOf("main"));
+
+        for (const action of [
+            removeRedundantImportsRefactor, removeUnusedImportsRefactor
+        ]) {
+            const edit = action.resolve({
+                module: index.getModule(module.uri), index,
+                start: 0, end: 0, options: {}, isCancelled: () => false
+            });
+
+            if (!edit) {
+                kept++;
+                continue;
+            }
+
+            removed++;
+
+            const current = index.getModule(module.uri);
+
+            index.updateOpenModule(module.uri, TextDocument.applyEdits(
+                TextDocument.create(module.uri, "rsl", 1, current.source),
+                edit.changes[module.uri]
+            ), current.version + 1);
+            assert.deepStrictEqual(
+                winners(), before, action.id + "\n" + module.source +
+                    names.slice(1).map(name =>
+                        name + ": " + index.getModule(uriOf(name)).source)
+                        .join("\n")
+            );
+        }
+    }
+
+    assert.ok(removed > 80 && kept > 80, `${removed} и ${kept}`);
 });
 
 (async () => {

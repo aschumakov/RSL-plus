@@ -295,8 +295,14 @@ export class RslCliCatalog {
      *
      * Сам каталог не меняется: долгой сессии о каждой правке сообщает refresh,
      * и подменённая здесь запись осталась бы незамеченной.
+     *
+     * trustVerified — в этом запросе каталог уже сверили, второй раз
+     * спрашивать диск о каждом файле проекта незачем.
      */
-    currentRecords(files: readonly string[]): IRslCatalogRecord[] | undefined {
+    currentRecords(
+        files: readonly string[],
+        trustVerified = false
+    ): IRslCatalogRecord[] | undefined {
         this.ensureIndex();
 
         const uris = files.map(file => pathToUri(file));
@@ -311,7 +317,10 @@ export class RslCliCatalog {
         files.forEach((file, at) => {
             const record = this.records.get(uris[at]);
 
-            if (record && isSameStamp(file, record)) {
+            if (record && (
+                trustVerified && this.verified.has(uris[at]) ||
+                isSameStamp(file, record)
+            )) {
                 result.push(record);
             } else {
                 stale.push(file);
@@ -428,10 +437,12 @@ export class RslCliCatalog {
  */
 export function importSourceOf(
     open: (files: readonly string[]) => RslCliCatalog,
-    unknown: (message: string) => void = () => undefined
+    unknown: (message: string) => void = () => undefined,
+    /** Каталог сверен в этом же запросе: см. currentRecords. */
+    trustVerified = false
 ): (files: readonly string[]) => IRslCatalogRecord[] | undefined {
     return files => {
-        const records = open(files).currentRecords(files);
+        const records = open(files).currentRecords(files, trustVerified);
 
         if (!records) {
             unknown(
