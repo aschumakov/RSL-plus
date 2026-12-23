@@ -8,7 +8,10 @@ import {
 import type { IRslSyntaxNode } from "../../parsing/syntaxTree";
 import type { IIndexedModule } from "../../workspaceIndex";
 import { isUnitNode, wordOf, type ICodeUnit } from "../codeUnits";
+import { parameterEffectsByName } from "../parameterEffects";
 import { RslExecutionFlow, type RslFlowStop } from "./executionFlow";
+import { ownNamesOf } from "./ownNames";
+import { argumentPlaceOf, variableUseAt } from "./wordUse";
 
 /** Операторы, до которых выполнение не доходит. */
 export interface IRslUnreachableCode {
@@ -26,10 +29,20 @@ export interface IRslLocalFlow {
     unset: readonly IRslToken[];
 }
 
-/** Объявления без значения и без типа: в них ничего нет, пока не присвоят. */
-type Candidates = ReadonlyMap<string, number>;
+/**
+ * Объявления без значения и без типа: в них ничего нет, пока не присвоят.
+ * Номер переменной — её место в состоянии.
+ */
+type Candidates = ReadonlyMap<string, { declared: number; index: number }>;
 
-const NOTHING: ReadonlySet<string> = new Set();
+/**
+ * Какие переменные к этому месту МОГЛИ получить значение: по биту на каждую.
+ *
+ * Состояние не меняется, а заменяется новым: веткам нужны свои. Множество имён
+ * копировалось бы целиком на каждое присваивание.
+ */
+type Assigned = Uint32Array;
+
 /** После них одинокий RETURN никого не обманывает. */
 const ABRUPT: ReadonlySet<RslFlowStop> = new Set<RslFlowStop>(
     ["throw", "exit", "branches-throw", "endless"]
@@ -44,95 +57,156 @@ export function analyzeLocalFlow(
     module: IIndexedModule,
     unit: ICodeUnit
 ): IRslLocalFlow {
-    return new LocalFlow(
-        unit.tokens, module.syntax.tokens, candidatesOf(module, unit)
-    ).analyze();
+    return new LocalFlow(module, unit, candidatesOf(module, unit)).analyze();
 }
 
 /**
- * Состояние — имена, которые к этому месту МОГЛИ получить значение.
- *
  * Сообщается только о переменной, не заданной ни на одном пути. «На части
  * путей» в рабочем коде почти всегда верно: ветки связаны общим условием, а
  * его значение обходу неизвестно.
  *
- * Любое упоминание, кроме обращения к члену, считается заданием: аргумент
- * меняют и без `@` — через SetParm.
+ * Аргумент вызова считается заданным: его меняют и без `@` — через SetParm.
+ * Исключение — макрос этого файла, про который видно, что он так не делает.
  */
-class LocalFlow extends RslExecutionFlow<ReadonlySet<string>> {
+class LocalFlow extends RslExecutionFlow<Assigned> {
     private readonly dead: IRslUnreachableCode[] = [];
-    private readonly unset: IRslToken[] = [];
+    private readonly unset = new Map<string, IRslToken>();
+    /** Всё, что задали где-либо: с этим попадают в ONERROR. */
+    private readonly ever: Assigned;
+    /** Весь файл: по нему видно, где стоит вложенный макрос. */
+    private readonly all: readonly IRslToken[];
 
     constructor(
-        tokens: readonly IRslToken[],
-        /** Весь файл: по нему видно, где стоит вложенный макрос. */
-        private readonly all: readonly IRslToken[],
+        private readonly module: IIndexedModule,
+        unit: ICodeUnit,
         private readonly candidates: Candidates
     ) {
-        super(tokens);
+        super(unit.tokens, ownNamesOf(module, unit));
+        this.all = module.syntax.tokens;
+        this.ever = new Uint32Array(Math.ceil(candidates.size / 32));
     }
 
     analyze(): IRslLocalFlow {
-        this.run(NOTHING);
+        this.run(new Uint32Array(this.ever.length));
 
-        return { unreachable: this.dead, unset: this.unset };
+        return { unreachable: this.dead, unset: [...this.unset.values()] };
     }
 
-    protected word(
-        state: ReadonlySet<string>,
-        token: IRslToken
-    ): ReadonlySet<string> {
+    protected word(state: Assigned, token: IRslToken): Assigned {
         if (this.candidates.size === 0) {
             return state;
         }
 
         const name = this.wordHere();
-        const declared = this.candidates.get(name);
+        const variable = this.candidates.get(name);
 
         if (
-            declared === undefined || token.start < declared ||
-            state.has(name) || isAfterDot(this.tokens, this.at) ||
-            /* `for (var x, список)` задаёт x сам, `var x;` — нет. */
-            (token.start === declared &&
-                !isSymbolToken(this.tokens[this.at - 2], "("))
+            !variable || token.start < variable.declared ||
+            has(state, variable.index) || isAfterDot(this.tokens, this.at)
         ) {
             return state;
         }
 
-        if (!isSymbolToken(this.tokens[this.at + 1], ".")) {
-            return new Set(state).add(name);
+        if (token.start === variable.declared) {
+            /* `for (var x, список)` задаёт x сам, `var x;` — нет. */
+            return isSymbolToken(this.tokens[this.at - 2], "(")
+                ? this.assign(state, variable.index)
+                : state;
         }
 
-        /* Об одной переменной — одно сообщение. */
-        if (!this.unset.some(known => wordOf(known) === name)) {
-            this.unset.push(token);
+        switch (variableUseAt(this.tokens, this.at)) {
+            case "member":
+                this.report(name, token);
+                return state;
+            case "read":
+                return state;
+            case "assign":
+                this.readBeforeAssigned(name);
+                break;
+            default:
+                if (this.isPassedByValue()) {
+                    return state;
+                }
         }
 
-        return state;
+        return this.assign(state, variable.index);
     }
 
-    protected join(
-        left: ReadonlySet<string>,
-        right: ReadonlySet<string>
-    ): ReadonlySet<string> {
-        return this.same(left, right) ? left : new Set([...left, ...right]);
+    /** Об одной переменной — одно сообщение. */
+    private report(name: string, token: IRslToken): void {
+        if (!this.unset.has(name)) {
+            this.unset.set(name, token);
+        }
     }
 
-    protected same(
-        left: ReadonlySet<string>,
-        right: ReadonlySet<string>
-    ): boolean {
-        return left === right || left.size === right.size &&
-            [...left].every(name => right.has(name));
+    private assign(state: Assigned, index: number): Assigned {
+        const result = state.slice();
+        const word = index >>> 5;
+        const bit = 1 << (index & 31);
+
+        result[word] |= bit;
+        this.ever[word] |= bit;
+
+        return result;
+    }
+
+    /** `u = u.Clone()`: правую часть считают раньше, чем присвоят. */
+    private readBeforeAssigned(name: string): void {
+        let depth = 0;
+
+        for (let at = this.at + 2; at < this.tokens.length; at++) {
+            const token = this.tokens[at];
+
+            if (token.kind === "symbol") {
+                depth += token.raw === "(" ? 1 : token.raw === ")" ? -1 : 0;
+
+                if (
+                    depth < 0 || token.raw === ";" ||
+                    (depth === 0 && token.raw === ",")
+                ) {
+                    return;
+                }
+            } else if (wordOf(token) === name && !isAfterDot(this.tokens, at)) {
+                const use = variableUseAt(this.tokens, at);
+
+                if (use === "member") {
+                    this.report(name, token);
+                }
+
+                if (use !== "read") {
+                    return;
+                }
+            }
+        }
+    }
+
+    /** Аргумент макроса этого файла, который его точно не меняет. */
+    private isPassedByValue(): boolean {
+        if (isSymbolToken(this.tokens[this.at - 1], "@")) {
+            return false;
+        }
+
+        const place = argumentPlaceOf(this.tokens, this.at);
+        const effects = place &&
+            parameterEffectsByName(this.module).get(place.callee);
+
+        return effects !== undefined && effects.procedure && !effects.any &&
+            !effects.positions.has(place?.position as number);
+    }
+
+    protected join(left: Assigned, right: Assigned): Assigned {
+        return this.same(left, right)
+            ? left
+            : left.map((bits, at) => bits | right[at]);
+    }
+
+    protected same(left: Assigned, right: Assigned): boolean {
+        return left === right || left.every((bits, at) => bits === right[at]);
     }
 
     /** Ошибка могла случиться после любого присваивания. */
-    protected onError(): ReadonlySet<string> {
-        return new Set(this.tokens
-            .filter((token, at) => at < this.at &&
-                token.start !== this.candidates.get(wordOf(token)))
-            .map(wordOf)
-            .filter(name => this.candidates.has(name)));
+    protected onError(): Assigned {
+        return this.ever.slice();
     }
 
     protected unreachable(
@@ -173,13 +247,22 @@ class LocalFlow extends RslExecutionFlow<ReadonlySet<string>> {
 
     protected attempt(): () => void {
         const dead = this.dead.length;
-        const unset = this.unset.length;
+        const known = new Set(this.unset.keys());
 
         return () => {
             this.dead.length = dead;
-            this.unset.length = unset;
+
+            for (const name of this.unset.keys()) {
+                if (!known.has(name)) {
+                    this.unset.delete(name);
+                }
+            }
         };
     }
+}
+
+function has(state: Assigned, index: number): boolean {
+    return (state[index >>> 5] & (1 << (index & 31))) !== 0;
 }
 
 function candidatesOf(
@@ -189,7 +272,7 @@ function candidatesOf(
     const found = new Map<string, number>();
 
     if (kind !== "macro") {
-        return found;
+        return new Map();
     }
 
     const busy = new Set<string>();
@@ -198,7 +281,7 @@ function candidatesOf(
     busy.forEach(name => found.delete(name));
 
     if (found.size === 0) {
-        return found;
+        return new Map();
     }
 
     /*
@@ -231,11 +314,9 @@ function candidatesOf(
         }
     }
 
-    [...found.keys()]
-        .filter(name => !used.has(name))
-        .forEach(name => found.delete(name));
-
-    return found;
+    return new Map([...found]
+        .filter(([name]) => used.has(name))
+        .map(([name, declared], index) => [name, { declared, index }]));
 }
 
 function collectVariables(

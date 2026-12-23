@@ -1,6 +1,6 @@
 import * as path from "path";
 
-import { RslProjectAnalysis } from "../analysis/projectAnalysis";
+import { RslProjectAnalysis } from "../application/projectAnalysis";
 import {
     readRslProjectSettings,
     RSL_PROJECT_SETTINGS_FILE,

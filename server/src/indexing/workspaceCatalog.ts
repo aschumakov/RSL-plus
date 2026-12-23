@@ -1033,6 +1033,15 @@ export class WorkspaceCatalog {
         ].sort();
     }
 
+    /** То же без копии: имя уже нормализовано. */
+    exportersOf(normalized: string): ReadonlySet<string> | undefined {
+        return this.byExport.get(normalized);
+    }
+
+    exportsOf(uri: string): ReadonlySet<string> | undefined {
+        return this.modules.get(uri)?.exports;
+    }
+
     /** Классы, унаследованные от базового: основа Go to Implementation. */
     implementationsOf(baseClassName: string): IRslCatalogSymbol[] {
         const wanted = normalizeIdentifier(baseClassName);

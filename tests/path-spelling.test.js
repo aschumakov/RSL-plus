@@ -18,7 +18,7 @@ const { parseArguments } = require("../server/out/cli/queryArguments");
 const { RslCliCatalog } = require("../server/out/indexing/projectCatalog");
 const {
     buildRslReferenceGraph
-} = require("../server/out/analysis/referenceGraphBuilder");
+} = require("../server/out/application/referenceGraphBuilder");
 const { plan: test, runPlanned } = require("./helpers/suite");
 
 const base = fs.realpathSync.native(

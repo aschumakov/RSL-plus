@@ -68,7 +68,7 @@ import {
     RslReferenceShardStore
 } from "./analysis/referenceShards";
 import { RslCatalogStore } from "./indexing/catalogStore";
-import { RslReferenceGraphService } from "./analysis/referenceGraphService";
+import { RslReferenceGraphService } from "./application/referenceGraphService";
 import {
     collectRslServerStatus,
     formatRslServerStatus

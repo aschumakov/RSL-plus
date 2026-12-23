@@ -1,3 +1,9 @@
+import {
+    catalogExports,
+    recordExports,
+    type IRslExportRecord,
+    type IRslProjectExports
+} from "./indexing/projectExports";
 import * as path from "path";
 
 import { CompletionItem } from "vscode-languageserver";
@@ -93,7 +99,7 @@ export const RSL_MAX_LISTED_IMPORTERS = 50;
 
 /** Import всех файлов проекта; undefined — узнать их неоткуда. */
 export type RslImportSource = () =>
-    Iterable<{ uri: string; imports: readonly string[] }> | undefined;
+    Iterable<IRslExportRecord & { imports: readonly string[] }> | undefined;
 
 /**
  * Координатор независимых индексов. Он не хранит собственные копии каталогов,
@@ -212,6 +218,8 @@ export class WorkspaceIndex {
     private catalogValue = new WorkspaceCatalog();
     private importSource: RslImportSource | undefined;
     private importersKnown = true;
+    private exportRecords: Iterable<IRslExportRecord> | undefined;
+    private exportsValue: IRslProjectExports | undefined;
 
     constructor(options: IWorkspaceIndexOptions = {}) {
         this.importContexts = new LruCache(
@@ -783,6 +791,15 @@ export class WorkspaceIndex {
         this.importSource = source;
     }
 
+    /** Публичные имена всего проекта; спрашивать после ensureImportersKnown. */
+    get projectExports(): IRslProjectExports {
+        const own = catalogExports(this.catalogValue);
+
+        return this.exportsValue ||= this.exportRecords
+            ? recordExports(this.exportRecords, own)
+            : own;
+    }
+
     /** Известно ли, кто что подключает; первый вопрос дочитывает недостающее. */
     ensureImportersKnown(): boolean {
         const source = this.importSource;
@@ -792,6 +809,7 @@ export class WorkspaceIndex {
 
             this.importSource = undefined;
             this.importersKnown = known !== undefined;
+            this.exportRecords = known;
 
             for (const { uri, imports } of known || []) {
                 if (!this.catalogValue.has(uri)) {

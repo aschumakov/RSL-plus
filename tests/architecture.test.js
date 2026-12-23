@@ -16,7 +16,7 @@ const ts = require("typescript");
 const { test } = require("./helpers/suite");
 
 const ROOT = path.join(__dirname, "..").split(path.sep).join("/");
-const HIGH = ["features", "cli", "services"];
+const HIGH = ["features", "cli", "services", "application"];
 /** Слой → чего он не подключает. */
 const FORBIDDEN = {
     language: ["*", "parsing"],
@@ -29,15 +29,11 @@ const FORBIDDEN = {
     indexing: [...HIGH, "diagnostics", "quality"],
     diagnostics: [...HIGH, "quality", "config"],
     quality: [...HIGH, "indexing", "config"],
-    features: ["cli"],
+    /* Собирает проверку проекта целиком: индекс, Import и сами правила. */
+    application: ["features", "cli", "services", "quality"],
+    features: ["cli", "application"],
     cli: ["features", "services"]
 };
-/** Разрешённые исключения — с причиной. */
-const ALLOWED = new Set([
-    /* Собирает проверку проекта целиком: индекс, Import и сами правила. */
-    "analysis/projectAnalysis → diagnostics/diagnosticEngine",
-    "analysis/projectAnalysis → config/projectFiles"
-]);
 
 function sourcesIn(directory) {
     return fs.readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
@@ -61,6 +57,32 @@ function isTypeOnly(node) {
             names.elements.every(item => item.isTypeOnly);
 }
 
+/**
+ * Модули, которые файл подключает на ходу: require("…") и import("…").
+ *
+ * `typeof import("…")` сюда не попадает: это тип, и узел у него другой.
+ */
+function lazyTargetsOf(source) {
+    const found = [];
+    const visit = node => {
+        if (
+            ts.isCallExpression(node) &&
+            (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+                ts.isIdentifier(node.expression) &&
+                    node.expression.text === "require") &&
+            node.arguments[0] && ts.isStringLiteralLike(node.arguments[0])
+        ) {
+            found.push(node.arguments[0].text);
+        }
+
+        ts.forEachChild(node, visit);
+    };
+
+    visit(source);
+
+    return found;
+}
+
 /** Связи времени выполнения: из какого файла в какой, без расширения. */
 function linksOf(files) {
     const known = new Set(files);
@@ -71,11 +93,13 @@ function linksOf(files) {
             file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.ES2022
         );
 
-        for (const node of source.statements) {
-            const target = (ts.isImportDeclaration(node) ||
-                ts.isExportDeclaration(node)) && node.moduleSpecifier?.text;
+        const targets = source.statements
+            .filter(node => (ts.isImportDeclaration(node) ||
+                ts.isExportDeclaration(node)) && !isTypeOnly(node))
+            .map(node => node.moduleSpecifier?.text);
 
-            if (!target || !target.startsWith(".") || isTypeOnly(node)) {
+        for (const target of [...targets, ...lazyTargetsOf(source)]) {
+            if (!target || !target.startsWith(".")) {
                 continue;
             }
 
@@ -104,6 +128,11 @@ test("слои не подключают то, что выше них", () => {
     const wrong = [];
 
     assert.ok(links.length > 500, "связи не прочитались");
+    assert.ok(
+        links.some(([from, to]) => nameOf(from) === "cli/lazyModules" &&
+            nameOf(to) === "application/projectAnalysis"),
+        "require() не прочитался"
+    );
 
     for (const [from, to] of links) {
         const layer = layerOf(from);
@@ -111,7 +140,7 @@ test("слои не подключают то, что выше них", () => {
         const rule = FORBIDDEN[layer];
         const link = `${nameOf(from)} → ${nameOf(to)}`;
 
-        if (!rule || !target || target === layer || ALLOWED.has(link)) {
+        if (!rule || !target || target === layer) {
             continue;
         }
 

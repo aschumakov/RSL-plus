@@ -4,7 +4,7 @@ import {
     buildRslReferenceGraph,
     type IRslBuiltGraphFile,
     type IRslGraphBuildOptions
-} from "./analysis/referenceGraphBuilder";
+} from "./application/referenceGraphBuilder";
 
 /*
  * Подсчёт графа ссылок в отдельном потоке: см. referenceGraphService.

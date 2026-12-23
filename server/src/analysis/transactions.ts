@@ -12,6 +12,8 @@ import {
     type ICodeUnit
 } from "./codeUnits";
 import { RslExecutionFlow } from "./flow/executionFlow";
+import { ownNamesOf } from "./flow/ownNames";
+import { isCallAt } from "./flow/wordUse";
 import type { IIndexedModule } from "../workspaceIndex";
 
 /**
@@ -89,10 +91,12 @@ export function findTransactionLeaks(
 
     return units
         .filter(({ tokens: own }) =>
-            own.some(token => wordOf(token) === BEGIN) &&
-            own.some(token => FINISH.has(wordOf(token))))
+            own.some((token, at) =>
+                wordOf(token) === BEGIN && isCallAt(own, at)) &&
+            own.some((token, at) =>
+                FINISH.has(wordOf(token)) && isCallAt(own, at)))
         .flatMap(unit => new TransactionFlow(
-            unit.tokens, withoutVariables(finishing, unit)
+            module, unit, withoutVariables(finishing, unit)
         ).leaks());
 }
 
@@ -144,7 +148,8 @@ export function findTransactionWaits(
         }
 
         const flow = new TransactionFlow(
-            unit.tokens,
+            module,
+            unit,
             withoutVariables(macros.finishing, unit),
             macros.windows,
             macros.waiting
@@ -274,12 +279,13 @@ class TransactionFlow extends RslExecutionFlow<number> {
     private began: IRslToken | undefined;
 
     constructor(
-        tokens: readonly IRslToken[],
+        module: IIndexedModule,
+        unit: ICodeUnit,
         private readonly finishing: ReadonlySet<string>,
         private readonly windows: ReadonlySet<string> = new Set(),
         private readonly waiting: ReadonlySet<string> = new Set()
     ) {
-        super(tokens);
+        super(unit.tokens, ownNamesOf(module, unit));
     }
 
     leaks(): IRslTransactionLeak[] {
@@ -320,12 +326,15 @@ class TransactionFlow extends RslExecutionFlow<number> {
             }
         }
 
-        if (word === BEGIN) {
+        const called = (word === BEGIN || FINISH.has(word)) &&
+            isCallAt(this.tokens, this.at);
+
+        if (called && word === BEGIN) {
             this.began = token;
             return OPEN;
         }
 
-        return FINISH.has(word)
+        return called
             ? CLOSED
             : word === ASKS || mayFinish(this.tokens, this.at) ||
                 (this.finishing.has(word) &&

@@ -26,7 +26,7 @@ import type { IQueryAnswer } from "./queryOutput";
 export class ReferenceSession {
     readonly referenceIndex = new (lazy.referenceIndex().ReferenceIndex)();
     readonly shards = new (lazy.referenceShards().RslReferenceShardStore)();
-    private analysis: import("../analysis/projectAnalysis").RslProjectAnalysis |
+    private analysis: import("../application/projectAnalysis").RslProjectAnalysis |
         undefined;
     private graph: Promise<RslReferenceGraph> | undefined;
 
@@ -44,7 +44,7 @@ export class ReferenceSession {
     }
 
     /** Модель проекта: после правки файлов собирается заново из каталога. */
-    project(): import("../analysis/projectAnalysis").RslProjectAnalysis {
+    project(): import("../application/projectAnalysis").RslProjectAnalysis {
         if (!this.analysis) {
             this.analysis = new (lazy.analysis().RslProjectAnalysis)({
                 contextRoot: this.catalog.contextRoot,

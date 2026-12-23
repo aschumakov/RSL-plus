@@ -9,7 +9,7 @@ import {
     RslProjectAnalysis,
     RslUnreadableFileError,
     type IRslAnalyzedFile
-} from "../analysis/projectAnalysis";
+} from "../application/projectAnalysis";
 import { readRslProjectConfig } from "../config/projectConfig";
 import { readRslProjectSettings } from "../config/projectSettingsFile";
 import { resolveRslIndexDirectory } from "../core/indexDirectory";
@@ -236,7 +236,10 @@ export function runRslCheck(
     argv: readonly string[],
     cwd: string,
     output: IRslCheckOutput,
-    /** Уже открытый каталог проекта; нет — откроется, если понадобится. */
+    /**
+     * Каталог проекта, только что сверенный с диском; нет — откроется и
+     * сверится, если понадобится.
+     */
     catalog?: RslCliCatalog
 ): number {
     if (argv.includes("--help") || argv.includes("-h")) {
@@ -283,7 +286,7 @@ export function runRslCheck(
                     contextRoot: args.contextRoot,
                     indexDirectory: resolveRslIndexDirectory(args.contextRoot),
                     files
-                }), message => output.stderr(message))
+                }), message => output.stderr(message), catalog !== undefined)
         });
         analysis.prepare();
         output.stderr(

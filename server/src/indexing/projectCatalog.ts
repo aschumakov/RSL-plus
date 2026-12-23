@@ -446,7 +446,7 @@ export function importSourceOf(
 
         if (!records) {
             unknown(
-                "Советы о неиспользуемых Import не показаны: индекса нет или " +
+                "Советы убрать Import не показаны: индекса нет или " +
                 "он устарел, и не видно, кто подключает файл. " +
                 "Построить: rsl-plus index build"
             );

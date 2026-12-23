@@ -22,7 +22,7 @@ const path = require("path");
 const outDir = path.join(__dirname, "..", "server", "out");
 const {
     RslProjectAnalysis
-} = require(path.join(outDir, "analysis", "projectAnalysis"));
+} = require(path.join(outDir, "application", "projectAnalysis"));
 
 function argumentValue(name, fallback) {
     const at = process.argv.indexOf(name);

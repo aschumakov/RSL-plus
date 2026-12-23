@@ -10,9 +10,9 @@ import { contentFingerprint } from "../analysis/contentFingerprint";
 import type {
     IRslDeclarationDescriptor
 } from "../analysis/declarationExtractor";
-import type { RslProjectAnalysis } from "../analysis/projectAnalysis";
+import type { RslProjectAnalysis } from "../application/projectAnalysis";
 import type { RslReferenceGraph } from "../analysis/referenceGraph";
-import { describeRslGraphFile } from "../analysis/referenceGraphBuilder";
+import { describeRslGraphFile } from "../application/referenceGraphBuilder";
 import type { ReferenceIndex } from "../analysis/referenceIndex";
 import { rangeInModule } from "../core/documentPosition";
 import { newProblems } from "./changeProblems";

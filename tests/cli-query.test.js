@@ -670,6 +670,35 @@ withProject("def --body: тексты только первых трёх одн�
     );
 });
 
+withProject("папка в имени файла — часть вопроса", async project => {
+    for (const command of ["outline", "quality", "imports"]) {
+        const { code, stderr, stdout } =
+            await run(project, command, "missing/base.mac");
+
+        assert.strictEqual(code, 3, command);
+        assert.deepStrictEqual(stdout, [], command);
+        assert.match(
+            stderr.join("\n"),
+            /файл не найден: missing\/base\.mac; с таким именем есть lib\/base\.mac/u
+        );
+    }
+
+    fs.mkdirSync(path.join(project.root, "deep", "lib"), { recursive: true });
+    fs.writeFileSync(
+        path.join(project.root, "deep", "lib", "far.mac"), "Macro Far()\nEnd;\n"
+    );
+
+    for (const name of ["far", "far.mac", "lib/far.mac", "LIB\\far"]) {
+        const { code, stdout } = await run(project, "outline", name);
+
+        assert.strictEqual(code, 0, name);
+        assert.ok(stdout.join("\n").includes("Far"), name);
+    }
+
+    assert.strictEqual((await run(project, "outline", "ib/far.mac")).code, 3,
+        "часть имени папки — не папка");
+});
+
 withProject("закрытый канал (| head) — не сбой", async project => {
     fs.writeFileSync(path.join(project.root, "big.mac"), Array.from(
         { length: 5000 }, (_item, at) => "Macro LongEnoughName" + at + "()\nEnd;\n"

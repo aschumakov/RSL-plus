@@ -326,6 +326,96 @@ test("случайные проекты: одинаковые имена нах�
     assert.ok(removed > 80 && kept > 80, `${removed} и ${kept}`);
 });
 
+/* Правим не верхний файл, а средний: смотрим на тех, кто его подключает. */
+test("случайные проекты: у подключающих файлов имена находятся там же", () => {
+    const random = randomFrom(20261225);
+    const uriOf = name => `file:///d:/advice/${name}.mac`;
+    const names = ["top", "side", "mid", "a", "b", "c", "d"];
+    let removed = 0;
+    let guarded = 0;
+
+    for (let round = 0; round < 400; round++) {
+        const index = new WorkspaceIndex();
+        const shared = ["Same", "Other"];
+
+        index.registerWorkspaceFiles(names.map(uriOf));
+
+        for (const name of names.slice().reverse()) {
+            const imports = names.filter((other, at) => other !== name &&
+                (round % 5 === 0 || at > names.indexOf(name)) &&
+                random(100) < 50).sort(() => random(2) - 0.5);
+
+            index.updateOpenModule(uriOf(name),
+                (imports.length > 0 ? `Import ${imports.join(", ")};\n` : "") +
+                (names.indexOf(name) < 3 ? "" : shared
+                    .filter(() => random(100) < 40)
+                    .map(own => `Macro ${own}(x)\n  return x;\nEnd;\n`)
+                    .join("")) +
+                `Macro Do_${name}(x)\n` +
+                (name === "mid" ? "" : shared.map(own =>
+                    `  x = ${own}(x);\n`).join("")) +
+                "  return x;\nEnd;\n", 1);
+        }
+
+        const winners = () => {
+            const resolver = new RslScopeResolver(index);
+
+            return names.filter(name => name !== "mid").map(name => {
+                const module = index.getModule(uriOf(name));
+
+                return shared.map(own => resolver.resolveAt(
+                    module.uri, module.symbolTree,
+                    module.source.lastIndexOf(" " + own) + 1
+                )?.uri);
+            });
+        };
+        const before = winners();
+        const mid = index.getModule(uriOf("mid"));
+        const edit = removeRedundantImportsRefactor.resolve({
+            module: mid, index,
+            start: 0, end: 0, options: {}, isCancelled: () => false
+        });
+
+        if (!edit) {
+            guarded++;
+            continue;
+        }
+
+        removed++;
+        index.updateOpenModule(mid.uri, TextDocument.applyEdits(
+            TextDocument.create(mid.uri, "rsl", 1, mid.source),
+            edit.changes[mid.uri]
+        ), 2);
+        assert.deepStrictEqual(winners(), before, names.map(name =>
+            name + ": " + index.getModule(uriOf(name)).source).join("\n"));
+    }
+
+    assert.ok(removed > 60 && guarded > 60, `${removed} и ${guarded}`);
+});
+
+test("совет убрать Import молчит, если подменит процедуру соседу", async () => {
+    const files = {
+        main: "Import middle, other;\nMacro M()\n  Same();\nEnd;\n",
+        middle: "Import common, target;\nMacro Mid()\n  Use();\n  Same();\nEnd;\n",
+        common: "Import target;\nMacro Use()\nEnd;\n",
+        target: "Macro Same()\nEnd;\n",
+        other: "Import deep;\nMacro Oth()\nEnd;\n",
+        deep: "Macro Same()\nEnd;\n"
+    };
+    const root = project(files);
+
+    await run(root, "index", "build");
+    assert.deepStrictEqual(await advice(root, ["middle"]), []);
+
+    /* Того же имени больше нигде нет — совет верен. */
+    const free = project({ ...files, deep: "Macro Different()\nEnd;\n" });
+
+    await run(free, "index", "build");
+    assert.deepStrictEqual(
+        (await advice(free, ["middle"])).map(item => item.module), ["target"]
+    );
+});
+
 (async () => {
     await runPlanned();
     fs.rmSync(base, {

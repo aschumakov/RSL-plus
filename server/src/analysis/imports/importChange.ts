@@ -9,6 +9,7 @@ import {
     type IRslResolvedImportContext
 } from "../resolvedImportContext";
 import { findDoubledNames } from "./doubledNames";
+import { RslImporterWinners } from "./importerWinners";
 
 /** Import файла по порядку директив: ключ → имя, как написано. */
 export type RslImportNames = ReadonlyMap<string, string>;
@@ -18,7 +19,9 @@ export type RslImportChangeProblem =
     /** Import ещё дочитываются или имя ведёт в несколько файлов. */
     | { kind: "unknown"; module: string }
     /** Одноимённое объявление сработает другое. */
-    | { kind: "winner"; name: string };
+    | { kind: "winner"; name: string }
+    /** То же у файла, который подключает этот; имени нет — не проверить. */
+    | { kind: "importer"; name: string; importer: string };
 
 /**
  * Что изменит правка Import: удаление, добавление или перестановка.
@@ -39,6 +42,7 @@ export class RslImportChange {
     private readonly closures: ReadonlyMap<string, ReadonlySet<string>>;
     private readonly context: IRslResolvedImportContext;
     private doubled: ReadonlyMap<string, readonly string[]> | undefined;
+    private importers: RslImporterWinners | undefined;
     private oldLoad: LoadOrder | undefined;
     private oldWinners: ReadonlyMap<string, string> | undefined;
 
@@ -79,6 +83,24 @@ export class RslImportChange {
             return undefined;
         }
 
+        return this.ownProblem(after) || this.importerProblem(after);
+    }
+
+    private importerProblem(
+        after: RslImportNames
+    ): RslImportChangeProblem | undefined {
+        this.importers ||= new RslImporterWinners(
+            this.index, this.uri, [...this.before.values()], this.platform
+        );
+
+        const found = this.importers.problem([...after.values()]);
+
+        return found && { kind: "importer", ...found };
+    }
+
+    private ownProblem(
+        after: RslImportNames
+    ): RslImportChangeProblem | undefined {
         const doubled = this.doubledNames();
 
         if (doubled.size === 0) {

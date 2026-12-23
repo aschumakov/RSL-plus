@@ -7,9 +7,9 @@ import {
     uriToPath
 } from "../core/identity/filePath";
 import type { IRslCatalogRecord } from "../indexing/catalogStore";
-import { findRslReferencesInWorkspace } from "./references";
-import type { ReferenceIndex } from "./referenceIndex";
-import type { RslReferenceShardStore } from "./referenceShards";
+import { findRslReferencesInWorkspace } from "../analysis/references";
+import type { ReferenceIndex } from "../analysis/referenceIndex";
+import type { RslReferenceShardStore } from "../analysis/referenceShards";
 import * as fs from "fs";
 import { collectRslMacFiles } from "../config/projectFiles";
 import { relativeRslPath } from "../core/rslFiles";
@@ -22,10 +22,10 @@ import { uriKey } from "../core/identity/uriKey";
 import { decodeRslSourceText, isRslBinaryText } from "../core/textDecoding";
 import { cachedSignificantTokens } from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
-import { collectRslCallSites, countCallArguments } from "./callSiteFacts";
-import { resolveRslStringCallSite } from "./callSiteResolution";
-import { packRslGraphPlace, type IRslGraphLinks } from "./referenceGraph";
-import { extractCompactDeclarations } from "./declarationExtractor";
+import { collectRslCallSites, countCallArguments } from "../analysis/callSiteFacts";
+import { resolveRslStringCallSite } from "../analysis/callSiteResolution";
+import { packRslGraphPlace, type IRslGraphLinks } from "../analysis/referenceGraph";
+import { extractCompactDeclarations } from "../analysis/declarationExtractor";
 import { compareRslDiagnostics } from "../diagnostics";
 import { RslDiagnosticEngine } from "../diagnostics/diagnosticEngine";
 import type { IRslDiagnosticSettings } from "../interfaces";

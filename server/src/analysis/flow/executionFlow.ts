@@ -1,5 +1,6 @@
 import { isAfterDot, isSymbolToken, type IRslToken } from "../../parsing/lexer";
 import { wordOf } from "../codeUnits";
+import { isCallAt } from "./wordUse";
 
 /** Эти вызовы бросают ошибку: дальше выполнение уходит в ONERROR. */
 const THROWS = new Set(["runerror", "rsbthrow"]);
@@ -37,7 +38,11 @@ export abstract class RslExecutionFlow<S> {
     private broken: S | undefined;
     private continued: S | undefined;
 
-    constructor(protected readonly tokens: readonly IRslToken[]) {}
+    constructor(
+        protected readonly tokens: readonly IRslToken[],
+        /** Своё ли это имя в файле: свой RunError ошибки может не бросать. */
+        private readonly isOwnName: (word: string) => boolean
+    ) {}
 
     /** Что стало с состоянием после одного слова. */
     protected abstract word(state: S, token: IRslToken): S;
@@ -186,10 +191,14 @@ export abstract class RslExecutionFlow<S> {
                 this.at++;
                 return inside;
             }
-            case "return":
             case "exit":
+            case "return":
             case "break":
             case "continue": {
+                if (word === "exit" && !this.isBuiltinCall()) {
+                    return this.simple(state);
+                }
+
                 const after = this.simple(state);
 
                 if (after === undefined) {
@@ -268,7 +277,7 @@ export abstract class RslExecutionFlow<S> {
         this.at = from;
 
         /* Первый проход — узнать, с чем тело начнётся во второй раз. */
-        const entered = this.group(start);
+        let entered = this.group(start);
         const again = this.merge(
             this.merge(start, this.block(entered)), this.continued
         );
@@ -279,16 +288,18 @@ export abstract class RslExecutionFlow<S> {
         ) {
             forget();
             this.at = from;
-            this.block(this.group(again));
+            entered = this.group(again);
+            this.block(entered);
         }
 
-        const after = this.merge(endless ? undefined : again, this.broken);
+        /* Условие вычисляют и перед выходом: выходят с тем, что после него. */
+        const after = this.merge(endless ? undefined : entered, this.broken);
 
         this.broken = broken;
         this.continued = continued;
         this.at++;
 
-        if (start !== undefined && after === undefined) {
+        if (endless && start !== undefined && after === undefined) {
             this.stopped = "endless";
         }
 
@@ -351,13 +362,19 @@ export abstract class RslExecutionFlow<S> {
 
         if (
             token.kind === "identifier" && THROWS.has(this.wordHere()) &&
-            !isAfterDot(this.tokens, this.at)
+            this.isBuiltinCall()
         ) {
             this.stopped = "throw";
             return undefined;
         }
 
         return this.word(state, token);
+    }
+
+    /** Вызвана ли здесь встроенная процедура, а не названо похожее имя. */
+    private isBuiltinCall(): boolean {
+        return !isAfterDot(this.tokens, this.at) &&
+            isCallAt(this.tokens, this.at) && !this.isOwnName(this.wordHere());
     }
 
     private merge(left: S | undefined, right: S | undefined): S | undefined {

@@ -1,4 +1,4 @@
-import type { IRslAnalyzedFile } from "../../analysis/projectAnalysis";
+import type { IRslAnalyzedFile } from "../../application/projectAnalysis";
 import { rangeInModule } from "../../core/documentPosition";
 import { errorMessage } from "../../core/errorText";
 import type { IRslProjectSettings } from "../../config/projectSettingsFile";

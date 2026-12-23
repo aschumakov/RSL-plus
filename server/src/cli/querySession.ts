@@ -178,9 +178,9 @@ export class RslQuerySession {
         child.unref();
     }
 
-    /** Каталог, если его уже открывали: с диском сверяет спросивший. */
-    get openedCatalog(): RslCliCatalog | undefined {
-        return this.catalog;
+    /** Каталог, если его уже открывали, — сверенный с диском. */
+    async openedCatalog(): Promise<RslCliCatalog | undefined> {
+        return this.catalog && await this.freshCatalog();
     }
 
     private async freshCatalog(): Promise<RslCliCatalog> {

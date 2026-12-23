@@ -396,6 +396,14 @@ test("отказ не меняет файл", async () => {
     assert.ok(!fs.readdirSync(at("lib")).some(name => name.endsWith(".tmp")));
 });
 
+test("rsl_file: чужой файл с тем же именем ответом не бывает", async () => {
+    const { failed, text } =
+        await server.call("rsl_file", { file: "missing/base.mac" });
+
+    assert.ok(failed, text);
+    assert.match(text, /файл не найден: missing\/base\.mac; .*lib\/base\.mac/u);
+});
+
 test("сервер завершается, когда клиент закрыл ввод", async () => {
     const code = new Promise(resolve => server.child.on("exit", resolve));
 

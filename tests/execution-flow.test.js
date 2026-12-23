@@ -145,3 +145,78 @@ test("без проверок структуры незаданные перем
     assert.deepStrictEqual(codes({}), ["unreachable-code", "unset-variable"]);
     assert.deepStrictEqual(codes({ structure: false }), ["unset-variable"]);
 });
+
+test("имя встроенной процедуры — ещё не её вызов", () => {
+    assert.deepStrictEqual(dead("Var RsbThrow = 5;", "a = RsbThrow;", "b = 1;"),
+        [], "переменная");
+    assert.deepStrictEqual(dead("Exit = 1;", "a = 1;"), [], "присваивание");
+    assert.deepStrictEqual(found("unreachable-code", [
+        "Macro RunError(text)", "  return text;", "End;",
+        "Macro T(a)", "  RunError(a);", "  a = 1;", "End;"
+    ]), [], "своя процедура, которая ошибки не бросает");
+    assert.deepStrictEqual(dead("RunError;", "a = 1;"), ["3-3"],
+        "вызов без скобок");
+});
+
+test("после цикла известно то, что задало его условие", () => {
+    assert.deepStrictEqual(
+        unset("Var u;", "while (Fill(u))", "  a = 1;", "end;", "b = u.id;"), []
+    );
+    assert.deepStrictEqual(
+        unset("Var u;", "while (u = Next())", "  a = 1;", "end;", "b = u.id;"),
+        []
+    );
+    assert.deepStrictEqual(
+        unset("Var u;", "while (a)", "  b = 1;", "end;", "b = u.id;"), ["6-6"]
+    );
+});
+
+test("прочитать переменную — не значит задать её", () => {
+    for (const [line, lines] of [
+        ["3-3", ["Var u;", "u = u.Clone();"]],
+        ["3-3", ["Var u;", "u = Copy(1, u.id);"]],
+        ["4-4", ["Var u;", "Var copy = u;", "a = u.id;"]],
+        ["3-3", ["Var u;", "if (u == NULL) a = u.id; end;"]],
+        ["3-3", ["Var u;", "if (u) a = u.id; end;"]],
+        ["3-3", ["Var u;", "if (not u and u.ok()) a = 1; end;"]]
+    ]) {
+        assert.deepStrictEqual(unset(...lines), [line], lines.join(" "));
+    }
+
+    for (const lines of [
+        ["Var u;", "Fill(u);", "a = u.id;"],
+        ["Var u;", "Fill(@u);", "a = u.id;"],
+        ["Var u;", "rs.get(1, u);", "a = u.id;"],
+        ["Var u;", "u(0) = User();", "a = u.id;"],
+        ["Var u;", "a = u = User();", "a = u.id;"]
+    ]) {
+        assert.deepStrictEqual(unset(...lines), [], lines.join(" "));
+    }
+});
+
+test("свой макрос, не меняющий аргумент, переменную не задаёт", () => {
+    const run = body => found("unset-variable", [
+        "Macro Show(x)", body, "End;",
+        "Macro T(a)", "  Var u;", "  Show(u);", "  a = u.id;", "End;"
+    ]).length;
+
+    assert.strictEqual(run("  MsgBox(x);"), 1);
+    assert.strictEqual(run("  SetParm(0, User());"), 0, "меняет через SetParm");
+});
+
+test("переменных в макросе больше, чем битов в слове", () => {
+    const names = Array.from({ length: 70 }, (_, at) => "v" + at);
+    const lines = missing => [
+        ...names.map(name => `Var ${name};`),
+        ...names.filter(name => name !== missing).map(name => name + " = User();"),
+        ...names.map(name => `a = ${name}.id;`)
+    ];
+
+    assert.deepStrictEqual(unset(...lines("")), []);
+
+    for (const at of [0, 31, 32, 63, 64, 69]) {
+        assert.deepStrictEqual(
+            unset(...lines("v" + at)), [`${141 + at}-${141 + at}`], "v" + at
+        );
+    }
+});

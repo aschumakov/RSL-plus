@@ -10,15 +10,15 @@
  */
 /* eslint-disable @typescript-eslint/no-require-imports */
 export const lazy = {
-    analysis: () => require("../analysis/projectAnalysis") as
-        typeof import("../analysis/projectAnalysis"),
+    analysis: () => require("../application/projectAnalysis") as
+        typeof import("../application/projectAnalysis"),
     referenceIndex: () => require("../analysis/referenceIndex") as
         typeof import("../analysis/referenceIndex"),
     referenceGraph: () => require("../analysis/referenceGraph") as
         typeof import("../analysis/referenceGraph"),
     relations: () => require("./relations") as typeof import("./relations"),
-    graphBuilder: () => require("../analysis/referenceGraphBuilder") as
-        typeof import("../analysis/referenceGraphBuilder"),
+    graphBuilder: () => require("../application/referenceGraphBuilder") as
+        typeof import("../application/referenceGraphBuilder"),
     referenceShards: () => require("../analysis/referenceShards") as
         typeof import("../analysis/referenceShards"),
     platform: () => require("../builtins/platformModuleCatalog") as

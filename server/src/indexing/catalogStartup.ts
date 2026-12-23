@@ -1,6 +1,6 @@
 import type {
     RslReferenceGraphService
-} from "../analysis/referenceGraphService";
+} from "../application/referenceGraphService";
 import { errorDetails } from "../core/errorText";
 import type { WorkspaceIndex } from "../workspaceIndex";
 import { RslCatalogRestore } from "./catalogRestore";

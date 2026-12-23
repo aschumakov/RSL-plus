@@ -17,8 +17,8 @@ const { pathToFileURL } = require("url");
 
 const out = name => require("../server/out/" + name);
 const { RslReferenceGraph } = out("analysis/referenceGraph");
-const { RslReferenceGraphService } = out("analysis/referenceGraphService");
-const { buildRslReferenceGraph } = out("analysis/referenceGraphBuilder");
+const { RslReferenceGraphService } = out("application/referenceGraphService");
+const { buildRslReferenceGraph } = out("application/referenceGraphBuilder");
 const { ReferenceIndex } = out("analysis/referenceIndex");
 const { RslReferenceShardStore } = out("analysis/referenceShards");
 const { RslCatalogStore } = out("indexing/catalogStore");

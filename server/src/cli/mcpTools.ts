@@ -339,7 +339,7 @@ export class RslMcpTools {
                     await this.session.query("imports", file, { closure: true })
                 );
             case "check":
-                return limited(this.check(file));
+                return limited(await this.check(file));
             case "quality":
                 return limited(
                     await this.session.query("quality", file, {
@@ -420,7 +420,7 @@ export class RslMcpTools {
             return [
                 "# создан " + this.relative(target) + ", " +
                     describeEncoding(created),
-                ...this.errorsOf(target)
+                ...await this.errorsOf(target)
             ];
         }
 
@@ -450,18 +450,18 @@ export class RslMcpTools {
                 Math.max(1, result.line - 1),
                 result.line + Math.min(result.lines, 20)
             ),
-            ...this.errorsOf(file)
+            ...await this.errorsOf(file)
         ];
     }
 
     /** После правки важны только ошибки и итог. */
-    private errorsOf(file: string): string[] {
-        return this.check(file).filter(line =>
+    private async errorsOf(file: string): Promise<string[]> {
+        return (await this.check(file)).filter(line =>
             /^ +\d+:\d+-\d+:\d+ E /u.test(line) || line.startsWith("Итого")
         );
     }
 
-    private check(file: string): string[] {
+    private async check(file: string): Promise<string[]> {
         const answer: string[] = [];
         const problems: string[] = [];
         const code = runRslCheck(
@@ -478,7 +478,7 @@ export class RslMcpTools {
                 stdout: line => answer.push(line),
                 stderr: line => problems.push(line)
             },
-            this.session.openedCatalog
+            await this.session.openedCatalog()
         );
 
         return code === 0

@@ -296,8 +296,21 @@ export function resolveFile(
     return moduleFile(name, catalog);
 }
 
+/**
+ * Файл проекта по имени модуля.
+ *
+ * Папка в имени — часть вопроса: на `missing/main.mac` отвечать файлом
+ * `other/main.mac` нельзя, отчёт был бы о другом макросе. Но начало пути
+ * писать не обязаны: `crd/plan.mac` — это `loans/crd/plan.mac`.
+ */
 export function moduleFile(name: string, catalog: RslCliCatalog): string {
-    const modules = catalog.resolveModule(path.basename(name));
+    const wanted = path.normalize(name).toLowerCase();
+    const named = catalog.resolveModule(path.basename(name));
+    const modules = path.dirname(name) === "."
+        ? named
+        : named.filter(file => file.toLowerCase().endsWith(
+            path.sep + (/\.mac$/u.test(wanted) ? wanted : wanted + ".mac")
+        ));
 
     if (modules.length === 1) {
         return modules[0];
@@ -310,5 +323,11 @@ export function moduleFile(name: string, catalog: RslCliCatalog): string {
         );
     }
 
-    throw new QueryError("файл не найден: " + name, RSL_CHECK_EXIT.unreadableFile);
+    throw new QueryError(
+        "файл не найден: " + name + (named.length > 0
+            ? "; с таким именем есть " +
+                named.map(file => catalog.relative(file)).join(", ")
+            : ""),
+        RSL_CHECK_EXIT.unreadableFile
+    );
 }

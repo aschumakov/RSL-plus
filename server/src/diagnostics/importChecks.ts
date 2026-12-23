@@ -1,3 +1,6 @@
+import { importNamesOf } from "../analysis/imports/importChange";
+import { RslImporterWinners } from "../analysis/imports/importerWinners";
+import { moduleReferenceKey } from "../language/moduleName";
 import { moduleIdOf, uriKey, type UriKey } from "../core/identity/uriKey";
 import { RslProjectIndexView } from "../indexing/projectIndexView";
 import type {
@@ -492,13 +495,35 @@ export function findUnusedImportInfos(
         }
     });
 
+    /* Советы выполняют вместе: следующий считается уже без предыдущих. */
+    const left = new Map(importNamesOf(module.lex.tokens));
+    const importers = new RslImporterWinners(
+        index, module.uri, [...left.values()]
+    );
+
     return candidates.filter(info => {
         const direct = importOf(info);
 
-        return direct?.uri !== undefined &&
-            ![...direct.platformModules].some(name =>
-                needed.has(normalizeIdentifier(name))) &&
-            !importersNeedImport(index, module.uri, direct.uri);
+        if (
+            direct?.uri === undefined ||
+            [...direct.platformModules].some(name =>
+                needed.has(normalizeIdentifier(name))) ||
+            importersNeedImport(index, module.uri, direct.uri)
+        ) {
+            return false;
+        }
+
+        const next = new Map(left);
+
+        next.delete(moduleReferenceKey(info.reference.moduleName));
+
+        if (importers.problem([...next.values()])) {
+            return false;
+        }
+
+        left.delete(moduleReferenceKey(info.reference.moduleName));
+
+        return true;
     });
 }
 

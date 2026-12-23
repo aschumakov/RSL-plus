@@ -24,7 +24,7 @@ const {
 } = require("../server/out/cli/checkCommand");
 const {
     RslProjectAnalysis
-} = require("../server/out/analysis/projectAnalysis");
+} = require("../server/out/application/projectAnalysis");
 const { uriToPath } = require("../server/out/core/identity/filePath");
 const { plan: test, runPlanned } = require("./helpers/suite");
 

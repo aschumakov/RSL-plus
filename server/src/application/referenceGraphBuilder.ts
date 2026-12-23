@@ -5,11 +5,11 @@ import { RslCliCatalog } from "../indexing/projectCatalog";
 import { uriKey } from "../core/identity/uriKey";
 import { decodeRslSourceText } from "../core/textDecoding";
 import type { IRslCatalogRecord } from "../indexing/catalogStore";
-import { contentFingerprint } from "./contentFingerprint";
+import { contentFingerprint } from "../analysis/contentFingerprint";
 import { RslProjectAnalysis } from "./projectAnalysis";
-import { rslGraphModuleName, type IRslGraphFile } from "./referenceGraph";
-import { collectIdentifierHashes } from "./referenceSourceFacts";
-import { rslSurfaceOf } from "./referenceSurface";
+import { rslGraphModuleName, type IRslGraphFile } from "../analysis/referenceGraph";
+import { collectIdentifierHashes } from "../analysis/referenceSourceFacts";
+import { rslSurfaceOf } from "../analysis/referenceSurface";
 
 /**
  * Подсчёт ссылок проекта для графа.

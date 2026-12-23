@@ -6,13 +6,13 @@ import { uriKey, type UriKey } from "../core/identity/uriKey";
 import type { RslCatalogStore } from "../indexing/catalogStore";
 import type { ICompactModuleResponse } from "../indexing/compactModuleProtocol";
 import { resolveServerOutFile } from "../paths";
-import { RslReferenceGraph } from "./referenceGraph";
+import { RslReferenceGraph } from "../analysis/referenceGraph";
 import {
     describeRslGraphFile,
     type IRslBuiltGraphFile,
     type IRslGraphBuildOptions
 } from "./referenceGraphBuilder";
-import type { ReferenceIndex } from "./referenceIndex";
+import type { ReferenceIndex } from "../analysis/referenceIndex";
 
 /**
  * Граф ссылок в работающем сервере: когда сверять и когда считать.

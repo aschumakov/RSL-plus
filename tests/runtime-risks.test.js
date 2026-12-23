@@ -112,6 +112,19 @@ test("транзакция: переменная с именем закрыва�
     assert.strictEqual(lines(""), 1);
 });
 
+test("транзакция: переменная с именем встроенной процедуры — не вызов", () => {
+    for (const lines of [
+        ["  Var RsbThrow = 5;", "  x = RsbThrow;"],
+        ["  Var CommitTrans;", "  x = CommitTrans;"],
+        ["  CommitTrans = 1;"]
+    ]) {
+        assert.strictEqual(open(
+            "  BeginTrans();", ...lines, "  if (id) return 1; end;",
+            "  CommitTrans();"
+        ).length, 1, lines.join(" "));
+    }
+});
+
 test("транзакция: команда базы и вызов без скобок её закрывают", () => {
     for (const line of ["ExecSql(\"commit\");", "Done;", "Done();"]) {
         assert.deepStrictEqual(found("transaction-not-closed", [
