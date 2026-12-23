@@ -14,7 +14,7 @@ import {
     normalizeIdentifier,
     tokenIndexAtOffset
 } from "../../parsing/lexer";
-import { RslCallEffects } from "../../analysis/callEffects";
+import { type IRslChanges, RslCallEffects } from "../../analysis/callEffects";
 import type { RslSymbol } from "../../symbols/rslSymbol";
 import type { IIndexedModule } from "../../workspaceIndex";
 import {
@@ -27,6 +27,7 @@ import {
 import {
     lineIndent,
     enclosingRslProcedure,
+    isWholeRslExpression,
     rslNamesInScope,
     rslReferencesTo,
     rslStatementAround,
@@ -246,7 +247,17 @@ function prepareExtractVariable(
         return undefined;
     }
 
-    if (!isSameBefore(context, statement.start, tokens)) {
+    const first = lowerBoundTokenIndex(module.syntax.tokens, start);
+
+    if (
+        !isWholeRslExpression(
+            module.syntax.tokens,
+            first,
+            first + tokens.length - 1,
+            lowerBoundTokenIndex(module.syntax.tokens, statement.start)
+        ) ||
+        !isSameBefore(context, statement.start, tokens)
+    ) {
         return undefined;
     }
 
@@ -264,7 +275,8 @@ function prepareExtractVariable(
  *
  * Нет, если до него оператор успевает объявить нужную переменную —
  * `Var tmp = 1, other = tmp + b`, — выполнить вызов, который что-то меняет,
- * или решить, считать ли его вовсе: `b != 0 and a / b > 1`.
+ * прочитать то, что меняет само выражение, или решить, считать ли его вовсе:
+ * `b != 0 and a / b > 1`.
  */
 function isSameBefore(
     { module, index }: IRslRefactorContext,
@@ -280,7 +292,12 @@ function isSameBefore(
     const procedure = enclosingRslProcedure(module, value[0].start);
     const steady = pure && procedure !== undefined &&
         [...names].every(name => isLocalName(module, procedure, name));
-    const safe = pure && !value.some(token => isSymbolToken(token, "/"));
+    const changes = effects.changesOf(at, at + value.length - 1);
+    /* За and и or: ни вызова, ни деления, ни элемента массива — без ошибок. */
+    const safe = !value.some((token, order) =>
+        ["/", "%", "[", "."].some(raw => isSymbolToken(token, raw)) ||
+        effects.mayCall(at + order));
+    const read = new Set<string>();
     /*
      * Куда присваивают — `doc.Cells(1, 2).Value = …` — считается отдельно от
      * значения: вызовы там ему не предшествуют.
@@ -314,6 +331,7 @@ function isSameBefore(
         ) {
             started = true;
             traced = false;
+            read.clear();
         } else if (word === "and" || word === "or") {
             levels[levels.length - 1].choice = true;
         } else if (names.has(word) && !isAfterDot(tokens, current) && (
@@ -330,13 +348,41 @@ function isSameBefore(
         ) {
             traced = true;
         }
+
+        if (isReadName(tokens, current)) {
+            read.add(word);
+        }
     }
 
-    if (traced) {
+    if (traced || isReadChanged(module, procedure, changes, read)) {
         return false;
     }
 
-    return safe || !levels.some(({ choice }) => choice);
+    /* `a != null and a + 1 > 2`: условие слева проверяет ту же переменную. */
+    return !levels.some(({ choice }) => choice) ||
+        safe && ![...names].some(name => read.has(name));
+}
+
+/** Имя переменной или поле, которое здесь читают. */
+function isReadName(tokens: readonly IRslToken[], at: number): boolean {
+    return tokens[at].kind === "identifier" &&
+        !isSymbolToken(tokens[at + 1], "=") &&
+        !isSymbolToken(tokens[at + 1], "(") &&
+        !RSL_STATEMENT_WORDS.has(normalizeIdentifier(tokens[at].value)) &&
+        !WORD_OPERATOR_SET.has(normalizeIdentifier(tokens[at].value)) &&
+        !LITERAL_SET.has(normalizeIdentifier(tokens[at].value));
+}
+
+/** Меняет ли вычисление то, что рядом читают: порядок тогда важен. */
+function isReadChanged(
+    module: IIndexedModule,
+    procedure: RslSymbol | undefined,
+    changes: IRslChanges,
+    read: ReadonlySet<string>
+): boolean {
+    return [...read].some(name => changes.names.has(name) ||
+        changes.outside &&
+            !(procedure && isLocalName(module, procedure, name)));
 }
 
 function isDeclaredAt(tokens: readonly IRslToken[], at: number): boolean {
@@ -435,20 +481,6 @@ function prepareInlineVariable(
         return undefined;
     }
 
-    const effects = new RslCallEffects(module, context.index);
-
-    /*
-     * Запись в переменную где-то ещё: к моменту чтения значение уже другое.
-     * Последнее чтение вправе быть и вызовом: после него она не нужна.
-     */
-    if (references.some((index, order) =>
-        isWritten(tokens, index) || effects.mayChange(index) && (
-            order < references.length - 1 ||
-            hasLoopBetween(tokens, declaration.statement.end, index)
-        ))) {
-        return undefined;
-    }
-
     const valueTokens = rslTokensIn(
         tokens,
         declaration.value.start,
@@ -456,6 +488,28 @@ function prepareInlineVariable(
     );
 
     if (valueTokens.length === 0 || !looksLikeExpression(valueTokens)) {
+        return undefined;
+    }
+
+    const effects = new RslCallEffects(module, context.index);
+    const first = lowerBoundTokenIndex(tokens, declaration.value.start);
+    const place = !hasRslOperator(valueTokens) &&
+        effects.isPlace(first, first + valueTokens.length - 1);
+
+    /*
+     * Запись в переменную где-то ещё: к моменту чтения значение уже другое.
+     *
+     * Последнее чтение вправе стоять в вызове, о котором ничего не известно:
+     * после него переменная не нужна. Но не если вызов её точно меняет и не
+     * если на её место встанет другая переменная — `Fill(x)` стал бы
+     * `Fill(a)` и поменял бы `a`.
+     */
+    if (references.some((index, order) =>
+        isWritten(tokens, index) || effects.mayChange(index) && (
+            order < references.length - 1 ||
+            place || effects.changesForSure(index) ||
+            hasLoopBetween(tokens, declaration.statement.end, index)
+        ))) {
         return undefined;
     }
 
@@ -649,6 +703,8 @@ function keepsValue(
     );
     const callsMatter = [...names].some(name =>
         !isLocalName(module, procedure, name));
+    const start = lowerBoundTokenIndex(tokens, value[0].start);
+    const changes = effects.changesOf(start, start + value.length - 1);
 
     if (references[0] < first || (!pure && references.length > 1)) {
         return false;
@@ -710,6 +766,12 @@ function keepsValue(
 
         if (word === "while" || word === "for") {
             loop = true;
+        }
+
+        /* Значение меняет то, что теперь прочитают раньше него. */
+        if (at < last && isReadName(tokens, at) &&
+            isReadChanged(module, procedure, changes, new Set([word]))) {
+            return false;
         }
 
         if (at > last) {

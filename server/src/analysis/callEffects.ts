@@ -1,6 +1,7 @@
 import { CompletionItemKind } from "vscode-languageserver";
 
 import { getDefaults } from "../defaults";
+import { referenceParameterIndexes } from "../language/argumentList";
 import {
     type IRslToken,
     isAfterDot,
@@ -9,7 +10,11 @@ import {
 } from "../parsing/lexer";
 import { getChildrenByName, getScopeChain } from "../resolver/scopeLookup";
 import { isCallableKind } from "../symbols/rslSymbol";
-import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
+import type {
+    IIndexedModule,
+    IIndexedSymbol,
+    WorkspaceIndex
+} from "../workspaceIndex";
 import { openBracketBefore } from "./codeUnits";
 import { argumentPlaceOf, isCallAt } from "./flow/wordUse";
 import { parameterEffectsByName } from "./parameterEffects";
@@ -93,6 +98,14 @@ export function changedArguments(
         : READING_CALLS.has(name) ? NOTHING : ANYTHING;
 }
 
+/** Что меняет вычисление выражения. */
+export interface IRslChanges {
+    /** Переменные, переданные в изменяемый аргумент. */
+    names: ReadonlySet<string>;
+    /** Возможно, и переменные файла или поля объектов. */
+    outside: boolean;
+}
+
 /** Те же вопросы о местах одного файла. */
 export class RslCallEffects {
     private readonly tokens: readonly IRslToken[];
@@ -156,11 +169,54 @@ export class RslCallEffects {
         );
     }
 
+    /**
+     * Меняет ли вызов этот аргумент наверняка: процедура файла с SetParm или
+     * параметр по ссылке, хотя бы и в другом файле.
+     */
+    changesForSure(at: number): boolean {
+        const callee = this.tokens[openBracketBefore(this.tokens, at) - 1];
+
+        if (!this.mayChange(at) || callee?.kind !== "identifier") {
+            return false;
+        }
+
+        const position = argumentPlaceOf(this.tokens, at)?.position ?? 0;
+        const name = normalizeIdentifier(callee.value);
+        const own = parameterEffectsByName(this.module).get(name);
+
+        return own
+            ? own.any || own.positions.has(position)
+            : this.imported(name).some(({ symbol }) =>
+                referenceParameterIndexes(symbol.parameterText).has(position));
+    }
+
+    /**
+     * Место, в которое можно записать: переменная, поле, элемент массива.
+     *
+     * Массив в RSL индексируют и круглыми скобками, поэтому `list(1)`
+     * отличает от вызова только объявление.
+     */
+    isPlace(first: number, last: number): boolean {
+        const token = this.tokens[last];
+
+        if (isSymbolToken(token, ")")) {
+            return this.tokens[first].kind !== "identifier" ||
+                isSymbolToken(this.tokens[first + 1], "(") &&
+                    this.isVariable(this.tokens[first]);
+        }
+
+        return isSymbolToken(token, "]") || token.kind === "identifier" && (
+            isAfterDot(this.tokens, last) || this.isVariable(token)
+        );
+    }
+
     /** Вызов, ответ которого зависит только от аргументов: `StrUpr(a)`. */
     isPureCall(at: number): boolean {
+        const name = normalizeIdentifier(this.tokens[at].value);
+
         return isSymbolToken(this.tokens[at + 1], "(") &&
-            !isAfterDot(this.tokens, at) &&
-            PURE_CALLS.has(normalizeIdentifier(this.tokens[at].value));
+            !isAfterDot(this.tokens, at) && PURE_CALLS.has(name) &&
+            !this.isRedefined(name);
     }
 
     /**
@@ -184,7 +240,47 @@ export class RslCallEffects {
                 : !READING_METHODS.has(name);
         }
 
-        return !RSL_RESERVED_WORDS.has(name) && !READING_CALLS.has(name);
+        return !RSL_RESERVED_WORDS.has(name) &&
+            (!READING_CALLS.has(name) || this.isRedefined(name));
+    }
+
+    /** Что вычисление этих токенов может поменять. */
+    changesOf(first: number, last: number): IRslChanges {
+        const names = new Set<string>();
+        let outside = false;
+
+        for (let at = first; at <= last; at++) {
+            const token = this.tokens[at];
+
+            if (token.kind === "identifier" && this.mayChange(at)) {
+                names.add(normalizeIdentifier(token.value));
+            }
+
+            outside ||= isSymbolToken(token, "(")
+                ? this.leavesTrace(at)
+                : !isSymbolToken(this.tokens[at + 1], "(") && this.mayCall(at);
+        }
+
+        return { names, outside };
+    }
+
+    /** Своя процедура с именем встроенной: что она делает, неизвестно. */
+    private isRedefined(name: string): boolean {
+        return parameterEffectsByName(this.module).get(name)?.procedure ||
+            this.imported(name).length > 0;
+    }
+
+    private imported(name: string): IIndexedSymbol[] {
+        return this.index?.findImportedSymbols(this.module.uri, name) || [];
+    }
+
+    private isVariable(token: IRslToken): boolean {
+        const kind = this.kindOf(token);
+
+        return kind === undefined
+            ? this.isAssigned(token)
+            : kind !== CompletionItemKind.Constant &&
+                kind !== CompletionItemKind.Class && !isCallableKind(kind);
     }
 
     private kindOf(token: IRslToken): CompletionItemKind | undefined {

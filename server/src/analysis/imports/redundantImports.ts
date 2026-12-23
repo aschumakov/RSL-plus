@@ -7,6 +7,7 @@ import { moduleReferenceKey } from "../../language/moduleName";
 import type { RslScopeResolver } from "../../scopeResolver";
 import type { IIndexedModule } from "../../workspaceIndex";
 import { importNamesOf, RslImportChange } from "./importChange";
+import { RslImportRemovals } from "./importRemovals";
 
 /**
  * Import модуля, который уже приходит через другой Import этого файла.
@@ -46,6 +47,8 @@ export function findRedundantImports(
         reference: IImportDefinitionTarget;
         uri: string;
         reachable: ReadonlySet<string>;
+        /** Вся цепочка, вместе с неоднозначными именами. */
+        closure: ReadonlySet<string>;
     }> = [];
 
     for (const reference of GetImportDefinitionTargetsFromTokens(
@@ -61,7 +64,8 @@ export function findRedundantImports(
             direct.push({
                 reference,
                 uri: item.uri,
-                reachable: item.certainUris
+                reachable: item.certainUris,
+                closure: item.closureUris
             });
         }
     }
@@ -71,8 +75,20 @@ export function findRedundantImports(
     }
 
     const result: IRslRedundantImport[] = [];
-    const left = new Map(importNamesOf(module.lex.tokens));
+    const names = importNamesOf(module.lex.tokens);
     let change: RslImportChange | undefined;
+    const removals = new RslImportRemovals(
+        resolver.workspaceIndex,
+        names,
+        left => {
+            change ||= new RslImportChange(
+                resolver.workspaceIndex, module.uri, names,
+                { context, platformModules: resolver.platformModuleCatalog }
+            );
+
+            return change.adviceProblem(left) !== undefined;
+        }
+    );
 
     direct.forEach((item, at) => {
         /*
@@ -97,24 +113,15 @@ export function findRedundantImports(
 
         /*
          * Модуль останется виден, но дальше по цепочке: одноимённое
-         * объявление из другого модуля может оказаться раньше него. Советы
-         * выполняют все сразу, поэтому следующий считается уже без этого.
+         * объявление из другого модуля может оказаться раньше него.
          */
-        const next = new Map(left);
-
-        next.delete(moduleReferenceKey(item.reference.moduleName));
-        change = change || new RslImportChange(
-            resolver.workspaceIndex,
-            module.uri,
-            importNamesOf(module.lex.tokens),
-            { context, platformModules: resolver.platformModuleCatalog }
-        );
-
-        if (change.adviceProblem(next)) {
+        if (!removals.accept(
+            moduleReferenceKey(item.reference.moduleName),
+            item.closure
+        )) {
             return;
         }
 
-        left.delete(moduleReferenceKey(item.reference.moduleName));
         result.push({
             reference: item.reference,
             provider: provider.reference

@@ -120,25 +120,25 @@ function check(name, refactorId, marked, expected, options) {
 check(
     "первая строка ELSE: объявление остаётся в своей ветке",
     "extractVariable",
-    "Macro Run(a, b)\n  If (a)\n    Return 1;\n  Else\n    x = [a + b] * 2;\n" +
+    "Macro Run(a, b)\n  If (a)\n    Return 1;\n  Else\n    x = ([a + b]) * 2;\n" +
         "  End;\n  Return x;\nEnd;\n",
     "Macro Run(a, b)\n  If (a)\n    Return 1;\n  Else\n    Var value = a + b;\n" +
-        "    x = value * 2;\n  End;\n  Return x;\nEnd;\n"
+        "    x = (value) * 2;\n  End;\n  Return x;\nEnd;\n"
 );
 
 check(
     "после END без точки с запятой объявление встаёт за END",
     "extractVariable",
-    "Macro Run(a, b)\n  If (a)\n    Return 1;\n  End\n  x = [a + b] * 2;\n" +
+    "Macro Run(a, b)\n  If (a)\n    Return 1;\n  End\n  x = ([a + b]) * 2;\n" +
         "  Return x;\nEnd;\n",
     "Macro Run(a, b)\n  If (a)\n    Return 1;\n  End\n  Var value = a + b;\n" +
-        "  x = value * 2;\n  Return x;\nEnd;\n"
+        "  x = (value) * 2;\n  Return x;\nEnd;\n"
 );
 
 check(
     "ELSE и оператор в одной строке: объявление ставить некуда",
     "extractVariable",
-    "Macro Run(a, b)\n  If (a)\n    x = 1;\n  Else x = [a + b] * 2;\n  End;\n" +
+    "Macro Run(a, b)\n  If (a)\n    x = 1;\n  Else x = ([a + b]) * 2;\n  End;\n" +
         "  Return x;\nEnd;\n",
     null
 );
@@ -146,8 +146,8 @@ check(
 check(
     "выражение выносится в переменную",
     "extractVariable",
-    "Macro Run(a, b)\n  total = [a + b] * 2;\n  Log(total);\nEnd;\n",
-    "Macro Run(a, b)\n  Var value = a + b;\n  total = value * 2;\n  Log(total);\nEnd;\n"
+    "Macro Run(a, b)\n  total = ([a + b]) * 2;\n  Log(total);\nEnd;\n",
+    "Macro Run(a, b)\n  Var value = a + b;\n  total = (value) * 2;\n  Log(total);\nEnd;\n"
 );
 
 check(
@@ -199,16 +199,16 @@ check(
 check(
     "регистр ключевого слова берётся из настроек",
     "extractVariable",
-    "Macro Run(a, b)\n  total = [a + b] * 2;\n  Log(total);\nEnd;\n",
-    "Macro Run(a, b)\n  VAR value = a + b;\n  total = value * 2;\n  Log(total);\nEnd;\n",
+    "Macro Run(a, b)\n  total = ([a + b]) * 2;\n  Log(total);\nEnd;\n",
+    "Macro Run(a, b)\n  VAR value = a + b;\n  total = (value) * 2;\n  Log(total);\nEnd;\n",
     { keywordCase: "upper" }
 );
 
 check(
     "CRLF сохраняется",
     "extractVariable",
-    "Macro Run(a, b)\r\n  total = [a + b] * 2;\r\n  Log(total);\r\nEnd;\r\n",
-    "Macro Run(a, b)\r\n  Var value = a + b;\r\n  total = value * 2;\r\n  Log(total);\r\nEnd;\r\n"
+    "Macro Run(a, b)\r\n  total = ([a + b]) * 2;\r\n  Log(total);\r\nEnd;\r\n",
+    "Macro Run(a, b)\r\n  Var value = a + b;\r\n  total = (value) * 2;\r\n  Log(total);\r\nEnd;\r\n"
 );
 
 /* ── Inline Variable ────────────────────────────────────────────────────── */
@@ -325,6 +325,17 @@ for (const [name, head, body, expected] of [
         "  Var [x] = 1;\n  Fill(x);\n  Return x;\n", null],
     ["неизвестная процедура", "",
         "  Var [x] = 1;\n  Alien(x);\n  Return x;\n", null],
+    ["последнее чтение, но изменится другая переменная",
+        "Macro Fill(p)\n  SetParm(0, 7);\nEnd;\n",
+        "  Var [x] = b;\n  Fill(x);\n  Return b;\n", null],
+    ["неизвестная процедура и чужая переменная", "",
+        "  Var [x] = b;\n  Alien(x);\n  Return b;\n", null],
+    ["последнее чтение, меняет наверняка",
+        "Macro Fill(p:@Integer)\n  p = 7;\nEnd;\n",
+        "  Var [x] = 1;\n  Fill(x);\n", null],
+    ["последнее чтение, значение не переменная", "",
+        "  Var [x] = \"id = \" + b;\n  Alien(x);\n",
+        "  Alien((\"id = \" + b));\n"],
     ["процедура только читает", "Macro Look(p)\n  Message(p);\nEnd;\n",
         "  Var [x] = 1;\n  Look(x);\n  Return x;\n",
         "  Look(1);\n  Return 1;\n"],
@@ -348,16 +359,26 @@ for (const [name, head, body, expected] of [
 for (const [name, body, expected] of [
     ["нужна переменная того же объявления",
         "  Var tmp = 1, other = [tmp + b];\n", null],
-    ["соседи по объявлению не нужны", "  Var tmp = 1, other = [b + 1] * 2;\n",
-        "  Var value = b + 1;\n  Var tmp = 1, other = value * 2;\n"],
-    ["раньше стоит чужой вызов", "  b = Alien(1) + [common + 1];\n", null],
-    ["раньше стоит читающий вызов", "  b = Abs(1) + [common + 1];\n",
-        "  Var value = common + 1;\n  b = Abs(1) + value;\n"],
+    ["соседи по объявлению не нужны", "  Var tmp = 1, other = ([b + 1]) * 2;\n",
+        "  Var value = b + 1;\n  Var tmp = 1, other = (value) * 2;\n"],
+    ["раньше стоит чужой вызов", "  b = Alien(1) + [common * 2];\n", null],
+    ["раньше стоит читающий вызов", "  b = Abs(1) + [common * 2];\n",
+        "  Var value = common * 2;\n  b = Abs(1) + value;\n"],
     ["вызовы слева от присваивания",
         "  b.Cells(1, 2).Value = [Alien(1)] + 1;\n",
         "  Var value = Alien(1);\n  b.Cells(1, 2).Value = value + 1;\n"],
     ["метод чужого объекта", "  b.Find(1).Add([String(common)] + \"\");\n",
         "  Var value = String(common);\n  b.Find(1).Add(value + \"\");\n"],
+    ["кусок чужого произведения", "  b = 2 * [3 + 4];\n", null],
+    ["кусок чужой суммы", "  b = [2 + 3] * 4;\n", null],
+    ["кусок цепочки вычитаний", "  b = 10 - [3 - 2];\n", null],
+    ["начало цепочки вычитаний", "  b = [10 - 3] - 2;\n",
+        "  Var value = 10 - 3;\n  b = value - 2;\n"],
+    ["скобки вызова", "  b = Alien[(b + 1)];\n", null],
+    ["место, куда присваивают", "  [b.Items(1)] = 2;\n", null],
+    ["формат вывода", "  b = String([b:10:2]);\n", null],
+    ["вызов меняет прочитанное раньше", "  b = common + [Alien(1)];\n", null],
+    ["вызов за and", "  b = b != 0 and [Mod(1, b)] > 1;\n", null],
     ["деление за and", "  b = b != 0 and [1 / b] > 1;\n", null]
 ]) {
     check(
@@ -610,7 +631,7 @@ test("один и тот же вход даёт один и тот же резу
      * зависит от порядка обхода и повторный расчёт даёт то же самое.
      */
     const cases = [
-        ["extractVariable", "Macro Run(a, b)\n  total = [a + b] * 2;\n  Log(total);\nEnd;\n"],
+        ["extractVariable", "Macro Run(a, b)\n  total = ([a + b]) * 2;\n  Log(total);\nEnd;\n"],
         ["extractMacro", "Macro Run(a, b)\n  Var total = 0;\n[  total = a + b;]\n  Log(total);\nEnd;\n"],
         ["inlineVariable", "Macro Run(a)\n  Var [sum] = a + 1;\n  Log(sum * 2);\nEnd;\n"]
     ];
@@ -636,7 +657,7 @@ test("действие не считает правку, пока его не в
         module,
         index,
         start: source.indexOf("a + b"),
-        end: source.indexOf("a + b") + 5,
+        end: source.indexOf(";"),
         options: {},
         isCancelled: () => false
     });

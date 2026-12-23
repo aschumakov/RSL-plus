@@ -17,6 +17,7 @@ const {
 } = require("../server/node_modules/vscode-languageserver-textdocument");
 const { runRslCli } = require("../server/out/cli/main");
 const {
+    findUnusedRslImports,
     removeRedundantImportsRefactor,
     removeUnusedImportsRefactor
 } = require("../server/out/features/codeActions/importSourceActions");
@@ -24,11 +25,15 @@ const { resolveRslIndexDirectory } = require("../server/out/core/indexDirectory"
 const {
     importSourceOf, RslCliCatalog
 } = require("../server/out/indexing/projectCatalog");
+const {
+    findRedundantImports
+} = require("../server/out/analysis/imports/redundantImports");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { plan: test, runPlanned } = require("./helpers/suite");
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-advice-"));
+const ROUNDS = 1200;
 const INDEX = path.join(base, "index");
 let projects = 0;
 
@@ -393,81 +398,144 @@ test("случайные проекты: у подключающих файло�
     assert.ok(removed > 60 && guarded > 60, `${removed} и ${guarded}`);
 });
 
+const SHARED = ["Same", "Other"];
+
+/** Файлы, подключённые как попало; у каждого шестого проекта есть кольца. */
+function tangle(names, random) {
+    const order = names.slice().sort(() => random(2) - 0.5);
+    const density = 25 + random(35);
+    const rings = random(6) === 0;
+
+    return order.map((name, at) => ({
+        name,
+        imports: names.filter(other => other !== name &&
+            (rings || order.indexOf(other) > at) &&
+            random(100) < density).sort(() => random(2) - 0.5),
+        own: at < 3 ? [] : SHARED.filter(() => random(100) < 40),
+        used: SHARED.filter(() => random(100) < 70)
+    }));
+}
+
+/** Первый файл подключает почти всё, остальное — ветки с одним именем в конце. */
+function branches(names, random) {
+    const [main, ...rest] = names;
+    const last = rest.map((_, at) => at === rest.length - 1 || random(3) === 0);
+
+    return [{
+        name: main, own: [], used: SHARED,
+        imports: rest.filter(() => random(100) < 75)
+    }, ...rest.map((name, at) => ({
+        name,
+        imports: rest.filter((_, to) => to === at + 1 && !last[at] ||
+            to > at + 1 && random(100) < 8),
+        own: SHARED.filter(() => random(100) < (last[at] ? 70 : 5)),
+        used: []
+    }))];
+}
+
 /*
- * Советы разных файлов выполняют пачкой или по одному, в любом составе.
- * Каждый порознь верен, а вместе они отодвигают модуль дальше одноимённого.
+ * Советы выполняют пачкой или по одному, в любом составе. Каждый порознь
+ * верен, а вместе они отодвигают модуль дальше одноимённого — и наоборот:
+ * два вместе верны, а один без другого подменяет процедуру.
  */
-test("случайные проекты: советы разных файлов вместе не меняют имён", () => {
+test("случайные проекты: любой набор советов не меняет имён", () => {
     const random = randomFrom(20261226);
     const uriOf = name => `file:///d:/advice/${name}.mac`;
-    const names = ["a", "b", "c", "d", "e", "f", "g"];
-    const shared = ["Same", "Other"];
-    let removed = 0;
+    const names = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    let advices = 0;
+    let single = 0;
     let together = 0;
 
-    for (let round = 0; round < 600; round++) {
-        const index = new WorkspaceIndex();
-        const order = names.slice().sort(() => random(2) - 0.5);
+    for (let round = 0; round < ROUNDS; round++) {
+        const files = round % 2 ? branches(names, random) : tangle(names, random);
+        const build = removed => {
+            const index = new WorkspaceIndex();
 
-        index.registerWorkspaceFiles(names.map(uriOf));
+            index.registerWorkspaceFiles(names.map(uriOf));
 
-        order.forEach((name, at) => {
-            const imports = names.filter(other => other !== name &&
-                (round % 6 === 0 || order.indexOf(other) > at) &&
-                random(100) < 50).sort(() => random(2) - 0.5);
+            for (const { name, imports, own, used } of files) {
+                const left = imports.filter(item =>
+                    !removed.includes(name + ">" + item));
 
-            index.updateOpenModule(uriOf(name),
-                (imports.length > 0 ? `Import ${imports.join(", ")};\n` : "") +
-                (at < 3 ? "" : shared.filter(() => random(100) < 40)
-                    .map(own => `Macro ${own}(x)\n  return x;\nEnd;\n`)
-                    .join("")) +
-                `Macro Do_${name}(x)\n` + shared.map(own =>
-                    `  x = ${own}(x);\n`).join("") + "  return x;\nEnd;\n", 1);
-        });
+                index.updateOpenModule(uriOf(name),
+                    (left.length > 0 ? `Import ${left.join(", ")};\n` : "") +
+                    own.map(item => `Macro ${item}(x)\n  return x;\nEnd;\n`)
+                        .join("") +
+                    `Macro Do_${name}(x)\n` + used.map(item =>
+                        `  x = ${item}(x);\n`).join("") +
+                    "  return x;\nEnd;\n", 1);
+            }
 
-        const sources = names.map(name =>
-            name + ": " + index.getModule(uriOf(name)).source).join("\n");
-        const winners = () => {
+            return index;
+        };
+        const winners = index => {
             const resolver = new RslScopeResolver(index);
 
-            return names.map(name => {
+            return files.map(({ name, used }) => {
                 const module = index.getModule(uriOf(name));
 
-                return shared.map(own => resolver.resolveAt(
+                return name + ": " + used.map(item => resolver.resolveAt(
                     module.uri, module.symbolTree,
-                    module.source.lastIndexOf(" " + own) + 1
+                    module.source.lastIndexOf(" " + item) + 1
                 )?.uri);
             });
         };
-        const before = winners();
-        const edits = names.flatMap(name => [
-            removeRedundantImportsRefactor, removeUnusedImportsRefactor
-        ].map(action => ({
-            name,
-            edit: action.resolve({
-                module: index.getModule(uriOf(name)), index,
-                start: 0, end: 0, options: {}, isCancelled: () => false
-            })
-        })).filter(({ edit }) => edit).slice(0, 1));
-        /* Половина прогонов — все советы, половина — случайная часть. */
-        const chosen = edits.filter(() => round % 2 === 0 || random(2) > 0);
+        const index = build([]);
+        const before = winners(index);
+        const found = files.flatMap(({ name }) => {
+            const module = index.getModule(uriOf(name));
 
-        removed += chosen.length;
-        together += chosen.length > 1 ? 1 : 0;
+            return [...new Set([
+                ...findRedundantImports(module, new RslScopeResolver(index))
+                    .map(item => item.reference.moduleName),
+                ...findUnusedRslImports(module, index)
+            ])].map(item => name + ">" + item.replace(/\.mac$/u, ""));
+        });
+        const chosen = [
+            found,
+            ...found.map(item => [item]),
+            found.filter(() => random(2) > 0),
+            found.filter(() => random(3) > 0)
+        ].filter(item => item.length > 0);
 
-        for (const { name, edit } of chosen) {
-            const { uri, source } = index.getModule(uriOf(name));
+        advices += found.length;
+        single += found.length === 1 ? 1 : 0;
+        together += found.length > 1 ? 1 : 0;
 
-            index.updateOpenModule(uri, TextDocument.applyEdits(
-                TextDocument.create(uri, "rsl", 1, source), edit.changes[uri]
-            ), 2);
+        for (const removed of chosen) {
+            assert.deepStrictEqual(winners(build(removed)), before,
+                removed.join(", ") + " из " + found.join(", ") + "\n" +
+                files.map(({ name, imports, own }) =>
+                    `${name}: ${imports} | ${own}`).join("\n"));
         }
-
-        assert.deepStrictEqual(winners(), before,
-            chosen.map(({ name }) => name).join(", ") + "\n" + sources);
     }
 
-    assert.ok(removed > 150 && together > 30, `${removed} и ${together}`);
+    assert.ok(advices > ROUNDS && together > ROUNDS / 5,
+        `${advices}, ${single} и ${together}`);
+});
+
+test("совет верен и без соседнего совета из того же файла", () => {
+    const uriOf = name => `file:///d:/advice/${name}.mac`;
+    const graph = {
+        main: ["first", "second", "third", "fourth"],
+        first: ["second"], second: ["bridge"], bridge: ["twin"],
+        third: ["fourth"], fourth: ["target"], target: [], twin: []
+    };
+    const index = new WorkspaceIndex();
+
+    index.registerWorkspaceFiles(Object.keys(graph).map(uriOf));
+
+    for (const [name, imports] of Object.entries(graph)) {
+        index.updateOpenModule(uriOf(name),
+            (imports.length > 0 ? `Import ${imports.join(", ")};\n` : "") +
+            (/target|twin/u.test(name) ? "Macro Same(x)\nEnd;\n" : "") +
+            `Macro Do_${name}(x)\n  Same(x);\nEnd;\n`, 1);
+    }
+
+    /* Без fourth, но с second ближе окажется twin. */
+    assert.deepStrictEqual(findRedundantImports(
+        index.getModule(uriOf("main")), new RslScopeResolver(index)
+    ).map(item => item.reference.moduleName), ["second.mac"]);
 });
 
 test("совет убрать Import молчит, если подменит процедуру соседу", async () => {

@@ -6,9 +6,12 @@ import {
 import {
     type IRslToken,
     isAfterDot,
+    isSymbolToken,
     lowerBoundTokenIndex,
     normalizeIdentifier
 } from "../parsing/lexer";
+import { parseRslExpressionTokens } from "../parsing/expressionParser";
+import type { IRslSyntaxNode } from "../parsing/syntaxTree";
 import { getScopeChain } from "../resolver/scopeLookup";
 import { isCallableKind, type RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";
@@ -271,4 +274,77 @@ export function rslReferencesTo(
     }
 
     return result;
+}
+
+/**
+ * Стоит ли на этом месте целое выражение, а не обрывок соседнего.
+ *
+ * В `2 * 3 + 4` кусок `3 + 4` отдельно не считается, в `Foo(a + 1)` скобки
+ * принадлежат вызову, а слева от `=` стоит место, а не значение.
+ */
+export function isWholeRslExpression(
+    tokens: readonly IRslToken[],
+    first: number,
+    last: number,
+    /** Первый токен оператора: левее чужой код. */
+    statement: number
+): boolean {
+    let from = first;
+    let to = last;
+
+    for (let depth = 0; from > statement; from--) {
+        const token = tokens[from - 1];
+
+        depth += closes(token) ? 1 : 0;
+
+        if (depth === 0 && separates(token)) {
+            break;
+        }
+
+        depth -= opens(token) ? 1 : 0;
+    }
+
+    for (let depth = 0; to < tokens.length - 1; to++) {
+        const token = tokens[to + 1];
+
+        depth += opens(token) ? 1 : 0;
+
+        if (depth === 0 && separates(token)) {
+            break;
+        }
+
+        depth -= closes(token) ? 1 : 0;
+    }
+
+    const root = parseRslExpressionTokens(tokens.slice(from, to + 1));
+    const { start } = tokens[first];
+    const { end } = tokens[last];
+    const isWhole = (node: IRslSyntaxNode, parent?: IRslSyntaxNode): boolean => {
+        const place = parent?.children.indexOf(node);
+
+        return node.start === start && node.end === end
+            ? node.kind !== "UnknownExpression" && node.operator !== ":" &&
+                /* Чему присваивают, что вызывают, формат вывода. */
+                !(parent?.kind === "AssignmentExpression" && place === 0) &&
+                !(parent?.kind === "PostfixAccessExpression" && place === 0) &&
+                !(parent?.operator === ":" && place === 1)
+            : node.children.some(child => isWhole(child, node));
+    };
+
+    return root !== undefined && isWhole(root);
+}
+
+function opens(token: IRslToken): boolean {
+    return isSymbolToken(token, "(") || isSymbolToken(token, "[");
+}
+
+function closes(token: IRslToken): boolean {
+    return isSymbolToken(token, ")") || isSymbolToken(token, "]");
+}
+
+/** Граница выражения: скобка вокруг, запятая, конец или слово оператора. */
+function separates(token: IRslToken): boolean {
+    return opens(token) || closes(token) || isSymbolToken(token, ",") ||
+        isSymbolToken(token, ";") || token.kind === "identifier" &&
+            RSL_STATEMENT_WORDS.has(normalizeIdentifier(token.value));
 }
