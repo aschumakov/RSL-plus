@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 
-import { normalizeRslRuleSeverity } from "./diagnosticRules";
+import { normalizeRslRuleSeverity } from "../core/diagnosticRules";
 import type { IRslDiagnosticSettings } from "../interfaces";
 import {
     DEFAULT_QUALITY_SETTINGS,

@@ -1,5 +1,5 @@
-import { fileURLToPath } from "url";
 
+import { uriToPath } from "../../core/identity/filePath";
 import {
     declarationLine,
     findDefinitions,
@@ -7,7 +7,7 @@ import {
     key,
     searched
 } from "../declarations";
-import { readFullDeclarations, type RslCliCatalog } from "../projectCatalog";
+import { readFullDeclarations, type RslCliCatalog } from "../../indexing/projectCatalog";
 import {
     type IRslQueryArguments,
     QueryError,
@@ -130,7 +130,7 @@ function referenceAnswer(
     const lines: IQueryLine[] = [];
 
     for (const location of locations) {
-        const file = fileURLToPath(location.uri);
+        const file = uriToPath(location.uri);
         const { line, character } = location.range.start;
         const place = key(file) + ":" + line + ":" + character;
 

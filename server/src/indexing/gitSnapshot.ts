@@ -2,8 +2,8 @@ import { ChildProcess, spawn } from "child_process";
 import * as fs from "fs";
 import { Worker } from "worker_threads";
 import * as path from "path";
-import { fileURLToPath } from "url";
 
+import { uriToPath } from "../core/identity/filePath";
 import { resolveServerOutFile } from "../paths";
 
 /**
@@ -98,7 +98,7 @@ function snapshotFromData(data: IRslGitSnapshotData): IRslGitSnapshot {
             let filePath: string;
 
             try {
-                filePath = fileURLToPath(uri);
+                filePath = uriToPath(uri);
             } catch (_error) {
                 return undefined;
             }

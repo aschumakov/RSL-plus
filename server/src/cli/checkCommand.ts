@@ -3,6 +3,7 @@ import * as path from "path";
 
 import type { Diagnostic } from "vscode-languageserver";
 
+import { canonicalPath } from "../core/identity/filePath";
 import {
     isInsideContext,
     RslProjectAnalysis,
@@ -10,8 +11,10 @@ import {
     type IRslAnalyzedFile
 } from "../analysis/projectAnalysis";
 import { readRslProjectConfig } from "../config/projectConfig";
-import { readRslProjectSettings } from "../core/projectSettingsFile";
+import { readRslProjectSettings } from "../config/projectSettingsFile";
+import { resolveRslIndexDirectory } from "../core/indexDirectory";
 import type { IRslDiagnosticSettings } from "../interfaces";
+import type { IIndexedModule } from "../workspaceIndex";
 import { fingerprintFindings } from "../quality/fingerprint";
 import { withoutStringValues } from "../quality/hiddenStrings";
 
@@ -29,6 +32,7 @@ import { withoutStringValues } from "../quality/hiddenStrings";
 
 /** Код завершения: см. заголовок. */
 import { RSL_CHECK_EXIT, type IRslCheckOutput } from "./cliOutput";
+import { importSourceOf, RslCliCatalog } from "../indexing/projectCatalog";
 
 export { RSL_CHECK_EXIT, type IRslCheckOutput };
 
@@ -132,7 +136,7 @@ export function parseRslCheckArguments(
         return "--summary несовместим с --format jsonl";
     }
 
-    const root = path.resolve(cwd, contextRoot);
+    const root = canonicalPath(cwd, contextRoot);
 
     if (!isDirectory(root)) {
         return "каталог контекста не найден: " + contextRoot;
@@ -201,7 +205,7 @@ export function loadRslCheckSettings(
         return { ok: false };
     }
 
-    /* Разбор общий с сервером: см. core/projectSettingsFile. */
+    /* Разбор общий с сервером: см. config/projectSettingsFile. */
     const read = readRslProjectSettings(candidate, args.contextRoot);
 
     if (!read) {
@@ -257,26 +261,38 @@ export function runRslCheck(
     }
 
     const settings = loaded.settings;
-    let analyzed: IRslAnalyzedFile[];
+    const hideStrings = args.hideStrings || loaded.hideStrings;
+    const analyzed: ICheckedFile[] = [];
+    /* Сначала библиотеки проекта из настроек, затем из параметров. */
+    const libraryPaths = [
+        ...(loaded.libraryPaths || []),
+        ...(args.libraryPaths || [])
+    ];
     let analysis: RslProjectAnalysis;
 
     try {
         analysis = new RslProjectAnalysis({
             contextRoot: args.contextRoot,
             settings,
-            /* Сначала библиотеки проекта из настроек, затем из параметров. */
-            libraryPaths: [
-                ...(loaded.libraryPaths || []),
-                ...(args.libraryPaths || [])
-            ],
-            log: message => output.stderr(message)
+            libraryPaths,
+            log: message => output.stderr(message),
+            importSource: importSourceOf(() => new RslCliCatalog({
+                contextRoot: args.contextRoot,
+                indexDirectory: resolveRslIndexDirectory(args.contextRoot),
+                libraryPaths
+            }), message => output.stderr(message))
         });
         analysis.prepare();
         output.stderr(
             "Контекст: " + args.contextRoot + ", файлов проекта " +
             analysis.projectFileCount
         );
-        analyzed = analysis.analyze(args.files);
+
+        for (const file of analysis.each(args.files)) {
+            analyzed.push(checkedFile(
+                file, analysis.module(file.file), hideStrings
+            ));
+        }
     } catch (error) {
         if (error instanceof RslUnreadableFileError) {
             output.stderr("rsl-plus check: " + error.message);
@@ -296,28 +312,41 @@ export function runRslCheck(
         "Загружено зависимостей: " + analysis.loadedDependencies
     );
 
-    const hideStrings = args.hideStrings || loaded.hideStrings;
-
-    if (hideStrings) {
-        analyzed = analyzed.map(file => {
-            const module = analysis.module(file.file);
-
-            return module
-                ? {
-                    ...file,
-                    diagnostics: withoutStringValues(module, file.diagnostics)
-                }
-                : file;
-        });
-    }
-
     if (args.format === "jsonl") {
-        writeJsonl(analyzed, analysis, output, hideStrings);
+        writeJsonl(analyzed, output);
     } else {
         writeText(args, analyzed, output);
     }
 
     return RSL_CHECK_EXIT.ok;
+}
+
+interface ICheckedFile extends IRslAnalyzedFile {
+    /** Номера сообщений, в том же порядке. */
+    fingerprints: string[];
+}
+
+/** Всё, для чего нужна модель файла: дальше её в памяти уже нет. */
+function checkedFile(
+    file: IRslAnalyzedFile,
+    module: IIndexedModule | undefined,
+    hideStrings = false
+): ICheckedFile {
+    const diagnostics = hideStrings && module
+        ? withoutStringValues(module, file.diagnostics)
+        : file.diagnostics;
+
+    return {
+        ...file,
+        diagnostics,
+        fingerprints: fingerprintFindings(
+            file.file,
+            module,
+            diagnostics.map(({ code, range }) =>
+                ({ rule: String(code ?? ""), range })),
+            hideStrings
+        )
+    };
 }
 
 const USAGE = [
@@ -458,10 +487,8 @@ function describeIssues(file: IRslAnalyzedFile): string {
 const SCHEMA_VERSION = 2;
 
 function writeJsonl(
-    analyzed: readonly IRslAnalyzedFile[],
-    analysis: RslProjectAnalysis,
-    output: IRslCheckOutput,
-    hideStrings = false
+    analyzed: readonly ICheckedFile[],
+    output: IRslCheckOutput
 ): void {
     /*
      * Корня контекста в записи нет намеренно.
@@ -510,14 +537,6 @@ function writeJsonl(
             }));
         }
 
-        const fingerprints = fingerprintFindings(
-            file.file,
-            analysis.module(file.file),
-            file.diagnostics.map(({ code, range }) =>
-                ({ rule: String(code ?? ""), range })),
-            hideStrings
-        );
-
         for (const [index, diagnostic] of file.diagnostics.entries()) {
             const at = severityIndex(diagnostic);
 
@@ -537,7 +556,7 @@ function writeJsonl(
                 file: file.file,
                 severity: SEVERITY_NAME[at],
                 code: String(diagnostic.code ?? ""),
-                fingerprint: fingerprints[index],
+                fingerprint: file.fingerprints[index],
                 start: {
                     line: diagnostic.range.start.line + 1,
                     column: diagnostic.range.start.character + 1

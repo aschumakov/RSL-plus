@@ -1,3 +1,4 @@
+import { canonicalPath, filePathOfUri, pathToUri } from "../core/identity/filePath";
 import { InteractiveActivityGate } from "../core/interactiveActivityGate";
 import {
     defaultRslProjectConfig,
@@ -12,8 +13,6 @@ import {
 import * as fs from "fs";
 import * as path from "path";
 import { filePathKey } from "../core/identity/uriKey";
-import { canonicalRslRoot } from "../core/rslFiles";
-import { fileURLToPath, pathToFileURL } from "url";
 
 import type { InitializeParams, WorkspaceFolder } from "vscode-languageserver/node";
 import type { PerformanceLogger } from "../performanceLogger";
@@ -88,7 +87,7 @@ export class WorkspaceFileDiscoveryService {
          * индексе ни одной своей записи и переписывал его заново.
          */
         this.roots = rootMap(
-            resolveRslWorkspaceRoots(params).map(canonicalRslRoot)
+            resolveRslWorkspaceRoots(params).map(root => canonicalPath(root))
         );
         this.applyProjectConfig();
         this.restart();
@@ -162,12 +161,12 @@ export class WorkspaceFileDiscoveryService {
         removed: readonly WorkspaceFolder[]
     ): void {
         for (const folder of removed) {
-            const root = uriToPath(folder.uri);
+            const root = filePathOfUri(folder.uri);
             if (root) this.roots.delete(rootKey(root));
         }
         for (const folder of added) {
-            const root = uriToPath(folder.uri);
-            if (root) this.roots.set(rootKey(root), canonicalRslRoot(root));
+            const root = filePathOfUri(folder.uri);
+            if (root) this.roots.set(rootKey(root), canonicalPath(root));
         }
 
         /*
@@ -261,7 +260,7 @@ export class WorkspaceFileDiscoveryService {
                     if (entry.isDirectory()) {
                         directories.push(full);
                     } else if (entry.isFile() && /\.mac$/i.test(entry.name)) {
-                        files.push(pathToFileURL(full).toString());
+                        files.push(pathToUri(full));
                     }
                 }
 
@@ -324,10 +323,6 @@ function describeConfig(
 /** Ключ одинаковости корня: правило платформы одно на весь сервер. */
 function rootKey(value: string): string {
     return filePathKey(path.resolve(value));
-}
-
-function uriToPath(uri: string): string | undefined {
-    try { return fileURLToPath(uri); } catch (_error) { return undefined; }
 }
 
 function delay(milliseconds: number): Promise<void> {

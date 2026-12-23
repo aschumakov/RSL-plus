@@ -1,11 +1,11 @@
 import type { IRslAnalyzedFile } from "../../analysis/projectAnalysis";
 import { rangeInModule } from "../../core/documentPosition";
 import { errorMessage } from "../../core/errorText";
-import type { IRslProjectSettings } from "../../core/projectSettingsFile";
+import type { IRslProjectSettings } from "../../config/projectSettingsFile";
 import type { IIndexedModule } from "../../workspaceIndex";
 import { RSL_CHECK_EXIT } from "../cliOutput";
 import { lazy } from "../lazyModules";
-import type { RslCliCatalog } from "../projectCatalog";
+import type { RslCliCatalog } from "../../indexing/projectCatalog";
 import {
     type IRslQueryArguments,
     QueryError,
@@ -30,10 +30,9 @@ export async function quality(
 
     /* Та же проверка, что у check: её сообщения входят в отчёт. */
     const { analysis, settings } = lazy.projectCheck()
-        .openProjectCheck(args.contextRoot, args.libraryPaths, catalog.files);
+        .openProjectCheck(args.contextRoot, args.libraryPaths, catalog);
     const answers: IQueryAnswer[] = [];
 
-    /* По одному: разобранные файлы большого списка не держатся в памяти. */
     for (const file of files) {
         let checked: IRslAnalyzedFile;
 
@@ -52,6 +51,7 @@ export async function quality(
             settings,
             checked
         ));
+        analysis.release(file);
     }
 
     const problems = settings?.problems || [];

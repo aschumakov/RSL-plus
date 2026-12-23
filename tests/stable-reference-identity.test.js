@@ -19,6 +19,7 @@ const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { canonicalPath } = require("../server/out/core/identity/filePath");
 const { pathToFileURL } = require("url");
 
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
@@ -66,9 +67,9 @@ async function settle() {
 
 /** Проект на диске: lib.mac и user.mac. */
 async function createProject() {
-    const directory = await fs.promises.mkdtemp(
+    const directory = canonicalPath(await fs.promises.mkdtemp(
         path.join(os.tmpdir(), "rsl-stable-ref-")
-    );
+    ));
     const libPath = path.join(directory, "lib.mac");
     const userPath = path.join(directory, "user.mac");
 

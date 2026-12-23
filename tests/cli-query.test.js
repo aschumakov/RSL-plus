@@ -622,7 +622,7 @@ withProject("новое имя в изменённом файле находит
 
 withProject("сервер и командная строка пишут одинаковую запись индекса", async project => {
     const { readCompactModule } = require("../server/out/indexing/compactModuleReader");
-    const { readCatalogRecord } = require("../server/out/cli/projectCatalog");
+    const { readCatalogRecord } = require("../server/out/indexing/projectCatalog");
     const { pathToFileURL } = require("url");
     const file = path.join(project.root, "own.mac");
 

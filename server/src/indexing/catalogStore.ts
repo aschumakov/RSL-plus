@@ -98,7 +98,7 @@ export interface IRslCatalogStoreStats {
  * 7: private строкой выше объявления; значения печатной формы — не параметры.
  */
 const STORE_VERSION = 7;
-/** Версия корзин: командная строка читает их сама, см. cli/projectCatalog. */
+/** Версия корзин: командная строка читает их сама, см. indexing/projectCatalog. */
 export const RSL_CATALOG_STORE_VERSION = STORE_VERSION;
 const DEFAULT_BUCKETS = 32;
 const SAVE_DEBOUNCE_MS = 5000;

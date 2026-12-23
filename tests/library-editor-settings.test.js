@@ -12,13 +12,18 @@ const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { canonicalPath } = require("../server/out/core/identity/filePath");
 
-const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-libsettings-"));
+const ROOT = canonicalPath(
+    fs.mkdtempSync(path.join(os.tmpdir(), "rsl-libsettings-"))
+);
 const PROJECT = path.join(ROOT, "rsmacro");
 const LIBRARY = path.join(ROOT, "RS-Bank.macro", "Mac");
 const SETTINGS = path.join(ROOT, "Code", "User", "settings.json");
 
-process.env.RSL_PLUS_INDEX_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-libsettings-index-"));
+process.env.RSL_PLUS_INDEX_DIR = canonicalPath(
+    fs.mkdtempSync(path.join(os.tmpdir(), "rsl-libsettings-index-"))
+);
 process.env.RSL_PLUS_VSCODE_SETTINGS = SETTINGS;
 
 const {

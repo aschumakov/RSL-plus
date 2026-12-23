@@ -1,14 +1,13 @@
 import { spawn } from "child_process";
 import * as fs from "fs";
-import * as path from "path";
 
+import { canonicalPath } from "../core/identity/filePath";
 import {
     readRslIndexManifest,
     resolveRslIndexDirectory
 } from "../core/indexDirectory";
-import { canonicalRslRoot } from "../core/rslFiles";
 import { resolveExtensionFile } from "../paths";
-import { RslCliCatalog } from "./projectCatalog";
+import { RslCliCatalog, SILENT_UNINDEXED } from "../indexing/projectCatalog";
 import {
     GraphMissingError,
     type IRslQueryArguments,
@@ -16,7 +15,7 @@ import {
     projectLibraryPaths,
     QueryError
 } from "./queryArguments";
-import { answer, runRslQuery, SILENT_UNINDEXED } from "./queryCommands";
+import { answer, runRslQuery } from "./queryCommands";
 import { renderText } from "./queryOutput";
 import { ReferenceSession } from "./referenceSession";
 
@@ -42,8 +41,7 @@ export class RslQuerySession {
     private verified: boolean | undefined;
 
     constructor(root: string) {
-        /* Индекс ключуется URI: буква диска обязана быть в одном виде. */
-        this.contextRoot = canonicalRslRoot(root);
+        this.contextRoot = canonicalPath(root);
         this.indexDirectory = resolveRslIndexDirectory(this.contextRoot, undefined);
         this.libraryPaths = projectLibraryPaths(this.contextRoot);
     }
@@ -93,7 +91,7 @@ export class RslQuerySession {
 
     /** Файл .mac по пути от корня или по имени модуля. */
     async resolveFile(name: string): Promise<string> {
-        const direct = path.resolve(this.contextRoot, name);
+        const direct = canonicalPath(this.contextRoot, name);
         const file = fs.existsSync(direct) && fs.statSync(direct).isFile()
             ? direct
             : moduleFile(name, await this.freshCatalog());

@@ -161,6 +161,7 @@ export async function buildRslQualityReport(
     }
 
     const range = rangeInModule(module, root.start, root.end);
+    const unitOf = unitsByLine(units);
 
     for (const finding of [
         ...describeRepeats(module, root),
@@ -177,9 +178,9 @@ export async function buildRslQualityReport(
         /* Группа сообщений из разных макросов ни к одному не относится. */
         const places = new Set(
             finding.rule === "repeat" || !finding.details
-                ? [unitAt(units, finding.range.start.line)]
+                ? [unitOf(finding.range.start.line)]
                 : finding.details.map(detail =>
-                    unitAt(units, detail.range.start.line))
+                    unitOf(detail.range.start.line))
         );
         const [at] = places;
 
@@ -515,15 +516,23 @@ function describeRepeats(
     });
 }
 
-/** Самая внутренняя строка таблицы, в которую попадает строка файла. */
-function unitAt(units: readonly IRslQualityUnitRow[], line: number): number {
-    let found = -1;
+/**
+ * По строке файла — самая внутренняя строка таблицы.
+ *
+ * Таблица идёт по порядку кода, вложенное — после внешнего: достаточно один
+ * раз разложить её по строкам, и вопрос о каждом замечании стоит обращения к
+ * массиву, а не обхода всех макросов.
+ */
+function unitsByLine(
+    units: readonly IRslQualityUnitRow[]
+): (line: number) => number {
+    const owners: number[] = [];
 
-    units.forEach((unit, at) => {
-        if (unit.range.start.line <= line && line <= unit.range.end.line) {
-            found = at;
+    units.forEach(({ range }, at) => {
+        for (let line = range.start.line; line <= range.end.line; line++) {
+            owners[line] = at;
         }
     });
 
-    return found;
+    return line => owners[line] ?? -1;
 }

@@ -3,7 +3,7 @@ import {
     DiagnosticSeverity
 } from "vscode-languageserver";
 
-import { isStandardHandler } from "../features/standardHandlers";
+import { isStandardHandler } from "../builtins/standardHandlers";
 import { GetPositionalHandlerNamesFromTokens } from "../execMacroDefinition";
 import type { IRslSyntaxNode } from "../parsing/syntaxParser";
 import type { IIndexedModule } from "../workspaceIndex";

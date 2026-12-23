@@ -1,6 +1,6 @@
 import * as path from "path";
-import { fileURLToPath } from "url";
 
+import { uriToPath } from "./filePath";
 import { normalizeModuleName } from "../../language/moduleName";
 
 /**
@@ -33,7 +33,7 @@ export type ModuleId = string & { readonly __moduleId: unique symbol };
 /**
  * Файловый ли это URI.
  *
- * Проверка схемы стоит до вызова fileURLToPath намеренно. На не-файловом URI —
+ * Проверка схемы стоит до вызова uriToPath намеренно. На не-файловом URI —
  * а таковы все встроенные символы и untitled-документы — он бросает исключение,
  * и хотя оно тут же ловится, конструирование ошибки со стеком в V8 недёшево.
  * На горячем пути это заметно: в профиле семантической подсветки файла 379 КБ
@@ -60,7 +60,7 @@ function ignoresCase(): boolean {
 /*
  * Ответ запоминается: это чистая функция от строки, а спрашивают её на каждый
  * разрешённый символ. В профиле семантической подсветки файла 379 КБ разбор
- * URI — fileURLToPath, path.normalize, конструктор URL — занимал около 120 мс
+ * URI — uriToPath, path.normalize, конструктор URL — занимал около 120 мс
  * на прогон при том, что различных URI в файле единицы.
  *
  * Предел нужен на случай проекта с тысячами файлов: карта живёт всю сессию.
@@ -93,7 +93,7 @@ function computeUriKey(uri: string): UriKey {
     }
 
     try {
-        return filePathKey(fileURLToPath(uri)) as string as UriKey;
+        return filePathKey(uriToPath(uri)) as string as UriKey;
     } catch (_error) {
         return uri as UriKey;
     }
@@ -141,7 +141,7 @@ export function uriPathKey(uri: string): string {
 
 /*
  * Ключи пути — кэш: разрешение Import спрашивает их у одних и тех же URI
- * тысячи раз за проверку, а fileURLToPath с заменой и сменой регистра на
+ * тысячи раз за проверку, а uriToPath с заменой и сменой регистра на
  * проверке 400 файлов стоили около 0,6 с. Файлов в проекте конечное число;
  * предел — страховка от роста на чужих строках.
  */
@@ -151,7 +151,7 @@ const uriPathKeys = new Map<string, string>();
 function computeUriPathKey(uri: string): string {
     if (isFileUri(uri)) {
         try {
-            return fileURLToPath(uri)
+            return uriToPath(uri)
                 .replace(/\\/gu, "/")
                 .toLowerCase();
         } catch (_error) {

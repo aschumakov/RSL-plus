@@ -1,8 +1,9 @@
 import * as fs from "fs";
-import * as path from "path";
 import type { Diagnostic } from "vscode-languageserver";
 
+import { canonicalPath } from "../core/identity/filePath";
 import { decodeRslSourceText } from "../core/textDecoding";
+import type { RslCliCatalog } from "../indexing/projectCatalog";
 import { openProjectCheck } from "./projectCheck";
 
 /**
@@ -39,8 +40,7 @@ export function newProblems(
     libraryPaths: readonly string[],
     changed: readonly IRslChangedSource[],
     relative: (file: string) => string,
-    /** Файлы проекта, если их список уже составлен. */
-    projectFiles?: readonly string[]
+    catalog: RslCliCatalog
 ): { summary: string; lines: string[] } {
     const present = changed.filter(item => fs.existsSync(item.file));
     const checked = present.slice(0, FILES_CHECKED);
@@ -50,15 +50,15 @@ export function newProblems(
     }
 
     const { analysis } = openProjectCheck(
-        contextRoot, libraryPaths, projectFiles
+        contextRoot, libraryPaths, catalog
     );
     const now = analysis.analyze(checked.map(item => item.file));
     const old = checked.filter(item => item.before !== undefined);
     const was = new Map(analysis.analyze(
         old.map(item => item.file),
-        new Map(old.map(item => [path.resolve(item.file), item.before as string]))
+        new Map(old.map(item => [canonicalPath(item.file), item.before as string]))
     ).map(result => [result.uri, result]));
-    const before = new Map(old.map(item => [path.resolve(item.file), item.before as string]));
+    const before = new Map(old.map(item => [canonicalPath(item.file), item.before as string]));
     const lines: string[] = [];
     let errors = 0;
     let warnings = 0;
@@ -66,7 +66,7 @@ export function newProblems(
     let shownEchoes = 0;
 
     for (const result of now) {
-        const file = path.resolve(contextRoot, result.file);
+        const file = canonicalPath(contextRoot, result.file);
         const current = decodeRslSourceText(fs.readFileSync(file)).split(/\r\n|\r|\n/u);
         const previous = (before.get(file) ?? "").split(/\r\n|\r|\n/u);
         const left = new Map<string, number>();

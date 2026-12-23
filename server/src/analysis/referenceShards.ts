@@ -1,10 +1,10 @@
 import * as fs from "fs";
+import { uriToPath } from "../core/identity/filePath";
 import { isRslIndexWritable } from "../core/indexDirectory";
 import {
     RslBucketStore,
     type IRslBucketStoreOptions
 } from "../core/savedFile";
-import { fileURLToPath } from "url";
 
 import { decodeRslSourceText } from "../core/textDecoding";
 import { contentFingerprint } from "./contentFingerprint";
@@ -517,7 +517,7 @@ async function readOwnSource(
 ): Promise<IRslReadSource | undefined> {
     try {
         const source = decodeRslSourceText(
-            await fs.promises.readFile(fileURLToPath(uri))
+            await fs.promises.readFile(uriToPath(uri))
         );
 
         return { source, fingerprint: contentFingerprint(source) };

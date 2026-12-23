@@ -1,6 +1,6 @@
 import * as fs from "fs";
-import { fileURLToPath } from "url";
 
+import { uriToPath } from "../core/identity/filePath";
 import { contentFingerprint } from "../analysis/contentFingerprint";
 import {
     extractCompactDeclarations,
@@ -143,7 +143,7 @@ export async function readCompactModule(
     let filePath: string;
 
     try {
-        filePath = fileURLToPath(request.uri);
+        filePath = uriToPath(request.uri);
     } catch (error) {
         return { ...base, status: "missing", error: errorSummary(error) };
     }

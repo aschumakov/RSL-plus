@@ -5,7 +5,7 @@ import type {
     IRslHiddenDeclaration
 } from "../analysis/declarationExtractor";
 import { normalizeIdentifier } from "../parsing/lexer";
-import type { RslCliCatalog } from "./projectCatalog";
+import type { RslCliCatalog } from "../indexing/projectCatalog";
 import { type IRslQueryArguments, resolveFile } from "./queryArguments";
 import type { IQueryLine } from "./queryOutput";
 

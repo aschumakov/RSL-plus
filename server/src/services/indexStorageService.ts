@@ -1,8 +1,8 @@
 import * as nodePath from "path";
-import { fileURLToPath } from "url";
 
 import type { InitializeParams } from "vscode-languageserver/node";
 
+import { filePathOfUri } from "../core/identity/filePath";
 import { errorDetails } from "../core/errorText";
 import {
     normalizeRslProjectRoot,
@@ -214,11 +214,7 @@ function firstWorkspaceRoot(params: InitializeParams): string | undefined {
     const uri = params.workspaceFolders?.[0]?.uri || params.rootUri;
 
     if (uri) {
-        try {
-            return fileURLToPath(uri);
-        } catch (_error) {
-            return undefined;
-        }
+        return filePathOfUri(uri);
     }
 
     return params.rootPath || undefined;

@@ -13,7 +13,7 @@ import {
     publicDeclarations,
     searched
 } from "../declarations";
-import { readFullDeclarations, type RslCliCatalog } from "../projectCatalog";
+import { readFullDeclarations, type RslCliCatalog } from "../../indexing/projectCatalog";
 import {
     type IRslQueryArguments,
     QueryError,

@@ -2,8 +2,8 @@ import { spawn, type ChildProcessWithoutNullStreams } from "child_process";
 import { createHash } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
-import { fileURLToPath, pathToFileURL } from "url";
 
+import { pathToUri, uriToPath } from "../core/identity/filePath";
 import { collectRslCallSites } from "../analysis/callSiteFacts";
 import { resolveRslStringCallSite } from "../analysis/callSiteResolution";
 import { contentFingerprint } from "../analysis/contentFingerprint";
@@ -25,7 +25,7 @@ import {
     readDeclarationsOf,
     readFullDeclarations,
     type RslCliCatalog
-} from "./projectCatalog";
+} from "../indexing/projectCatalog";
 
 /**
  * Связи процедур: кого зовёт, кто зовёт, что заденет правка.
@@ -415,7 +415,7 @@ export class RslRelations {
 
                 /* Новую зовут лишь из своего же файла: задеть ей некого. */
                 if (!was && calls.every(call =>
-                    uriKey(call.uri) === uriKey(pathToFileURL(file).toString())
+                    uriKey(call.uri) === uriKey(pathToUri(file))
                 )) {
                     added.push(line + " " + item.declaration.name);
                     continue;
@@ -500,7 +500,7 @@ export class RslRelations {
             catalog.libraryPaths,
             changed,
             file => catalog.relative(file),
-            catalog.files
+            catalog
         );
 
         return {
@@ -526,7 +526,7 @@ export class RslRelations {
         }>();
 
         for (const item of removed) {
-            const uri = pathToFileURL(item.file).toString();
+            const uri = pathToUri(item.file);
             const visible = item.isPrivate
                 ? new Set<string>()
                 : new Set<string>(graph.dependentsOf(uri));
@@ -596,7 +596,7 @@ export class RslRelations {
 
     /** Символ по месту его имени: так же его видит и граф. */
     private placeAt(file: string, offset: number): IPlace | undefined {
-        const uri = pathToFileURL(file).toString();
+        const uri = pathToUri(file);
         const source = decodeRslSourceText(fs.readFileSync(file));
         let place: IPlace | undefined;
 
@@ -657,7 +657,7 @@ export class RslRelations {
         declaration: IRslDeclarationDescriptor;
         container?: { name: string };
     } | undefined {
-        const file = fileURLToPath(place.uri);
+        const file = uriToPath(place.uri);
 
         if (!this.declarations.has(file)) {
             this.declarations.set(file, readFullDeclarations(file));
@@ -702,7 +702,7 @@ export class RslRelations {
     }
 
     private relative(uri: string): string {
-        return this.context.catalog.relative(fileURLToPath(uri));
+        return this.context.catalog.relative(uriToPath(uri));
     }
 }
 

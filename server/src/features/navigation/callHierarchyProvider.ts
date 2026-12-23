@@ -1,6 +1,6 @@
 import * as fs from "fs";
-import { fileURLToPath } from "url";
 
+import { uriToPath } from "../../core/identity/filePath";
 import { collectRslCallSites } from "../../analysis/callSiteFacts";
 import {
     resolveRslStringCallSite
@@ -298,7 +298,7 @@ export class RslCallHierarchyProvider {
 
         let filePath: string;
         try {
-            filePath = fileURLToPath(uri);
+            filePath = uriToPath(uri);
         } catch (_error) {
             return undefined;
         }

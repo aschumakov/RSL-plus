@@ -15,7 +15,7 @@ import { quality } from "./commands/quality";
 import { references } from "./commands/references";
 import { textMatches } from "./commands/text";
 import { platformReference } from "./platformReference";
-import { RslCliCatalog } from "./projectCatalog";
+import { RslCliCatalog, SILENT_UNINDEXED } from "../indexing/projectCatalog";
 import {
     type IRslQueryArguments,
     parseArguments,
@@ -26,9 +26,6 @@ import {
 } from "./queryArguments";
 import { format, type IQueryAnswer, renderText, textLine } from "./queryOutput";
 import { type ReferenceSession, withRelations } from "./referenceSession";
-
-/** Сколько файлов без индекса читать молча: дальше — предупреждение. */
-export const SILENT_UNINDEXED = 50;
 
 export async function runRslQuery(
     command: string,

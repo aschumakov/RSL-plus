@@ -1,5 +1,6 @@
 import * as fs from "fs";
-import { fileURLToPath } from "url";
+
+import { uriToPath } from "./identity/filePath";
 
 /**
  * Отметка файла на диске: время изменения и размер.
@@ -13,7 +14,7 @@ export async function readFileStamp(
     let filePath: string;
 
     try {
-        filePath = fileURLToPath(uri);
+        filePath = uriToPath(uri);
     } catch {
         return undefined;
     }

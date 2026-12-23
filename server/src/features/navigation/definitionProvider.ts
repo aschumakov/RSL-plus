@@ -1,6 +1,5 @@
 import * as fs from "fs";
 import * as path from "path";
-import { fileURLToPath } from "url";
 
 import {
     CompletionItemKind,
@@ -10,6 +9,7 @@ import {
 
 import { TextDocument } from "vscode-languageserver-textdocument";
 
+import { uriToPath } from "../../core/identity/filePath";
 import { RslSymbol } from "../../symbols/rslSymbol";
 import { createExternalModuleSummary } from "../../moduleModel";
 import type { IIndexedModule, ModuleResolution } from "../../workspaceIndex";
@@ -495,7 +495,7 @@ function uriToFilePath(uri: string): string {
     }
 
     try {
-        return fileURLToPath(uri);
+        return uriToPath(uri);
     } catch (_error) {
         return uri.indexOf("file:") === 0
             ? ""

@@ -1,7 +1,7 @@
 import * as fs from "fs";
-import { fileURLToPath } from "url";
 import { Worker } from "worker_threads";
 
+import { uriToPath } from "../core/identity/filePath";
 import { uriKey, type UriKey } from "../core/identity/uriKey";
 import type { RslCatalogStore } from "../indexing/catalogStore";
 import type { ICompactModuleResponse } from "../indexing/compactModuleProtocol";
@@ -159,7 +159,7 @@ export class RslReferenceGraphService {
         for (let at = 0; at < pending.length; at += STAT_BATCH) {
             await Promise.all(pending.slice(at, at + STAT_BATCH)
                 .map(async uri => {
-                    const stat = await fs.promises.stat(fileURLToPath(uri))
+                    const stat = await fs.promises.stat(uriToPath(uri))
                         .catch(() => undefined);
 
                     if (stat) {
@@ -340,7 +340,7 @@ export class RslReferenceGraphService {
             const request = {
                 ...this.project!,
                 uris,
-                files: this.uris.map(uri => fileURLToPath(uri))
+                files: this.uris.map(uri => uriToPath(uri))
             };
             const built = await (this.options.build
                 ? this.options.build(request)

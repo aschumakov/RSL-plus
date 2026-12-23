@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
-import { fileURLToPath } from "url";
+
+import { uriToPath } from "../core/identity/filePath";
 
 /**
  * Отступ из .editorconfig.
@@ -303,7 +304,7 @@ function relativePath(directory: string, file: string): string {
 
 function toFilePath(uri: string): string | undefined {
     try {
-        return uri.startsWith("file:") ? fileURLToPath(uri) : uri;
+        return uri.startsWith("file:") ? uriToPath(uri) : uri;
     } catch {
         return undefined;
     }

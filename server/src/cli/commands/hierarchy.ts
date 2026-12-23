@@ -12,7 +12,7 @@ import {
     platformChildren,
     platformClass
 } from "../platformReference";
-import type { RslCliCatalog } from "../projectCatalog";
+import type { RslCliCatalog } from "../../indexing/projectCatalog";
 import { type IRslQueryArguments, QueryError } from "../queryArguments";
 import type { IQueryAnswer, IQueryLine } from "../queryOutput";
 

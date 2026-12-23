@@ -1,5 +1,6 @@
 import * as path from "path";
-import { fileURLToPath } from "url";
+
+import { uriToPath } from "./identity/filePath";
 
 /**
  * Имя файла по URI, раскодированное: `bs card.mac`, а не `bs%20card.mac`.
@@ -10,7 +11,7 @@ import { fileURLToPath } from "url";
  */
 export function uriFileName(uri: string): string {
     try {
-        return path.basename(fileURLToPath(uri));
+        return path.basename(uriToPath(uri));
     } catch {
         let text = uri.split(/[?#]/u)[0];
 

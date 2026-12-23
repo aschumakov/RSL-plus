@@ -5,8 +5,9 @@ import {
     readRslProjectSettings,
     RSL_PROJECT_SETTINGS_FILE,
     type IRslProjectSettings
-} from "../core/projectSettingsFile";
+} from "../config/projectSettingsFile";
 import type { IRslDiagnosticSettings } from "../interfaces";
+import { importSourceOf, type RslCliCatalog } from "../indexing/projectCatalog";
 
 /** Ноль — не предел, а «проверки выключены». */
 function withoutLimit(
@@ -27,8 +28,8 @@ function withoutLimit(
 export function openProjectCheck(
     contextRoot: string,
     libraryPaths: readonly string[],
-    /** Файлы проекта, если их список уже составлен. */
-    files?: readonly string[]
+    /** Состав проекта: из него берутся список файлов и их Import. */
+    catalog: RslCliCatalog
 ): { analysis: RslProjectAnalysis; settings?: IRslProjectSettings } {
     const settings = readRslProjectSettings(
         path.join(contextRoot, RSL_PROJECT_SETTINGS_FILE),
@@ -41,7 +42,8 @@ export function openProjectCheck(
             : undefined),
         libraryPaths,
         /* Порядок тот же, что у собственного обхода. */
-        files: files && [...files].sort(),
+        files: [...catalog.files].sort(),
+        importSource: importSourceOf(() => catalog),
         log: () => undefined
     });
 

@@ -7,14 +7,14 @@ import {
 
 import * as fs from "fs";
 import * as nodePath from "path";
-import { fileURLToPath } from "url";
 
 import { TextDocument } from "vscode-languageserver-textdocument";
 
+import { uriToPath } from "./core/identity/filePath";
 import {
     readRslProjectSettings,
     RSL_PROJECT_SETTINGS_FILE
-} from "./core/projectSettingsFile";
+} from "./config/projectSettingsFile";
 import { readEditorLibraryPaths } from "./core/editorSettingsFile";
 import {
     cancelRslGitSnapshots,
@@ -1363,7 +1363,7 @@ function directoryOutsideWorkspace(uri: string): string | undefined {
     let filePath: string;
 
     try {
-        filePath = fileURLToPath(uri);
+        filePath = uriToPath(uri);
     } catch (_error) {
         return undefined;
     }

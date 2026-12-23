@@ -17,6 +17,7 @@ const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { canonicalPath } = require("../server/out/core/identity/filePath");
 const { pathToFileURL } = require("url");
 
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
@@ -29,7 +30,9 @@ const created = [];
 
 /** Каталог с файлами: { "lib.mac": "текст", "sub/lib.mac": "…" }. */
 function makeTree(prefix, files) {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+    const root = canonicalPath(
+        fs.mkdtempSync(path.join(os.tmpdir(), prefix))
+    );
 
     for (const [name, text] of Object.entries(files)) {
         const full = path.join(root, name.replace(/\//gu, path.sep));

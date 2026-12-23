@@ -1,9 +1,9 @@
 import * as fs from "fs";
 import * as path from "path";
-import { pathToFileURL } from "url";
 
+import { pathToUri } from "../core/identity/filePath";
 import { isExcludedRslDirectory } from "./workspaceModuleResolver";
-import { uriKey, type UriKey } from "../core/identity/uriKey";
+import { filePathKey, uriKey, type UriKey } from "../core/identity/uriKey";
 import { normalizeModuleName } from "./moduleNames";
 import { createWorkSlice } from "../core/timeSlice";
 
@@ -132,7 +132,7 @@ export class RslLibraryModuleIndex {
             }
         }
 
-        const answer = found ? pathToFileURL(found).toString() : undefined;
+        const answer = found ? pathToUri(found) : undefined;
 
         if (answer) {
             this.remember(answer);
@@ -286,7 +286,7 @@ export class RslLibraryModuleIndex {
         let scanned = 0;
 
         for (const directory of this.searchOrder()) {
-            const key = path.resolve(directory).toLowerCase();
+            const key = filePathKey(path.resolve(directory));
             const known = this.roots.get(key);
 
             if (known?.byName) {
@@ -300,7 +300,7 @@ export class RslLibraryModuleIndex {
              * находки уже не про этот состав, и публиковать их нельзя.
              */
             if (!this.searchOrder().some(item =>
-                path.resolve(item).toLowerCase() === key)) {
+                filePathKey(path.resolve(item)) === key)) {
                 continue;
             }
 
@@ -314,7 +314,7 @@ export class RslLibraryModuleIndex {
     /** Готов ли указатель этого корня: см. prewarm. */
     isPrewarmed(directory: string): boolean {
         return this.roots.get(
-            path.resolve(directory).toLowerCase()
+            filePathKey(path.resolve(directory))
         )?.byName !== undefined;
     }
 
@@ -378,7 +378,7 @@ export class RslLibraryModuleIndex {
         directory: string,
         byName: Map<string, string[]>
     ): void {
-        const key = path.resolve(directory).toLowerCase();
+        const key = filePathKey(path.resolve(directory));
         const files = [...byName.values()]
             .reduce((total, item) => total + item.length, 0);
 
@@ -434,7 +434,7 @@ export class RslLibraryModuleIndex {
     }
 
     private rootOf(directory: string): IRslLibraryRoot {
-        const key = path.resolve(directory).toLowerCase();
+        const key = filePathKey(path.resolve(directory));
         let root = this.roots.get(key);
 
         if (!root) {

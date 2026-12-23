@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 
+import { canonicalPath } from "../core/identity/filePath";
 import type { IRslDeclarationDescriptor } from "../analysis/declarationExtractor";
 import {
     createRslMacFile,
@@ -9,7 +10,7 @@ import {
     type IRslMacFile
 } from "../core/macFile";
 import { runRslCheck } from "./checkCommand";
-import { readDeclarationsOf, readFullDeclarations } from "./projectCatalog";
+import { readDeclarationsOf, readFullDeclarations } from "../indexing/projectCatalog";
 import { RslQuerySession } from "./querySession";
 
 /**
@@ -409,7 +410,7 @@ export class RslMcpTools {
             ? ""
             : macro ? "" : text(args, "old", true);
         const next = text(args, "new", true);
-        const target = path.resolve(this.session.contextRoot, name);
+        const target = canonicalPath(this.session.contextRoot, name);
 
         if (!old && !macro && !fs.existsSync(target)) {
             this.requireProjectFile(target);

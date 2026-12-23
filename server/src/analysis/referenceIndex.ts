@@ -1,7 +1,7 @@
 import * as fs from "fs";
+import { uriToPath } from "../core/identity/filePath";
 import { isRslIndexWritable } from "../core/indexDirectory";
 import { replaceCacheFile, RslSaveQueue } from "../core/savedFile";
-import { fileURLToPath } from "url";
 
 import { normalizeIdentifier } from "../parsing/lexer";
 import {
@@ -417,7 +417,7 @@ export class ReferenceIndex {
         let filePath: string;
 
         try {
-            filePath = fileURLToPath(uri);
+            filePath = uriToPath(uri);
         } catch (_error) {
             return undefined;
         }

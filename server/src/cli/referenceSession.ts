@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
-import { pathToFileURL } from "url";
 
+import { pathToUri } from "../core/identity/filePath";
 import { contentFingerprint } from "../analysis/contentFingerprint";
 import type { RslReferenceGraph } from "../analysis/referenceGraph";
 import { uriKey } from "../core/identity/uriKey";
@@ -14,7 +14,7 @@ import {
 import { decodeRslSourceText } from "../core/textDecoding";
 import { signature } from "./declarations";
 import { lazy } from "./lazyModules";
-import type { RslCliCatalog } from "./projectCatalog";
+import type { RslCliCatalog } from "../indexing/projectCatalog";
 import { GraphMissingError, type IRslQueryArguments } from "./queryArguments";
 import type { IQueryAnswer } from "./queryOutput";
 
@@ -118,7 +118,7 @@ export class ReferenceSession {
         await this.referenceIndex.whenLoaded();
 
         for (const file of files) {
-            const uri = pathToFileURL(file).toString();
+            const uri = pathToUri(file);
             const record = this.catalog.record(file);
             let source: string;
 
@@ -153,7 +153,7 @@ export class ReferenceSession {
         }
 
         for (const file of files) {
-            const uri = pathToFileURL(file).toString();
+            const uri = pathToUri(file);
 
             this.referenceIndex.invalidate(uri);
             this.shards.invalidate(uri);

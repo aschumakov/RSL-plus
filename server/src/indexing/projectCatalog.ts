@@ -1,13 +1,13 @@
 import * as fs from "fs";
 import * as path from "path";
-import { fileURLToPath, pathToFileURL } from "url";
 
+import { absolutePath, pathToUri, uriToPath } from "../core/identity/filePath";
 import {
     extractCompactDeclarations,
     type IRslDeclarationDescriptor
 } from "../analysis/declarationExtractor";
 import { collectRslMacFiles } from "../config/projectFiles";
-import { canonicalRslRoot, relativeRslPath } from "../core/rslFiles";
+import { relativeRslPath } from "../core/rslFiles";
 import {
     readRslIndexManifest,
     RSL_INDEX_FILES,
@@ -18,9 +18,10 @@ import { GetMacroFileReferenceNamesFromTokens } from "../execMacroDefinition";
 import {
     RSL_CATALOG_STORE_VERSION,
     type IRslCatalogRecord
-} from "../indexing/catalogStore";
+} from "./catalogStore";
 import { lexRsl, normalizeIdentifier } from "../parsing/lexer";
-import { RslLibraryModuleIndex } from "../indexing/libraryModuleIndex";
+import { RslLibraryModuleIndex } from "./libraryModuleIndex";
+import type { RslImportSource } from "../workspaceIndex";
 
 /**
  * Состав проекта для команд запросов: из индекса сервера, со сверкой.
@@ -85,8 +86,8 @@ export class RslCliCatalog {
 
     private collectFiles(): void {
         this.files = (this.options.files
-            ? [...this.options.files]
-            : collectRslMacFiles(this.options.contextRoot)
+            ? this.options.files.map(file => absolutePath(file))
+            : collectRslMacFiles(absolutePath(this.options.contextRoot))
         ).sort((left, right) => left.localeCompare(right));
         this.byModule.clear();
 
@@ -119,7 +120,7 @@ export class RslCliCatalog {
         ];
 
         for (const file of changed) {
-            this.records.delete(pathToFileURL(file).toString());
+            this.records.delete(pathToUri(file));
         }
 
         await this.verifyAll(Number.POSITIVE_INFINITY, changed);
@@ -162,7 +163,7 @@ export class RslCliCatalog {
         this.ensureIndex();
 
         return this.files.filter(file =>
-            !this.records.has(pathToFileURL(file).toString())
+            !this.records.has(pathToUri(file))
         ).length;
     }
 
@@ -176,9 +177,8 @@ export class RslCliCatalog {
      * verify — сверить запись с диском (для файлов, попадающих в ответ).
      */
     record(name: string, verify = false): IRslCatalogRecord | undefined {
-        /* Буква диска — как у остальных: иначе у файла две записи. */
-        const file = canonicalRslRoot(name);
-        const uri = pathToFileURL(file).toString();
+        const file = absolutePath(name);
+        const uri = pathToUri(file);
 
         /* Свежий файл без индекса: см. ensureIndex. */
         if (!this.indexLoaded && verify && !this.records.has(uri)) {
@@ -251,14 +251,14 @@ export class RslCliCatalog {
 
         const stale: string[] = [];
         const pending = this.files.filter(file => {
-            const uri = pathToFileURL(file).toString();
+            const uri = pathToUri(file);
 
             return this.records.has(uri) && !this.verified.has(uri);
         });
 
         for (let at = 0; at < pending.length; at += 256) {
             await Promise.all(pending.slice(at, at + 256).map(async file => {
-                const uri = pathToFileURL(file).toString();
+                const uri = pathToUri(file);
                 const stamp = this.records.get(uri)?.stamp;
                 const stat = await fs.promises.stat(file).catch(() => undefined);
 
@@ -315,7 +315,7 @@ export class RslCliCatalog {
 
         const library = this.libraries.resolve(name);
 
-        return library ? [fileURLToPath(library)] : [];
+        return library ? [uriToPath(library)] : [];
     }
 
     /** Имя, под которым файл импортируют. */
@@ -329,7 +329,7 @@ export class RslCliCatalog {
             RSL_INDEX_FILES.catalogStore
         );
         const known = new Set(this.files.map(file =>
-            pathToFileURL(file).toString()
+            pathToUri(file)
         ));
         let names: string[];
         let count = 0;
@@ -368,6 +368,35 @@ export class RslCliCatalog {
 
         return count;
     }
+}
+
+/** Столько файлов без записи дочитываются молча: это доли секунды. */
+export const SILENT_UNINDEXED = 50;
+
+/**
+ * Import всех файлов проекта из каталога: для советов «Import не нужен».
+ *
+ * Индекса нет — ответа тоже нет: читать ради такого совета весь проект
+ * слишком долго.
+ */
+export function importSourceOf(
+    open: () => RslCliCatalog,
+    unknown: (message: string) => void = () => undefined
+): RslImportSource {
+    return () => {
+        const catalog = open();
+
+        if (catalog.unindexedCount > SILENT_UNINDEXED) {
+            unknown(
+                "Советы о неиспользуемых Import не показаны: без индекса не " +
+                "видно, кто подключает файл. Построить: rsl-plus index build"
+            );
+
+            return undefined;
+        }
+
+        return [...catalog.allRecords()].map(({ record }) => record);
+    };
 }
 
 /** Ключ модуля: имя файла без .mac, без учёта регистра — как в Import. */
@@ -412,7 +441,7 @@ export function readCatalogRecord(file: string): IRslCatalogRecord | undefined {
     });
 
     return {
-        uri: pathToFileURL(file).toString(),
+        uri: pathToUri(file),
         stamp: { mtimeMs: stat.mtimeMs, size: stat.size },
         declarations: snapshot.declarations,
         imports: snapshot.imports,

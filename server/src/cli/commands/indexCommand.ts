@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
-import { fileURLToPath, pathToFileURL } from "url";
 
+import { pathToUri, uriToPath } from "../../core/identity/filePath";
 import type { IRslGraphFile } from "../../analysis/referenceGraph";
 import { errorMessage } from "../../core/errorText";
 import {
@@ -17,7 +17,7 @@ import { readRslGitSnapshot } from "../../indexing/gitSnapshot";
 import { readPluginVersion } from "../../paths";
 import { type IRslCheckOutput, RSL_CHECK_EXIT } from "../cliOutput";
 import { lazy } from "../lazyModules";
-import { readCatalogRecord, RslCliCatalog } from "../projectCatalog";
+import { readCatalogRecord, RslCliCatalog } from "../../indexing/projectCatalog";
 import { type IRslQueryArguments, QueryError } from "../queryArguments";
 import { ReferenceSession } from "../referenceSession";
 
@@ -136,7 +136,7 @@ async function buildIndex(
         indexDirectory,
         libraryPaths: args.libraryPaths
     }).files;
-    const uris = files.map(file => pathToFileURL(file).toString());
+    const uris = files.map(file => pathToUri(file));
 
     setRslIndexWritable(true);
     store.configurePersistence(
@@ -153,7 +153,7 @@ async function buildIndex(
             continue;
         }
 
-        const record = readCatalogRecord(fileURLToPath(uri));
+        const record = readCatalogRecord(uriToPath(uri));
 
         if (record) {
             read++;

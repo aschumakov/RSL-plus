@@ -20,6 +20,7 @@ const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { canonicalPath } = require("../server/out/core/identity/filePath");
 const { pathToFileURL } = require("url");
 
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
@@ -45,7 +46,9 @@ const { plan: test, runPlanned } = require("./helpers/suite");
 const HELPER = "Macro Helper()\n  return 1;\nEnd;\n";
 
 function scratch(prefix) {
-    return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+    return canonicalPath(
+        fs.mkdtempSync(path.join(os.tmpdir(), prefix))
+    );
 }
 
 function removeTree(directory) {

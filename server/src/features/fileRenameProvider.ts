@@ -1,10 +1,10 @@
 import * as fs from "fs/promises";
 import * as path from "path";
-import { fileURLToPath } from "url";
 
 import { TextEdit, type WorkspaceEdit } from "vscode-languageserver";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 
+import { uriToPath } from "../core/identity/filePath";
 import { decodeRslSourceText } from "../core/textDecoding";
 import {
     GetImportDefinitionTargetsFromTokens,
@@ -188,7 +188,7 @@ function namesakesOf(
 }
 
 function decodedPath(uri: string): string {
-    return fileURLToPath(uri);
+    return uriToPath(uri);
 }
 
 /* Файлы-кандидаты читаются пачками, чтобы не открывать тысячи сразу. */
@@ -257,7 +257,7 @@ function candidateUris(
 /** Имя модуля — имя файла без расширения. */
 function moduleNameOf(uri: string): string {
     try {
-        const name = path.basename(fileURLToPath(uri));
+        const name = path.basename(uriToPath(uri));
 
         return /\.mac$/iu.test(name) ? name.slice(0, -4) : "";
     } catch (_error) {
@@ -300,7 +300,7 @@ async function readSource(
 
     try {
         return {
-            text: decodeRslSourceText(await fs.readFile(fileURLToPath(uri)))
+            text: decodeRslSourceText(await fs.readFile(uriToPath(uri)))
         };
     } catch (error) {
         environment.log?.(
@@ -544,5 +544,5 @@ function movedDirectory(written: string, rename: IRslFileRename): string {
 
 /** Каталоги файла от корня диска. */
 function directoriesOf(uri: string): string[] {
-    return path.dirname(fileURLToPath(uri)).split(/[\\/]+/u).filter(Boolean);
+    return path.dirname(uriToPath(uri)).split(/[\\/]+/u).filter(Boolean);
 }

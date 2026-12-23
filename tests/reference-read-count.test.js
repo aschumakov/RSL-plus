@@ -17,6 +17,7 @@ const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { canonicalPath } = require("../server/out/core/identity/filePath");
 const { pathToFileURL } = require("url");
 
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
@@ -47,9 +48,9 @@ function removeTree(directory) {
  * читался второй раз.
  */
 async function createProject(users = 6, padBytes = 0) {
-    const directory = await fs.promises.mkdtemp(
+    const directory = canonicalPath(await fs.promises.mkdtemp(
         path.join(os.tmpdir(), "rsl-read-count-")
-    );
+    ));
 
     await fs.promises.writeFile(
         path.join(directory, "library.mac"),

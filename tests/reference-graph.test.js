@@ -12,6 +12,7 @@ const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { canonicalPath } = require("../server/out/core/identity/filePath");
 const { pathToFileURL } = require("url");
 
 const out = name => require("../server/out/" + name);
@@ -26,7 +27,7 @@ const { uriKey } = out("core/identity/uriKey");
 
 const tests = [];
 const test = (name, action) => tests.push({ name, action });
-const ROOT = fs.realpathSync.native(
+const ROOT = canonicalPath(
     fs.mkdtempSync(path.join(os.tmpdir(), "rsl-graph-"))
 );
 
@@ -323,7 +324,7 @@ test("сервер считает граф в своём потоке и сле�
     assert.match(logs.join("\n"), /посчитан: файлов 1 /u, "far.mac — следом");
     assert.strictEqual(service.graph.stats.linked, 5);
 
-    const { readCatalogRecord } = out("cli/projectCatalog");
+    const { readCatalogRecord } = out("indexing/projectCatalog");
     const { contentFingerprint } = out("analysis/contentFingerprint");
     const facts = name => ({
         ...readCatalogRecord(at(name)), status: "indexed", mtimeMs: 1,

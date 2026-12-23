@@ -1,6 +1,6 @@
 import * as fs from "fs";
-import { fileURLToPath } from "url";
 
+import { uriToPath } from "../core/identity/filePath";
 import { decodeRslSourceText } from "../core/textDecoding";
 import { contentFingerprint } from "./contentFingerprint";
 
@@ -56,7 +56,7 @@ export class RslRequestSourceCache {
         let filePath: string;
 
         try {
-            filePath = fileURLToPath(uri);
+            filePath = uriToPath(uri);
         } catch (_error) {
             return undefined;
         }

@@ -1,9 +1,9 @@
 import * as fs from "fs";
 import * as path from "path";
-import { fileURLToPath, pathToFileURL } from "url";
 
 import type { InitializeParams } from "vscode-languageserver/node";
 
+import { filePathOfUri, pathToUri } from "../core/identity/filePath";
 import type { ModuleResolution } from "./indexTypes";
 import { normalizeModuleName } from "./moduleNames";
 
@@ -71,7 +71,7 @@ export function resolveRslWorkspaceRoots(
     const values: string[] = [];
 
     for (const folder of params.workspaceFolders || []) {
-        const root = uriToPath(folder.uri);
+        const root = filePathOfUri(folder.uri);
 
         if (root) {
             values.push(root);
@@ -79,7 +79,7 @@ export function resolveRslWorkspaceRoots(
     }
 
     if (values.length === 0 && params.rootUri) {
-        const root = uriToPath(params.rootUri);
+        const root = filePathOfUri(params.rootUri);
 
         if (root) {
             values.push(root);
@@ -314,7 +314,7 @@ export class WorkspaceModuleResolver {
          */
         for (const file of found) {
             this.options.catalog.registerWorkspaceFile(
-                pathToFileURL(file).toString()
+                pathToUri(file)
             );
         }
 
@@ -400,13 +400,5 @@ async function isFile(filePath: string): Promise<boolean> {
         return (await fs.promises.stat(filePath)).isFile();
     } catch (_error) {
         return false;
-    }
-}
-
-function uriToPath(uri: string): string | undefined {
-    try {
-        return fileURLToPath(uri);
-    } catch (_error) {
-        return undefined;
     }
 }

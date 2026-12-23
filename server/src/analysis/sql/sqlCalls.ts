@@ -57,10 +57,19 @@ type Value =
         lists: Lists | undefined;
     };
 
+/** Обход с остановкой после каждого оператора. */
+type Walk<T> = Generator<void, T, void>;
+
 interface IFlow {
     values: Map<string, Value>;
     /** Сюда выполнение не доходит: ветка закончилась RETURN или EXIT. */
     dead: boolean;
+}
+
+/** Где кончился разобранный кусок и что после него известно. */
+interface IPlace {
+    at: number;
+    flow: IFlow;
 }
 
 /** Начало и конец куска потока токенов. */
@@ -98,7 +107,7 @@ const NO_ARMS: Arms = new Map();
 const UNKNOWN: Texts = always(UNKNOWN_SQL);
 const NO_PARAMETERS: Lists = always([]);
 
-/** Обход по частям: одна часть — оператор или процедура верхнего уровня. */
+/** Обход по частям: одна часть — один оператор, и внутри процедуры тоже. */
 export interface ISqlCallScan {
     /** Сделать часть работы; false — файл закончился. */
     step(): boolean;
@@ -136,8 +145,7 @@ function isRunnerStart(code: number): boolean {
 
 class SqlFlow implements ISqlCallScan {
     readonly calls: ISqlCall[] = [];
-    private at = 0;
-    private flow: IFlow = { values: new Map(), dead: false };
+    private readonly walk = this.file();
     /** Начало блока → его END. */
     private readonly ends = new Map<number, number>();
     /** Процедуры и классы этого файла: они видят его общие переменные. */
@@ -178,31 +186,35 @@ class SqlFlow implements ISqlCallScan {
     }
 
     step(): boolean {
-        const { at, flow } = isBlockEnd(this.keyword(this.at))
+        return !this.walk.next().done;
+    }
+
+    private *file(): Walk<void> {
+        let at = 0;
+        let flow: IFlow = { values: new Map(), dead: false };
+
+        while (at < this.tokens.length) {
+            ({ at, flow } = yield* this.block(at, flow));
             /* Лишний END на верхнем уровне. */
-            ? { at: this.at + 1, flow: this.flow }
-            : this.next(this.at, this.flow);
-
-        this.at = at;
-        this.flow = flow;
-
-        return at < this.tokens.length;
+            at++;
+        }
     }
 
     /** Операторы до END, ELSE или ELIF своего блока. */
-    private block(from: number, start: IFlow): { at: number; flow: IFlow } {
+    private *block(from: number, start: IFlow): Walk<IPlace> {
         let flow = start;
         let at = from;
 
         while (at < this.tokens.length && !isBlockEnd(this.keyword(at))) {
-            ({ at, flow } = this.next(at, flow));
+            ({ at, flow } = yield* this.next(at, flow));
+            yield;
         }
 
         return { at, flow };
     }
 
     /** Один оператор: где он кончился и что после него известно. */
-    private next(at: number, flow: IFlow): { at: number; flow: IFlow } {
+    private *next(at: number, flow: IFlow): Walk<IPlace> {
         switch (this.keyword(at)) {
             case "onerror":
                 /* Сюда попадают из любого места: значения неизвестны. */
@@ -211,28 +223,28 @@ class SqlFlow implements ISqlCallScan {
                     flow: { values: new Map(), dead: false }
                 };
             case "if":
-                return this.branches(at, flow);
+                return yield* this.branches(at, flow);
             case "while":
             case "for":
-                return this.loop(at, flow);
+                return yield* this.loop(at, flow);
             case "with": {
                 const body = this.afterGroup(at + 1);
 
                 this.expression(at + 1, body, flow);
 
-                const inner = this.block(body, flow);
+                const inner = yield* this.block(body, flow);
 
                 return { at: inner.at + 1, flow: inner.flow };
             }
             case "macro":
             case "class":
-                return { at: this.declaration(at, flow), flow };
+                return { at: yield* this.declaration(at, flow), flow };
             default:
                 return { at: this.statement(at, flow), flow };
         }
     }
 
-    private branches(from: number, start: IFlow): { at: number; flow: IFlow } {
+    private *branches(from: number, start: IFlow): Walk<IPlace> {
         const results: IFlow[] = [];
         let flow = start;
         let at = from;
@@ -242,7 +254,7 @@ class SqlFlow implements ISqlCallScan {
 
             this.expression(at + 1, body, flow);
 
-            const branch = this.block(body, copyOf(flow));
+            const branch = yield* this.block(body, copyOf(flow));
 
             results.push(branch.flow);
             at = branch.at;
@@ -252,7 +264,9 @@ class SqlFlow implements ISqlCallScan {
             }
 
             if (this.keyword(at) === "else") {
-                ({ at, flow } = this.block(at + 1, copyOf(flow)));
+                ({ at, flow } = yield* this.block(
+                    at + 1, copyOf(flow)
+                ));
             }
 
             results.push(flow);
@@ -260,7 +274,7 @@ class SqlFlow implements ISqlCallScan {
         }
     }
 
-    private loop(from: number, start: IFlow): { at: number; flow: IFlow } {
+    private *loop(from: number, start: IFlow): Walk<IPlace> {
         const inside = copyOf(start);
 
         /* Что меняется в теле, на входе в него уже может быть другим. */
@@ -282,7 +296,7 @@ class SqlFlow implements ISqlCallScan {
 
         this.broken = false;
 
-        const result = this.block(body, inside);
+        const result = yield* this.block(body, inside);
         /* Тело могло не выполниться ни разу. */
         const flow = merge([before, {
             values: withoutArmsAfter(from, result.flow.values),
@@ -300,7 +314,7 @@ class SqlFlow implements ISqlCallScan {
     }
 
     /** Процедура или класс: у них свои переменные. */
-    private declaration(at: number, outer: IFlow): number {
+    private *declaration(at: number, outer: IFlow): Walk<number> {
         const end = this.ends.get(at) ?? this.tokens.length - 1;
 
         this.forgetChanged(at, outer);
@@ -330,7 +344,9 @@ class SqlFlow implements ISqlCallScan {
             body += 2;
         }
 
-        const after = this.block(body, { values: new Map(), dead: false }).at;
+        const { at: after } = yield* this.block(
+            body, { values: new Map(), dead: false }
+        );
 
         this.locals = locals;
         this.inMacro = inMacro;

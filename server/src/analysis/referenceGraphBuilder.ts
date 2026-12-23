@@ -1,7 +1,7 @@
 import * as fs from "fs";
-import { pathToFileURL } from "url";
 
-import { RslCliCatalog } from "../cli/projectCatalog";
+import { pathToUri } from "../core/identity/filePath";
+import { RslCliCatalog } from "../indexing/projectCatalog";
 import { uriKey } from "../core/identity/uriKey";
 import { decodeRslSourceText } from "../core/textDecoding";
 import type { IRslCatalogRecord } from "../indexing/catalogStore";
@@ -82,7 +82,7 @@ export async function* buildRslReferenceGraph(
             continue;
         }
 
-        const uri = pathToFileURL(file).toString();
+        const uri = pathToUri(file);
 
         yield {
             file: {

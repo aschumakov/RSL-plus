@@ -17,6 +17,7 @@ const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { canonicalPath } = require("../server/out/core/identity/filePath");
 const { pathToFileURL } = require("url");
 
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
@@ -34,9 +35,9 @@ const LIBRARY = "Macro SharedHelper(value)\n  return value;\nEnd;\n";
 
 /** Проект: библиотека и несколько её пользователей на диске. */
 async function createProject(users = 6) {
-    const directory = await fs.promises.mkdtemp(
+    const directory = canonicalPath(await fs.promises.mkdtemp(
         path.join(os.tmpdir(), "rsl-reference-shards-")
-    );
+    ));
     const libraryPath = path.join(directory, "library.mac");
 
     await fs.promises.writeFile(libraryPath, LIBRARY, "utf8");

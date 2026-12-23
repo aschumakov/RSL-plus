@@ -1,8 +1,8 @@
 import * as path from "path";
-import { fileURLToPath } from "url";
 
 import { CompletionItem } from "vscode-languageserver";
 
+import { uriToPath } from "./core/identity/filePath";
 import { LruCache } from "./core/lruCache";
 import {
     compactOpenModuleModel,
@@ -90,6 +90,10 @@ interface IImportContext {
 
 /** Больше подключающих — файл общий, и перечислять их незачем. */
 export const RSL_MAX_LISTED_IMPORTERS = 50;
+
+/** Import всех файлов проекта; undefined — узнать их неоткуда. */
+export type RslImportSource = () =>
+    Iterable<{ uri: string; imports: readonly string[] }> | undefined;
 
 /**
  * Координатор независимых индексов. Он не хранит собственные копии каталогов,
@@ -206,6 +210,8 @@ export class WorkspaceIndex {
         semanticRevisionResets: 0
     };
     private catalogValue = new WorkspaceCatalog();
+    private importSource: RslImportSource | undefined;
+    private importersKnown = true;
 
     constructor(options: IWorkspaceIndexOptions = {}) {
         this.importContexts = new LruCache(
@@ -685,7 +691,7 @@ export class WorkspaceIndex {
         let file: string;
 
         try {
-            file = fileURLToPath(uri);
+            file = uriToPath(uri);
         } catch (_error) {
             return false;
         }
@@ -765,6 +771,39 @@ export class WorkspaceIndex {
      * проект, а не только то, что сейчас держится в памяти.
      */
     get catalog(): WorkspaceCatalog { return this.catalogValue; }
+
+    /**
+     * Откуда узнать, кто подключает файл, если проект целиком не читался.
+     *
+     * Редактор знает все файлы, а командная строка — только проверяемый и его
+     * зависимости. Источник спрашивают один раз и только по делу: чтение
+     * индекса стоит полсекунды.
+     */
+    setImportSource(source: RslImportSource): void {
+        this.importSource = source;
+    }
+
+    /** Известно ли, кто что подключает; первый вопрос дочитывает недостающее. */
+    ensureImportersKnown(): boolean {
+        const source = this.importSource;
+
+        if (source) {
+            const known = source();
+
+            this.importSource = undefined;
+            this.importersKnown = known !== undefined;
+
+            for (const { uri, imports } of known || []) {
+                if (!this.catalogValue.has(uri)) {
+                    this.catalogValue.recordDeclarations({
+                        uri, version: 0, declarations: [], imports
+                    });
+                }
+            }
+        }
+
+        return this.importersKnown;
+    }
     getOpenModules(): IIndexedModule[] {
         return this.modules.values().filter(module => module.isOpen);
     }

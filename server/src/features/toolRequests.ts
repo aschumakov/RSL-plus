@@ -1,8 +1,8 @@
 import * as fs from "fs";
-import { fileURLToPath } from "url";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { Connection, TextDocuments } from "vscode-languageserver/node";
 
+import { uriToPath } from "../core/identity/filePath";
 import type { ReferenceIndex } from "../analysis/referenceIndex";
 import { RslTypeEngine } from "../analysis/typeEngine";
 import type { PlatformModuleCatalog } from "../builtins/platformModuleCatalog";
@@ -67,7 +67,7 @@ export function registerRslToolRequests({
 
             try {
                 return decodeRslSourceText(
-                    await fs.promises.readFile(fileURLToPath(uri))
+                    await fs.promises.readFile(uriToPath(uri))
                 );
             } catch (_error) {
                 return undefined;

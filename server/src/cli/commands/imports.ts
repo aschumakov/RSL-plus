@@ -3,7 +3,7 @@ import * as path from "path";
 import { normalizeIdentifier } from "../../parsing/lexer";
 import { key, searched } from "../declarations";
 import { platformModules } from "../platformModules";
-import type { RslCliCatalog } from "../projectCatalog";
+import type { RslCliCatalog } from "../../indexing/projectCatalog";
 import type { IRslQueryArguments } from "../queryArguments";
 import type { IQueryAnswer, IQueryLine } from "../queryOutput";
 

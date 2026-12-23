@@ -1,6 +1,6 @@
 import * as fs from "fs";
-import { fileURLToPath } from "url";
 
+import { uriToPath } from "../core/identity/filePath";
 import { decodeRslSource } from "../core/textDecoding";
 
 /**
@@ -19,7 +19,7 @@ export function textFromDiskIfMangled(
     }
 
     try {
-        const decoded = decodeRslSource(fs.readFileSync(fileURLToPath(uri)));
+        const decoded = decodeRslSource(fs.readFileSync(uriToPath(uri)));
         const lines = (value: string): number => value.split(/\r\n|\r|\n/u).length;
 
         if (decoded.encoding !== "utf8" && lines(decoded.text) === lines(text)) {

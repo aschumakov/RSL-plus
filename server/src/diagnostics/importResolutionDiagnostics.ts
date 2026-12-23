@@ -3,6 +3,7 @@ import {
     DiagnosticSeverity
 } from "vscode-languageserver";
 
+import { filePathOfUri } from "../core/identity/filePath";
 import { positionAtOffset } from "../core/documentPosition";
 import { GetImportDefinitionTargetsFromTokens } from "../execMacroDefinition";
 import type { IRslDiagnosticSettings } from "../interfaces";
@@ -60,8 +61,6 @@ export function buildImportResolutionDiagnostics(
 }
 
 function displayUri(uri: string): string {
-    return decodeURIComponent(uri)
-        .replace(/^file:\/\//i, "")
-        .replace(/\\/g, "/");
+    return (filePathOfUri(uri) ?? uri).replace(/\\/gu, "/");
 }
 

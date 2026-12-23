@@ -78,3 +78,22 @@ test("в исходниках нет физического NUL", () => {
         "вместо байта 0x00 в тексте программы пишется escape из двух символов"
     );
 });
+
+/*
+ * Перевод пути в URI и обратно в обход общего модуля давал один файл под
+ * двумя именами: `D:` и `d:` — разные ключи индекса.
+ */
+test("путь и URI переводит только core/identity/filePath", () => {
+    const allowed = path.join("server", "src", "core", "identity", "filePath.ts");
+    const found = sourceFiles()
+        .map(file => path.relative(path.join(__dirname, ".."), file))
+        .filter(file => file.startsWith(path.join("server", "src")) &&
+            file !== allowed)
+        .filter(file => /\b(?:pathToFileURL|fileURLToPath)\b/u.test(
+            fs.readFileSync(path.join(__dirname, "..", file), "utf8")
+        ));
+
+    assert.deepStrictEqual(
+        found, [], "используйте pathToUri и uriToPath из core/identity/filePath"
+    );
+});

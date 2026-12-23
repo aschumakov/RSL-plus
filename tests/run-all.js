@@ -73,6 +73,8 @@ const SERIAL = new Set([
     "language-features-extra.test.js",
     /* Меряет непрерывную занятость потока — ей тоже нужна тишина. */
     "catalog-warmup.test.js",
+    /* Меряет рост времени разбора при удвоении файла. */
+    "parser-regressions.test.js",
     /* Меряет цену запроса к каталогу на ста тысячах символов. */
     "workspace-catalog-scale.test.js"
 ]);
@@ -154,6 +156,14 @@ const serialFiles = files.filter(isSerial);
  */
 const NEEDS_GC = new Set(["editing-session.test.js"]);
 
+/*
+ * Предел на один файл: самый долгий идёт полминуты.
+ *
+ * Без него зависший тест держал весь прогон молча, и узнать, какой именно,
+ * было неоткуда.
+ */
+const FILE_LIMIT_MS = 5 * 60_000;
+
 function runFile(file) {
     const started = Date.now();
 
@@ -178,12 +188,24 @@ function runFile(file) {
 
         child.stdout.on("data", data => chunks.push(data));
         child.stderr.on("data", data => chunks.push(data));
-        child.on("close", code => resolve({
-            file,
-            code,
-            ms: Date.now() - started,
-            output: Buffer.concat(chunks).toString()
-        }));
+
+        let expired = false;
+        const limit = setTimeout(() => {
+            expired = true;
+            child.kill();
+        }, FILE_LIMIT_MS);
+
+        child.on("close", code => {
+            clearTimeout(limit);
+            resolve({
+                file,
+                code: expired ? "limit" : code,
+                ms: Date.now() - started,
+                output: Buffer.concat(chunks).toString() + (expired
+                    ? `\nНе уложился в ${FILE_LIMIT_MS / 1000} с, остановлен`
+                    : "")
+            });
+        });
     });
 }
 

@@ -1,11 +1,11 @@
 import * as fs from "fs";
 import * as path from "path";
 
+import { canonicalPath } from "../core/identity/filePath";
 import { readEditorLibraryPaths } from "../core/editorSettingsFile";
-import { readRslProjectSettings } from "../core/projectSettingsFile";
-import { canonicalRslRoot } from "../core/rslFiles";
+import { readRslProjectSettings } from "../config/projectSettingsFile";
 import { RSL_CHECK_EXIT } from "./cliOutput";
-import type { RslCliCatalog } from "./projectCatalog";
+import type { RslCliCatalog } from "../indexing/projectCatalog";
 
 /**
  * Аргументы команд запросов: разбор, корень проекта, библиотеки, файлы.
@@ -185,7 +185,7 @@ export function parseArguments(
         }
     }
 
-    result.contextRoot = canonicalRslRoot(
+    result.contextRoot = canonicalPath(
         context ? path.resolve(cwd, context) : findContextRoot(cwd)
     );
 
@@ -274,8 +274,8 @@ export function resolveFile(
     catalog: RslCliCatalog
 ): string {
     for (const candidate of [
-        path.resolve(name),
-        path.resolve(args.contextRoot, name)
+        canonicalPath(name),
+        canonicalPath(args.contextRoot, name)
     ]) {
         if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
             return candidate;

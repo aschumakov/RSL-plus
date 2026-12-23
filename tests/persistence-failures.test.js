@@ -30,6 +30,7 @@ const assert = require("assert");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const { canonicalPath } = require("../server/out/core/identity/filePath");
 const { pathToFileURL } = require("url");
 
 const {
@@ -43,7 +44,9 @@ const {
 const { plan: test, runPlanned } = require("./helpers/suite");
 
 function scratch(prefix) {
-    return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+    return canonicalPath(
+        fs.mkdtempSync(path.join(os.tmpdir(), prefix))
+    );
 }
 
 function removeTree(directory) {

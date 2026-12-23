@@ -23,8 +23,9 @@ const {
     RSL_CHECK_EXIT
 } = require("../server/out/cli/checkCommand");
 const {
-    rslPathFromUri
+    RslProjectAnalysis
 } = require("../server/out/analysis/projectAnalysis");
+const { uriToPath } = require("../server/out/core/identity/filePath");
 const { plan: test, runPlanned } = require("./helpers/suite");
 
 /*
@@ -50,14 +51,16 @@ test("путь из URI остаётся абсолютным", () => {
     );
 
     /* Круговой путь на своей платформе: то, чем ядро пользуется на деле. */
-    const sample = path.resolve(os.tmpdir(), "проект каталог", "lib.mac");
+    const sample = path.resolve(os.tmpdir(), "проект каталог", "lib.mac")
+        /* Буква диска у плагина всегда малая: см. core/identity/filePath. */
+        .replace(/^[A-Z](?=:)/u, letter => letter.toLowerCase());
 
     assert.strictEqual(
-        rslPathFromUri(url.pathToFileURL(sample).toString()),
+        uriToPath(url.pathToFileURL(sample).toString()),
         sample,
         "пробелы и не-ASCII обязаны пережить дорогу туда и обратно"
     );
-    assert.ok(path.isAbsolute(rslPathFromUri(
+    assert.ok(path.isAbsolute(uriToPath(
         url.pathToFileURL(sample).toString()
     )));
 });
@@ -1120,6 +1123,57 @@ test("неверная библиотека — ошибка аргументо�
 
     assert.strictEqual(result.code, 2);
     assert.ok(/библиотеки не найден/.test(result.stderr.join("\n")));
+});
+
+/*
+ * Имена видны по всей цепочке Import: файл сам модулем не пользуется, а
+ * подключивший его — пользуется. Командная строка читает только проверяемый
+ * файл с зависимостями и об этом не знала.
+ */
+test("Import, нужный тем, кто подключает файл, лишним не назван", async () => {
+    const files = {
+        "common.mac": BASIC["common.mac"],
+        "middle.mac": "Import common;\nMacro Middle()\n  return 1;\nEnd;\n",
+        "main.mac": "Import middle;\nMacro Main()\n  return Shared(1);\nEnd;\n"
+    };
+    const unused = (project, format = "jsonl") => run([
+        "check", "--context", project, "--format", format, "middle.mac"
+    ]);
+    const project = await createProject(files);
+
+    assert.ok(!unused(project).out.includes("unused-import"));
+
+    /* Никто не подключает — совет верный. */
+    fs.unlinkSync(path.join(project, "main.mac"));
+    assert.ok(unused(project).out.includes("unused-import"));
+
+    /* Проект большой, индекса нет: узнать неоткуда, совета нет, причина есть. */
+    for (let at = 0; at < 60; at++) {
+        fs.writeFileSync(path.join(project, `m${at}.mac`), "Var x;\n");
+    }
+
+    const large = unused(project);
+
+    assert.ok(!large.out.includes("unused-import"), large.out);
+    assert.ok(large.stderr.join("\n").includes("index build"));
+});
+
+test("список файлов проверяется по одному: модели в памяти не копятся", async () => {
+    const project = await createProject(BASIC);
+    const analysis = new RslProjectAnalysis({ contextRoot: project });
+    const files = ["src/payment.mac", "common.mac", "src/clean.mac"];
+
+    analysis.prepare();
+
+    const alone = [];
+
+    for (const file of analysis.each(files)) {
+        assert.ok(analysis.module(file.file).isOpen);
+        alone.push(file);
+    }
+
+    assert.strictEqual(analysis.index.getOpenModules().length, 0);
+    assert.deepStrictEqual(alone, analysis.analyze(files));
 });
 
 void runPlanned();

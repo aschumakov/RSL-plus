@@ -518,6 +518,11 @@ function importersNeedImport(
     uri: string,
     importedUri: string
 ): boolean {
+    if (!index.ensureImportersKnown()) {
+        /* Кто подключает файл, неизвестно: советовать удаление нельзя. */
+        return true;
+    }
+
     const view = new RslProjectIndexView(index);
     const importers = view.dependentsOf(uri);
 

@@ -1,5 +1,11 @@
 import { CompletionItemKind } from "vscode-languageserver";
 import type { Location } from "vscode-languageserver";
+import {
+    absolutePath,
+    canonicalPath,
+    pathToUri,
+    uriToPath
+} from "../core/identity/filePath";
 import type { IRslCatalogRecord } from "../indexing/catalogStore";
 import { findRslReferencesInWorkspace } from "./references";
 import type { ReferenceIndex } from "./referenceIndex";
@@ -8,7 +14,6 @@ import * as fs from "fs";
 import { collectRslMacFiles } from "../config/projectFiles";
 import { relativeRslPath } from "../core/rslFiles";
 import * as path from "path";
-import { fileURLToPath, pathToFileURL } from "url";
 
 import type { Diagnostic } from "vscode-languageserver";
 
@@ -26,7 +31,11 @@ import { RslDiagnosticEngine } from "../diagnostics/diagnosticEngine";
 import type { IRslDiagnosticSettings } from "../interfaces";
 import { pickDeterministicCandidate } from "../indexing/moduleNames";
 import { RslScopeResolver } from "../scopeResolver";
-import { WorkspaceIndex, type IIndexedModule } from "../workspaceIndex";
+import {
+    WorkspaceIndex,
+    type IIndexedModule,
+    type RslImportSource
+} from "../workspaceIndex";
 import { PlatformModuleCatalog } from "../builtins/platformModuleCatalog";
 
 /**
@@ -79,6 +88,8 @@ export interface IRslProjectAnalysisOptions {
     files?: readonly string[];
     log?(message: string): void;
     isCancelled?(): boolean;
+    /** Кто что подключает: см. WorkspaceIndex.setImportSource. */
+    importSource?: RslImportSource;
 }
 
 /** Не удалось прочитать явно запрошенный файл. */
@@ -127,7 +138,7 @@ export class RslProjectAnalysis {
     private readonly platformModules: PlatformModuleCatalog;
 
     constructor(private readonly options: IRslProjectAnalysisOptions) {
-        this.contextRoot = path.resolve(options.contextRoot);
+        this.contextRoot = canonicalPath(options.contextRoot);
         this.platformModules = new PlatformModuleCatalog({
             log: message => options.log?.(message)
         });
@@ -137,6 +148,10 @@ export class RslProjectAnalysis {
             this.platformModules
         );
         this.index.setLibraryPaths(options.libraryPaths || []);
+
+        if (options.importSource) {
+            this.index.setImportSource(options.importSource);
+        }
     }
 
     /** Сколько зависимостей загружено: для отчёта о работе. */
@@ -158,10 +173,10 @@ export class RslProjectAnalysis {
      */
     prepare(): void {
         this.projectFiles = this.options.files
-            ? [...this.options.files]
+            ? this.options.files.map(file => absolutePath(file))
             : collectRslMacFiles(this.contextRoot);
         this.index.registerWorkspaceFiles(
-            this.projectFiles.map(file => pathToFileURL(file).toString())
+            this.projectFiles.map(file => pathToUri(file))
         );
         /* Индекс каталога: по нему видно, какие Import — модули платформы. */
         this.platformModules.ensureModulesSync([]);
@@ -181,16 +196,7 @@ export class RslProjectAnalysis {
          */
         sources?: ReadonlyMap<string, string>
     ): IRslAnalyzedFile[] {
-        const unique = new Map<string, string>();
-
-        for (const file of files) {
-            const resolved = path.resolve(this.contextRoot, file);
-
-            unique.set(relativeRslPath(this.contextRoot, resolved), resolved);
-        }
-
-        const requested = [...unique.entries()]
-            .sort((left, right) => compare(left[0], right[0]));
+        const requested = this.requested(files);
         const result: IRslAnalyzedFile[] = [];
 
         /*
@@ -203,7 +209,7 @@ export class RslProjectAnalysis {
         }
 
         for (const [, absolute] of requested) {
-            const uri = pathToFileURL(absolute).toString();
+            const uri = pathToUri(absolute);
 
             this.loadDependencies(uri);
             this.platformModules.ensureModulesSync(
@@ -222,10 +228,49 @@ export class RslProjectAnalysis {
         return result;
     }
 
+    /**
+     * То же для списка любой длины: память занята одним файлом, а не всеми.
+     *
+     * Ответ отдаётся до того, как модель файла закрыта: кому нужен module(),
+     * берёт его внутри цикла.
+     */
+    *each(files: readonly string[]): IterableIterator<IRslAnalyzedFile> {
+        for (const [, absolute] of this.requested(files)) {
+            yield* this.analyze([absolute]);
+            this.release(absolute);
+        }
+    }
+
+    /**
+     * Файл проверен: остаются объявления, как у обычной зависимости.
+     *
+     * Подробная модель занимает около мегабайта, и без этого проверка всего
+     * проекта держала бы их все разом.
+     */
+    release(file: string): void {
+        const uri = pathToUri(absolutePath(this.contextRoot, file));
+
+        this.index.markClosed(uri);
+        this.index.compactModule(uri);
+    }
+
+    /** Запрошенные файлы без повторов, по порядку: имя от корня и путь. */
+    private requested(files: readonly string[]): Array<[string, string]> {
+        const unique = new Map<string, string>();
+
+        for (const file of files) {
+            const resolved = canonicalPath(this.contextRoot, file);
+
+            unique.set(relativeRslPath(this.contextRoot, resolved), resolved);
+        }
+
+        return [...unique].sort((left, right) => compare(left[0], right[0]));
+    }
+
     /** Модель проверенного файла: чтобы не разбирать его второй раз. */
     module(file: string): IIndexedModule | undefined {
         return this.index.getModule(
-            pathToFileURL(path.resolve(this.contextRoot, file)).toString()
+            pathToUri(absolutePath(this.contextRoot, file))
         );
     }
 
@@ -271,7 +316,7 @@ export class RslProjectAnalysis {
         referenceIndex: ReferenceIndex,
         shards?: RslReferenceShardStore
     ): Promise<Location[]> {
-        const uri = pathToFileURL(absolute).toString();
+        const uri = pathToUri(absolute);
 
         this.loaded.delete(uri);
         this.openRequested(absolute);
@@ -406,7 +451,7 @@ export class RslProjectAnalysis {
 
     /** Читает и разбирает запрошенный файл. */
     private openRequested(absolute: string, text?: string): void {
-        const uri = pathToFileURL(absolute).toString();
+        const uri = pathToUri(absolute);
 
         let source: string;
 
@@ -481,7 +526,7 @@ export class RslProjectAnalysis {
 
         try {
             source = decodeRslSourceText(
-                fs.readFileSync(rslPathFromUri(uri))
+                fs.readFileSync(uriToPath(uri))
             );
         } catch (error) {
             /*
@@ -509,7 +554,7 @@ export class RslProjectAnalysis {
 
     /** Диагностики одного проверяемого файла вместе с состоянием контекста. */
     private diagnose(file: string, absolute: string): IRslAnalyzedFile {
-        const uri = pathToFileURL(absolute).toString();
+        const uri = pathToUri(absolute);
         const module = this.index.getModule(uri);
 
         if (!module) {
@@ -604,19 +649,6 @@ function enclosingId(tree: RslSymbol, offset: number): string {
 
         current = inner;
     }
-}
-
-/**
- * Путь к файлу по его URI.
- *
- * Стандартной функцией, а не разбором строки. Ручное срезание `file:///`
- * уносило вместе с ним корень пути: `file:///tmp/lib.mac` превращался в
- * `tmp/lib.mac`, и на Linux зависимость читалась относительно текущего
- * каталога, то есть не читалась вовсе. На Windows та же ошибка не видна —
- * `file:///d:/lib.mac` даёт `d:/lib.mac`, и путь остаётся годным.
- */
-export function rslPathFromUri(uri: string): string {
-    return fileURLToPath(uri);
 }
 
 function compare(left: string, right: string): number {

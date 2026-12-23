@@ -1,11 +1,11 @@
 import * as fs from "fs";
-import { fileURLToPath } from "url";
 import {
     CompletionItemKind,
     DiagnosticSeverity,
     type Diagnostic
 } from "vscode-languageserver";
 
+import { uriToPath } from "../core/identity/filePath";
 import type { IRslDirectImport } from "../analysis/resolvedImportContext";
 import { moduleIdOf } from "../core/identity/uriKey";
 import { decodeRslSourceText } from "../core/textDecoding";
@@ -267,7 +267,7 @@ function calledFunctions(module: IIndexedModule): ReadonlySet<string> {
 
     try {
         const source = decodeRslSourceText(
-            fs.readFileSync(fileURLToPath(module.uri))
+            fs.readFileSync(uriToPath(module.uri))
         );
 
         calls = callsIn(lexRsl(source, { includeTrivia: false }).tokens);
