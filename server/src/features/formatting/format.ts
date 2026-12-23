@@ -14,7 +14,7 @@ import {
     type IRslLexResult
 } from "../../parsing/lexer";
 
-export const FORMATTER_REVISION = "split-v7";
+export const FORMATTER_REVISION = "split-v8";
 
 /** Длина строки по умолчанию — та же, что у настройки rslPlus.format.maxLineLength. */
 export const DEFAULT_MAX_LINE_LENGTH = 128;
@@ -49,8 +49,11 @@ interface IAssignmentAlignment {
      */
     continuationLines?: number[];
     indentColumn: number;
-    lhsEndColumn: number;
-    operatorColumn: number;
+    /** Символов в отступе строки. */
+    indentLength: number;
+    /** Конец левой части и сам «=» — от начала содержимого строки. */
+    lhsEnd: number;
+    operator: number;
 }
 
 /**
@@ -177,13 +180,16 @@ function formatPass(
         originalLine: string,
         absoluteLineStart: number,
         lineTokens: IRslToken[],
-        ownsAllTokens: boolean
+        ownsAllTokens: boolean,
+        /** Длина хвоста строкового литерала, начатого строками выше. */
+        literalTail = 0
     ): void => {
         const normalizedLine = normalizeLineSafely(
             originalLine,
             absoluteLineStart,
             lineTokens,
-            options.spaceAroundOperators !== false
+            options.spaceAroundOperators !== false,
+            literalTail
         );
         const structure = analyzeStructure(lineTokens);
         const isBranch = structure.firstKeyword !== undefined &&
@@ -200,9 +206,13 @@ function formatPass(
         let indentColumn = lineIndentLevel * tabSize;
         /* Строка — продолжение оператора с прошлой: её не разбиваем. */
         const continuesStatement = parenthesisStack.length > 0 ||
-            continuation !== undefined;
+            continuation !== undefined || literalTail > 0;
 
-        if (parenthesisStack.length > 0) {
+        if (literalTail > 0) {
+            /* Пробелы в начале строки — часть литерала, а не отступ. */
+            indentLevelForLine = 0;
+            indentColumn = 0;
+        } else if (parenthesisStack.length > 0) {
             const lastOpen = parenthesisStack[parenthesisStack.length - 1];
             indentColumn = Math.max(
                 indentColumn,
@@ -241,11 +251,11 @@ function formatPass(
             return;
         }
 
-        formatted.push(
-            (indentColumn === indentLevelForLine * tabSize
-                ? indentText(indentLevelForLine)
-                : " ".repeat(indentColumn)) + normalizedLine
-        );
+        const indent = indentColumn === indentLevelForLine * tabSize
+            ? indentText(indentLevelForLine)
+            : " ".repeat(indentColumn);
+
+        formatted.push(indent + normalizedLine);
 
         /*
          * Строка лексируется один раз и БЕЗ отступа.
@@ -260,6 +270,7 @@ function formatPass(
          */
         const { code: lineCode, tokens: codeTokens } = splitLineCode(
             normalizedLine,
+            literalTail > 0 ? tokensAfter(normalizedLine, literalTail) :
             ownsAllTokens
                 ? knownLineTokens(
                     originalLine,
@@ -314,7 +325,7 @@ function formatPass(
          * Продолжения оператора выровнены по его скобкам и выражению: когда
          * выравнивание «=» сдвинет первую строку, они сдвигаются вместе с ней.
          */
-        if (continuesStatement && statementAlignment) {
+        if (continuesStatement && statementAlignment && literalTail === 0) {
             (statementAlignment.continuationLines ??= []).push(
                 formatted.length - 1
             );
@@ -324,6 +335,7 @@ function formatPass(
             lineCode,
             codeTokens,
             indentColumn,
+            indent.length,
             formatted.length - 1
         );
 
@@ -357,8 +369,9 @@ function formatPass(
 
         if (lineTokenData.protectedToken) {
             /*
-             * Многострочный SQL/текст или комментарий сохраняется байт-в-байт
-             * внутри строки. Он не влияет на RSL nesting/parentheses.
+             * Многострочный SQL/текст, комментарий и середина строки,
+             * продолженной обратным слешом, сохраняются байт-в-байт. Они не
+             * влияют на RSL nesting/parentheses.
              */
             formatted.push(originalLine);
             continue;
@@ -373,7 +386,8 @@ function formatPass(
             originalLine,
             absoluteLineStart,
             lineTokenData.tokens,
-            lineTokenData.ownsAllTokens
+            lineTokenData.ownsAllTokens,
+            lineTokenData.literalTail
         );
     }
     lineMap.push(formatted.length);
@@ -413,34 +427,38 @@ function alignConsecutiveAssignments(
         let widestLhs = 0;
 
         for (const item of group) {
-            if (item.lhsEndColumn > widestLhs) {
-                widestLhs = item.lhsEndColumn;
+            if (item.lhsEnd > widestLhs) {
+                widestLhs = item.lhsEnd;
             }
         }
 
-        const targetOperatorColumn = widestLhs + 1;
+        /* Отступ у группы общий, поэтому считается от содержимого строки. */
+        const target = widestLhs + 1;
 
         for (const item of group) {
             const line = lines[item.lineIndex];
-            const shift = targetOperatorColumn - item.operatorColumn;
+            const shift = target - item.operator;
 
             lines[item.lineIndex] =
-                line.substring(0, item.lhsEndColumn) +
-                " ".repeat(targetOperatorColumn - item.lhsEndColumn) +
-                line.substring(item.operatorColumn);
+                line.substring(0, item.indentLength + item.lhsEnd) +
+                " ".repeat(target - item.lhsEnd) +
+                line.substring(item.indentLength + item.operator);
 
             /*
              * Продолжения правее «=» выровнены по скобкам и выражению этой
-             * строки — они едут вместе с ней. Сдвиг влево (лишние пробелы
-             * перед «=» уже убраны) их не касается: колонки считались по
-             * строке без выравнивания.
+             * строки — они едут вместе с ней. Влево — когда пробелы внутри
+             * строки не наши, и перед «=» их было больше нужного.
              */
-            for (const next of shift > 0 ? item.continuationLines ?? [] : []) {
+            for (const next of shift === 0 ? [] : item.continuationLines ?? []) {
                 const continued = lines[next];
                 const indent = continued.length - continued.trimStart().length;
 
-                if (indent > item.operatorColumn && !aligned.has(next)) {
-                    lines[next] = " ".repeat(shift) + continued;
+                if (
+                    indent > item.indentColumn + item.operator &&
+                    !aligned.has(next)
+                ) {
+                    lines[next] = " ".repeat(indent + shift) +
+                        continued.trimStart();
                 }
             }
         }
@@ -475,6 +493,8 @@ function getAssignmentAlignment(
     code: string,
     tokens: readonly IRslToken[],
     indentColumn: number,
+    /** Символов в отступе: табуляция — один, а колонок занимает несколько. */
+    indentLength: number,
     lineIndex: number
 ): IAssignmentAlignment | undefined {
     const operatorIndex = findSimpleAssignmentOperator(tokens);
@@ -495,12 +515,12 @@ function getAssignmentAlignment(
         .replace(/[ \t]+$/g, "")
         .length;
 
-    /* Колонки внутри содержимого, наружу — с отступом строки. */
     return {
         lineIndex,
         indentColumn,
-        lhsEndColumn: indentColumn + lhsEndColumn,
-        operatorColumn: indentColumn + operator.start
+        indentLength,
+        lhsEnd: lhsEndColumn,
+        operator: operator.start
     };
 }
 
@@ -673,7 +693,9 @@ function normalizeLineSafely(
     line: string,
     absoluteStart: number,
     tokens: IRslToken[],
-    spaceAroundOperators: boolean
+    spaceAroundOperators: boolean,
+    /** Сколько символов в начале строки принадлежит литералу. */
+    literalTail: number
 ): string {
     const protectedTokens = tokens
         .filter(token =>
@@ -683,8 +705,8 @@ function normalizeLineSafely(
         )
         .sort((left, right) => left.start - right.start);
 
-    let result = "";
-    let localPosition = 0;
+    let result = line.substring(0, literalTail);
+    let localPosition = literalTail;
 
     for (const token of protectedTokens) {
         const tokenStart = Math.max(0, token.start - absoluteStart);
@@ -706,7 +728,25 @@ function normalizeLineSafely(
         line.substring(localPosition),
         spaceAroundOperators
     );
-    return result.trim();
+
+    const last = protectedTokens[protectedTokens.length - 1];
+    /* Литерал уходит на следующую строку: пробелы в конце — его текст. */
+    const code = last && last.end > absoluteStart + line.length
+        ? result
+        : result.trimEnd();
+
+    return literalTail > 0 ? code : code.trimStart();
+}
+
+/** Токены строки после хвоста литерала — со смещениями от её начала. */
+function tokensAfter(line: string, from: number): IRslToken[] {
+    return lexRsl(line.substring(from)).tokens.map(token => ({
+        ...token,
+        start: token.start + from,
+        end: token.end + from,
+        character: token.character + from,
+        endCharacter: token.endCharacter + from
+    }));
 }
 
 function normalizeCodeSegment(
@@ -777,6 +817,11 @@ function getNextContinuationContext(
 ): IContinuationContext | undefined {
     const code = lineCode.replace(/\s+$/g, "");
 
+    /* Строка из одного комментария оператора не кончает. */
+    if (code === "") {
+        return current;
+    }
+
     if (current) {
         if (current.kind === "declaration") {
             return containsCodeSymbol(tokens, ";")
@@ -842,17 +887,22 @@ function knownLineTokens(
     const result: IRslToken[] = [];
 
     for (const token of tokens) {
-        if (token.start >= start && token.end <= end) {
+        /* Комментарий `//…` держит в себе и пробелы в конце строки. */
+        const last = token.kind === "comment"
+            ? Math.min(token.end, end)
+            : token.end;
+
+        if (token.start >= start && token.start < end && last <= end) {
             result.push({
                 kind: token.kind,
                 raw: token.raw,
                 value: token.value,
                 start: token.start - start,
-                end: token.end - start,
+                end: last - start,
                 line: 0,
                 character: token.start - start,
                 endLine: 0,
-                endCharacter: token.end - start,
+                endCharacter: last - start,
                 squareKind: token.squareKind
             });
         }
@@ -861,23 +911,27 @@ function knownLineTokens(
     return result;
 }
 
-/** Код строки без построчного комментария и его токены. */
+/** Код строки без комментариев в её конце и его токены. */
 function splitLineCode(line: string, known?: IRslToken[]): {
     code: string;
     tokens: IRslToken[];
 } {
     const tokens = known ?? lexRsl(line).tokens;
-    const comment = tokens.find(token =>
-        token.kind === "comment" && token.raw.startsWith("//")
-    );
+    let count = tokens.length;
 
-    if (!comment) {
+    while (count > 0 && (
+        tokens[count - 1].kind === "comment" || isTriviaToken(tokens[count - 1])
+    )) {
+        count--;
+    }
+
+    if (count === tokens.length) {
         return { code: line, tokens };
     }
 
     return {
-        code: line.substring(0, comment.start),
-        tokens: tokens.filter(token => token.start < comment.start)
+        code: line.substring(0, count > 0 ? tokens[count - 1].end : 0),
+        tokens: tokens.slice(0, count)
     };
 }
 
@@ -946,6 +1000,8 @@ class LineTokenCursor {
         protectedToken?: IRslToken;
         /** Ни один токен строки не продолжается с прошлой и не уходит на следующую. */
         ownsAllTokens: boolean;
+        /** Сколько символов в начале строки — конец литерала с прошлой. */
+        literalTail: number;
     } {
         while (
             this.index < this.tokens.length &&
@@ -958,6 +1014,7 @@ class LineTokenCursor {
         const lineTokens: IRslToken[] = [];
         let protectedToken: IRslToken | undefined;
         let ownsAllTokens = true;
+        let literalTail = 0;
 
         for (
             let scan = this.index;
@@ -990,13 +1047,24 @@ class LineTokenCursor {
             ) {
                 /* Литерал, продолженный обратным слешом, и подобное. */
                 ownsAllTokens = false;
+
+                if (token.line === line) {
+                    /* Его начало стоит на этой строке: текст не трогать. */
+                    lineTokens.push(token);
+                } else if (token.endLine > line) {
+                    protectedToken = token;
+                    break;
+                } else {
+                    literalTail = Math.max(0, token.end - absoluteStart);
+                }
             }
         }
 
         return {
             tokens: lineTokens,
             protectedToken,
-            ownsAllTokens
+            ownsAllTokens,
+            literalTail
         };
     }
 }

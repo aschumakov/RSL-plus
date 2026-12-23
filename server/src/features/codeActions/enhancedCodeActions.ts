@@ -14,6 +14,8 @@ import {
     RslQuickFixRegistry,
     type IRslQuickFixOptions
 } from "./quickFixRegistry";
+import { isCallAt } from "../../analysis/flow/wordUse";
+import { hasRslOperator } from "./extractRefactors";
 import type { IRslSyntaxNode } from "../../parsing/syntaxParser";
 import type { IIndexedModule } from "../../workspaceIndex";
 import { RSL_BLOCK_END } from "../../language/rslLanguageReference";
@@ -24,6 +26,7 @@ import {
     rangeInModule
 } from "../../core/documentPosition";
 import {
+    isSymbolToken,
     isTriviaToken,
     lowerBoundTokenIndex,
     nextCodeTokenIndex,
@@ -334,7 +337,7 @@ function createSplitLongStringAction(
 function createRemoveUnusedDeclarationAction(
     module: IIndexedModule,
     diagnostic: Diagnostic
-): CodeAction | undefined {
+): CodeAction[] | undefined {
     if (String(diagnostic.code || "") !== "unused-declaration") {
         return undefined;
     }
@@ -361,20 +364,59 @@ function createRemoveUnusedDeclarationAction(
         return undefined;
     }
 
-    const workspaceEdit: WorkspaceEdit = {
-        changes: {
-            [module.uri]: [edit]
-        }
-    };
-
-    return {
-        title: match.declarators.length === 1
-            ? "Удалить неиспользуемое объявление"
-            : "Удалить переменную из объявления",
+    const action = (
+        title: string,
+        change: TextEdit,
+        isPreferred: boolean
+    ): CodeAction => ({
+        title,
         kind: CodeActionKind.QuickFix,
         diagnostics: [diagnostic],
-        isPreferred: true,
-        edit: workspaceEdit
+        isPreferred,
+        edit: { changes: { [module.uri]: [change] } }
+    });
+    const single = match.declarators.length === 1;
+    const { called, callStart } = declaredCall(module, match.declarator);
+
+    if (!called) {
+        return [action(single
+            ? "Удалить неиспользуемое объявление"
+            : "Удалить переменную из объявления", edit, true)];
+    }
+
+    /* Вызов мог что-то делать: молча его не убираем. */
+    const removal = action(single
+        ? "Удалить объявление вместе с вызовом"
+        : "Удалить переменную вместе с вызовом", edit, false);
+
+    return single && callStart !== undefined
+        ? [action("Убрать переменную, вызов оставить", {
+            range: rangeInModule(module, match.declaration.start, callStart),
+            newText: ""
+        }, true), removal]
+        : [removal];
+}
+
+/** Есть ли вызов в значении переменной и где он начат, если он там один. */
+function declaredCall(
+    module: IIndexedModule,
+    declarator: IRslSyntaxNode
+): { called: boolean; callStart?: number } {
+    const tokens = module.syntax.tokens;
+    const last = lowerBoundTokenIndex(tokens, declarator.end);
+    let at = lowerBoundTokenIndex(tokens, declarator.start);
+
+    while (at < last && !isSymbolToken(tokens[at], "=")) {
+        at++;
+    }
+
+    const value = tokens.slice(at + 1, last);
+    const called = value.some((token, index) =>
+        token.kind === "identifier" && isCallAt(tokens, at + 1 + index));
+
+    return {
+        called,
+        callStart: called && !hasRslOperator(value) ? value[0].start : undefined
     };
 }
 

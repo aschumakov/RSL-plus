@@ -220,3 +220,26 @@ test("переменных в макросе больше, чем битов в 
         );
     }
 });
+
+test("недописанный код проверку не роняет", () => {
+    const text = [
+        "Macro T(a)", "  RunError(\"x\");", "  if (a == 0)", "    a = 1;",
+        "  elif (a)", "    a = 2;", "  end;", "  Var b = 1;", "  while (a)",
+        "    if (b)",
+        "      RunError(\"x\");", "      a = 2;", "    else", "      return 1;",
+        "    end;", "  end;", "  Exit(1);", "  b = 3;", "OnError(e)",
+        "  return 2;", "  b = 4;", "End;"
+    ].join("\n");
+
+    /* Набор текста — это каждый его отрезок от начала. */
+    for (let end = 0; end <= text.length; end++) {
+        const index = new WorkspaceIndex();
+
+        index.updateOpenModule(URI, text.slice(0, end), 1);
+        buildRslDiagnostics(index.getModule(URI), index);
+    }
+
+    assert.strictEqual(found("unreachable-code", [
+        "Macro T(a)", "  RunError(\"x\");", "  a = 2;"
+    ]).length, 1);
+});

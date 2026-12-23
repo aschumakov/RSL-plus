@@ -368,10 +368,36 @@ function prepareInlineVariable(
     return {
         statement: declaration.statement,
         value: declaration.value,
-        parenthesize: valueTokens.length > 1,
+        parenthesize: hasRslOperator(valueTokens),
         references: references.map(index => tokens[index]),
         name
     };
+}
+
+/** Есть ли операция вне скобок: `a.b(c + 1)` скобок вокруг не требует. */
+export function hasRslOperator(tokens: readonly IRslToken[]): boolean {
+    let depth = 0;
+
+    return tokens.some(token => {
+        if (token.kind === "identifier") {
+            return depth === 0 &&
+                WORD_OPERATOR_SET.has(normalizeIdentifier(token.value));
+        }
+
+        if (token.kind !== "symbol") {
+            return false;
+        }
+
+        if (token.raw === "(" || token.raw === "[") {
+            depth++;
+        } else if (token.raw === ")" || token.raw === "]") {
+            depth--;
+        } else {
+            return depth === 0 && token.raw !== ".";
+        }
+
+        return false;
+    });
 }
 
 /**
@@ -433,8 +459,18 @@ function findDeclaration(
             return undefined;
         }
 
+        /* `Var a = 1;;` убирается целиком: одинокая `;` ни к чему. */
+        let last = lowerBoundTokenIndex(tokens, statement.end);
+
+        while (
+            isSymbolToken(tokens[last], ";") &&
+            tokens[last].line === tokens[last - 1].line
+        ) {
+            last++;
+        }
+
         found = {
-            statement,
+            statement: { start: statement.start, end: tokens[last - 1].end },
             value: {
                 start: value[0].start,
                 end: value[value.length - 1].end

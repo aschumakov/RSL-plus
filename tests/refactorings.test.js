@@ -118,6 +118,32 @@ function check(name, refactorId, marked, expected, options) {
 /* ── Extract Variable ───────────────────────────────────────────────────── */
 
 check(
+    "первая строка ELSE: объявление остаётся в своей ветке",
+    "extractVariable",
+    "Macro Run(a, b)\n  If (a)\n    Return 1;\n  Else\n    x = [a + b] * 2;\n" +
+        "  End;\n  Return x;\nEnd;\n",
+    "Macro Run(a, b)\n  If (a)\n    Return 1;\n  Else\n    Var value = a + b;\n" +
+        "    x = value * 2;\n  End;\n  Return x;\nEnd;\n"
+);
+
+check(
+    "после END без точки с запятой объявление встаёт за END",
+    "extractVariable",
+    "Macro Run(a, b)\n  If (a)\n    Return 1;\n  End\n  x = [a + b] * 2;\n" +
+        "  Return x;\nEnd;\n",
+    "Macro Run(a, b)\n  If (a)\n    Return 1;\n  End\n  Var value = a + b;\n" +
+        "  x = value * 2;\n  Return x;\nEnd;\n"
+);
+
+check(
+    "ELSE и оператор в одной строке: объявление ставить некуда",
+    "extractVariable",
+    "Macro Run(a, b)\n  If (a)\n    x = 1;\n  Else x = [a + b] * 2;\n  End;\n" +
+        "  Return x;\nEnd;\n",
+    null
+);
+
+check(
     "выражение выносится в переменную",
     "extractVariable",
     "Macro Run(a, b)\n  total = [a + b] * 2;\n  Log(total);\nEnd;\n",
@@ -279,7 +305,7 @@ check(
     "вызов подставляется в следующий оператор",
     "inlineVariable",
     "Macro Run(a)\n  Var [sum] = Calc(a);\n  Log(sum, 1);\nEnd;\n",
-    "Macro Run(a)\n  Log((Calc(a)), 1);\nEnd;\n"
+    "Macro Run(a)\n  Log(Calc(a), 1);\nEnd;\n"
 );
 
 check(
@@ -592,3 +618,24 @@ test("отменённый запрос действий не даёт", () => {
         []
     );
 });
+
+for (const [name, value, use, expected] of [
+    ["вызов по цепочке — без скобок", "fso.Open(\"a\" + b)", "[f].Read();",
+        "fso.Open(\"a\" + b).Read();"],
+    ["сумма — в скобках", "b + 1", "x = [f] * 2;", "x = (b + 1) * 2;"],
+    ["AND — в скобках", "b and fso", "x = [f] or b;", "x = (b and fso) or b;"]
+]) {
+    check(
+        "подстановка значения: " + name,
+        "inlineVariable",
+        `Macro Run(b, fso, x)\n  Var f = ${value};\n  ${use}\nEnd;\n`,
+        `Macro Run(b, fso, x)\n  ${expected}\nEnd;\n`
+    );
+}
+
+check(
+    "подстановка убирает объявление вместе с лишней «;»",
+    "inlineVariable",
+    "Macro Run(x)\n  Var f = 1;;\n  x = [f];\nEnd;\n",
+    "Macro Run(x)\n  x = 1;\nEnd;\n"
+);

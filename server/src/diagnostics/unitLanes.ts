@@ -4,7 +4,7 @@ import type { IRslDocumentUnit } from "../analysis/documentUnits";
 import { IRslDiagnosticSettings } from "../interfaces";
 import { IRslToken, normalizeIdentifier } from "../parsing/lexer";
 import { RslScopeResolver } from "../scopeResolver";
-import { RslSymbol } from "../symbols/rslSymbol";
+import { isCallableKind, RslSymbol } from "../symbols/rslSymbol";
 import { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import { VARIABLE_KINDS } from "./declarationChecks";
 import {
@@ -70,10 +70,14 @@ export function moduleWideNamesFingerprint(module: IIndexedModule): string {
 
     const walk = (symbol: RslSymbol, prefix: string): void => {
         for (const child of symbol.children) {
-            if (VARIABLE_KINDS.has(child.kind)) {
-                hasVariable = true;
+            hasVariable ||= VARIABLE_KINDS.has(child.kind);
 
-                if (prefix !== undefined && prefix !== "\u0000") {
+            /* Переменная, поле класса, константа: всё, что не блок. */
+            if (
+                child.kind !== CompletionItemKind.Class &&
+                !isCallableKind(child.kind)
+            ) {
+                if (prefix !== "\u0000") {
                     names.push(prefix + normalizeIdentifier(child.name));
                 }
 

@@ -273,3 +273,39 @@ test("Registry выбирает AST-провайдер и fallback по коду
   );
   assert.deepStrictEqual(actions.map(item => item.title), ["Legacy"]);
 });
+
+test("удаление переменной не убирает вызов молча", () => {
+  const KEEP = "Убрать переменную, вызов оставить";
+  const cases = [
+    ["Var q = Create(b);", KEEP, "Create(b);"],
+    ["Var q = b.Insert;", KEEP, "b.Insert;"],
+    ["Var q = 5 + F(b);", "Удалить объявление вместе с вызовом", ""],
+    ["Var q = F(b), w = b; b = w;",
+      "Удалить переменную вместе с вызовом", "Var w = b; b = w;"],
+    ["Var q = 5 + b;", "Удалить неиспользуемое объявление", ""]
+  ];
+
+  for (const [code, title, expected] of cases) {
+    const wrap = line => "Macro T(b)\n" + (line && `  ${line}\n`) +
+      "  Return b;\nEnd;\n";
+    const source = wrap(code);
+    const { module, diagnostics } = diagnosticsFor(source);
+    const found = diagnostics.find(item => item.code === "unused-declaration");
+    const actions = buildEnhancedRslCodeActions(
+      module, actionParams(module, found)
+    );
+    const [first] = actions;
+    const [edit] = first.edit.changes[module.uri];
+
+    assert.strictEqual(first.title, title, code);
+    assert.strictEqual(actions.length, title === KEEP ? 2 : 1, code);
+    /* «Вместе с вызовом» основным действием не предлагается. */
+    assert.strictEqual(first.isPreferred, !/вместе/.test(title), code);
+    assert.strictEqual(
+      source.slice(0, offsetAt(source, edit.range.start)) + edit.newText +
+        source.slice(offsetAt(source, edit.range.end)),
+      wrap(expected),
+      code
+    );
+  }
+});

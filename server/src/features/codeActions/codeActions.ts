@@ -10,7 +10,6 @@ import {
 import {
     GetImportDefinitionTargetsFromTokens
 } from "../../execMacroDefinition";
-import { DECLARATION_MODIFIERS } from "../../language/rslLanguageReference";
 import {
     buildRslUndeclaredVariableFixes
 } from "./undeclaredVariableFixes";
@@ -25,19 +24,6 @@ import {
     rangeInModule
 } from "../../core/documentPosition";
 import type { IDiagnosticData } from "../../diagnostics/diagnosticFactory";
-
-/**
- * Одиночное объявление VAR или CONST на всю строку.
- *
- * Модификаторы берутся из справочника языка: собственный перечень здесь
- * содержал PUBLIC, из-за чего Quick Fix «удалить объявление» соглашался
- * работать со строкой, которую компилятор объявлением не считает.
- */
-const SINGLE_VARIABLE_DECLARATION_PATTERN = new RegExp(
-    `^\\s*(?:(?:${DECLARATION_MODIFIERS.join("|")})\\s+)?(?:var|const)\\s+` +
-        "[A-Za-z_$][\\w$]*(?:\\s*:\\s*[^;=]+)?(?:\\s*=\\s*[^;]+)?;\\s*$",
-    "i"
-);
 
 /**
  * Quick Fixes для диагностик, где правка однозначна и не требует догадок.
@@ -125,13 +111,6 @@ export function buildRslCodeActions(
                     module,
                     diagnostic,
                     "Удалить Import, приходящий через другой модуль"
-                );
-                break;
-
-            case "unused-declaration":
-                action = createRemoveSingleDeclarationAction(
-                    module,
-                    diagnostic
                 );
                 break;
 
@@ -343,50 +322,6 @@ function createRemoveImportAction(
         title,
         {
             range: rangeInModule(module, range.start, range.end),
-            newText: ""
-        }
-    );
-}
-
-/**
- * Для неиспользуемого объявления предлагаем удаление только тогда,
- * когда Var/Const содержит ровно одно имя. Списки и параметры не меняем:
- * там автоматическая правка слишком легко затронет тип или значение соседа.
- */
-function createRemoveSingleDeclarationAction(
-    module: IIndexedModule,
-    diagnostic: Diagnostic
-): CodeAction | undefined {
-    const data = diagnostic.data as IDiagnosticData | undefined;
-
-    if (data?.parameter) {
-        return undefined;
-    }
-
-    const offsets = getDiagnosticOffsets(module, diagnostic);
-    const line = getLineOffsets(module, diagnostic.range.start.line);
-    const text = module.source.substring(line.start, line.end);
-    const declaration = text.replace(/\/\/.*$/, "");
-
-    if (
-        declaration.indexOf(",") >= 0 ||
-        !SINGLE_VARIABLE_DECLARATION_PATTERN.test(declaration)
-    ) {
-        return undefined;
-    }
-
-    if (offsets.start < line.start || offsets.end > line.end) {
-        return undefined;
-    }
-
-    const removal = includeFollowingNewline(module.source, line.start, line.end);
-
-    return createAction(
-        module.uri,
-        diagnostic,
-        "Удалить неиспользуемое объявление",
-        {
-            range: rangeInModule(module, removal.start, removal.end),
             newText: ""
         }
     );

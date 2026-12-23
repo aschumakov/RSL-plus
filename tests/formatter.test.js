@@ -644,3 +644,49 @@ test("else if и IF после условия открывают свой бло
     assert.ok(result.includes("   return x;"), formatted);
     assert.strictEqual(result[result.length - 2], "end;");
 });
+
+test("табуляция: выравнивание «=» не съедает код", () => {
+    const options = { insertSpaces: false };
+    const source = lines(
+        "Macro T()", "abc = rs.value(1);", "longname = 2;", "End;"
+    );
+    const result = FormatCode(source, 4, options);
+
+    assert.strictEqual(result, lines(
+        "Macro T()", "\tabc      = rs.value(1);", "\tlongname = 2;", "End;"
+    ));
+    assert.strictEqual(FormatCode(result, 4, options), result);
+});
+
+test("текст строки, продолженной слешом, не меняется", () => {
+    const source = lines(
+        "Macro T()",
+        "sql=\"select 'a,b',  1 \\",
+        "  from t  where x=1,2 \\",
+        " and y in ('q,w') \"+Name(a,b);",
+        "x=1;",
+        "End;"
+    );
+
+    assert.strictEqual(formatTwice(source, {}), lines(
+        "Macro T()",
+        "   sql = \"select 'a,b',  1 \\",
+        "  from t  where x=1,2 \\",
+        " and y in ('q,w') \"+Name(a, b);",
+        "   x = 1;",
+        "End;"
+    ));
+});
+
+test("комментарий после «+» и между строками не сбивает продолжение", () => {
+    /* formatTwice сама требует, чтобы второй проход ничего не менял. */
+    for (const tail of ["// хвост,  ", "/* блок */  ", "// хвост"]) {
+        const result = formatTwice(lines(
+            "Macro T()", "sql = \"a\" + " + tail, "// пояснение", "\"b\";",
+            "x = 1;", "End;"
+        ), {}).split(/\r?\n/);
+
+        assert.strictEqual(result[3], "         \"b\";", tail);
+        assert.strictEqual(result[4], "   x = 1;", tail);
+    }
+});

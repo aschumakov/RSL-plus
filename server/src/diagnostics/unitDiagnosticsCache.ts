@@ -24,9 +24,13 @@ import type { IIndexedModule } from "../workspaceIndex";
  * имён, — считаются как прежде: их результат зависит от всего файла, и
  * переиспользование давало бы неверный ответ, а не выигрыш.
  *
- * Диагностика хранится смещениями ОТНОСИТЕЛЬНО начала своей единицы. Тогда
+ * Диагностика хранится смещениями ОТНОСИТЕЛЬНО куска своей единицы. Тогда
  * перенос — это сложение, и он не зависит от того, сдвинулась единица на строку
  * или на десять: абсолютные позиции пересчитываются по новому тексту.
+ *
+ * Именно куска, а не единицы: верхний уровень — промежутки между макросами, а
+ * класс — между методами. Макрос вырос на строку, и всё, что в этих единицах
+ * ниже него, сдвинулось, хотя начало единицы осталось на месте.
  *
  * Записей на файл несколько — по одной на ленту (см. RslUnitCacheLane).
  * Проверки, зависящие только от текста, и проверки, читающие импорты, устаревают
@@ -34,11 +38,15 @@ import type { IIndexedModule } from "../workspaceIndex";
  * первую. Одна общая запись означала бы пересчёт обеих.
  */
 export interface IRslUnitDiagnosticRecord {
-    /** Смещение начала относительно начала единицы. */
-    start: number;
-    /** Смещение конца относительно начала единицы. */
-    end: number;
+    start: IRslUnitPlace;
+    end: IRslUnitPlace;
     diagnostic: Diagnostic;
+}
+
+/** Место в единице: номер куска и смещение от его начала. */
+interface IRslUnitPlace {
+    range: number;
+    offset: number;
 }
 
 interface IRslUnitDiagnosticsEntry {
@@ -55,6 +63,12 @@ interface IRslUnitDiagnosticsEntry {
     source: string;
     units: readonly IRslDocumentUnit[];
     byUnit: Map<string, IRslUnitDiagnosticRecord[]>;
+    /**
+     * Единицы, находку которых сдвигом не перенести: она кончается в чужом
+     * тексте (незакрытый комментарий) или называет номер строки. Их считают
+     * заново всегда.
+     */
+    fixed: ReadonlySet<string>;
     /** Оценка занятой памяти: по ней кэш и ограничивается. */
     bytes: number;
 }
@@ -110,6 +124,9 @@ const DEFAULT_MAX_BYTES = 8 * 1024 * 1024;
 
 /** Ленты, которые может держать кэш: см. RslUnitCacheLane. */
 const UNIT_CACHE_LANES: readonly RslUnitCacheLane[] = ["text", "imports"];
+
+/** «Уже проверено выше (строка 12)»: после правки номер был бы прежним. */
+const NAMES_LINE = /\(строка \d+\)/u;
 
 /** Ключ записи: файл и лента. */
 function entryKey(uri: string, lane: RslUnitCacheLane): string {
@@ -188,7 +205,8 @@ export class RslUnitDiagnosticsCache {
             previous: usable.source,
             next: module.source
         });
-        const keep = [...diff.unchanged, ...diff.shifted];
+        const same = [...diff.unchanged, ...diff.shifted];
+        const keep = same.filter(unit => !usable.fixed.has(unit.id));
         const reused: Diagnostic[] = [];
 
         for (const unit of keep) {
@@ -199,7 +217,11 @@ export class RslUnitDiagnosticsCache {
 
         return this.createRun(module, key, fingerprint, {
             units,
-            stale: [...diff.changed, ...diff.added],
+            stale: [
+                ...diff.changed,
+                ...diff.added,
+                ...same.filter(unit => usable.fixed.has(unit.id))
+            ],
             keep,
             reused,
             full: false,
@@ -299,7 +321,7 @@ export class RslUnitDiagnosticsCache {
         },
         diagnostics: readonly Diagnostic[]
     ): void {
-        const byUnit = collectRslUnitDiagnostics(
+        const { byUnit, fixed } = collectRslUnitDiagnostics(
             module,
             plan.units,
             diagnostics
@@ -349,6 +371,7 @@ export class RslUnitDiagnosticsCache {
             source: module.source,
             units: plan.units,
             byUnit,
+            fixed,
             bytes
         });
 
@@ -411,8 +434,8 @@ function shiftDiagnostic(
     unit: IRslDocumentUnit,
     record: IRslUnitDiagnosticRecord
 ): Diagnostic {
-    const start = unit.start + record.start;
-    const end = unit.start + record.end;
+    const start = unit.ranges[record.start.range].start + record.start.offset;
+    const end = unit.ranges[record.end.range].start + record.end.offset;
     const lineStarts = module.lex.lineStarts;
 
     return {
@@ -455,45 +478,89 @@ function collectRslUnitDiagnostics(
     module: IIndexedModule,
     units: readonly IRslDocumentUnit[],
     diagnostics: readonly Diagnostic[]
-): Map<string, IRslUnitDiagnosticRecord[]> {
+): {
+    byUnit: Map<string, IRslUnitDiagnosticRecord[]>;
+    fixed: Set<string>;
+} {
     const byUnit = new Map<string, IRslUnitDiagnosticRecord[]>();
+    const fixed = new Set<string>();
     const lineStarts = module.lex.lineStarts;
+
+    const pieces = diagnostics.length > 0 ? piecesOf(units) : [];
 
     for (const diagnostic of diagnostics) {
         const start = offsetOf(lineStarts, diagnostic.range.start);
         const end = offsetOf(lineStarts, diagnostic.range.end);
-        const unit = unitAt(units, start);
+        const first = pieceAt(pieces, start);
 
-        if (!unit) {
+        if (!first) {
+            continue;
+        }
+
+        const { unit } = first;
+        /* Конец находки вправе стоять и сразу за куском. */
+        const last = end <= first.end ? first : pieceAt(pieces, end - 1);
+
+        if (last?.unit !== unit || NAMES_LINE.test(diagnostic.message)) {
+            fixed.add(unit.id);
             continue;
         }
 
         const records = byUnit.get(unit.id) || [];
+
         records.push({
-            start: start - unit.start,
-            end: end - unit.start,
+            start: { range: first.range, offset: start - first.start },
+            end: { range: last.range, offset: end - last.start },
             diagnostic
         });
         byUnit.set(unit.id, records);
     }
 
-    return byUnit;
+    return { byUnit, fixed };
 }
 
-/** Единица, которой принадлежит смещение; по кускам, а не по границам. */
-function unitAt(
-    units: readonly IRslDocumentUnit[],
-    offset: number
-): IRslDocumentUnit | undefined {
+/** Кусок текста и единица, которой он принадлежит. */
+interface IRslUnitPiece {
+    unit: IRslDocumentUnit;
+    range: number;
+    start: number;
+    end: number;
+}
+
+/** Все куски файла по порядку: они не пересекаются. */
+function piecesOf(units: readonly IRslDocumentUnit[]): IRslUnitPiece[] {
+    const pieces: IRslUnitPiece[] = [];
+
     for (const unit of units) {
-        for (const range of unit.ranges) {
-            if (offset >= range.start && offset < range.end) {
-                return unit;
-            }
+        unit.ranges.forEach(({ start, end }, range) => {
+            pieces.push({ unit, range, start, end });
+        });
+    }
+
+    return pieces.sort((left, right) => left.start - right.start);
+}
+
+/** Кусок, в котором лежит смещение. */
+function pieceAt(
+    pieces: readonly IRslUnitPiece[],
+    offset: number
+): IRslUnitPiece | undefined {
+    let low = 0;
+    let high = pieces.length;
+
+    while (low < high) {
+        const middle = (low + high) >>> 1;
+
+        if (pieces[middle].end <= offset) {
+            low = middle + 1;
+        } else {
+            high = middle;
         }
     }
 
-    return undefined;
+    const piece = pieces[low];
+
+    return piece && piece.start <= offset ? piece : undefined;
 }
 
 function offsetOf(

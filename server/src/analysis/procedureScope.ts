@@ -186,8 +186,15 @@ export function rslStatementAround(
                 return undefined;
             }
 
-            start = token.start;
-            header = RSL_HEADER_WORDS.has(normalizeIdentifier(token.value));
+            const word = normalizeIdentifier(token.value);
+
+            /*
+             * После ELSE и END начинается новый оператор. Пока он считался
+             * одним с ними, объявление «перед оператором» вставало перед
+             * ELSE — в соседнюю ветку.
+             */
+            start = word === "else" || word === "end" ? -1 : token.start;
+            header = RSL_HEADER_WORDS.has(word);
 
             continue;
         }

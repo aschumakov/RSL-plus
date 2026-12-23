@@ -162,7 +162,8 @@ export abstract class RslExecutionFlow<S> {
                 count++;
             }
 
-            last = this.at - 1;
+            /* У недописанного блока нет END, и обход уходит за конец. */
+            last = Math.min(this.at, this.tokens.length) - 1;
         }
 
         /* Весь блок недостижим — о нём скажет внешний. */

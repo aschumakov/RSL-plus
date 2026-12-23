@@ -869,6 +869,56 @@ test("счёт объёма не расходится с содержимым п
     );
 });
 
+const SPLIT = [
+    "Var q;", "Macro A(x)", "  Var y = x;", "  DebugBreak;", "End;",
+    "late = 1;", "Class B()", "  Var fld;", "  Macro M1()", "    Var z;",
+    "    own = z;", "  End;", "  Var after;", "  other = 2;", "  Macro M2(k)",
+    "    if (k == 1)", "      fld = k;", "    elif (k == 1)", "      DebugBreak;",
+    "    end;", "  End;", "End;", "tail = q;", "DebugBreak;", ""
+];
+
+checkEdits("правка макроса сдвигает находки ниже него", [
+    SPLIT,
+    SPLIT.toSpliced(2, 0, "  x = 1;"),
+    SPLIT.toSpliced(2, 1),
+    SPLIT.toSpliced(9, 0, "    z = 1;", "    z = 2;"),
+    SPLIT
+].map(lines => lines.join("\n")));
+
+checkEdits("поле класса и номер строки в сообщении", [
+    SPLIT,
+    SPLIT.toSpliced(8, 0, "  Var own;"),
+    SPLIT,
+    SPLIT.toSpliced(0, 0, "Var own;"),
+    ["Class C()", "  Var own;", "End;"].concat(SPLIT)
+].map(lines => lines.join("\n")));
+
+/* Правки случайные, но при каждом запуске одни и те же. */
+let seed = 20261223;
+const random = limit => (seed = seed * 48271 % 2147483647) % limit;
+
+for (let round = 0; round < 6; round++) {
+    const versions = [SPLIT];
+
+    for (let step = 0; step < 12; step++) {
+        const lines = [...versions[versions.length - 1]];
+        const at = random(lines.length);
+
+        if (random(2)) {
+            lines.splice(at, 1);
+        } else {
+            lines.splice(at, 0, SPLIT[random(SPLIT.length)]);
+        }
+
+        versions.push(lines);
+    }
+
+    checkEdits(
+        "случайные правки, проход " + (round + 1),
+        versions.map(lines => lines.join("\n"))
+    );
+}
+
 test("замена записи не удваивает учтённый объём", () => {
     const cache = new RslUnitDiagnosticsCache({ maxEntries: 1 });
     const index = new WorkspaceIndex();
