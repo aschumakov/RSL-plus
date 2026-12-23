@@ -1,3 +1,4 @@
+import { TextDocument } from "vscode-languageserver-textdocument";
 import type {
     CancellationToken,
     CodeAction,
@@ -5,6 +6,9 @@ import type {
     WorkspaceEdit
 } from "vscode-languageserver";
 
+import { rangeInModule } from "../../core/documentPosition";
+import { isIdentifierPart } from "../../parsing/lexer";
+import { parseRslSyntax } from "../../parsing/syntaxParser";
 import { applyRslKeywordCase } from "../formatting/formatOptions";
 import type { IIndexedModule, WorkspaceIndex } from "../../workspaceIndex";
 
@@ -196,7 +200,9 @@ export class RslRefactorRegistry {
             data.candidate
         );
 
-        return edit ? { ...action, edit } : action;
+        return edit && keepsRslSyntax(module, edit)
+            ? { ...action, edit }
+            : action;
     }
 }
 
@@ -239,6 +245,70 @@ export function singleFileEdit(
     edits: readonly TextEdit[]
 ): WorkspaceEdit {
     return { changes: { [module.uri]: [...edits] } };
+}
+
+/**
+ * Замена куска кода, после которой он не срастается с соседними словами.
+ *
+ * `Return(a + b);` — верный код, а `Returnvalue;` — уже вызов неизвестно
+ * чего, и ошибки разбора при этом нет.
+ */
+export function replaceRslCode(
+    module: IIndexedModule,
+    start: number,
+    end: number,
+    text: string
+): TextEdit {
+    const glued = (left: string, right: string): string =>
+        isIdentifierPart(left) && isIdentifierPart(right) ? " " : "";
+
+    return {
+        range: rangeInModule(module, start, end),
+        newText: glued(module.source.charAt(start - 1), text.charAt(0)) +
+            text +
+            glued(text.charAt(text.length - 1), module.source.charAt(end))
+    };
+}
+
+/**
+ * Последняя проверка готовой правки: слова не срослись и не распались, новых
+ * синтаксических ошибок нет.
+ *
+ * Считается один раз, когда действие уже выбрано. Отказ означает ошибку в
+ * самом рефакторинге: лучше не сделать ничего, чем испортить файл.
+ */
+export function keepsRslSyntax(
+    module: IIndexedModule,
+    edit: WorkspaceEdit
+): boolean {
+    const edits = edit.changes?.[module.uri];
+
+    if (!edits) {
+        return true;
+    }
+
+    const document = TextDocument.create(module.uri, "rsl", 0, module.source);
+    const tokens = module.syntax.tokens;
+    let expected = tokens.length;
+
+    for (const { range, newText } of edits) {
+        const start = document.offsetAt(range.start);
+        const end = document.offsetAt(range.end);
+
+        expected += countTokens(newText) -
+            tokens.filter(token => token.start < end && token.end > start)
+                .length;
+    }
+
+    const after = parseRslSyntax(TextDocument.applyEdits(document, edits));
+
+    return after.tokens.length === expected &&
+        after.diagnostics.length <= module.syntax.diagnostics.length;
+}
+
+function countTokens(source: string): number {
+    return parseRslSyntax(source, undefined, { buildExpressionTree: false })
+        .tokens.length;
 }
 
 /**

@@ -5,7 +5,12 @@
  *
  * Нарочно не пользуется разбором плагина: общая ошибка в приоритете операций
  * осталась бы незамеченной. Знает Var, присваивание, IF, WHILE, RETURN,
- * вызовы — и без скобок, — SetParm и параметры по ссылке.
+ * вызовы — и без скобок, — SetParm, параметры по ссылке, вложенные
+ * процедуры и поля класса.
+ *
+ * Деление на ноль — ответ программы, он возвращается в поле error. Любая
+ * другая ошибка — самого вычислителя: она летит наружу, иначе тест молча
+ * перестал бы что-либо сравнивать.
  */
 
 /** Как в Pascal: AND наравне с умножением, OR — со сложением. */
@@ -15,6 +20,9 @@ const PRIORITY = {
     "*": 3, "/": 3, and: 3
 };
 const STEPS = 20000;
+
+/** Ошибка, с которой остановилась бы и настоящая программа. */
+class RslRunError extends Error {}
 
 function parse(source) {
     const tokens = source.match(/\w+|==|!=|[^\s\w]/gu) || [];
@@ -109,6 +117,27 @@ function parse(source) {
 
     function statement() {
         switch (peek()) {
+            case "import":
+                while (take() !== ";") { /* Имена модулей не нужны. */ }
+
+                return { kind: "import" };
+            case "macro": {
+                take();
+
+                const name = take().toLowerCase();
+                const parameters = peek() === "(" ? list(parameter) : [];
+
+                return { kind: "macro", name, parameters, body: closed() };
+            }
+            case "class": {
+                take();
+
+                const name = take().toLowerCase();
+
+                list(parameter);
+
+                return { kind: "class", name, body: closed() };
+            }
             case "var": {
                 const items = [];
 
@@ -185,50 +214,75 @@ function parse(source) {
         }
     }
 
-    const macros = new Map();
-    const variables = [];
+    function closed() {
+        const body = block();
 
-    while (at < tokens.length) {
-        if (peek() === "macro") {
-            take();
+        take("end");
+        take(";");
 
-            const name = take().toLowerCase();
-            const parameters = peek() === "(" ? list(() => {
-                const parameter = { name: take().toLowerCase(), byRef: false };
-
-                if (peek() === ":") {
-                    take();
-                    parameter.byRef = peek() === "@" && Boolean(take());
-                    take();
-                }
-
-                return parameter;
-            }) : [];
-            const body = block();
-
-            take("end");
-            take(";");
-            macros.set(name, { parameters, body });
-        } else {
-            variables.push(statement());
-        }
+        return body;
     }
 
-    return { macros, variables };
+    function parameter() {
+        const result = { name: take().toLowerCase(), byRef: false };
+
+        if (peek() === ":") {
+            take();
+            result.byRef = peek() === "@" && Boolean(take());
+            take();
+        }
+
+        return result;
+    }
+
+    const program = [];
+
+    while (at < tokens.length) {
+        program.push(statement());
+    }
+
+    return program;
 }
 
 /**
- * Выполняет макрос; ответ — результат, порядок вызовов и общие переменные.
+ * Выполняет макрос файла или метод его класса.
  *
- * lazy — пропускать ли правую часть and и or, когда ответ уже ясен.
+ * Ответ — результат или ошибка, порядок вызовов и переменные снаружи макроса.
+ *
+ * lazy — пропускать ли правую часть and и or, когда ответ уже ясен;
+ * imported — текст подключённого модуля.
  */
-function run(source, macro, args, lazy = true) {
-    const { macros, variables } = parse(source);
-    const shared = new Map();
+function run(source, macro, args, { lazy = true, imported = "" } = {}) {
+    const program = [...parse(imported), ...parse(source)];
+    const shared = scopeOf(program);
     const calls = [];
     let steps = 0;
 
-    const cellOf = (scope, name) => scope.get(name) || shared.get(name);
+    function scopeOf(body, parent) {
+        const scope = {
+            cells: new Map(), macros: new Map(), parent, arguments: []
+        };
+
+        for (const item of body) {
+            if (item.kind === "macro") {
+                scope.macros.set(item.name, { ...item, scope });
+            }
+        }
+
+        return scope;
+    }
+
+    function find(scope, kind, name) {
+        for (let at = scope; at; at = at.parent) {
+            if (at[kind].has(name)) {
+                return at[kind].get(name);
+            }
+        }
+
+        return undefined;
+    }
+
+    const cellOf = (scope, name) => find(scope, "cells", name);
 
     function evaluate(node, scope) {
         if (++steps > STEPS) {
@@ -278,7 +332,7 @@ function run(source, macro, args, lazy = true) {
 
     function divide(a, b) {
         if (b === 0) {
-            throw new RangeError("деление на ноль");
+            throw new RslRunError("деление на ноль");
         }
 
         return a / b;
@@ -310,22 +364,23 @@ function run(source, macro, args, lazy = true) {
             return values[0] % values[1];
         }
 
-        const { parameters, body } = macros.get(name) || {};
+        const target = find(scope, "macros", name);
 
-        if (!body) {
+        if (!target) {
             throw new ReferenceError("нет процедуры " + name);
         }
 
         calls.push(name + "(" + values.join(",") + ")");
 
-        const inner = new Map(parameters.map((parameter, at) => [
+        const inner = scopeOf(target.body, target.scope);
+
+        target.parameters.forEach((parameter, at) => inner.cells.set(
             parameter.name,
             parameter.byRef && cells[at] || { value: values[at] ?? 0 }
-        ]));
-
+        ));
         inner.arguments = cells;
 
-        return execute(body, inner)?.value ?? 0;
+        return execute(target.body, inner)?.value ?? 0;
     }
 
     function execute(body, scope) {
@@ -342,9 +397,13 @@ function run(source, macro, args, lazy = true) {
 
     function step(node, scope) {
         switch (node.kind) {
+            case "import":
+            case "macro":
+            case "class":
+                return undefined;
             case "var":
                 for (const { name, value } of node.items) {
-                    scope.set(name, {
+                    scope.cells.set(name, {
                         value: value ? evaluate(value, scope) : 0
                     });
                 }
@@ -357,7 +416,7 @@ function run(source, macro, args, lazy = true) {
                 if (cell) {
                     cell.value = value;
                 } else {
-                    scope.set(node.name, { value });
+                    scope.cells.set(node.name, { value });
                 }
 
                 return undefined;
@@ -384,14 +443,33 @@ function run(source, macro, args, lazy = true) {
         }
     }
 
-    execute(variables, shared);
+    const name = macro.toLowerCase();
+    const owner = program.find(({ kind, body }) => kind === "class" &&
+        body.some(item => item.kind === "macro" && item.name === name));
+    const outer = owner ? scopeOf(owner.body, shared) : shared;
+    const answer = {};
 
-    const result = call(macro, args.map(value => ({ kind: "number", value })),
-        new Map());
+    try {
+        execute(program, shared);
+
+        if (owner) {
+            execute(owner.body, outer);
+        }
+
+        answer.result = call(
+            name, args.map(value => ({ kind: "number", value })), outer
+        );
+    } catch (error) {
+        if (!(error instanceof RslRunError)) {
+            throw error;
+        }
+
+        answer.error = error.message;
+    }
 
     return {
-        result, calls, shared: [...shared].map(([name, { value }]) =>
-            name + "=" + value)
+        ...answer, calls, shared: [...shared.cells, ...owner ? outer.cells : []]
+            .map(([cell, { value }]) => cell + "=" + value)
     };
 }
 

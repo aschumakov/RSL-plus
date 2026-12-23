@@ -54,35 +54,32 @@ export function enclosingRslProcedure(
 }
 
 /**
- * Имена, которые в этой процедуре уже что-то значат.
+ * Имена, которые новому имени брать нельзя.
  *
- * Считаются вместе объявления процедуры, имена верхнего уровня файла и
- * ключевые слова: новое имя не должно совпасть ни с одним из них, иначе
- * рефакторинг молча поменяет смысл кода.
+ * Объявления видны не все: переменная бывает полем класса, чужой по Import
+ * или не объявленной вовсе. Поэтому занято любое слово, которое в процедуре
+ * уже стоит, — кроме членов объекта: `rs.value` новому имени не помеха.
+ * Без процедуры — слова всего файла: так выбирают имя новой процедуре.
  */
-export function rslNamesInScope(
+export function rslNamesInUse(
     module: IIndexedModule,
-    procedure: RslSymbol | undefined
+    procedure?: RslSymbol
 ): Set<string> {
     const taken = new Set<string>(RSL_RESERVED_WORDS);
+    const { start, end } = procedure?.range ??
+        { start: 0, end: module.source.length };
 
-    const add = (symbol: RslSymbol): void => {
-        taken.add(normalizeIdentifier(symbol.name));
-    };
-
-    module.symbolTree.children.forEach(add);
-
-    if (procedure) {
-        const visit = (symbol: RslSymbol): void => {
-            for (const child of symbol.children) {
-                add(child);
-                visit(child);
-            }
-        };
-
-        add(procedure);
-        visit(procedure);
+    for (const scope of getScopeChain(module.symbolTree, start)) {
+        for (const symbol of scope.children) {
+            taken.add(normalizeIdentifier(symbol.name));
+        }
     }
+
+    rslTokensIn(module.syntax.tokens, start, end).forEach((token, at, all) => {
+        if (token.kind === "identifier" && !isAfterDot(all, at)) {
+            taken.add(normalizeIdentifier(token.value));
+        }
+    });
 
     return taken;
 }

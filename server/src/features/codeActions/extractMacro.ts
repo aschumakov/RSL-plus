@@ -1,13 +1,14 @@
 import { CodeActionKind, type WorkspaceEdit } from "vscode-languageserver";
 
 import { prepareExtractMacro } from "../../analysis/extractableBlock";
-import { lineIndent, rslNamesInScope } from "../../analysis/procedureScope";
+import { lineIndent, rslNamesInUse } from "../../analysis/procedureScope";
 import { rangeInModule } from "../../core/documentPosition";
 import type { RslSymbol } from "../../symbols/rslSymbol";
 import type { IIndexedModule } from "../../workspaceIndex";
 import {
     freeRslName,
     keyword,
+    replaceRslCode,
     singleFileEdit,
     type IRslRefactor,
     type IRslRefactorContext
@@ -38,10 +39,7 @@ function buildExtractMacro(
     }
 
     const { module } = context;
-    const name = freeRslName(
-        "Extracted",
-        rslNamesInScope(module, plan.procedure)
-    );
+    const name = freeRslName("Extracted", rslNamesInUse(module));
     const eol = module.lex.eol || "\n";
     const parameters = plan.parameters.join(", ");
     /*
@@ -74,10 +72,12 @@ function buildExtractMacro(
     const call = name + "(" + parameters + ");";
 
     return singleFileEdit(module, [
-        {
-            range: rangeInModule(module, plan.start, plan.end),
-            newText: plan.returned ? plan.returned + " = " + call : call
-        },
+        replaceRslCode(
+            module,
+            plan.start,
+            plan.end,
+            plan.returned ? plan.returned + " = " + call : call
+        ),
         {
             range: rangeInModule(module, after, after),
             newText: lines.join(eol) + eol

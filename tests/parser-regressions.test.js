@@ -4,6 +4,7 @@ const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
 
+const { assertLinearGrowth } = require("./measure");
 const { createSymbolTree } = require("./test-helpers");
 const { lexRsl, tokenAtOffset } = require("../server/out/parsing/lexer");
 const { parseRslSyntax } = require("../server/out/parsing/syntaxParser");
@@ -164,34 +165,11 @@ function testLinearDeclarationExtraction() {
         ].join("\n")
     ).join("\n");
 
-    const measure = count => {
-        const source = build(count);
-        /* Медиана трёх прогонов: одиночный замер шумит сильнее самой разницы. */
-        const times = [];
+    const sources = new Map([1000, 2000].map(count => [count, build(count)]));
 
-        for (let attempt = 0; attempt < 3; attempt++) {
-            const startedAt = process.hrtime.bigint();
-            const tree = createSymbolTree(source);
-            times.push(Number(process.hrtime.bigint() - startedAt) / 1e6);
-            assert.strictEqual(tree.children.length, count);
-        }
-
-        times.sort((left, right) => left - right);
-        return times[1];
-    };
-
-    /* Разогрев: первый прогон платит за JIT, и на него приходится основной шум. */
-    measure(200);
-    const single = measure(1000);
-    const double = measure(2000);
-    const ratio = double / Math.max(single, 0.001);
-
-    assert.ok(
-        ratio < 3,
-        `Удвоение файла увеличило время в ${ratio.toFixed(1)} раза ` +
-        `(${single.toFixed(1)} мс -> ${double.toFixed(1)} мс); ` +
-        "линейный обход дал бы примерно вдвое, квадратичный — вчетверо"
-    );
+    assertLinearGrowth(assert, count => assert.strictEqual(
+        createSymbolTree(sources.get(count)).children.length, count
+    ), 1000, 2000, "удвоение объявлений");
 }
 
 /*

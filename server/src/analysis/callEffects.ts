@@ -150,10 +150,14 @@ export class RslCallEffects {
             : isCallableKind(kind) || kind === CompletionItemKind.Class;
     }
 
-    /** Может ли вызов вокруг изменить переменную, стоящую здесь целиком. */
-    mayChange(at: number): boolean {
-        const before = this.tokens[at - 1];
-        const after = this.tokens[at + 1];
+    /**
+     * Может ли вызов вокруг изменить переменную или поле, стоящие здесь
+     * целиком — пусть и в лишних скобках: `Fill((a))`.
+     */
+    mayChange(first: number, last = first): boolean {
+        const at = this.withoutBrackets(first, last);
+        const before = this.tokens[at.first - 1];
+        const after = this.tokens[at.last + 1];
 
         if (
             !isSymbolToken(before, "(") && !isSymbolToken(before, ",") ||
@@ -162,21 +166,36 @@ export class RslCallEffects {
             return false;
         }
 
-        const open = openBracketBefore(this.tokens, at);
+        const open = openBracketBefore(this.tokens, at.first);
 
         return open > 0 && changedArguments(this.module, this.tokens, open)(
-            argumentPlaceOf(this.tokens, at)?.position ?? 0
+            argumentPlaceOf(this.tokens, at.first)?.position ?? 0
         );
+    }
+
+    /** Границы вместе со скобками вокруг, если это не скобки вызова. */
+    private withoutBrackets(
+        first: number,
+        last: number
+    ): { first: number; last: number } {
+        const callee = this.tokens[first - 2];
+
+        return isSymbolToken(this.tokens[first - 1], "(") &&
+            isSymbolToken(this.tokens[last + 1], ")") &&
+            (isSymbolToken(callee, "(") || isSymbolToken(callee, ","))
+            ? this.withoutBrackets(first - 1, last + 1)
+            : { first, last };
     }
 
     /**
      * Меняет ли вызов этот аргумент наверняка: процедура файла с SetParm или
      * параметр по ссылке, хотя бы и в другом файле.
      */
-    changesForSure(at: number): boolean {
+    changesForSure(place: number): boolean {
+        const at = this.withoutBrackets(place, place).first;
         const callee = this.tokens[openBracketBefore(this.tokens, at) - 1];
 
-        if (!this.mayChange(at) || callee?.kind !== "identifier") {
+        if (!this.mayChange(place) || callee?.kind !== "identifier") {
             return false;
         }
 
@@ -199,10 +218,13 @@ export class RslCallEffects {
     isPlace(first: number, last: number): boolean {
         const token = this.tokens[last];
 
+        if (isSymbolToken(this.tokens[first], "(") && last > first + 1) {
+            return this.isPlace(first + 1, last - 1);
+        }
+
         if (isSymbolToken(token, ")")) {
-            return this.tokens[first].kind !== "identifier" ||
-                isSymbolToken(this.tokens[first + 1], "(") &&
-                    this.isVariable(this.tokens[first]);
+            return isSymbolToken(this.tokens[first + 1], "(") &&
+                this.isVariable(this.tokens[first]);
         }
 
         return isSymbolToken(token, "]") || token.kind === "identifier" && (

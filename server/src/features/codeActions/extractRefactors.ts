@@ -20,6 +20,7 @@ import type { IIndexedModule } from "../../workspaceIndex";
 import {
     freeRslName,
     keyword,
+    replaceRslCode,
     singleFileEdit,
     type IRslRefactor,
     type IRslRefactorContext
@@ -28,7 +29,7 @@ import {
     lineIndent,
     enclosingRslProcedure,
     isWholeRslExpression,
-    rslNamesInScope,
+    rslNamesInUse,
     rslReferencesTo,
     rslStatementAround,
     rslTokensIn,
@@ -167,7 +168,7 @@ export const extractVariableRefactor: IRslRefactor = {
         const { module } = context;
         const name = freeRslName(
             "value",
-            rslNamesInScope(module, prepared.procedure)
+            rslNamesInUse(module, prepared.procedure)
         );
         const eol = module.lex.eol || "\n";
         const declaration = prepared.indent +
@@ -182,10 +183,7 @@ export const extractVariableRefactor: IRslRefactor = {
                 ),
                 newText: declaration
             },
-            {
-                range: rangeInModule(module, prepared.start, prepared.end),
-                newText: name
-            }
+            replaceRslCode(module, prepared.start, prepared.end, name)
         ];
 
         return singleFileEdit(module, edits);
@@ -286,13 +284,23 @@ function isSameBefore(
     const tokens = module.syntax.tokens;
     const effects = new RslCallEffects(module, index);
     const at = lowerBoundTokenIndex(tokens, value[0].start);
+    const last = at + value.length - 1;
+
+    /* `Fill(doc.f)`: вызов записал бы уже в новую переменную, а не в поле. */
+    if (
+        !hasRslOperator(value) && effects.isPlace(at, last) &&
+        effects.mayChange(at, last)
+    ) {
+        return false;
+    }
+
     const names = valueNames(value);
     const pure = !value.some((token, order) => isSymbolToken(token, ".") ||
         effects.mayCall(at + order) && !effects.isPureCall(at + order));
     const procedure = enclosingRslProcedure(module, value[0].start);
     const steady = pure && procedure !== undefined &&
         [...names].every(name => isLocalName(module, procedure, name));
-    const changes = effects.changesOf(at, at + value.length - 1);
+    const changes = effects.changesOf(at, last);
     /* За and и or: ни вызова, ни деления, ни элемента массива — без ошибок. */
     const safe = !value.some((token, order) =>
         ["/", "%", "[", "."].some(raw => isSymbolToken(token, raw)) ||
@@ -428,10 +436,8 @@ export const inlineVariableRefactor: IRslRefactor = {
             prepared.value.end
         );
         const text = prepared.parenthesize ? "(" + value + ")" : value;
-        const edits: TextEdit[] = prepared.references.map(token => ({
-            range: rangeInModule(module, token.start, token.end),
-            newText: text
-        }));
+        const edits: TextEdit[] = prepared.references.map(token =>
+            replaceRslCode(module, token.start, token.end, text));
 
         edits.push({
             range: rangeInModule(

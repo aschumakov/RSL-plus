@@ -378,6 +378,16 @@ for (const [name, body, expected] of [
     ["место, куда присваивают", "  [b.Items(1)] = 2;\n", null],
     ["формат вывода", "  b = String([b:10:2]);\n", null],
     ["вызов меняет прочитанное раньше", "  b = common + [Alien(1)];\n", null],
+    ["поле, в которое запишет вызов", "  Alien([b.Field]);\n", null],
+    ["переменная в скобках", "  Alien([(common)]);\n", null],
+    ["скобки вплотную к RETURN", "  Return[(b + 1)];\n",
+        "  Var value = (b + 1);\n  Return value;\n"],
+    ["скобки вплотную к NOT и AND", "  Return not[(b == 1)]and b;\n",
+        "  Var value = (b == 1);\n  Return not value and b;\n"],
+    ["имя уже встречается без объявления", "  value = 3;\n  b = value + [b * 2];\n",
+        "  value = 3;\n  Var value2 = b * 2;\n  b = value + value2;\n"],
+    ["член объекта имени не занимает", "  b = b.Value + [b * 2];\n",
+        "  Var value = b * 2;\n  b = b.Value + value;\n"],
     ["вызов за and", "  b = b != 0 and [Mod(1, b)] > 1;\n", null],
     ["деление за and", "  b = b != 0 and [1 / b] > 1;\n", null]
 ]) {
@@ -388,6 +398,52 @@ for (const [name, body, expected] of [
         expected && "Var common = 1;\nMacro Run(b)\n" + expected + "End;\n"
     );
 }
+
+for (const [name, head, tail] of [
+    ["поле класса", "Class Doc()\n  Var value = 12;\n", "End;\n"],
+    ["переменная внешней процедуры", "Macro Outer()\n  Var value = 12;\n",
+        "  Return Run(1);\nEnd;\n"],
+    ["переменная из Import", "Import tools;\n", ""]
+]) {
+    check(
+        "вынос: имя занято — " + name,
+        "extractVariable",
+        head + "Macro Run(b)\n  Return value + [b * 2];\nEnd;\n" + tail,
+        head + "Macro Run(b)\n  Var value2 = b * 2;\n" +
+            "  Return value + value2;\nEnd;\n" + tail,
+        { library: { "file:///d:/ref/tools.mac": "Var value = 5;\n" } }
+    );
+}
+
+test("правка, от которой слова срастаются, не отдаётся", () => {
+    const source = "Macro Run(b)\n  Return(b + 1);\nEnd;\n";
+    const index = new WorkspaceIndex();
+    const module = index.updateOpenModule(MAIN, source, 1);
+    const place = { line: 1, character: 8 };
+    const edited = (newText, length) => {
+        const registry = createRslRefactorRegistry([{
+            id: "test", kind: "refactor",
+            applies: () => [{ title: "замена" }],
+            resolve: () => ({ changes: { [MAIN]: [{
+                range: {
+                    start: place,
+                    end: { line: 1, character: place.character + length }
+                },
+                newText
+            }] } })
+        }]);
+        const [action] = registry.build({
+            module, index, start: 0, end: 0, options: {},
+            isCancelled: () => false
+        });
+
+        return registry.resolve(action, () => module, index, {}).edit;
+    };
+
+    assert.strictEqual(edited("value", 7), undefined, "Returnvalue");
+    assert.strictEqual(edited("((b + ", 5), undefined, "ошибка разбора");
+    assert.ok(edited(" value", 7), "верная правка проходит");
+});
 
 /* ── Extract Macro ──────────────────────────────────────────────────────── */
 
