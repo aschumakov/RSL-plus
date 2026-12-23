@@ -88,8 +88,8 @@ export interface IRslProjectAnalysisOptions {
     files?: readonly string[];
     log?(message: string): void;
     isCancelled?(): boolean;
-    /** Кто что подключает: см. WorkspaceIndex.setImportSource. */
-    importSource?: RslImportSource;
+    /** Import файлов проекта: см. WorkspaceIndex.setImportSource. */
+    importSource?(files: readonly string[]): ReturnType<RslImportSource>;
 }
 
 /** Не удалось прочитать явно запрошенный файл. */
@@ -150,7 +150,9 @@ export class RslProjectAnalysis {
         this.index.setLibraryPaths(options.libraryPaths || []);
 
         if (options.importSource) {
-            this.index.setImportSource(options.importSource);
+            this.index.setImportSource(
+                () => options.importSource?.(this.projectFiles)
+            );
         }
     }
 

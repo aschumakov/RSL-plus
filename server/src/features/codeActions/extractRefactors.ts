@@ -18,12 +18,12 @@ import type { IIndexedModule } from "../../workspaceIndex";
 import {
     freeRslName,
     keyword,
-    lineIndent,
     singleFileEdit,
     type IRslRefactor,
     type IRslRefactorContext
 } from "./refactorRegistry";
 import {
+    lineIndent,
     enclosingRslProcedure,
     rslNamesInScope,
     rslReferencesTo,
@@ -32,7 +32,7 @@ import {
     startsRslLine,
     RSL_HEADER_WORDS,
     RSL_STATEMENT_WORDS
-} from "./refactorScope";
+} from "../../analysis/procedureScope";
 
 import { lineBreakEnd, rangeInModule } from "../../core/documentPosition";
 /**

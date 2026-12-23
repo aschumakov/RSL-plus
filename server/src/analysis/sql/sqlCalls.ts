@@ -57,7 +57,7 @@ type Value =
         lists: Lists | undefined;
     };
 
-/** Обход с остановкой после каждого оператора. */
+/** Обход с остановками: в любом месте, а не только между процедурами. */
 type Walk<T> = Generator<void, T, void>;
 
 interface IFlow {
@@ -101,13 +101,15 @@ const BRANCHES = new Set(["else", "elif", "onerror"]);
 const LEAVES = new Set(["return", "exit", "break", "continue"]);
 const DECLARATIONS = new Set(["var", "const", "private", "local", "public"]);
 const LONGEST_KEYWORD = "continue".length;
+/** Операторов за шаг: чаще — дороже сам обход, реже — длиннее пауза. */
+const STEP = 16;
 /** Вариантов больше — считаем значение неизвестным. */
 const MAX_VARIANTS = 24;
 const NO_ARMS: Arms = new Map();
 const UNKNOWN: Texts = always(UNKNOWN_SQL);
 const NO_PARAMETERS: Lists = always([]);
 
-/** Обход по частям: одна часть — один оператор, и внутри процедуры тоже. */
+/** Обход по частям: одна часть — несколько операторов, см. STEP. */
 export interface ISqlCallScan {
     /** Сделать часть работы; false — файл закончился. */
     step(): boolean;
@@ -146,6 +148,8 @@ function isRunnerStart(code: number): boolean {
 class SqlFlow implements ISqlCallScan {
     readonly calls: ISqlCall[] = [];
     private readonly walk = this.file();
+    /** Сколько операторов пройдено. */
+    private passedBy = 0;
     /** Начало блока → его END. */
     private readonly ends = new Map<number, number>();
     /** Процедуры и классы этого файла: они видят его общие переменные. */
@@ -207,7 +211,10 @@ class SqlFlow implements ISqlCallScan {
 
         while (at < this.tokens.length && !isBlockEnd(this.keyword(at))) {
             ({ at, flow } = yield* this.next(at, flow));
-            yield;
+
+            if (++this.passedBy % STEP === 0) {
+                yield;
+            }
         }
 
         return { at, flow };

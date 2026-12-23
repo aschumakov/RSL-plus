@@ -477,7 +477,8 @@ export class RslMcpTools {
             {
                 stdout: line => answer.push(line),
                 stderr: line => problems.push(line)
-            }
+            },
+            this.session.openedCatalog
         );
 
         return code === 0

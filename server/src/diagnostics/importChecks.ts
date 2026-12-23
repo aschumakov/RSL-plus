@@ -1,4 +1,4 @@
-import { moduleIdOf, uriKey } from "../core/identity/uriKey";
+import { moduleIdOf, uriKey, type UriKey } from "../core/identity/uriKey";
 import { RslProjectIndexView } from "../indexing/projectIndexView";
 import type {
     PlatformModuleCatalog
@@ -510,6 +510,15 @@ export function findUnusedImportInfos(
  * текста не узнать, поэтому хватает того, что другого пути к модулю у них
  * нет.
  *
+ * Другой путь обязан остаться и после остальных советов — их выполняют
+ * вместе. Поэтому не считаются:
+ *
+ *   прямой Import подключившего: он приходит через этот файл, и его назовёт
+ *   лишним redundant-import;
+ *   Import в файле, который по порядку позже: там совет опирается на этот
+ *   файл. Первый по порядку не опирается ни на кого и свой Import сохраняет;
+ *   Import внутри кольца: у взаимных зависимостей первого по порядку нет.
+ *
  * Общий модуль вроде utils не проверяется вовсе: его Import и есть стартовый
  * набор для остальных, и убирать из него нечего.
  */
@@ -530,38 +539,72 @@ function importersNeedImport(
         return true;
     }
 
+    if (importers.length === 0) {
+        return false;
+    }
+
+    const own = uriKey(uri);
+    const wanted = uriKey(importedUri);
+    const ring = new Set<UriKey>();
+
+    for (const { key } of importChain(view, importedUri)) {
+        ring.add(key);
+    }
+
+    if (ring.has(own)) {
+        return true;
+    }
+
     return importers.some(importer => {
-        const seen = new Set<string>([uriKey(importer.uri)]);
-        const queue = [importer.uri];
+        const first = uriKey(importer.uri);
 
-        for (const current of queue) {
-            for (const name of view.importsOf(current)) {
-                const target = view.resolveModule(name);
-
-                if (target.kind !== "resolved") {
-                    continue;
-                }
-
-                const key = uriKey(target.value);
-
-                if (key === uriKey(importedUri)) {
-                    if (uriKey(current) === uriKey(uri)) {
-                        /* Тот самый Import, который хотят убрать. */
-                        continue;
-                    }
-
-                    return false;
-                }
-
-                if (!seen.has(key)) {
-                    seen.add(key);
-                    queue.push(target.value);
-                }
+        for (const { key, from } of importChain(view, importer.uri, wanted)) {
+            if (
+                key === wanted &&
+                from !== first && from < own && !ring.has(from)
+            ) {
+                return false;
             }
         }
 
         return true;
     });
+}
+
+/**
+ * Все Import по цепочке от файла: что подключено и кем.
+ *
+ * end — модуль, дальше которого идти незачем.
+ */
+function* importChain(
+    view: RslProjectIndexView,
+    uri: string,
+    end?: UriKey
+): IterableIterator<{ key: UriKey; from: UriKey }> {
+    const seen = new Set<UriKey>([uriKey(uri)]);
+
+    const queue = [uri];
+
+    for (const current of queue) {
+        const from = uriKey(current);
+
+        for (const name of view.importsOf(current)) {
+            const target = view.resolveModule(name);
+
+            if (target.kind !== "resolved") {
+                continue;
+            }
+
+            const key = uriKey(target.value);
+
+            yield { key, from };
+
+            if (key !== end && !seen.has(key)) {
+                seen.add(key);
+                queue.push(target.value);
+            }
+        }
+    }
 }
 
 /** Итог обхода: какие Import остались невостребованными. */

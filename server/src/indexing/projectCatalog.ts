@@ -21,7 +21,6 @@ import {
 } from "./catalogStore";
 import { lexRsl, normalizeIdentifier } from "../parsing/lexer";
 import { RslLibraryModuleIndex } from "./libraryModuleIndex";
-import type { RslImportSource } from "../workspaceIndex";
 
 /**
  * Состав проекта для команд запросов: из индекса сервера, со сверкой.
@@ -45,6 +44,11 @@ export interface IRslCatalogOpenOptions {
     /** Файлы проекта; без списка — все .mac под корнем. */
     files?: readonly string[];
 }
+
+/** Столько файлов без записи дочитываются молча: это доли секунды. */
+export const SILENT_UNINDEXED = 50;
+/** Устаревших больше — проще построить индекс заново: см. verifyAll. */
+const MAX_REREAD = 500;
 
 export class RslCliCatalog {
     /** Файлы проекта: абсолютные пути. */
@@ -246,7 +250,7 @@ export class RslCliCatalog {
      * ветки их тысячи, и читать их в каждом запросе дороже, чем один раз
      * построить индекс.
      */
-    async verifyAll(limit = 500, changed?: string[]): Promise<number> {
+    async verifyAll(limit = MAX_REREAD, changed?: string[]): Promise<number> {
         this.ensureIndex();
 
         const stale: string[] = [];
@@ -284,6 +288,52 @@ export class RslCliCatalog {
         }
 
         return 0;
+    }
+
+    /**
+     * Записи файлов, какие они на диске сейчас; undefined — не узнать.
+     *
+     * Сам каталог не меняется: долгой сессии о каждой правке сообщает refresh,
+     * и подменённая здесь запись осталась бы незамеченной.
+     */
+    currentRecords(files: readonly string[]): IRslCatalogRecord[] | undefined {
+        this.ensureIndex();
+
+        const uris = files.map(file => pathToUri(file));
+
+        if (uris.filter(uri => !this.records.has(uri)).length > SILENT_UNINDEXED) {
+            return undefined;
+        }
+
+        const result: IRslCatalogRecord[] = [];
+        const stale: string[] = [];
+
+        files.forEach((file, at) => {
+            const record = this.records.get(uris[at]);
+
+            if (record && isSameStamp(file, record)) {
+                result.push(record);
+            } else {
+                stale.push(file);
+            }
+        });
+
+        if (stale.length > MAX_REREAD) {
+            return undefined;
+        }
+
+        for (const file of stale) {
+            const record = readCatalogRecord(file);
+
+            if (record) {
+                result.push(record);
+            } else if (fs.existsSync(file)) {
+                /* Файл есть, а прочитать нельзя: что он подключает, неясно. */
+                return undefined;
+            }
+        }
+
+        return result;
     }
 
     /** Все записи: для поиска по всему проекту. */
@@ -370,32 +420,28 @@ export class RslCliCatalog {
     }
 }
 
-/** Столько файлов без записи дочитываются молча: это доли секунды. */
-export const SILENT_UNINDEXED = 50;
 
 /**
- * Import всех файлов проекта из каталога: для советов «Import не нужен».
+ * Import всех файлов проекта: для советов «Import не нужен».
  *
- * Индекса нет — ответа тоже нет: читать ради такого совета весь проект
- * слишком долго.
+ * Узнать нельзя — нет и совета: читать ради него весь проект слишком долго.
  */
 export function importSourceOf(
-    open: () => RslCliCatalog,
+    open: (files: readonly string[]) => RslCliCatalog,
     unknown: (message: string) => void = () => undefined
-): RslImportSource {
-    return () => {
-        const catalog = open();
+): (files: readonly string[]) => IRslCatalogRecord[] | undefined {
+    return files => {
+        const records = open(files).currentRecords(files);
 
-        if (catalog.unindexedCount > SILENT_UNINDEXED) {
+        if (!records) {
             unknown(
-                "Советы о неиспользуемых Import не показаны: без индекса не " +
-                "видно, кто подключает файл. Построить: rsl-plus index build"
+                "Советы о неиспользуемых Import не показаны: индекса нет или " +
+                "он устарел, и не видно, кто подключает файл. " +
+                "Построить: rsl-plus index build"
             );
-
-            return undefined;
         }
 
-        return [...catalog.allRecords()].map(({ record }) => record);
+        return records;
     };
 }
 

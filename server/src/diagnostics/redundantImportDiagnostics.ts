@@ -80,10 +80,14 @@ export function findRedundantImports(
          * Взаимная зависимость — это цикл, о нём сообщает cyclic-import.
          * Назвать здесь лишними ОБА Import значило бы посоветовать убрать
          * всё и остаться ни с чем.
+         *
+         * Поставщик, который сам подключает этот файл, не годится: его путь
+         * к модулю может идти через тот самый Import, что хотят убрать.
          */
         const provides = (other: typeof item): boolean =>
             other !== item &&
             other.reachable.has(item.uri) &&
+            !other.reachable.has(module.uri) &&
             !item.reachable.has(other.uri);
         const earlier = direct.slice(0, at).find(provides);
         const provider = earlier || direct.slice(at + 1).find(provides);

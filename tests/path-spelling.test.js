@@ -89,6 +89,27 @@ test("quality отвечает одинаково при любом написа
 test("outline отвечает одинаково при любом написании пути", () =>
     sameAnswer((root, file) => ["outline", file, "--context", root]));
 
+/* Рядом с корнем проекта лежит файл с тем же именем, и запуск — оттуда. */
+test("с --context все команды берут один и тот же файл", async () => {
+    const outside = path.join(base, "Main.mac");
+
+    fs.writeFileSync(outside, "Macro Outside()\nEnd;\n");
+
+    for (const command of ["check", "quality", "outline"]) {
+        const { code, out } = await run(
+            command, "--context", "Project", "Main.mac",
+            ...(command === "check" ? ["--format", "jsonl"] : [])
+        );
+
+        assert.strictEqual(code, 0);
+        assert.ok(out.includes("Main.mac"), out);
+        assert.ok(!out.includes(base.split(path.sep).join("/")), command);
+        assert.ok(!out.includes("Outside"), command);
+    }
+
+    fs.unlinkSync(outside);
+});
+
 test("готовый индекс находится при любом написании корня", async () => {
     const built = await run(
         "index", "build", "--context", ROOT, "--index-dir", INDEX

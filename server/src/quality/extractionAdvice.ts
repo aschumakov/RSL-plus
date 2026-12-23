@@ -1,5 +1,5 @@
 import { rangeInModule } from "../core/documentPosition";
-import { prepareExtractMacro } from "../features/codeActions/extractMacro";
+import { prepareExtractMacro } from "../analysis/extractableBlock";
 import type { IRslSyntaxNode } from "../parsing/syntaxParser";
 import type { IIndexedModule } from "../workspaceIndex";
 import type { ICodeUnit } from "../analysis/codeUnits";

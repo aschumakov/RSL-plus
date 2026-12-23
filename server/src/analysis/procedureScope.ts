@@ -4,15 +4,15 @@ import {
     BLOCK_BOUNDARY_KEYWORDS,
     KEYWORDS,
     STATEMENT_KEYWORDS
-} from "../../language/rslLanguageReference";
+} from "../language/rslLanguageReference";
 import {
     type IRslToken,
     isAfterDot,
     lowerBoundTokenIndex,
     normalizeIdentifier
-} from "../../parsing/lexer";
-import type { RslSymbol } from "../../symbols/rslSymbol";
-import type { IIndexedModule } from "../../workspaceIndex";
+} from "../parsing/lexer";
+import type { RslSymbol } from "../symbols/rslSymbol";
+import type { IIndexedModule } from "../workspaceIndex";
 
 /**
  * Что рефакторингу нужно знать о тексте вокруг выделения.
@@ -224,6 +224,22 @@ export function rslStatementAround(
     }
 
     return undefined;
+}
+
+/** Отступ строки, в которой лежит смещение. */
+export function lineIndent(module: IIndexedModule, offset: number): string {
+    const source = module.source;
+    const lineStart = Math.max(0, source.lastIndexOf("\n", offset - 1) + 1);
+    let end = lineStart;
+
+    while (
+        end < source.length &&
+        (source.charAt(end) === " " || source.charAt(end) === "\t")
+    ) {
+        end++;
+    }
+
+    return source.slice(lineStart, end);
 }
 
 /** Стоит ли перед смещением на его строке только пробел. */

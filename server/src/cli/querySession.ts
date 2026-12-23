@@ -178,6 +178,11 @@ export class RslQuerySession {
         child.unref();
     }
 
+    /** Каталог, если его уже открывали: с диском сверяет спросивший. */
+    get openedCatalog(): RslCliCatalog | undefined {
+        return this.catalog;
+    }
+
     private async freshCatalog(): Promise<RslCliCatalog> {
         if (this.catalog && this.references) {
             if (!this.verified) {

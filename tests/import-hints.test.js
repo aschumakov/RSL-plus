@@ -171,13 +171,22 @@ const context = (stand, start = 0) => ({
             undefined,
             "и действие его не удаляет"
         );
-        assert.strictEqual(
+        assert.deepStrictEqual(
             project(main, {
                 lib,
                 user: "Import main, lib;\n" + macro("Use", "  Helper();\n")
+            }).find("unused-import"),
+            [],
+            "прямой Import lib в user лишний: он приходит через main"
+        );
+        assert.strictEqual(
+            project(main, {
+                lib,
+                also: "Import lib;\n" + macro("Also"),
+                user: "Import main, also;\n" + macro("Use", "  Helper();\n")
             }).find("unused-import").length,
             1,
-            "у подключающего есть свой путь к lib"
+            "у подключающего есть другой путь к lib"
         );
     });
 

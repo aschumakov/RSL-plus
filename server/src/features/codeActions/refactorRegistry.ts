@@ -266,22 +266,6 @@ export function freeRslName(
     return base + "_";
 }
 
-/** Отступ строки, в которой лежит смещение. */
-export function lineIndent(module: IIndexedModule, offset: number): string {
-    const source = module.source;
-    const lineStart = Math.max(0, source.lastIndexOf("\n", offset - 1) + 1);
-    let end = lineStart;
-
-    while (
-        end < source.length &&
-        (source.charAt(end) === " " || source.charAt(end) === "\t")
-    ) {
-        end++;
-    }
-
-    return source.slice(lineStart, end);
-}
-
 /**
  * Ключевое слово в регистре проекта.
  *

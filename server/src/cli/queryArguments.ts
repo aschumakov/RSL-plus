@@ -35,6 +35,8 @@ export interface IRslQueryArguments {
     command: string;
     positional: string[];
     contextRoot: string;
+    /** Корень назван явно: относительные пути — сначала от него. */
+    fromRoot?: boolean;
     format: "text" | "jsonl";
     libraryPaths: string[];
     indexDirectory?: string;
@@ -185,6 +187,7 @@ export function parseArguments(
         }
     }
 
+    result.fromRoot = context !== undefined;
     result.contextRoot = canonicalPath(
         context ? path.resolve(cwd, context) : findContextRoot(cwd)
     );
@@ -267,16 +270,27 @@ export function requireFiles(
     return args.positional.map(name => resolveFile(name, args, catalog));
 }
 
-/** Файл по пути (от cwd или корня) или по имени модуля. */
+/**
+ * Файл по пути или по имени модуля.
+ *
+ * С --context путь — от корня проекта, как у check: иначе одни и те же
+ * аргументы называли бы разным командам разные файлы. Без него привычнее путь
+ * от текущего каталога.
+ */
 export function resolveFile(
     name: string,
     args: IRslQueryArguments,
     catalog: RslCliCatalog
 ): string {
-    for (const candidate of [
+    const candidates = [
         canonicalPath(name),
         canonicalPath(args.contextRoot, name)
-    ]) {
+    ];
+
+    for (const candidate of args.fromRoot
+        ? candidates.reverse()
+        : candidates
+    ) {
         if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
             return candidate;
         }

@@ -235,7 +235,9 @@ export function loadRslCheckSettings(
 export function runRslCheck(
     argv: readonly string[],
     cwd: string,
-    output: IRslCheckOutput
+    output: IRslCheckOutput,
+    /** Уже открытый каталог проекта; нет — откроется, если понадобится. */
+    catalog?: RslCliCatalog
 ): number {
     if (argv.includes("--help") || argv.includes("-h")) {
         output.stderr(USAGE);
@@ -276,11 +278,12 @@ export function runRslCheck(
             settings,
             libraryPaths,
             log: message => output.stderr(message),
-            importSource: importSourceOf(() => new RslCliCatalog({
-                contextRoot: args.contextRoot,
-                indexDirectory: resolveRslIndexDirectory(args.contextRoot),
-                libraryPaths
-            }), message => output.stderr(message))
+            importSource: importSourceOf(files => catalog ||
+                new RslCliCatalog({
+                    contextRoot: args.contextRoot,
+                    indexDirectory: resolveRslIndexDirectory(args.contextRoot),
+                    files
+                }), message => output.stderr(message))
         });
         analysis.prepare();
         output.stderr(
@@ -290,7 +293,10 @@ export function runRslCheck(
 
         for (const file of analysis.each(args.files)) {
             analyzed.push(checkedFile(
-                file, analysis.module(file.file), hideStrings
+                file,
+                analysis.module(file.file),
+                args.format === "jsonl",
+                hideStrings
             ));
         }
     } catch (error) {
@@ -322,7 +328,7 @@ export function runRslCheck(
 }
 
 interface ICheckedFile extends IRslAnalyzedFile {
-    /** Номера сообщений, в том же порядке. */
+    /** Номера сообщений, в том же порядке; нужны только в jsonl. */
     fingerprints: string[];
 }
 
@@ -330,6 +336,7 @@ interface ICheckedFile extends IRslAnalyzedFile {
 function checkedFile(
     file: IRslAnalyzedFile,
     module: IIndexedModule | undefined,
+    numbered: boolean,
     hideStrings = false
 ): ICheckedFile {
     const diagnostics = hideStrings && module
@@ -339,13 +346,15 @@ function checkedFile(
     return {
         ...file,
         diagnostics,
-        fingerprints: fingerprintFindings(
-            file.file,
-            module,
-            diagnostics.map(({ code, range }) =>
-                ({ rule: String(code ?? ""), range })),
-            hideStrings
-        )
+        fingerprints: numbered
+            ? fingerprintFindings(
+                file.file,
+                module,
+                diagnostics.map(({ code, range }) =>
+                    ({ rule: String(code ?? ""), range })),
+                hideStrings
+            )
+            : []
     };
 }
 

@@ -9,11 +9,11 @@ import type { RslSymbol } from "../../symbols/rslSymbol";
 import type { IIndexedModule, WorkspaceIndex } from "../../workspaceIndex";
 import {
     keyword,
-    lineIndent,
     singleFileEdit,
     type IRslRefactor
 } from "./refactorRegistry";
 
+import { lineIndent } from "../../analysis/procedureScope";
 import { rangeInModule } from "../../core/documentPosition";
 import { classIn } from "../../diagnostics/overrideChecks";
 /**
