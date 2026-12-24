@@ -516,11 +516,64 @@ test("проверка правки не зависит от числа подс
 /* ── Extract Macro ──────────────────────────────────────────────────────── */
 
 check(
+    "ссылочный параметр и читаемая глобальная могут быть одной переменной",
+    "extractMacro",
+    "Var common = 2;\nMacro Change(a:@Integer)\n[  a = 7;\n  a = a + common;]\n  Return a;\nEnd;\n",
+    null
+);
+
+check(
+    "ошибка после записи: значение не дошло бы до ONERROR",
+    "extractMacro",
+    "Macro Change(b)\n  Var a = 1;\n[  a = 7;\n  a = a / b;]\n  Return a;\n  OnError\n  Return a;\nEnd;\n",
+    null
+);
+
+check(
+    "переменная с типом, читаемая после записи, не выносится",
+    "extractMacro",
+    "Macro T(a)\n  Var x:Integer;\n[  x = a / 2;\n  x = x * 2;]\n  Return x;\nEnd;\n",
+    null
+);
+
+check(
+    "счётчик FOR возвращается",
+    "extractMacro",
+    "Macro T()\n  Var i = 1;\n[  For (i, 1, 5)\n    Message(i);\n  End;]\n  Return i;\nEnd;\n",
+    "Macro T()\n  Var i = 1;\n  i = Extracted(i);\n  Return i;\nEnd;\n" +
+    "\nPrivate Macro Extracted(i)\n  For (i, 1, 5)\n    Message(i);\n  End;\n  return i;\nEnd;\n"
+);
+
+check(
+    "продолжение строки после \\ сохраняет свои пробелы",
+    "extractMacro",
+    "Macro T(a)\n  Var s;\n    [If (a)\n      s = \"before\\\n      after\";\n    End;]\n  Return s;\nEnd;\n",
+    "Macro T(a)\n  Var s;\n    s = Extracted(a, s);\n  Return s;\nEnd;\n" +
+    "\nPrivate Macro Extracted(a, s)\n  If (a)\n    s = \"before\\\n      after\";\n  End;\n  return s;\nEnd;\n"
+);
+
+check(
+    "END метода и END класса на одной строке: процедура остаётся в классе",
+    "extractMacro",
+    "Class (Base) Child()\n  Macro Own(a)\n[    a = a + 1;]\n    Return a;\n  End; End;\n",
+    "Class (Base) Child()\n  Macro Own(a)\n    a = Extracted(a);\n    Return a;\n  End;\n" +
+    "  Macro Extracted(a)\n    a = a + 1;\n    return a;\n  End;\n End;\n"
+);
+
+check(
+    "переопределение встаёт до END класса на той же строке",
+    "generateOverride",
+    "Class Base()\n  Macro Pay(x)\n  End;\nEnd;\nClass (Base) Child()\n  Macro Own(a)\n    Return [a];\n  End; End;\n",
+    "Class Base()\n  Macro Pay(x)\n  End;\nEnd;\nClass (Base) Child()\n  Macro Own(a)\n    Return a;\n  End;\n" +
+    "  Macro Pay(x)\n    \n  End;\n End;\n"
+);
+
+check(
     "операторы выносятся в процедуру",
     "extractMacro",
     "Macro Run(a, b)\n  Var total = 0;\n[  total = a + b;\n  total = total * 2;]\n  Log(total);\nEnd;\n",
     "Macro Run(a, b)\n  Var total = 0;\n  total = Extracted(total, a, b);\n  Log(total);\nEnd;\n" +
-    "\nMacro Extracted(total, a, b)\n  total = a + b;\n  total = total * 2;\n  return total;\nEnd;\n"
+    "\nPrivate Macro Extracted(total, a, b)\n  total = a + b;\n  total = total * 2;\n  return total;\nEnd;\n"
 );
 
 check(
@@ -528,7 +581,7 @@ check(
     "extractMacro",
     "Macro Run(a)\n  Var total = 0;\n[  total = a + 1;]\n  Log(total);\nEnd;\n",
     "Macro Run(a)\n  Var total = 0;\n  total = Extracted(total, a);\n  Log(total);\nEnd;\n" +
-    "\nMacro Extracted(total, a)\n  total = a + 1;\n  return total;\nEnd;\n"
+    "\nPrivate Macro Extracted(total, a)\n  total = a + 1;\n  return total;\nEnd;\n"
 );
 
 check(
@@ -550,7 +603,7 @@ check(
     "extractMacro",
     "Macro Run(a)\n  Var total = 0;\n[  if (a > 0)\n    Log(a);\n  end;]\n  Log(total);\nEnd;\n",
     "Macro Run(a)\n  Var total = 0;\n  Extracted(a);\n  Log(total);\nEnd;\n" +
-    "\nMacro Extracted(a)\n  if (a > 0)\n    Log(a);\n  end;\nEnd;\n"
+    "\nPrivate Macro Extracted(a)\n  if (a > 0)\n    Log(a);\n  end;\nEnd;\n"
 );
 
 check(
@@ -593,7 +646,7 @@ check(
     "extractMacro",
     "Macro Run(x)\n[  Var a = Max(x, 1), b = 2;\n  MsgBox(a, b);]\n  return x;\nEnd;\n",
     "Macro Run(x)\n  Extracted(x);\n  return x;\nEnd;\n" +
-    "\nMacro Extracted(x)\n  Var a = Max(x, 1), b = 2;\n  MsgBox(a, b);\nEnd;\n"
+    "\nPrivate Macro Extracted(x)\n  Var a = Max(x, 1), b = 2;\n  MsgBox(a, b);\nEnd;\n"
 );
 
 /* Что процедура делает с переданной переменной, видно не всегда. */
@@ -617,7 +670,7 @@ for (const [call, own, returned] of [
         `${own}Macro Run()\n  Var a = 1;\n[  ${call}]\n  return a;\nEnd;\n`,
         `${own}Macro Run()\n  Var a = 1;\n  ${returned ? "a = " : ""}` +
             "Extracted(a);\n  return a;\nEnd;\n" +
-            `\nMacro Extracted(a)\n  ${call}\n` +
+            `\nPrivate Macro Extracted(a)\n  ${call}\n` +
             `${returned ? "  return a;\n" : ""}End;\n`
     );
 }
@@ -634,7 +687,7 @@ check(
     "extractMacro",
     "Macro Run(a)\n  while (a)\n    Log(1);\n[    Fill(a);]\n  end;\nEnd;\n",
     "Macro Run(a)\n  while (a)\n    Log(1);\n    a = Extracted(a);\n  end;\nEnd;\n" +
-    "\nMacro Extracted(a)\n  Fill(a);\n  return a;\nEnd;\n"
+    "\nPrivate Macro Extracted(a)\n  Fill(a);\n  return a;\nEnd;\n"
 );
 
 check(
@@ -642,7 +695,7 @@ check(
     "extractMacro",
     "Macro Run(a: @Integer)\n  Log(1);\n[  a = 5;]\nEnd;\n",
     "Macro Run(a: @Integer)\n  Log(1);\n  a = Extracted(a);\nEnd;\n" +
-    "\nMacro Extracted(a)\n  a = 5;\n  return a;\nEnd;\n"
+    "\nPrivate Macro Extracted(a)\n  a = 5;\n  return a;\nEnd;\n"
 );
 
 for (const line of ["GetParm(0, x);", "SetParm(0, 5);", "x = Parmcount();"]) {
@@ -666,7 +719,7 @@ check(
     "extractMacro",
     "Var total;\nMacro Run(x)\n[  total = x + 1;]\n  Log(total);\nEnd;\n",
     "Var total;\nMacro Run(x)\n  Extracted(x);\n  Log(total);\nEnd;\n" +
-    "\nMacro Extracted(x)\n  total = x + 1;\nEnd;\n"
+    "\nPrivate Macro Extracted(x)\n  total = x + 1;\nEnd;\n"
 );
 
 check(
@@ -674,7 +727,7 @@ check(
     "extractMacro",
     "Macro Fill(v)\n  SetParm(0, 5);\nEnd;\nMacro Run()\n  Var a = 1;\n[  Fill(a);]\n  Log(a);\nEnd;\n",
     "Macro Fill(v)\n  SetParm(0, 5);\nEnd;\nMacro Run()\n  Var a = 1;\n  a = Extracted(a);\n  Log(a);\nEnd;\n" +
-    "\nMacro Extracted(a)\n  Fill(a);\n  return a;\nEnd;\n"
+    "\nPrivate Macro Extracted(a)\n  Fill(a);\n  return a;\nEnd;\n"
 );
 
 /* ── Generate Override ──────────────────────────────────────────────────── */

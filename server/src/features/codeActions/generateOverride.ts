@@ -15,6 +15,7 @@ import {
 
 import { lineIndent } from "../../analysis/procedureScope";
 import { rangeInModule } from "../../core/documentPosition";
+import { tailOffset } from "./extractMacro";
 import { classIn } from "../../diagnostics/overrideChecks";
 /**
  * Заготовка переопределения метода базового класса.
@@ -104,11 +105,11 @@ function insertionPoint(
         return undefined;
     }
 
-    const source = module.source;
-    const lineBreak = source.indexOf("\n", last.range.end);
-    const offset = lineBreak < 0 ? source.length : lineBreak + 1;
-
-    return { offset, indent: lineIndent(module, last.range.start) };
+    /* `End; End;` закрывает и класс: заготовка встаёт до END класса. */
+    return {
+        offset: tailOffset(module, last),
+        indent: lineIndent(module, last.range.start)
+    };
 }
 
 export const generateOverrideRefactor: IRslRefactor = {

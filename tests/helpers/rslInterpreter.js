@@ -131,6 +131,11 @@ function parse(source) {
                 while (take() !== ";") { /* Имена модулей не нужны. */ }
 
                 return { kind: "import" };
+            case "private":
+                /* Видимость на выполнение внутри файла не влияет. */
+                take();
+
+                return statement();
             case "macro": {
                 take();
 

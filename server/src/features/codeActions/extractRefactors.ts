@@ -14,6 +14,7 @@ import {
     tokenIndexAtOffset
 } from "../../parsing/lexer";
 import { type IRslChanges, RslCallEffects } from "../../analysis/callEffects";
+import { isWritten } from "../../analysis/flow/wordUse";
 import type { RslSymbol } from "../../symbols/rslSymbol";
 import type { IIndexedModule } from "../../workspaceIndex";
 import {
@@ -650,43 +651,6 @@ function findDeclaration(
 
     return found;
 }
-
-/**
- * Меняет ли это место переменную: присваивание, `@имя`, счётчик цикла,
- * встроенная функция ввода — `GetInt(id)` пишет в переменную и без `@`.
- */
-function isWritten(tokens: readonly IRslToken[], index: number): boolean {
-    const word = (at: number): string => tokens[at]?.kind === "identifier"
-        ? normalizeIdentifier(tokens[at].value)
-        : "";
-
-    if (
-        isSymbolToken(tokens[index + 1], "=") ||
-        isSymbolToken(tokens[index - 1], "@")
-    ) {
-        return true;
-    }
-
-    const open = word(index - 1) === "var" ? index - 2 : index - 1;
-
-    if (isSymbolToken(tokens[open], "(") && word(open - 1) === "for") {
-        return true;
-    }
-
-    /* Ввод пишет в первый аргумент, GetParm и ReadBlob — во второй. */
-    for (let at = index - 1; at > 0 && !isSymbolToken(tokens[at], ";"); at--) {
-        if (isSymbolToken(tokens[at], "(")) {
-            return WRITING_BUILTINS.has(word(at - 1));
-        }
-    }
-
-    return false;
-}
-
-const WRITING_BUILTINS = new Set([
-    "getint", "getdouble", "getmoney", "getnumeric", "getstring",
-    "getstringr", "gettime", "getdate", "getparm", "readblob"
-]);
 
 /**
  * Будет ли значение, посчитанное в месте чтения, тем же самым.

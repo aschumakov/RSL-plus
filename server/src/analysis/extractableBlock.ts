@@ -12,6 +12,7 @@ import {
     normalizeIdentifier
 } from "../parsing/lexer";
 import { RslCallEffects } from "./callEffects";
+import { isWritten } from "./flow/wordUse";
 import {
     referenceParameterIndexes
 } from "../language/argumentList";
@@ -65,6 +66,9 @@ const BLOCK_END = new Set<string>(BLOCK_BOUNDARY_KEYWORDS);
 
 /** Слова, уводящие управление за пределы выделения. */
 const CONTROL_WORDS = new Set(["return", "break", "continue", "exit"]);
+
+/** Циклы: блок читает записанное им же на следующем круге. */
+const LOOP_WORDS = new Set(["while", "for"]);
 
 /** Работают с параметрами той процедуры, в которой стоят. */
 const OWN_PARAMETER_WORDS = new Set(["getparm", "setparm", "parmcount"]);
@@ -225,16 +229,54 @@ export function prepareExtractMacro(
 
     /*
      * Параметр `a: @Integer` в новой процедуре станет копией. Если блок
-     * меняет его под другим именем — через второй такой параметр или вызовом,
-     * которому видна сама переменная, — копия этого не заметит.
+     * меняет его под другим именем — через второй такой параметр, глобальную
+     * переменную или вызовом, которому видна сама переменная, — копия этого
+     * не заметит. И наоборот: записав копию, блок прочтёт глобальную
+     * переменную, которой вызывающий передал её же, — уже без этой записи.
      */
+    const variables = [
+        ...inside.used.map(name => ({ name, written: inside.written.has(name) })),
+        ...inside.others.filter(item => !item.call)
+    ];
+
     if (parameters.map(normalizeIdentifier).some(name =>
         effects.isShared(procedure, name) && (
-            [...inside.written, ...inside.others.filter(item => item.written)
-                .map(item => item.name)]
-                .some(other => effects.mayBeSame(procedure, name, other)) ||
+            variables.some(other =>
+                (other.written || inside.written.has(name)) &&
+                effects.mayBeSame(procedure, name, other.name)) ||
             tokens.some((_token, at) => effects.leavesTrace(first + at, true))
         ))) {
+        return undefined;
+    }
+
+    /*
+     * Переменная с типом в новой процедуре станет параметром без типа: там,
+     * где блок читает записанное им же, приведения к типу уже не будет.
+     * Как RSL приводит значение к типу параметра, не проверено.
+     */
+    if (parameters.some(name => {
+        const key = normalizeIdentifier(name);
+        const local = locals.get(key);
+
+        return local !== undefined && !local.isTypeVariant &&
+            inside.written.has(key) && (inside.readAfterWrite.has(key) ||
+                tokens.some(token => token.kind === "identifier" &&
+                    LOOP_WORDS.has(normalizeIdentifier(token.value))));
+    })) {
+        return undefined;
+    }
+
+    /*
+     * Новая процедура отдаёт значение только в конце. Если ошибка случится
+     * после записи, вызывающий его не получит, а прежде — получал: параметр
+     * по ссылке виден снаружи, а локальную переменную читает ONERROR.
+     */
+    if (returned !== undefined && (
+        effects.isShared(procedure, normalizeIdentifier(returned)) ||
+        rslTokensIn(module.syntax.tokens, procedure.range.start,
+            procedure.range.end).some(token => token.kind === "identifier" &&
+            normalizeIdentifier(token.value) === "onerror")
+    ) && effects.mayFail(first, first + tokens.length - 1)) {
         return undefined;
     }
 
@@ -368,8 +410,13 @@ interface IUsedNames {
     used: string[];
     /** Те из них, что могли измениться. */
     written: Set<string>;
-    /** Имена без объявления в процедуре. */
-    others: Array<{ name: string; written: boolean }>;
+    /** Имена без объявления в процедуре; call — вызов, а не переменная. */
+    others: Array<{ name: string; written: boolean; call: boolean }>;
+    /**
+     * Локальные, которые читают после первой записи в выделении: у
+     * переменной с типом значение там уже приведено к нему.
+     */
+    readAfterWrite: Set<string>;
 }
 
 /** Что выделение читает и во что пишет. */
@@ -384,6 +431,9 @@ function classify(
     const others: IUsedNames["others"] = [];
     const used: string[] = [];
     const seen = new Set<string>();
+    /* Где кончается оператор первой записи: дальше — чтение записанного. */
+    const writtenUntil = new Map<string, number>();
+    const readAfterWrite = new Set<string>();
 
     for (let index = 0; index < tokens.length; index++) {
         const token = tokens[index];
@@ -396,16 +446,36 @@ function classify(
         }
 
         const word = normalizeIdentifier(token.value);
-        const assigned = isSymbolToken(next, "=") ||
-            isSymbolToken(previous, "@");
+        /* Счётчик FOR и `GetInt(x)` тоже пишут: общий ответ с подстановкой. */
+        const assigned = isWritten(tokens, index);
 
         if (!locals.has(word)) {
-            others.push({ name: word, written: assigned });
+            others.push({
+                name: word,
+                written: assigned,
+                call: isSymbolToken(next, "(") && !isSymbolToken(previous, "@")
+            });
             continue;
+        }
+
+        const until = writtenUntil.get(word);
+
+        if (until !== undefined && index > until) {
+            readAfterWrite.add(word);
         }
 
         if (assigned || effects.mayChange(first + index)) {
             written.add(word);
+
+            if (until === undefined) {
+                let end = index;
+
+                while (end < tokens.length && !isSemicolon(tokens[end])) {
+                    end++;
+                }
+
+                writtenUntil.set(word, end);
+            }
         }
 
         if (!seen.has(word)) {
@@ -414,7 +484,7 @@ function classify(
         }
     }
 
-    return { used, written, others };
+    return { used, written, others, readAfterWrite };
 }
 
 /** Имена файла и классов вокруг процедуры: видны и из новой процедуры. */
@@ -491,12 +561,12 @@ function usesOutside(
 
     /* В цикле блок на следующем круге прочитает то, что сам и записал. */
     if (from < bounds.start) {
-        const inside = rslTokensIn(tokens, bounds.start, bounds.end);
+        const fresh = startingWithValue(
+            rslTokensIn(tokens, bounds.start, bounds.end)
+        );
 
-        for (const name of new Set(inside
-            .filter(token => token.kind === "identifier")
-            .map(token => normalizeIdentifier(token.value)))) {
-            if (!startsWithValue(inside, name)) {
+        for (const name of fresh.names) {
+            if (!fresh.assigned.has(name)) {
                 needed.add(name);
             }
         }
@@ -515,23 +585,59 @@ function usesOutside(
     return { names, assigned, needed };
 }
 
-/** Блок первым делом и без условий даёт имени новое значение: `x = a;`. */
-function startsWithValue(tokens: readonly IRslToken[], name: string): boolean {
-    const isName = (token: IRslToken): boolean =>
-        token.kind === "identifier" && normalizeIdentifier(token.value) === name;
-    const first = tokens.findIndex((token, at) =>
-        isName(token) && !isAfterDot(tokens, at));
+/**
+ * Каким именам блок первым делом и без условий даёт новое значение: `x = a;`.
+ *
+ * За один проход: прежде блок просматривался заново для каждого имени, и
+ * вынос из цикла длинного блока рос квадратично.
+ */
+function startingWithValue(
+    tokens: readonly IRslToken[]
+): { names: Set<string>; assigned: Set<string> } {
+    const names = new Set<string>();
+    const assigned = new Set<string>();
+    /* Имя уже встречалось не после точки: первое вхождение позади. */
+    const met = new Set<string>();
+    /* Где кончается оператор, присвоивший имени первым. */
+    const statementEnd = new Map<string, number>();
+    let blockSeen = false;
 
-    if (!isSymbolToken(tokens[first + 1], "=") || tokens.slice(0, first)
-        .some(token => token.kind === "identifier" &&
-            BLOCK_START.has(normalizeIdentifier(token.value)))) {
-        return false;
+    for (let at = 0; at < tokens.length; at++) {
+        const token = tokens[at];
+
+        if (token.kind !== "identifier") {
+            continue;
+        }
+
+        const name = normalizeIdentifier(token.value);
+        const end = statementEnd.get(name);
+
+        names.add(name);
+
+        /* Имя и в правой части того же оператора: `x = x + 1`, `x = a.x`. */
+        if (end !== undefined && at < end) {
+            assigned.delete(name);
+        }
+
+        if (!met.has(name) && !isAfterDot(tokens, at)) {
+            met.add(name);
+
+            if (!blockSeen && isSymbolToken(tokens[at + 1], "=")) {
+                let last = at + 1;
+
+                while (last < tokens.length && !isSemicolon(tokens[last])) {
+                    last++;
+                }
+
+                assigned.add(name);
+                statementEnd.set(name, last);
+            }
+        }
+
+        blockSeen ||= BLOCK_START.has(name);
     }
 
-    const end = tokens.findIndex((token, at) =>
-        at > first && isSemicolon(token));
-
-    return !tokens.slice(first + 1, end).some(isName);
+    return { names, assigned };
 }
 
 /**

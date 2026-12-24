@@ -3,6 +3,7 @@ import { CodeActionKind, type WorkspaceEdit } from "vscode-languageserver";
 import { prepareExtractMacro } from "../../analysis/extractableBlock";
 import { lineIndent, rslNamesInUse } from "../../analysis/procedureScope";
 import { rangeInModule } from "../../core/documentPosition";
+import { lowerBoundTokenIndex } from "../../parsing/lexer";
 import type { RslSymbol } from "../../symbols/rslSymbol";
 import type { IIndexedModule } from "../../workspaceIndex";
 import {
@@ -53,11 +54,21 @@ function buildExtractMacro(
     const outerIndent = lineIndent(module, plan.procedure.range.start);
     const inner = outerIndent + (context.options.indent || "    ");
     const after = tailOffset(module, plan.procedure);
+    /*
+     * Процедура файла — Private: иначе её имя увидят и те, кто файл
+     * подключает, и `Extracted` соседнего модуля станет неоднозначным.
+     * Метод класса и вложенная процедура остаются как есть: их снаружи и так
+     * не видно.
+     */
+    const atFileLevel = module.symbolTree.children.includes(plan.procedure);
     const lines = [
         "",
-        outerIndent + keyword("Macro", context.options) + " " + name +
+        outerIndent +
+            (atFileLevel ? keyword("Private", context.options) + " " : "") +
+            keyword("Macro", context.options) + " " + name +
             "(" + parameters + ")",
-        reindent(body, plan.indent, inner, eol)
+        reindent(module, plan.start - plan.indent.length, body,
+            plan.indent, inner, eol)
     ];
 
     if (plan.returned) {
@@ -85,22 +96,66 @@ function buildExtractMacro(
     ]);
 }
 
-/** Смещение сразу за END процедуры, с начала следующей строки. */
-function tailOffset(module: IIndexedModule, procedure: RslSymbol): number {
-    const lineBreak = module.source.indexOf("\n", procedure.range.end);
+/**
+ * Смещение сразу за END процедуры, с начала следующей строки — если на ней
+ * после END ничего нет. `End; End;` закрывает и класс: тогда сразу за END
+ * процедуры, на её же строке, чтобы новая процедура осталась в классе.
+ */
+export function tailOffset(
+    module: IIndexedModule,
+    procedure: RslSymbol
+): number {
+    const { source } = module;
+    const lineBreak = source.indexOf("\n", procedure.range.end);
+    const lineEnd = lineBreak < 0 ? source.length : lineBreak;
+    const rest = source.slice(procedure.range.end, lineEnd);
+    const tail = /^\s*;?/u.exec(rest)?.[0].length ?? 0;
 
-    return lineBreak < 0 ? module.source.length : lineBreak + 1;
+    if (rest.slice(tail).trim() === "" || /^\s*\/\//u.test(rest.slice(tail))) {
+        return lineBreak < 0 ? source.length : lineBreak + 1;
+    }
+
+    return procedure.range.end + tail;
 }
 
-/** Тот же текст с другим отступом первого уровня. */
+/**
+ * Тот же текст с другим отступом первого уровня.
+ *
+ * Строка, начатая внутри строкового литерала или комментария, — часть его
+ * текста: `"before\` / `    after"`. Её пробелы не трогаются.
+ */
 function reindent(
+    module: IIndexedModule,
+    offset: number,
     body: string,
     from: string,
     to: string,
     eol: string
 ): string {
-    return body
-        .split(/\r?\n/u)
-        .map(line => line.startsWith(from) ? to + line.slice(from.length) : line)
+    const lines = body.split(/\r?\n/u);
+    let lineStart = offset;
+
+    return lines
+        .map((line, at) => {
+            const start = lineStart;
+
+            lineStart += line.length +
+                (module.source.startsWith("\r\n", start + line.length) ? 2 : 1);
+
+            return at > 0 && insideLiteral(module, start) ||
+                !line.startsWith(from)
+                ? line
+                : to + line.slice(from.length);
+        })
         .join(eol);
+}
+
+function insideLiteral(module: IIndexedModule, offset: number): boolean {
+    const token = module.lex.tokens[
+        lowerBoundTokenIndex(module.lex.tokens, offset) - 1
+    ];
+
+    return token !== undefined && token.end > offset &&
+        (token.kind === "string" || token.kind === "comment" ||
+            token.kind === "square");
 }

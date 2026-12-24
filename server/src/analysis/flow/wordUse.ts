@@ -1,4 +1,9 @@
-import { isAfterDot, isSymbolToken, type IRslToken } from "../../parsing/lexer";
+import {
+    isAfterDot,
+    isSymbolToken,
+    normalizeIdentifier,
+    type IRslToken
+} from "../../parsing/lexer";
 import { openBracketBefore, wordOf } from "../codeUnits";
 
 /**
@@ -137,3 +142,40 @@ export function argumentIndexOf(
 
     return position;
 }
+
+/**
+ * Меняет ли это место переменную: присваивание, `@имя`, счётчик цикла,
+ * встроенная функция ввода — `GetInt(id)` пишет в переменную и без `@`.
+ */
+export function isWritten(tokens: readonly IRslToken[], index: number): boolean {
+    const word = (at: number): string => tokens[at]?.kind === "identifier"
+        ? normalizeIdentifier(tokens[at].value)
+        : "";
+
+    if (
+        isSymbolToken(tokens[index + 1], "=") ||
+        isSymbolToken(tokens[index - 1], "@")
+    ) {
+        return true;
+    }
+
+    const open = word(index - 1) === "var" ? index - 2 : index - 1;
+
+    if (isSymbolToken(tokens[open], "(") && word(open - 1) === "for") {
+        return true;
+    }
+
+    /* Ввод пишет в первый аргумент, GetParm и ReadBlob — во второй. */
+    for (let at = index - 1; at > 0 && !isSymbolToken(tokens[at], ";"); at--) {
+        if (isSymbolToken(tokens[at], "(")) {
+            return WRITING_BUILTINS.has(word(at - 1));
+        }
+    }
+
+    return false;
+}
+
+const WRITING_BUILTINS = new Set([
+    "getint", "getdouble", "getmoney", "getnumeric", "getstring",
+    "getstringr", "gettime", "getdate", "getparm", "readblob"
+]);
