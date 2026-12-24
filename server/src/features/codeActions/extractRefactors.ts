@@ -140,6 +140,11 @@ function isDangling(token: IRslToken): boolean {
 
 /** Одиночное имя или литерал: заводить под него переменную незачем. */
 function isTrivial(tokens: readonly IRslToken[]): boolean {
+    if (tokens.length > 2 && isSymbolToken(tokens[0], "(")) {
+        /* Парность скобок уже проверена: `(a)` — то же имя. */
+        return isTrivial(tokens.slice(1, -1));
+    }
+
     if (tokens.length !== 1) {
         return false;
     }
@@ -216,8 +221,8 @@ function prepareExtractVariable(
         tokens.length === 0 ||
         tokens[0].start !== start ||
         tokens[tokens.length - 1].end !== end ||
-        isTrivial(tokens) ||
-        !looksLikeExpression(tokens)
+        !looksLikeExpression(tokens) ||
+        isTrivial(tokens)
     ) {
         return undefined;
     }
@@ -295,16 +300,12 @@ function isSameBefore(
     }
 
     const names = valueNames(value);
-    const pure = !value.some((token, order) => isSymbolToken(token, ".") ||
-        effects.mayCall(at + order) && !effects.isPureCall(at + order));
+    /* Ошибка в значении не должна обогнать ничего, что оставляет след. */
+    const pure = !effects.mayFail(at, last);
     const procedure = enclosingRslProcedure(module, value[0].start);
     const steady = pure && procedure !== undefined &&
         [...names].every(name => isLocalName(module, procedure, name));
     const changes = effects.changesOf(at, last);
-    /* За and и or: ни вызова, ни деления, ни элемента массива — без ошибок. */
-    const safe = !value.some((token, order) =>
-        ["/", "%", "[", "."].some(raw => isSymbolToken(token, raw)) ||
-        effects.mayCall(at + order));
     const read = new Set<string>();
     /*
      * Куда присваивают — `doc.Cells(1, 2).Value = …` — считается отдельно от
@@ -312,6 +313,8 @@ function isSameBefore(
      */
     let started = false;
     let traced = false;
+    /* Слева есть то, что может остановить программу раньше значения. */
+    let fails = false;
     /* По открытым скобкам: где стоит скобка и было ли в ней and или or. */
     const levels = [{ open: -1, choice: false }];
 
@@ -330,6 +333,9 @@ function isSameBefore(
         } else if (isSymbolToken(token, ")") || isSymbolToken(token, "]")) {
             const closed = levels.pop();
 
+            fails ||= closed !== undefined && closed.open > 0 &&
+                effects.mayFail(closed.open - 1, closed.open - 1);
+
             if (!steady && closed && isSymbolToken(tokens[closed.open], "(") &&
                 effects.leavesTrace(closed.open, pure)) {
                 traced = true;
@@ -339,6 +345,7 @@ function isSameBefore(
         ) {
             started = true;
             traced = false;
+            fails = false;
             read.clear();
         } else if (word === "and" || word === "or") {
             levels[levels.length - 1].choice = true;
@@ -360,15 +367,23 @@ function isSameBefore(
         if (isReadName(tokens, current)) {
             read.add(word);
         }
+
+        /* Имя вызова не в счёт: вызов выполнится на закрывающей скобке. */
+        fails ||= !isSymbolToken(tokens[current + 1], "(") &&
+            effects.mayFail(current, current);
     }
 
-    if (traced || isReadChanged(module, procedure, changes, read)) {
+    if (traced || fails && leavesChanges(changes) || isReadChanged(module, procedure, changes, read)) {
         return false;
     }
 
     /* `a != null and a + 1 > 2`: условие слева проверяет ту же переменную. */
     return !levels.some(({ choice }) => choice) ||
-        safe && ![...names].some(name => read.has(name));
+        pure && ![...names].some(name => read.has(name));
+}
+
+function leavesChanges({ names, outside }: IRslChanges): boolean {
+    return outside || names.size > 0;
 }
 
 /** Имя переменной или поле, которое здесь читают. */
@@ -689,8 +704,8 @@ const WRITING_BUILTINS = new Set([
  *   чтение вне блока объявления, выше него или во вложенной процедуре;
  *   запись в переменную, из которой посчитано значение;
  *   вызов, который мог изменить не местную переменную;
- *   значение с вызовом, индексом или обращением к члену — если чтение не
- *   одно или до него успевает выполниться что-то ещё.
+ *   значение с вызовом или то, что может остановить программу, — если
+ *   чтение не одно или до него успевает выполниться что-то ещё.
  */
 function keepsValue(
     module: IIndexedModule,
@@ -707,7 +722,7 @@ function keepsValue(
     const pure = isPureValue(
         effects, lowerBoundTokenIndex(tokens, value[0].start), value
     );
-    const callsMatter = [...names].some(name =>
+    const callsMatter = !pure || [...names].some(name =>
         !isLocalName(module, procedure, name));
     const start = lowerBoundTokenIndex(tokens, value[0].start);
     const changes = effects.changesOf(start, start + value.length - 1);
@@ -720,6 +735,8 @@ function keepsValue(
     const brackets: boolean[] = [];
     let depth = 0;
     let loop = false;
+    /* Перед чтением есть то, что может остановить программу раньше вызова. */
+    let fails = false;
 
     for (
         let at = first;
@@ -728,6 +745,13 @@ function keepsValue(
         at++
     ) {
         const token = tokens[at];
+
+        if (at < last) {
+            /* Куда присваивают, с порядком вызовов в значении не связано. */
+            fails = !(isSymbolToken(token, "=") && brackets.length === 0) &&
+                (fails || !isSymbolToken(tokens[at + 1], "(") &&
+                    effects.mayFail(at, at));
+        }
 
         if (token.kind === "symbol") {
             if (token.raw === "(" || token.raw === "[") {
@@ -804,7 +828,7 @@ function keepsValue(
         }
     }
 
-    return true;
+    return !fails || pure || !leavesChanges(changes);
 }
 
 /** Меняет ли имя только эта процедура: её переменная, параметр, константа. */
@@ -833,16 +857,15 @@ function valueNames(value: readonly IRslToken[]): Set<string> {
         .map(token => normalizeIdentifier(token.value)));
 }
 
-/** Значение без вызовов, индексов и обращений к членам. */
+/** Значение без вызовов, и программу оно не остановит. */
 function isPureValue(
     effects: RslCallEffects,
     /** Номер первого токена значения в файле. */
     first: number,
     value: readonly IRslToken[]
 ): boolean {
-    return !value.some((token, at) =>
-        isSymbolToken(token, ".") || isSymbolToken(token, "[") ||
-        effects.mayCall(first + at));
+    return !effects.mayFail(first, first + value.length - 1) &&
+        !value.some((_token, at) => effects.mayCall(first + at));
 }
 
 /** Начался ли между объявлением и чтением цикл, который ещё не кончился. */

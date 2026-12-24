@@ -161,7 +161,7 @@ function formatPass(
     const formatted: string[] = [];
     /* Выравнивание присваиваний собирается по ходу, без второго прохода. */
     const alignments: IAssignmentAlignment[] = [];
-    const parenthesisStack: number[] = [];
+    const parenthesisStack: IOpenParenthesis[] = [];
     const lineTokenCursor = new LineTokenCursor(lex.tokens);
     const lineMap: number[] = [];
     const maxLineLength = options.maxLineLength ?? DEFAULT_MAX_LINE_LENGTH;
@@ -216,6 +216,14 @@ function formatPass(
         const continuesStatement = parenthesisStack.length > 0 ||
             continuation !== undefined || literalTail > 0;
 
+        /*
+         * Сдвинется ли строка вместе с первой строкой оператора, когда её
+         * подвинет выравнивание «=». Хвост литерала стоит на месте, а с ним и
+         * всё, что выровнено по его скобкам.
+         */
+        const moves = literalTail === 0 &&
+            parenthesisStack[parenthesisStack.length - 1]?.moves !== false;
+
         if (keepsPadding && !continuesStatement) {
             const target = /^(?:"[^"]*"|'[^']*'|[^"'=])*(?==(?!=))/u
                 .exec(normalizedLine)?.[0] || "";
@@ -228,7 +236,8 @@ function formatPass(
             indentLevelForLine = 0;
             indentColumn = 0;
         } else if (parenthesisStack.length > 0) {
-            const lastOpen = parenthesisStack[parenthesisStack.length - 1];
+            const lastOpen = parenthesisStack[parenthesisStack.length - 1]
+                .column;
             indentColumn = Math.max(
                 indentColumn,
                 normalizedLine.startsWith(")")
@@ -296,7 +305,9 @@ function formatPass(
                 : undefined
         );
 
-        updateParenthesisStack(codeTokens, indentColumn, parenthesisStack);
+        updateParenthesisStack(
+            codeTokens, indentColumn, moves, parenthesisStack
+        );
 
         /*
          * Точка с запятой закрывает оператор: открытых скобок после неё нет.
@@ -340,7 +351,7 @@ function formatPass(
          * Продолжения оператора выровнены по его скобкам и выражению: когда
          * выравнивание «=» сдвинет первую строку, они сдвигаются вместе с ней.
          */
-        if (continuesStatement && statementAlignment && literalTail === 0) {
+        if (continuesStatement && statementAlignment && moves) {
             (statementAlignment.continuationLines ??= []).push(
                 formatted.length - 1
             );
@@ -801,10 +812,18 @@ function endsStatement(tokens: readonly IRslToken[]): boolean {
     return false;
 }
 
+/** Открытая скобка: по ней выравнивается продолжение. */
+interface IOpenParenthesis {
+    column: number;
+    /** Подвинет ли её выравнивание «=» первой строки оператора. */
+    moves: boolean;
+}
+
 function updateParenthesisStack(
     tokens: readonly IRslToken[],
     indentColumn: number,
-    parenthesisStack: number[]
+    moves: boolean,
+    parenthesisStack: IOpenParenthesis[]
 ): void {
     for (const token of tokens) {
         if (token.kind !== "symbol") {
@@ -812,7 +831,9 @@ function updateParenthesisStack(
         }
 
         if (token.raw === "(") {
-            parenthesisStack.push(indentColumn + token.character);
+            parenthesisStack.push({
+                column: indentColumn + token.character, moves
+            });
         } else if (
             token.raw === ")" &&
             parenthesisStack.length > 0

@@ -572,10 +572,16 @@ function offsetOf(
     return lineStarts[line] + position.character;
 }
 
-/** Токены, попадающие в куски перечисленных единиц. */
+/**
+ * Токены, попадающие в куски перечисленных единиц.
+ *
+ * gaps — куда записать номера токенов, перед которыми что-то пропущено:
+ * соседние в ответе, в файле они соседними не были.
+ */
 export function tokensOfRslUnits<T extends { start: number }>(
     tokens: readonly T[],
-    units: readonly IRslDocumentUnit[]
+    units: readonly IRslDocumentUnit[],
+    gaps?: Set<number>
 ): T[] {
     if (units.length === 0) {
         return [];
@@ -585,6 +591,7 @@ export function tokensOfRslUnits<T extends { start: number }>(
         .flatMap(unit => unit.ranges.map(range => ({ ...range })))
         .sort((first, second) => first.start - second.start);
     const result: T[] = [];
+    let expected = 0;
 
     for (const range of ranges) {
         let low = 0;
@@ -600,13 +607,15 @@ export function tokensOfRslUnits<T extends { start: number }>(
             }
         }
 
-        for (let index = low; index < tokens.length; index++) {
-            if (tokens[index].start >= range.end) {
-                break;
-            }
-
-            result.push(tokens[index]);
+        if (low > expected) {
+            gaps?.add(result.length);
         }
+
+        for (; low < tokens.length && tokens[low].start < range.end; low++) {
+            result.push(tokens[low]);
+        }
+
+        expected = low;
     }
 
     return result;

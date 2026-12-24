@@ -360,6 +360,7 @@ export function beginIncrementalRslParse(
             /* Пустое тело: перенос сам двигает курсор. */
         }
 
+        const rootTokens = outsideTokens();
         const shiftMs =
             Number(process.hrtime.bigint() - shiftStarted) / 1e6;
 
@@ -381,7 +382,7 @@ export function beginIncrementalRslParse(
             shiftMs
         });
 
-        return completed();
+        return completed(rootTokens);
     };
 
     return {
@@ -389,13 +390,28 @@ export function beginIncrementalRslParse(
         result: () => (refused ? undefined : finishParse())
     };
 
-    function completed(): IRslIncrementalParse {
+    /** Токены вне объявлений: лишняя скобка или слово между процедурами. */
+    function outsideTokens(): IRslToken[] {
+        const tokens = previousParse.root.tokens;
+        const after = tokens.findIndex(token => token.start >= edit!.oldEnd);
+        const kept = after < 0 ? tokens.length : after;
+
+        return [
+            ...tokens.slice(0, kept),
+            ...reparsed.root.tokens,
+            ...retargetTokens(
+                tokens.slice(kept), shift.offsetDelta, cursor, miss
+            )
+        ];
+    }
+
+    function completed(rootTokens: IRslToken[]): IRslIncrementalParse {
         const parse = withLazyTokens({
             root: {
                 ...previousParse.root,
                 end: nextText.length,
                 children,
-                tokens: []
+                tokens: rootTokens
             },
             diagnostics: spliceDiagnostics(
                 previousParse.diagnostics,

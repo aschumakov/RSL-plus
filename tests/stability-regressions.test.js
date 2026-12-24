@@ -26,6 +26,7 @@ const {
 const {
     buildRslFastMemberCompletions
 } = require("../server/out/features/completion/fastCompletionProvider");
+const { assertLinearGrowth } = require("./measure");
 const { test } = require("./helpers/suite");
 
 /**
@@ -198,25 +199,10 @@ test("проверки выражения не меняют характер р�
         buildExpressionTree: false
     });
 
-    for (let run = 0; run < 3; run++) {
-        parse(small);
-        parse(large);
-    }
-
-    const smallTime = milliseconds(() => parse(small));
-    const largeTime = milliseconds(() => parse(large));
-    const ratio = largeTime / Math.max(smallTime, 0.001);
-
     /*
-     * Размер вчетверо, и оба размера — из ровной части кривой: на файлах
-     * меньше сотни килобайт разбор ускоряют кэши процессора, и отношение
-     * говорило бы о них, а не об алгоритме. Линейный разбор даёт около четырёх,
-     * квадратичный — около шестнадцати; порог посередине различает их и не
-     * зависит от того, насколько занята машина.
+     * Оба размера — из ровной части кривой: на файлах меньше сотни килобайт
+     * разбор ускоряют кэши процессора, и отношение говорило бы о них.
      */
-    assert.ok(
-        ratio < 8,
-        "рост в " + ratio.toFixed(1) + " раза при четырёхкратном размере: " +
-            smallTime.toFixed(1) + " мс -> " + largeTime.toFixed(1) + " мс"
-    );
+    assertLinearGrowth(assert, count => parse(count === 6000 ? small : large),
+        6000, 24000, "четырёхкратный размер");
 });

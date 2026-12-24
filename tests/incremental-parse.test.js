@@ -24,6 +24,7 @@ const {
     extractDeclarationsFromSyntax
 } = require("../server/out/analysis/declarationExtractor");
 const { isFullTestRun } = require("./test-mode");
+const { randomFrom } = require("./helpers/random");
 const { test } = require("./helpers/suite");
 
 /** Файл из count процедур: больше порога инкрементального пути. */
@@ -402,6 +403,28 @@ test("вставка строки в тело процедуры сдвигае�
     assert.ok(result.applied, "путь обязан примениться: " + result.decision?.reason);
 });
 
+test("лишний End между процедурами остаётся в дереве", () => {
+    /* End вне процедуры завершает файл: правка обязана стоять до него. */
+    const source = sample(300)
+        .replace("Macro Process200(", "End;\nMacro Process200(");
+    const at = source.indexOf("result = 0", source.indexOf("Process100("));
+    const next = source.slice(0, at) + "\n  " + source.slice(at);
+    const update = tryUpdateRslModelState(
+        createRslModelState(source, fullRslParse(source)).state,
+        next,
+        lexRsl(next, { includeTrivia: true })
+    );
+    const positions = parse => parse.root.tokens.map(token =>
+        token.raw + "@" + token.start + "/" + token.line);
+
+    assert.ok(update, "правка должна разобраться точечно");
+    assert.ok(update.state.parse.root.tokens.length > 0);
+    assert.deepStrictEqual(
+        positions(update.state.parse),
+        positions(fullRslParse(next))
+    );
+});
+
 test("удаление строки внутри процедуры тоже точечное", () => {
     const at = BASE.indexOf("  Var total = 0;\n", BASE.length / 2);
     const next = BASE.slice(0, at) +
@@ -465,12 +488,7 @@ test("направленные мутации совпадают с полным
     let refused = 0;
     const inserts = [" ", "\n", "  Var extra = 1;\n", "+ 1", "0", "  "];
     /* Своя «случайность»: тест обязан быть повторяемым. */
-    let seed = 12345;
-    const random = () => {
-        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-
-        return seed / 0x7fffffff;
-    };
+    const random = randomFrom(12345);
 
     const attempts = isFullTestRun() ? 100 : 20;
 

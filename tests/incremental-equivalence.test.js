@@ -33,6 +33,7 @@ const { buildRslDiagnostics } = require("../server/out/diagnostics");
 const {
     extractCompactDeclarations
 } = require("../server/out/analysis/declarationExtractor");
+const { randomFrom } = require("./helpers/random");
 const { test } = require("./helpers/suite");
 
 const LIB = "file:///d:/equal/lib.mac";
@@ -495,13 +496,7 @@ test("двести случайных событий равны сборке с 
         versions[uri] = 1;
     });
 
-    /* Линейный конгруэнтный генератор: воспроизводим и без зависимостей. */
-    let seed = 20250902;
-    const next = bound => {
-        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-
-        return seed % bound;
-    };
+    const next = randomFrom(20250902);
 
     for (let step = 1; step <= 200; step++) {
         const uri = files[next(files.length)];

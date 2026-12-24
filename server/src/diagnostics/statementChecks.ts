@@ -114,7 +114,14 @@ export function createRslStatementScanner(
      * При точечном пересчёте это токены изменившихся единиц: оператор
      * целиком лежит в своей единице, и соседние ему не нужны.
      */
-    scanned?: readonly IRslToken[]
+    scanned?: readonly IRslToken[],
+    /**
+     * Номера токенов, перед которыми пропущена неизменившаяся единица.
+     *
+     * Процедура или класс между операторами файла обрывает участок, и без
+     * неё `late = 1;` до класса и после него казались бы соседними.
+     */
+    gaps?: ReadonlySet<number>
 ): IRslStatementScanner {
     const tokens = scanned || module.syntax.tokens;
     /*
@@ -226,6 +233,11 @@ export function createRslStatementScanner(
     return {
         accept(token: IRslToken, index: number): void {
             const kind = token.kind;
+
+            if (gaps?.has(index)) {
+                flush(index, index);
+                pending.clear();
+            }
 
             if (kind === "symbol") {
                 const raw = token.raw;

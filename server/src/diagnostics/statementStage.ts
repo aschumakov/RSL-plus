@@ -60,15 +60,17 @@ export function createStatementStage(
     const tokens = (): readonly IRslToken[] => {
         if (!scanned) {
             const stale = staleUnits();
+            const gaps = new Set<number>();
 
             scanned = stale === undefined
                 ? module.syntax.tokens
-                : tokensOfRslUnits(module.syntax.tokens, stale);
+                : tokensOfRslUnits(module.syntax.tokens, stale, gaps);
             scanner = createRslStatementScanner(
                 module,
                 checkOptions,
                 result,
-                scanned
+                scanned,
+                gaps
             );
         }
 

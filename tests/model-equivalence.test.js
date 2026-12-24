@@ -38,6 +38,7 @@ const {
     compareDiagnostics,
     mirrorSymbol
 } = require("./helpers/modelComparators");
+const { randomFrom } = require("./helpers/random");
 const { test } = require("./helpers/suite");
 
 /** Полная модель по тексту, без единой переиспользованной части. */
@@ -153,15 +154,6 @@ test("компаратор находит расхождение там, где 
  * ─── Серия правок против расчёта с нуля ─────────────────────────────────────
  */
 
-/** Детерминированный генератор: расхождение обязано воспроизводиться. */
-function createRandom(seed) {
-    let state = seed;
-    return () => {
-        state = (state * 1103515245 + 12345) & 0x7fffffff;
-        return state / 0x7fffffff;
-    };
-}
-
 function baseSource(macroCount) {
     const lines = ["Import utils, common;"];
 
@@ -203,7 +195,7 @@ const EDITS = [
 
 test("серия правок даёт ту же модель, что расчёт с нуля", () => {
     const uri = "file:///incremental.mac";
-    const random = createRandom(20260814);
+    const random = randomFrom(20260814);
     /* Файл больше порога точечного лексирования: иначе путь не включится. */
     let source = baseSource(700);
     assert.ok(

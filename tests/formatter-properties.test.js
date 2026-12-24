@@ -12,18 +12,8 @@
 const assert = require("assert");
 const { FormatCode } = require("../server/out/features/formatting/format");
 const { lexRsl } = require("../server/out/parsing/lexer");
+const { assertVaried, randomFrom } = require("./helpers/random");
 const { test } = require("./helpers/suite");
-
-/** Повторяемая случайность: тот же seed — тот же код. */
-function randomFrom(seed) {
-    let value = seed;
-
-    return limit => {
-        value = (value * 1103515245 + 12345) % 2147483648;
-
-        return Math.floor(value / 2147483648 * limit);
-    };
-}
 
 const NAMES = [
     "a", "sum", "Документ", "operationDate", "rsClientAccountNumberFull", "x1"
@@ -130,6 +120,7 @@ const EXAMPLES = 1500;
 test("форматирование не меняет код на случайных примерах", () => {
     const random = randomFrom(20261223);
     const next = generator(random);
+    const samples = [];
     let changed = 0;
 
     for (let round = 0; round < EXAMPLES; round++) {
@@ -137,6 +128,9 @@ test("форматирование не меняет код на случайн�
         const eol = round % 2 ? "\r\n" : "\n";
         const source = (round % 3 ? "" : "\uFEFF") +
             next().replace(/\n/gu, eol);
+
+        samples.push(source);
+
         const size = 2 + random(3);
         const result = FormatCode(source, size, options);
         const about = `пример ${round}, ${JSON.stringify(options)}\n${source}` +
@@ -156,5 +150,20 @@ test("форматирование не меняет код на случайн�
         );
     }
 
+    assertVaried(samples);
     assert.ok(changed > EXAMPLES * 0.9, "форматировать было нечего: " + changed);
+});
+
+test("скобка на хвосте литерала не едет за выравниванием «=»", () => {
+    const source = [
+        "Macro Run()", "   longer = 1;", "   a = \"начало \\",
+        "   хвост\" + Find(1,", "2);", "End;", ""
+    ].join("\n");
+    const once = FormatCode(source, 3, {});
+    const lines = once.split("\n");
+
+    assert.strictEqual(
+        lines[4].search(/\S/u), lines[3].indexOf("(") + 1, once
+    );
+    assert.strictEqual(FormatCode(once, 3, {}), once);
 });

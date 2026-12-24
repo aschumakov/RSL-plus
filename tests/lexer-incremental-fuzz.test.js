@@ -25,6 +25,7 @@ const {
 const {
     tryIncrementalRelex
 } = require("../server/out/services/incrementalLex");
+const { randomFrom } = require("./helpers/random");
 const { test } = require("./helpers/suite");
 
 /** Подпись token stream: всё, что обязано совпасть с полным лексированием. */
@@ -100,11 +101,7 @@ test("пересчёт строки совпадает с полным лекс�
 
     const lex = lexRsl(source);
     /* Детерминированный ГПСЧ: падение теста обязано воспроизводиться. */
-    let seed = 20260811;
-    const random = () => {
-        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-        return seed / 0x7fffffff;
-    };
+    const random = randomFrom(20260811);
 
     const inserts = [
         "X", " ", ";", "\"", "(", ")", "/*", "*/", "//", "[", "]",

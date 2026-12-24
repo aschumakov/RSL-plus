@@ -15,7 +15,8 @@ const assert = require("assert");
 
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const {
-    createRslRefactorRegistry
+    createRslRefactorRegistry,
+    keepsRslSyntax
 } = require("../server/out/features/codeActions/refactorRegistry");
 const {
     extractVariableRefactor,
@@ -28,6 +29,7 @@ const {
     generateOverrideRefactor
 } = require("../server/out/features/codeActions/generateOverride");
 const { test } = require("./helpers/suite");
+const { cpuMillis } = require("./measure");
 
 const MAIN = "file:///d:/ref/main.mac";
 
@@ -336,6 +338,23 @@ for (const [name, head, body, expected] of [
     ["последнее чтение, значение не переменная", "",
         "  Var [x] = \"id = \" + b;\n  Alien(x);\n",
         "  Alien((\"id = \" + b));\n"],
+    ["деление через вызов", "",
+        "  Var [x] = 100 / b;\n  Alien();\n  Return x;\n", null],
+    ["деление через выход", "",
+        "  Var [x] = 100 / b;\n  If (b)\n    Return 1;\n  End;\n  Return x;\n",
+        null],
+    ["деление за and", "",
+        "  Var [x] = 100 / b;\n  Return b and x;\n", null],
+    ["деление через запись", "",
+        "  Var [x] = 100 / b;\n  common = 5;\n  Return x;\n", null],
+    ["деление в соседний оператор", "",
+        "  Var [x] = 100 / b;\n  Return x + 1;\n",
+        "  Return (100 / b) + 1;\n"],
+    ["деление на число не падает", "",
+        "  Var [x] = b / 100;\n  Alien();\n  Return x;\n",
+        "  Alien();\n  Return (b / 100);\n"],
+    ["вызов встал бы за деление", "",
+        "  Var [x] = Alien(1);\n  Return 1 / b + x;\n", null],
     ["процедура только читает", "Macro Look(p)\n  Message(p);\nEnd;\n",
         "  Var [x] = 1;\n  Look(x);\n  Return x;\n",
         "  Look(1);\n  Return 1;\n"],
@@ -388,6 +407,8 @@ for (const [name, body, expected] of [
         "  value = 3;\n  Var value2 = b * 2;\n  b = value + value2;\n"],
     ["член объекта имени не занимает", "  b = b.Value + [b * 2];\n",
         "  Var value = b * 2;\n  b = b.Value + value;\n"],
+    ["деление обогнало бы вызов", "  b = Alien(1) + [100 / b];\n", null],
+    ["вызов обогнал бы деление", "  b = 100 / b + [Alien(1)];\n", null],
     ["вызов за and", "  b = b != 0 and [Mod(1, b)] > 1;\n", null],
     ["деление за and", "  b = b != 0 and [1 / b] > 1;\n", null]
 ]) {
@@ -443,6 +464,44 @@ test("правка, от которой слова срастаются, не о
     assert.strictEqual(edited("value", 7), undefined, "Returnvalue");
     assert.strictEqual(edited("((b + ", 5), undefined, "ошибка разбора");
     assert.ok(edited(" value", 7), "верная правка проходит");
+});
+
+test("проверка правки: новая ошибка не прячется за исправленной", () => {
+    /* Недостающий операнд появился, зато пропал END. */
+    const source = "Macro Run(b)\n  b = b + ;\nEnd;\n";
+    const module = new WorkspaceIndex().updateOpenModule(MAIN, source, 1);
+    const line = (from, to) => ({
+        start: { line: from, character: 0 }, end: { line: to, character: 0 }
+    });
+    const keeps = (range, newText) =>
+        keepsRslSyntax(module, { changes: { [MAIN]: [{ range, newText }] } });
+
+    assert.strictEqual(module.syntax.diagnostics.length, 1);
+    assert.ok(keeps(line(1, 2), "  b = b + 1;\n"), "ошибка исправлена");
+    assert.ok(!keeps(line(1, 3), "  b = b + 1;\n"), "вместо неё другая");
+});
+
+test("проверка правки не зависит от числа подстановок", () => {
+    const source = "Macro Run(b)\n" + "  b = b + 1;\n".repeat(4000) + "End;\n";
+    const module = new WorkspaceIndex().updateOpenModule(MAIN, source, 1);
+    const editsOf = count => ({ changes: { [MAIN]: Array.from(
+        { length: count }, (_item, at) => ({
+            range: {
+                start: { line: at + 1, character: 6 },
+                end: { line: at + 1, character: 7 }
+            },
+            newText: "(b * 2)"
+        })
+    ) } });
+    const edits = new Map([1, 2000].map(count => [count, editsOf(count)]));
+
+    assert.ok(keepsRslSyntax(module, edits.get(2000)));
+
+    const time = count => cpuMillis(() =>
+        keepsRslSyntax(module, edits.get(count)));
+
+    /* Полный перебор токенов на каждую правку давал здесь ×20. */
+    assert.ok(time(2000) < time(1) * 6);
 });
 
 /* ── Extract Macro ──────────────────────────────────────────────────────── */

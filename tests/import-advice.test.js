@@ -30,6 +30,7 @@ const {
 } = require("../server/out/analysis/imports/redundantImports");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
+const { assertVaried, randomFrom } = require("./helpers/random");
 const { plan: test, runPlanned } = require("./helpers/suite");
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-advice-"));
@@ -137,17 +138,6 @@ test("сверенный каталог второй раз диск не спр
         fs.statSync = statSync;
     }
 });
-
-/** Повторяемая случайность: тот же seed — те же проекты. */
-function randomFrom(seed) {
-    let value = seed;
-
-    return limit => {
-        value = (value * 1103515245 + 12345) % 2147483648;
-
-        return Math.floor(value / 2147483648 * limit);
-    };
-}
 
 /** Файлы, видимые из каждого файла по всей цепочке. */
 function reachable(graph, from) {
@@ -445,9 +435,13 @@ test("случайные проекты: любой набор советов н
     let advices = 0;
     let single = 0;
     let together = 0;
+    const samples = [];
 
     for (let round = 0; round < ROUNDS; round++) {
         const files = round % 2 ? branches(names, random) : tangle(names, random);
+
+        samples.push(JSON.stringify(files));
+
         const build = removed => {
             const index = new WorkspaceIndex();
 

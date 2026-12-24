@@ -25,6 +25,7 @@ const {
     RslUnitDiagnosticsCache
 } = require("../server/out/diagnostics/unitDiagnosticsCache");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
+const { randomFrom } = require("./helpers/random");
 
 let passed = 0;
 let failed = 0;
@@ -893,9 +894,21 @@ checkEdits("поле класса и номер строки в сообщени
     ["Class C()", "  Var own;", "End;"].concat(SPLIT)
 ].map(lines => lines.join("\n")));
 
+/*
+ * Между записями стоит класс: соседними они не становятся.
+ *
+ * Повтор условия из примера убран: с ним класс пересчитывался бы целиком.
+ */
+const PLAIN = SPLIT.toSpliced(17, 1);
+
+checkEdits("запись до класса и запись после него", [
+    PLAIN,
+    PLAIN.toSpliced(21, 0, "late = 1;"),
+    PLAIN.toSpliced(21, 0, "late = 1;", "late = 2;")
+].map(lines => lines.join("\n")));
+
 /* Правки случайные, но при каждом запуске одни и те же. */
-let seed = 20261223;
-const random = limit => (seed = seed * 48271 % 2147483647) % limit;
+const random = randomFrom(20261223);
 
 for (let round = 0; round < 6; round++) {
     const versions = [SPLIT];

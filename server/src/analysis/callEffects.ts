@@ -44,6 +44,11 @@ const PURE_CALLS = new Set([
     "makedouble", "makemoney", "checkbits", "date", "time", "dttm",
     "dateshift", "valtype", "zerovalue", "ifthenelse", "asize"
 ]);
+/** Из них остановят программу на неподходящем значении: `Int("абв")`. */
+const FAILING_CALLS = new Set([
+    "int", "double", "money", "numeric", "decimal", "makedouble", "makemoney",
+    "mod", "pow", "date", "time", "dttm", "dateshift", "monname"
+]);
 const READING_CALLS = new Set([
     ...PURE_CALLS,
     /* Сообщения. */
@@ -242,6 +247,33 @@ export class RslCallEffects {
     }
 
     /**
+     * Может ли вычисление этих токенов остановить программу: деление,
+     * элемент массива, член пустого объекта, преобразование, чужой вызов.
+     *
+     * Такое значение нельзя считать ни раньше, ни позже, ни при другом
+     * условии: `Var x = 100 / b; Post(); Return x;` при `b = 0` до Post не
+     * доходит. Несовпадение типов в `a + b` сюда не входит: оно не зависит
+     * от данных, и с ним запретить пришлось бы любой перенос.
+     */
+    mayFail(first: number, last: number): boolean {
+        for (let at = first; at <= last; at++) {
+            const token = this.tokens[at];
+
+            if (
+                isSymbolToken(token, "[") || isSymbolToken(token, ".") ||
+                (isSymbolToken(token, "/") || isSymbolToken(token, "%")) &&
+                    !isNonZeroNumber(this.tokens[at + 1]) ||
+                this.mayCall(at) && (!this.isPureCall(at) ||
+                    FAILING_CALLS.has(normalizeIdentifier(token.value)))
+            ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Мог ли вызов с этой скобкой поменять что-нибудь снаружи.
      *
      * onlyVariables — важны только переменные файла: метод объекта, которого
@@ -331,4 +363,8 @@ export class RslCallEffects {
 
         return this.assigned.has(normalizeIdentifier(token.value));
     }
+}
+
+function isNonZeroNumber(token: IRslToken | undefined): boolean {
+    return token?.kind === "number" && Number.parseFloat(token.raw) > 0;
 }

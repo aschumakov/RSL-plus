@@ -7,7 +7,7 @@ import type {
 } from "vscode-languageserver";
 
 import { rangeInModule } from "../../core/documentPosition";
-import { isIdentifierPart } from "../../parsing/lexer";
+import { isIdentifierPart, lowerBoundTokenIndex } from "../../parsing/lexer";
 import { parseRslSyntax } from "../../parsing/syntaxParser";
 import { applyRslKeywordCase } from "../formatting/formatOptions";
 import type { IIndexedModule, WorkspaceIndex } from "../../workspaceIndex";
@@ -289,26 +289,48 @@ export function keepsRslSyntax(
 
     const document = TextDocument.create(module.uri, "rsl", 0, module.source);
     const tokens = module.syntax.tokens;
+    /* Подстановка вставляет один и тот же текст сотни раз. */
+    const inserted = new Map<string, number>();
     let expected = tokens.length;
 
     for (const { range, newText } of edits) {
         const start = document.offsetAt(range.start);
-        const end = document.offsetAt(range.end);
+        const first = lowerBoundTokenIndex(tokens, start);
 
-        expected += countTokens(newText) -
-            tokens.filter(token => token.start < end && token.end > start)
-                .length;
+        if (!inserted.has(newText)) {
+            inserted.set(newText, countTokens(newText));
+        }
+
+        /* Токен, начатый раньше правки, она тоже задевает. */
+        expected += (inserted.get(newText) || 0) -
+            (lowerBoundTokenIndex(tokens, document.offsetAt(range.end)) - first) -
+            (tokens[first - 1]?.end > start ? 1 : 0);
     }
 
     const after = parseRslSyntax(TextDocument.applyEdits(document, edits));
+    const known = countCodes(module.syntax.diagnostics);
 
     return after.tokens.length === expected &&
-        after.diagnostics.length <= module.syntax.diagnostics.length;
+        [...countCodes(after.diagnostics)].every(([code, count]) =>
+            count <= (known.get(code) || 0));
 }
 
 function countTokens(source: string): number {
     return parseRslSyntax(source, undefined, { buildExpressionTree: false })
         .tokens.length;
+}
+
+/** Сколько ошибок каждого вида: одна не должна спрятаться за другой. */
+function countCodes(
+    diagnostics: readonly { code: string }[]
+): Map<string, number> {
+    const counts = new Map<string, number>();
+
+    for (const { code } of diagnostics) {
+        counts.set(code, (counts.get(code) || 0) + 1);
+    }
+
+    return counts;
 }
 
 /**

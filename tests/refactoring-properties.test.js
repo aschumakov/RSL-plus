@@ -23,6 +23,7 @@ const {
 } = require("../server/out/features/codeActions/refactorRegistry");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { run } = require("./helpers/rslInterpreter");
+const { assertVaried, randomFrom } = require("./helpers/random");
 const { test } = require("./helpers/suite");
 
 const URI = "file:///d:/refactor/main.mac";
@@ -40,17 +41,6 @@ const HEAD = [
     "Macro Next", "  common = common * 2;", "  Return common;", "End;", ""
 ].join("\n");
 const INPUTS = [[0, 1], [5, 2], [3, -1], [1, 0]];
-
-/** Повторяемая случайность: тот же seed — те же программы. */
-function randomFrom(seed) {
-    let value = seed;
-
-    return limit => {
-        value = (value * 1103515245 + 12345) % 2147483648;
-
-        return Math.floor(value / 2147483648 * limit);
-    };
-}
 
 /** Где стоит процедура T и откуда в ней берётся чужая переменная value. */
 const PLACES = {
@@ -253,11 +243,15 @@ function apply(refactor, module, index, start, end) {
 
 test("случайные программы: вынос и подстановка ничего не меняют", () => {
     const random = randomFrom(20261223);
+    const samples = [];
     const done = { extract: 0, inline: 0, compared: 0, finished: 0 };
 
     for (let round = 0; round < PROGRAMS; round++) {
         const sample = program(random);
         const { source } = sample;
+
+        samples.push(source);
+
         const before = answers(source, sample);
         const index = new WorkspaceIndex();
 
@@ -315,6 +309,7 @@ test("случайные программы: вынос и подстановк�
         });
     }
 
+    assertVaried(samples);
     console.log("[METRIC] программ " + PROGRAMS + ", " + JSON.stringify(done));
     assert.ok(done.extract > PROGRAMS && done.inline > PROGRAMS / 10 &&
         done.finished > PROGRAMS * 5, JSON.stringify(done));

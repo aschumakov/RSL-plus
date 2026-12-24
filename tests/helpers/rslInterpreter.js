@@ -341,7 +341,7 @@ function run(source, macro, args, { lazy = true, imported = "" } = {}) {
     function call(name, nodes, scope) {
         const cells = nodes.map(node => node.kind === "name" && !node.args &&
             cellOf(scope, node.name) || { value: evaluate(node, scope) });
-        /* Значение аргумента берётся сразу, а не после соседних. */
+        /* Переменная читается после соседних аргументов: худший случай. */
         const values = cells.map(cell => cell.value);
 
         if (name === "setparm") {

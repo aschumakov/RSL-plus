@@ -17,6 +17,7 @@ const assert = require("assert");
 
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
+const { randomFrom } = require("./helpers/random");
 const { test } = require("./helpers/suite");
 
 /** Ответ в виде строки: сравнивать нужно и файл, и место объявления. */
@@ -37,11 +38,10 @@ function shuffled(length) {
         positions.push(index);
     }
 
-    let seed = 7;
+    const random = randomFrom(7);
 
     for (let index = positions.length - 1; index > 0; index--) {
-        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-        const swap = seed % (index + 1);
+        const swap = random(index + 1);
         const value = positions[index];
         positions[index] = positions[swap];
         positions[swap] = value;
