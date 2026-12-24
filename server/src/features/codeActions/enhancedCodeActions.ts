@@ -379,14 +379,25 @@ function createRemoveUnusedDeclarationAction(
         edit: { changes: { [module.uri]: [change] } }
     });
     const single = match.declarators.length === 1;
-    const { called, callStart } = declaredCall(
+    const { called, callStart, fails } = declaredCall(
         module, match.declarator, effects
     );
 
     if (!called) {
+        /*
+         * `Var lost = 100 / b`: деление на ноль остановит макрос до того, как
+         * выполнится остальное. Без объявления макрос пойдёт дальше — само
+         * удаление допустимо, но не по умолчанию.
+         */
         return [action(single
-            ? "Удалить неиспользуемое объявление"
-            : "Удалить переменную из объявления", edit, true)];
+            ? fails
+                ? "Удалить объявление вместе с вычислением, которое может " +
+                    "завершиться ошибкой"
+                : "Удалить неиспользуемое объявление"
+            : fails
+                ? "Удалить переменную вместе с вычислением, которое может " +
+                    "завершиться ошибкой"
+                : "Удалить переменную из объявления", edit, !fails)];
     }
 
     /* Вызов мог что-то делать: молча его не убираем. */
@@ -407,7 +418,7 @@ function declaredCall(
     module: IIndexedModule,
     declarator: IRslSyntaxNode,
     effects: RslCallEffects
-): { called: boolean; callStart?: number } {
+): { called: boolean; callStart?: number; fails: boolean } {
     const tokens = module.syntax.tokens;
     const last = lowerBoundTokenIndex(tokens, declarator.end);
     let at = lowerBoundTokenIndex(tokens, declarator.start);
@@ -421,6 +432,7 @@ function declaredCall(
 
     return {
         called,
+        fails: value.length > 0 && effects.mayFail(at + 1, last - 1),
         callStart: called && !hasRslOperator(value) ? value[0].start : undefined
     };
 }

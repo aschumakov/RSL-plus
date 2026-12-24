@@ -15,6 +15,7 @@ import {
 } from "../../parsing/lexer";
 import { type IRslChanges, RslCallEffects } from "../../analysis/callEffects";
 import { isWritten } from "../../analysis/flow/wordUse";
+import { isSemicolon } from "../../analysis/codeUnits";
 import type { RslSymbol } from "../../symbols/rslSymbol";
 import type { IIndexedModule } from "../../workspaceIndex";
 import {
@@ -690,6 +691,36 @@ function keepsValue(
         return false;
     }
 
+    /*
+     * Остаток оператора после последнего чтения: переменную в аргументе
+     * вызов читает не сразу, и соседний аргумент успеет её поменять —
+     * `Look(x, Change(a))`.
+     */
+    let tail = last;
+
+    while (
+        tail + 1 < tokens.length && !isSemicolon(tokens[tail]) &&
+        tokens[tail + 1].end <= procedure.range.end
+    ) {
+        tail++;
+    }
+
+    /* Меняет ли это место остатка оператора то, из чего посчитано значение. */
+    const changesInTail = (at: number): boolean => {
+        const token = tokens[at];
+
+        if (token.kind !== "identifier" || isAfterDot(tokens, at)) {
+            return false;
+        }
+
+        const word = normalizeIdentifier(token.value);
+
+        return names.has(word) &&
+                (isWritten(tokens, at) || effects.mayChange(at)) ||
+            isWritten(tokens, at) && [...names].some(name =>
+                effects.mayBeSame(procedure, name, word)) ||
+            callsMatter && effects.mayCall(at);
+    };
     /* Открытые скобки: true — скобка вызова, он выполнится на закрывающей. */
     const brackets: boolean[] = [];
     let depth = 0;
@@ -700,10 +731,22 @@ function keepsValue(
     for (
         let at = first;
         at < tokens.length && tokens[at].end <= procedure.range.end &&
-            (at <= last || loop);
+            (at <= tail || loop);
         at++
     ) {
         const token = tokens[at];
+
+        if (at > last && !loop) {
+            if (at > tail) {
+                break;
+            }
+
+            if (changesInTail(at)) {
+                return false;
+            }
+
+            continue;
+        }
 
         if (at < last) {
             /* Куда присваивают, с порядком вызовов в значении не связано. */

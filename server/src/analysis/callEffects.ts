@@ -186,7 +186,11 @@ export class RslCallEffects {
                 ? NOTHING : ANYTHING;
         }
 
-        if (own?.procedure) {
+        /*
+         * Процедура или метод файла с этим именем: изнутри класса `Trim(x)`
+         * без точки зовёт свой метод, а не встроенную функцию.
+         */
+        if (own) {
             return argument => own.any || own.positions.has(argument);
         }
 
@@ -403,7 +407,7 @@ export class RslCallEffects {
 
     /** Своя процедура с именем встроенной: что она делает, неизвестно. */
     private isRedefined(name: string): boolean {
-        return parameterEffectsByName(this.module).get(name)?.procedure ||
+        return parameterEffectsByName(this.module).has(name) ||
             this.imported(name).length > 0;
     }
 

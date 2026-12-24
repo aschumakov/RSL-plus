@@ -232,6 +232,31 @@ check(
 );
 
 check(
+    "соседний аргумент меняет переменную до чтения",
+    "inlineVariable",
+    "Macro Change(p:@Integer)\n  p = 7;\n  Return 4;\nEnd;\nMacro Look(p, q)\n  Return p * 10 + q;\nEnd;\n" +
+        "Macro T(a)\n  Var [x] = a;\n  Return Look(x, Change(a));\nEnd;\n",
+    null
+);
+
+check(
+    "соседний аргумент без вызова подстановке не мешает",
+    "inlineVariable",
+    "Macro Look(p, q)\n  Return p * 10 + q;\nEnd;\nMacro T(a)\n  Var [x] = a;\n  Return Look(x, a + 1);\nEnd;\n",
+    "Macro Look(p, q)\n  Return p * 10 + q;\nEnd;\nMacro T(a)\n  Return Look(a, a + 1);\nEnd;\n"
+);
+
+for (const name of ["Trim", "Abs", "ExecSql", "Message"]) {
+    check(
+        `свой метод ${name} без точки — не встроенная функция`,
+        "inlineVariable",
+        `Class Tdoc()\n  Macro ${name}(x:@Integer)\n    x = 7;\n    Return x;\n  End;\n` +
+            `  Macro T(a)\n    Var [saved] = a;\n    ${name}(saved);\n    Return a;\n  End;\nEnd;\n`,
+        null
+    );
+}
+
+check(
     "действие работает и от места чтения",
     "inlineVariable",
     "Macro Run(a)\n  Var sum = a + 1;\n  Log([sum] * 2);\nEnd;\n",
