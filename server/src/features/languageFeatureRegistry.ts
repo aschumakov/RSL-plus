@@ -21,7 +21,8 @@ import {
     type IRslSymbolUsageHandlers
 } from "./navigation/symbolUsageHandlers";
 import { buildRslCodeLenses } from "./codeLensProvider";
-import type { RslReferenceGraph } from "../analysis/referenceGraph";
+import { RslImporterNames } from "../analysis/imports/importerNames";
+import { RslProjectLinks } from "../analysis/projectLinks";
 import { uriKey } from "../core/identity/uriKey";
 import { ReferenceIndex } from "../analysis/referenceIndex";
 import {
@@ -219,7 +220,7 @@ export class RslLanguageFeatureRegistry {
                 : undefined;
 
             return module
-                ? buildRslCodeLenses(module, this.settledGraph())
+                ? buildRslCodeLenses(module, this.settledLinks())
                 : [];
         });
 
@@ -294,17 +295,19 @@ export class RslLanguageFeatureRegistry {
         dropFastCompletionIndex(uri);
     }
 
-    /** Граф ссылок, если он отвечает за все закрытые файлы проекта. */
-    private settledGraph(): RslReferenceGraph | undefined {
+    /** Ссылки проекта, если граф отвечает за все закрытые файлы. */
+    private settledLinks(): RslProjectLinks | undefined {
         const graph = this.environment.referenceShards?.graph;
-        const { index } = this.environment;
+        const { index, resolver } = this.environment;
         const open = new Set(index.getOpenModules()
             .map(module => uriKey(module.uri) as string));
 
         return graph?.isSettled(key => open.has(key)) &&
             graph.missing(index.getWorkspaceFileUris())
                 .every(uri => open.has(uriKey(uri)))
-            ? graph
+            ? new RslProjectLinks(graph, index, new RslImporterNames(
+                index, resolver.platformModuleCatalog
+            ))
             : undefined;
     }
 

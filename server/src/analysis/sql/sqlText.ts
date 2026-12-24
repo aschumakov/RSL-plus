@@ -195,10 +195,10 @@ function scanSqlText(
     return { uses, literals };
 }
 
-type Part = readonly [number, number];
+export type Part = readonly [number, number];
 
 /** Слагаемые выражения, в котором стоит этот литерал. */
-function concatenation(tokens: readonly IRslToken[], at: number): Part[] {
+export function concatenation(tokens: readonly IRslToken[], at: number): Part[] {
     let start = at;
 
     for (let depth = 0, back = at - 1; back >= 0; back--) {
@@ -265,7 +265,7 @@ function endsExpression(token: IRslToken): boolean {
 }
 
 /** `sql = …` и `var sql = …`: чему присваивают. */
-function targetOf(tokens: readonly IRslToken[], start: number): string {
+export function targetOf(tokens: readonly IRslToken[], start: number): string {
     return isSymbolToken(tokens[start - 1], "=") &&
         !isAfterDot(tokens, start - 2)
         ? wordOf(tokens[start - 2])

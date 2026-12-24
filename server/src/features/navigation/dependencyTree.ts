@@ -11,12 +11,13 @@ import {
     rslModuleBaseName
 } from "../../language/moduleName";
 import {
-    GetImportDefinitionTargetsFromTokens
+    GetImportDefinitionTargetsFromTokens,
+    GetMacroFileReferencesFromTokens
 } from "../../execMacroDefinition";
 import { sameUri } from "../../core/identity/uriKey";
 import { rangeInModule } from "../../core/documentPosition";
 import type { Range } from "vscode-languageserver";
-import type { WorkspaceIndex } from "../../workspaceIndex";
+import type { IIndexedModule, WorkspaceIndex } from "../../workspaceIndex";
 import {
     RslProjectIndexView,
     type IRslProjectDependent
@@ -166,8 +167,12 @@ function dependentsOf(
     environment: IRslDependencyEnvironment,
     uri: string
 ): IRslDependencyNode[] {
-    return collectDependents(environment, uri)
-        .map(item => ({
+    const importers = collectDependents(environment, uri);
+    const expandable = (item: string): boolean =>
+        collectDependents(environment, item).length > 0;
+
+    return importers
+        .map((item): IRslDependencyNode => ({
             name: moduleNameOfUri(item.uri),
             uri: item.uri,
             /*
@@ -178,8 +183,16 @@ function dependentsOf(
             state: item.ambiguous
                 ? ("ambiguous" as const)
                 : ("resolved" as const),
-            expandable: collectDependents(environment, item.uri).length > 0
+            expandable: expandable(item.uri)
         }))
+        .concat(viewOf(environment).launchersOf(uri)
+            .filter(item => !importers.some(known => sameUri(known.uri, item)))
+            .map(item => ({
+                name: moduleNameOfUri(item),
+                uri: item,
+                state: "launch" as const,
+                expandable: expandable(item)
+            })))
         .sort(byName);
 }
 
@@ -275,7 +288,18 @@ export function findRslImportRange(
         fallback = fallback || range;
     }
 
-    return fallback;
+    return fallback || launchRange(module, wanted);
+}
+
+/** Имя файла в ExecMacroFile: Import этого модуля здесь нет. */
+function launchRange(
+    module: IIndexedModule,
+    wanted: string
+): Range | undefined {
+    const token = GetMacroFileReferencesFromTokens(module.lex.tokens as never)
+        .find(item => rslModuleBaseName(item.value) === wanted)?.token;
+
+    return token && rangeInModule(module, token.start, token.end);
 }
 
 /**

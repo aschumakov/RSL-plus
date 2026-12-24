@@ -38,7 +38,8 @@ const STATE_TEXT: Record<RslDependencyState, string> = {
     unloaded: "не прочитан",
     missing: "не найден",
     ambiguous: "неоднозначно",
-    platform: "платформа"
+    platform: "платформа",
+    launch: "ExecMacroFile"
 };
 
 const STATE_ICON: Record<RslDependencyState, string> = {
@@ -46,7 +47,8 @@ const STATE_ICON: Record<RslDependencyState, string> = {
     unloaded: "clock",
     missing: "error",
     ambiguous: "warning",
-    platform: "library"
+    platform: "library",
+    launch: "run"
 };
 
 class DependencyItem extends TreeItem {
@@ -248,7 +250,7 @@ async function goToImport(
 
     if (!range) {
         void window.showInformationMessage(
-            "RSL: директива Import для " + wantedName + " не найдена"
+            "RSL: Import или запуск " + wantedName + " не найден"
         );
         await window.showTextDocument(document);
 

@@ -27,9 +27,14 @@ export function findRslWorkspaceSymbols(
     index: WorkspaceIndex,
     query: string
 ): SymbolInformation[] {
+    /* По «Класс.Метод» редактор сам отсеял бы ответ с одним именем метода. */
+    const dotted = query.includes(".");
+
     return new RslProjectIndexView(index)
         .workspaceSymbols(query, MAX_WORKSPACE_SYMBOLS)
-        .map(symbol => toSymbolInformation(index, symbol));
+        .map(symbol => toSymbolInformation(index, dotted && symbol.container
+            ? { ...symbol, name: symbol.container + "." + symbol.name }
+            : symbol));
 }
 
 /**

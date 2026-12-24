@@ -1,5 +1,5 @@
 
-import { uriToPath } from "../../core/identity/filePath";
+import { pathToUri, uriToPath } from "../../core/identity/filePath";
 import {
     declarationLine,
     findDefinitions,
@@ -9,6 +9,8 @@ import {
 } from "../declarations";
 import { readFullDeclarations, type RslCliCatalog } from "../../indexing/projectCatalog";
 import {
+    folderScope,
+    type IRslFolderScope,
     type IRslQueryArguments,
     QueryError,
     resolveFile
@@ -19,6 +21,7 @@ import {
     withReferences,
     withRelations
 } from "../referenceSession";
+import { memberMentions, orphanCalls } from "../orphanCalls";
 import { flatten, type INestedDeclaration } from "./definitions";
 
 /**
@@ -58,18 +61,20 @@ export async function references(
 
     if (targets.length > 1) {
         throw new QueryError(
-            "имя объявлено в нескольких местах, уточните --in <файл>:\n" +
+            "имя объявлено в нескольких местах, укажите файл объявления " +
+            "(declared_in, в командной строке --in):\n" +
             targets.map(item => "  " + describe(item)).join("\n")
         );
     }
 
     const { declaration, file: absolute } = targets[0];
+    const inside = folderScope(args.folder, catalog);
     const others = found.filter(item => item !== targets[0]);
 
     if (args.impact) {
         return withRelations(args, catalog, session, async relations => {
             const { summary, lines } = relations.impact(
-                absolute, declaration, args.limit, args.folder
+                absolute, declaration, args.limit, inside
             );
 
             return {
@@ -79,22 +84,43 @@ export async function references(
         });
     }
 
-    return withReferences(args, catalog, session, async search =>
-        referenceAnswer(
+    return withReferences(args, catalog, session, async search => {
+        const project = search.project();
+        const locations = (await project.findReferences(
+            absolute,
+            declaration.selectionStart,
+            search.referenceIndex,
+            search.shards
+        )).filter(item => !inside ||
+            inside.includes(catalog.relative(uriToPath(item.uri))));
+        const result = referenceAnswer(
             catalog,
             targets[0],
             describe(targets[0]),
             others,
-            await search.project().findReferences(
-                absolute,
-                declaration.selectionStart,
-                search.referenceIndex,
-                search.shards
-            ),
-            args.folder,
+            locations,
+            inside,
             args.count,
             args.listLimit
-        ));
+        );
+
+        const graph = declaration.kind === "variable"
+            ? undefined
+            : await search.completeGraph();
+
+        if (graph) {
+            const links = project.links(graph);
+
+            result.summary.push(...targets[0].container
+                ? memberMentions(
+                    catalog, links, pathToUri(absolute), declaration.name,
+                    locations.map(item => item.uri), inside
+                )
+                : orphanCalls(catalog, links, declaration.name, inside));
+        }
+
+        return result;
+    });
 }
 
 /** Найденные места строками, без самого объявления и повторов. */
@@ -104,7 +130,7 @@ function referenceAnswer(
     title: string,
     others: readonly IFoundDeclaration[],
     locations: readonly import("vscode-languageserver").Location[],
-    folder?: string,
+    inside?: IRslFolderScope,
     /*
      * Нужен только счёт: файлы не читаются. Текст строки и вызывающий
      * макрос требуют разобрать каждый файл — у execSQLselect это 3057
@@ -118,8 +144,6 @@ function referenceAnswer(
 
     countOnly = countOnly || tooMany;
 
-    const inside = folder && folder.replace(/\\/gu, "/")
-        .replace(/^\.?\/+|\/+$/gu, "").toLowerCase() + "/";
     const files = new Map<string, {
         lines: string[];
         starts: number[];
@@ -133,10 +157,6 @@ function referenceAnswer(
         const file = uriToPath(location.uri);
         const { line, character } = location.range.start;
         const place = key(file) + ":" + line + ":" + character;
-
-        if (inside && !catalog.relative(file).toLowerCase().startsWith(inside)) {
-            continue;
-        }
 
         if (
             seen.has(place) ||
@@ -205,7 +225,7 @@ function referenceAnswer(
 
     const summary = [
         title,
-        (inside ? "в каталоге " + inside + " " : "") +
+        (inside ? inside.title + " " : "") +
         "использований " + lines.length + " в файлах: " +
         (countOnly ? counted.size : files.size) +
         (folders.size > 1

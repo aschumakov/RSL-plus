@@ -12,16 +12,23 @@ import {
     Range
 } from "vscode-languageserver";
 
-import { RslSymbol } from "../symbols/rslSymbol";
+import { isCallableKind, RslSymbol } from "../symbols/rslSymbol";
 import {
+    cachedSignificantTokens,
     normalizeIdentifier,
     normalizeReferenceIdentifier
 } from "../parsing/lexer";
 import { rangeInModule } from "../core/documentPosition";
 import { collectRslCallSites } from "./callSiteFacts";
 import {
-    resolveRslStringCallSite
+    resolveRslStringCallSite,
+    unseenNameOf
 } from "./callSiteResolution";
+import {
+    isRslImporterNamePlace,
+    RslImporterNames
+} from "./imports/importerNames";
+import { RslProjectLinks } from "./projectLinks";
 import { RslScopeResolver } from "../scopeResolver";
 import { ReferenceIndex } from "./referenceIndex";
 import type {
@@ -30,7 +37,7 @@ import type {
 } from "./referenceShards";
 import { sameUri, uriKey, type UriKey } from "../core/identity/uriKey";
 import { extractCompactDeclarations } from "./declarationExtractor";
-import type { RslReferenceGraph } from "./referenceGraph";
+import { RSL_UNSEEN } from "./referenceGraph";
 import { rslSurfaceOf } from "./referenceSurface";
 import { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 
@@ -50,6 +57,42 @@ const REFERENCE_CANDIDATE_BATCH = 32;
 const REFERENCE_BATCH_CACHE_BYTES = 32 * 1024 * 1024;
 
 const REFERENCE_CPU_SLICE_MS = 8;
+
+/** Что ищут: объявление и то, как его узнать в чужом файле. */
+interface IReferenceTarget {
+    key: string;
+    name: string;
+    /** Где объявлена цель: URI модуля и точный диапазон её имени. */
+    uri: string;
+    selection: { start: number; end: number };
+    includeDeclaration: boolean;
+    /** Ведёт ли к цели имя, которого файл сам не видит. */
+    isGivenTo(uri: string): boolean;
+}
+
+function referenceTarget(
+    names: RslImporterNames,
+    /** Дерево файла цели: снаружи видны только имена верхнего уровня. */
+    root: RslSymbol,
+    uri: string,
+    symbol: RslSymbol,
+    includeDeclaration: boolean
+): IReferenceTarget {
+    const name = normalizeIdentifier(symbol.name);
+    const isPublic = !symbol.isPrivate && (
+        symbol.kind === CompletionItemKind.Class || isCallableKind(symbol.kind)
+    ) &&
+        root.children.some(child => child.id === symbol.id);
+
+    return {
+        key: symbolKey(uri, symbol),
+        name,
+        uri,
+        selection: symbol.selectionRange,
+        includeDeclaration,
+        isGivenTo: from => isPublic && names.leadsTo(from, name, uri)
+    };
+}
 
 /** Совместимый быстрый поиск только по уже открытым полным моделям. */
 export function findRslReferences(
@@ -72,8 +115,13 @@ export function findRslReferences(
         return [];
     }
 
-    const targetName = normalizeIdentifier(target.symbol.name);
-    const targetKey = symbolKey(target.uri, target.symbol);
+    const wanted = referenceTarget(
+        new RslImporterNames(index, resolver.platformModuleCatalog),
+        index.getModule(target.uri)?.symbolTree || sourceModule.symbolTree,
+        target.uri,
+        target.symbol,
+        includeDeclaration
+    );
     const result: Location[] = [];
     const seen = new Set<string>();
 
@@ -82,11 +130,7 @@ export function findRslReferences(
             module,
             index,
             resolver,
-            targetKey,
-            targetName,
-            target.uri,
-            target.symbol.selectionRange,
-            includeDeclaration,
+            wanted,
             result,
             seen,
             isCancelled
@@ -157,8 +201,11 @@ export async function findRslReferencesForSymbol(
         return [];
     }
 
-    const targetName = normalizeIdentifier(targetObject.name);
-    const targetKey = symbolKey(targetUri, targetObject);
+    const names = new RslImporterNames(index, resolver.platformModuleCatalog);
+    const target = referenceTarget(
+        names, sourceModule.symbolTree, targetUri, targetObject,
+        includeDeclaration
+    );
     const result: Location[] = [];
     const seen = new Set<string>();
 
@@ -167,11 +214,7 @@ export async function findRslReferencesForSymbol(
             sourceModule,
             index,
             resolver,
-            targetKey,
-            targetName,
-            targetUri,
-            targetObject.selectionRange,
-            includeDeclaration,
+            target,
             result,
             seen,
             isCancelled
@@ -191,11 +234,7 @@ export async function findRslReferencesForSymbol(
             module,
             index,
             resolver,
-            targetKey,
-            targetName,
-            targetUri,
-            targetObject.selectionRange,
-            includeDeclaration,
+            target,
             result,
             seen,
             isCancelled
@@ -208,7 +247,8 @@ export async function findRslReferencesForSymbol(
 
     /* Файлы, за которые не ответил граф; без графа — все. */
     const unanswered = shards?.graph && collectGraphReferences(
-        shards.graph, index, targetUri, targetObject, openUris, result, seen
+        new RslProjectLinks(shards.graph, index, names),
+        index, targetUri, targetObject, openUris, result, seen
     );
 
     if (unanswered?.size === 0) {
@@ -229,7 +269,11 @@ export async function findRslReferencesForSymbol(
      * состав и загруженные модули берутся в одном месте, а не
      * складываются заново каждым потребителем.
      */
-    const candidateUniverse = await new RslProjectIndexView(index, {
+    const candidateUniverse = unanswered &&
+        unanswered.size <= REFERENCE_CANDIDATE_BATCH
+        /* Сужать десяток файлов дороже, чем посмотреть их. */
+        ? index.getWorkspaceFileUris()
+        : await new RslProjectIndexView(index, {
         referenceCandidates: (declarationUri, uris, modules, cancel) =>
             referenceIndex.getCandidateUris(
                 declarationUri,
@@ -239,7 +283,8 @@ export async function findRslReferencesForSymbol(
                     imports: module.imports
                 })),
                 cancel
-            )
+            ),
+        besides: uri => names.besides(uri)
     }).referenceCandidateUris(targetUri, isCancelled);
     const externalUris = candidateUniverse.filter(candidateUri =>
         !openUris.has(uriKey(candidateUri)) &&
@@ -285,7 +330,7 @@ export async function findRslReferencesForSymbol(
             }
 
             const recorded = records
-                ? await records.lookup(candidateUri, targetName, sources)
+                ? await records.lookup(candidateUri, target.name, sources)
                 : undefined;
 
             if (!recorded) {
@@ -294,7 +339,10 @@ export async function findRslReferencesForSymbol(
             }
 
             for (const reference of recorded) {
-                if (reference.targetKey !== targetKey) {
+                if (reference.targetKey !== target.key && !(
+                    reference.targetKey === RSL_UNSEEN &&
+                    target.isGivenTo(candidateUri)
+                )) {
                     continue;
                 }
 
@@ -316,7 +364,7 @@ export async function findRslReferencesForSymbol(
         }
 
         const candidates = await referenceIndex.findCandidates(
-            targetName,
+            target.name,
             unknownUris,
             isCancelled,
             sources
@@ -336,11 +384,7 @@ export async function findRslReferencesForSymbol(
                     module,
                     index,
                     resolver,
-                    targetKey,
-                    targetName,
-                    targetUri,
-                    targetObject.selectionRange,
-                    includeDeclaration,
+                    target,
                     result,
                     seen,
                     isCancelled,
@@ -356,7 +400,7 @@ export async function findRslReferencesForSymbol(
                  */
                 await records.record(
                     candidate.uri,
-                    targetName,
+                    target.name,
                     collected,
                     candidate.source
                 );
@@ -382,7 +426,7 @@ export async function findRslReferencesForSymbol(
  * undefined — граф не сверен с диском и не отвечает ни за кого.
  */
 function collectGraphReferences(
-    graph: RslReferenceGraph,
+    links: RslProjectLinks,
     index: WorkspaceIndex,
     targetUri: string,
     target: RslSymbol,
@@ -390,6 +434,8 @@ function collectGraphReferences(
     result: Location[],
     seen: Set<string>
 ): Set<UriKey> | undefined {
+    const { graph } = links;
+
     if (!graph.isSettled(key => openUris.has(key))) {
         return undefined;
     }
@@ -406,7 +452,7 @@ function collectGraphReferences(
         unanswered.add(uriKey(uri));
     }
 
-    for (const link of graph.linksTo(targetUri, target.id)) {
+    for (const link of links.to(targetUri, target.id)) {
         const key = uriKey(link.uri);
 
         if (!openUris.has(key) && !unanswered.has(key)) {
@@ -451,12 +497,7 @@ function collectModuleReferences(
     /* Нужен строковым формам вызова: имя ищется по модулям. */
     index: WorkspaceIndex,
     resolver: RslScopeResolver,
-    targetKey: string,
-    targetName: string,
-    /* Где объявлена цель: URI модуля и точный диапазон её имени. */
-    targetUri: string,
-    targetSelection: { start: number; end: number },
-    includeDeclaration: boolean,
+    target: IReferenceTarget,
     result: Location[],
     seen: Set<string>,
     isCancelled: () => boolean,
@@ -477,16 +518,20 @@ function collectModuleReferences(
      * полем selectionRange. Инвариант проверен на всех видах объявлений —
      * см. declaration-selection-range.test.js.
      */
-    const declarationHere = sameUri(module.uri, targetUri);
+    const declarationHere = sameUri(module.uri, target.uri);
 
-    for (const token of module.syntax.tokens) {
+    const tokens = cachedSignificantTokens(module.syntax.tokens);
+
+    for (let at = 0; at < tokens.length; at++) {
+        const token = tokens[at];
+
         if (isCancelled()) {
             return;
         }
 
         if (
             token.kind !== "identifier" ||
-            normalizeReferenceIdentifier(token.value) !== targetName
+            normalizeReferenceIdentifier(token.value) !== target.name
         ) {
             continue;
         }
@@ -498,16 +543,20 @@ function collectModuleReferences(
         );
 
         const declaration = declarationHere &&
-            targetSelection.start === token.start &&
-            targetSelection.end === token.end;
+            target.selection.start === token.start &&
+            target.selection.end === token.end;
         const range: Range = {
             start: { line: token.line, character: token.character },
             end: { line: token.endLine, character: token.endCharacter }
         };
 
-        if (resolved && collected) {
+        const leadsTo = resolved
+            ? symbolKey(resolved.uri, resolved.symbol)
+            : isRslImporterNamePlace(tokens, at) ? RSL_UNSEEN : undefined;
+
+        if (leadsTo && collected) {
             collected.push({
-                targetKey: symbolKey(resolved.uri, resolved.symbol),
+                targetKey: leadsTo,
                 startLine: range.start.line,
                 startCharacter: range.start.character,
                 endLine: range.end.line,
@@ -516,11 +565,11 @@ function collectModuleReferences(
             });
         }
 
-        if (!resolved || symbolKey(resolved.uri, resolved.symbol) !== targetKey) {
+        if (!isTarget(leadsTo, target, module.uri)) {
             continue;
         }
 
-        if (declaration && !includeDeclaration) {
+        if (declaration && !target.includeDeclaration) {
             continue;
         }
         addLocation(result, seen, module.uri, range);
@@ -529,8 +578,7 @@ function collectModuleReferences(
     collectStringCallReferences(
         module,
         index,
-        targetKey,
-        targetName,
+        target,
         result,
         seen,
         collected,
@@ -550,8 +598,7 @@ function collectModuleReferences(
 function collectStringCallReferences(
     module: IIndexedModule,
     index: WorkspaceIndex,
-    targetKey: string,
-    targetName: string,
+    target: IReferenceTarget,
     result: Location[],
     seen: Set<string>,
     collected: IRslShardReference[] | undefined,
@@ -570,13 +617,16 @@ function collectStringCallReferences(
             continue;
         }
 
-        if (normalizeReferenceIdentifier(site.targetName) !== targetName) {
+        if (normalizeReferenceIdentifier(site.targetName) !== target.name) {
             continue;
         }
 
         const resolved = resolveRslStringCallSite(index, module, site);
+        const leadsTo = resolved
+            ? symbolKey(resolved.uri, resolved.symbol)
+            : unseenNameOf(site) && RSL_UNSEEN;
 
-        if (!resolved) {
+        if (!leadsTo) {
             continue;
         }
 
@@ -584,7 +634,7 @@ function collectStringCallReferences(
 
         if (collected) {
             collected.push({
-                targetKey: symbolKey(resolved.uri, resolved.symbol),
+                targetKey: leadsTo,
                 startLine: range.start.line,
                 startCharacter: range.start.character,
                 endLine: range.end.line,
@@ -593,12 +643,21 @@ function collectStringCallReferences(
             });
         }
 
-        if (symbolKey(resolved.uri, resolved.symbol) !== targetKey) {
+        if (!isTarget(leadsTo, target, module.uri)) {
             continue;
         }
 
         addLocation(result, seen, module.uri, range);
     }
+}
+
+function isTarget(
+    leadsTo: string | undefined,
+    target: IReferenceTarget,
+    from: string
+): boolean {
+    return leadsTo === target.key ||
+        leadsTo === RSL_UNSEEN && target.isGivenTo(from);
 }
 
 /** Кладёт находку, если такой ещё не было. */

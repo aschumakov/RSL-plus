@@ -13,7 +13,9 @@ import { imports } from "./commands/imports";
 import { runIndexCommand } from "./commands/indexCommand";
 import { quality } from "./commands/quality";
 import { references } from "./commands/references";
+import { tableUses } from "./commands/table";
 import { textMatches } from "./commands/text";
+import { unused } from "./commands/unused";
 import { platformReference } from "./platformReference";
 import { RslCliCatalog, SILENT_UNINDEXED } from "../indexing/projectCatalog";
 import {
@@ -124,8 +126,8 @@ export async function runRslQuery(
 
 /** Команды, которым нужен состав всего проекта, а не одного файла. */
 function needsWholeProject(args: IRslQueryArguments): boolean {
-    /* text читает файлы сам, а сверяет только те, где нашлось. */
-    if (["outline", "text", "quality"].includes(args.command)) {
+    /* text и table читают файлы сами, а сверяют только те, где нашлось. */
+    if (["outline", "text", "table", "quality"].includes(args.command)) {
         return false;
     }
 
@@ -173,13 +175,17 @@ export async function answer(
         case "quality":
             return quality(args, catalog);
         case "imports":
-            return imports(args, catalog, requireFile(args, catalog));
+            return imports(args, catalog, requireFile(args, catalog), session);
         case "hierarchy":
             return hierarchy(args, catalog, requireName(args, "имя класса"));
         case "refs":
             return references(args, catalog, requireName(args, "имя"), session);
         case "text":
             return textMatches(args, catalog, requireName(args, "текст"));
+        case "table":
+            return tableUses(args, catalog, requireName(args, "имя таблицы"));
+        case "unused":
+            return unused(args, catalog, requireFile(args, catalog), session);
         case "changes":
             return withRelations(args, catalog, session, async relations => {
                 const { summary, lines } = await relations.changes(

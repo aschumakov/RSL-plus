@@ -1,5 +1,6 @@
 import type { CompletionItemKind } from "vscode-languageserver";
 
+import { GetMacroFileReferenceNamesFromTokens } from "../execMacroDefinition";
 import { normalizeIdentifier } from "../parsing/lexer";
 import { moduleBaseNameOfUri, sameUri, uriKey } from "../core/identity/uriKey";
 import { rslSymbolRef, type IRslSymbolRef } from "../symbols/symbolRef";
@@ -94,6 +95,8 @@ export interface IRslProjectIndexViewOptions {
         loadedModules: readonly IIndexedModule[],
         isCancelled: () => boolean
     ): Promise<string[]>;
+    /** Файлы, подключённые кем-то вместе с этим: см. RslImporterNames. */
+    besides?(uri: string): Iterable<string>;
 }
 
 export class RslProjectIndexView {
@@ -345,7 +348,7 @@ export class RslProjectIndexView {
         return narrowed.length >= workspaceUris.length
             ? narrowed
             : this.withStringReferences(
-                narrowed,
+                [...narrowed, ...this.options.besides?.(declarationUri) || []],
                 declarationUri,
                 workspaceUris
             );
@@ -365,15 +368,8 @@ export class RslProjectIndexView {
         declarationUri: string,
         workspaceUris: readonly string[]
     ): string[] {
-        const catalog = this.index.catalog;
-        const name = moduleBaseNameOfUri(declarationUri);
-        const result = new Set(narrowed);
-
-        /* В строке имя пишут и с расширением, и без него. */
-        for (const written of [name, name + ".mac"]) {
-            catalog.modulesMentioningFile(written)
-                .forEach(uri => result.add(uri));
-        }
+        const { catalog } = this.index;
+        const result = new Set([...narrowed, ...this.launchersOf(declarationUri)]);
 
         for (const uri of workspaceUris) {
             if (!catalog.hasFileReferences(uri)) {
@@ -382,6 +378,31 @@ export class RslProjectIndexView {
         }
 
         return [...result];
+    }
+
+    /** Кто запускает файл строкой: `ExecMacroFile("имя", …)`. */
+    launchersOf(uri: string): string[] {
+        const name = moduleBaseNameOfUri(uri);
+
+        /* В строке имя пишут и с расширением, и без него. */
+        const written = [name, name + ".mac"];
+        const result = new Set(written.flatMap(item =>
+            this.index.catalog.modulesMentioningFile(item)));
+
+        /* Открытый файл правят, а каталог знает его прежним. */
+        for (const module of this.index.getOpenModules()) {
+            const launched = GetMacroFileReferenceNamesFromTokens(
+                module.lex.tokens
+            );
+
+            if (written.some(item => launched.includes(item))) {
+                result.add(module.uri);
+            } else {
+                result.delete(module.uri);
+            }
+        }
+
+        return [...result].sort(compareUri);
     }
 
     /**

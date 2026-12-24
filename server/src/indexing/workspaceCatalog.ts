@@ -10,6 +10,7 @@ import {
     normalizeModuleName,
     rslModuleBaseName
 } from "../language/moduleName";
+import { isRslOwner, splitRslDottedName } from "../analysis/declarationPath";
 import { normalizeIdentifier } from "../parsing/lexer";
 import {
     createSymbolId,
@@ -53,7 +54,10 @@ export interface IRslCatalogSymbol {
     end: number;
     line: number;
     character: number;
-    /** Класс-владелец для члена; пусто у объявления верхнего уровня. */
+    /**
+     * Класс-владелец для члена; пусто у объявления верхнего уровня.
+     * Вложенный класс — путём: «Внешний.Вложенный».
+     */
     container: string;
     isPrivate: boolean;
     /** Базовый класс: нужен Go to Implementation и иерархии типов. */
@@ -90,6 +94,7 @@ export interface IRslCatalogSource {
     version: number;
     symbolTree: RslSymbol;
     imports: readonly string[];
+    fileReferences?: readonly string[];
     lex?: { lineStarts: readonly number[] };
 }
 
@@ -196,11 +201,7 @@ export class WorkspaceCatalog {
                 exports.add(added.normalized);
             }
 
-            if (child.kind === CompletionItemKind.Class) {
-                for (const member of child.children) {
-                    append(symbols, module.uri, member, child.name, lineStarts);
-                }
-            }
+            appendMembers(symbols, module.uri, child, child.name, lineStarts);
         }
 
         this.commitRecord({
@@ -208,7 +209,9 @@ export class WorkspaceCatalog {
             version: module.version,
             symbols,
             exports,
-            imports: module.imports
+            imports: module.imports,
+            fileReferences: module.fileReferences &&
+                new Set(module.fileReferences)
         });
     }
 
@@ -543,20 +546,10 @@ export class WorkspaceCatalog {
                 built.exports.add(added.normalized);
             }
 
-            if (descriptor.kind !== "class" || !added) {
-                continue;
-            }
-
-            const members = new Map<string, number>();
-
-            for (const member of descriptor.children) {
-                appendDescriptor(
-                    built.symbols,
-                    uri,
-                    member,
-                    descriptor.name,
-                    added.symbolId,
-                    members
+            if (added) {
+                appendMemberDescriptors(
+                    built.symbols, uri, descriptor, descriptor.name,
+                    added.symbolId
                 );
             }
         }
@@ -810,6 +803,8 @@ export class WorkspaceCatalog {
      *
      * Порядок ответа не зависит от порядка загрузки файлов: внутри ранга
      * сравниваются имя, URI и положение.
+     *
+     * «Класс.Метод» ищет метод и оставляет только члены этого класса.
      */
     find(query: string, limit: number): IRslCatalogSymbol[] {
         const wanted = Math.max(0, limit);
@@ -865,6 +860,7 @@ export class WorkspaceCatalog {
         normalized: string,
         limit: number
     ): IRslCatalogSymbol[] {
+        const dotted = splitRslDottedName(normalized);
         const buckets: IRslCatalogSymbol[][] = [[], [], [], []];
         const bound = limit * BOUNDED_COLLECT_FACTOR;
         let cheapCount = 0;
@@ -873,11 +869,11 @@ export class WorkspaceCatalog {
             for (const symbol of module.symbols) {
                 const rank = matchRank(
                     symbol.normalized,
-                    normalized,
+                    dotted.name,
                     cheapCount < limit
                 );
 
-                if (rank < 0) {
+                if (rank < 0 || !isRslOwner(symbol.container, dotted)) {
                     continue;
                 }
 
@@ -1062,6 +1058,51 @@ export class WorkspaceCatalog {
         return result.sort((left, right) =>
             compare(left.uri, right.uri) || (left.start - right.start)
         );
+    }
+}
+
+/** Члены класса, а у вложенного класса — и его собственные. */
+function appendMembers(
+    result: IRslCatalogSymbol[],
+    uri: string,
+    owner: RslSymbol,
+    path: string,
+    lineStarts: readonly number[]
+): void {
+    if (owner.kind !== CompletionItemKind.Class) {
+        return;
+    }
+
+    for (const member of owner.children) {
+        append(result, uri, member, path, lineStarts);
+        appendMembers(result, uri, member, path + "." + member.name, lineStarts);
+    }
+}
+
+/** То же по дескрипторам компактного сканера. */
+function appendMemberDescriptors(
+    result: IRslCatalogSymbol[],
+    uri: string,
+    owner: IRslDeclarationDescriptor,
+    path: string,
+    ownerId: SymbolId
+): void {
+    if (owner.kind !== "class") {
+        return;
+    }
+
+    const occurrences = new Map<string, number>();
+
+    for (const member of owner.children) {
+        const added = appendDescriptor(
+            result, uri, member, path, ownerId, occurrences
+        );
+
+        if (added) {
+            appendMemberDescriptors(
+                result, uri, member, path + "." + member.name, added.symbolId
+            );
+        }
     }
 }
 

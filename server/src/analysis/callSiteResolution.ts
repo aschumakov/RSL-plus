@@ -64,6 +64,13 @@ export function resolveRslStringCallSite(
         : undefined;
 }
 
+/** Имя без модуля и объекта, если его надо искать у подключившего файла. */
+export function unseenNameOf(site: IRslCallSite): string | undefined {
+    return site.staticallyResolvable && !site.moduleName && site.kind !== "r2m"
+        ? site.targetName
+        : undefined;
+}
+
 /** Публичная процедура модуля с этим именем. */
 function findCallable(
     module: IIndexedModule,

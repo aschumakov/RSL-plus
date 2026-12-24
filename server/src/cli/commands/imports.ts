@@ -1,11 +1,16 @@
 import * as path from "path";
 
-import { normalizeIdentifier } from "../../parsing/lexer";
+import { pathToUri, uriToPath } from "../../core/identity/filePath";
+import { rslModuleBaseName } from "../../language/moduleName";
+import { lexRsl, normalizeIdentifier } from "../../parsing/lexer";
 import { key, searched } from "../declarations";
 import { platformModules } from "../platformModules";
-import type { RslCliCatalog } from "../../indexing/projectCatalog";
+import { readFullDeclarations, type RslCliCatalog } from "../../indexing/projectCatalog";
+import { lazy } from "../lazyModules";
 import type { IRslQueryArguments } from "../queryArguments";
 import type { IQueryAnswer, IQueryLine } from "../queryOutput";
+
+import { projectOf, type ReferenceSession } from "../referenceSession";
 
 /**
  * Команда imports.
@@ -14,10 +19,11 @@ import type { IQueryAnswer, IQueryLine } from "../queryOutput";
 export function imports(
     args: IRslQueryArguments,
     catalog: RslCliCatalog,
-    file: string
+    file: string,
+    session?: ReferenceSession
 ): IQueryAnswer {
     return args.reverse
-        ? importers(args, catalog, file)
+        ? importers(args, catalog, file, session)
         : importedBy(args, catalog, file);
 }
 
@@ -150,41 +156,27 @@ function importSummary(
     return summary;
 }
 
-/** Кто импортирует файл; с --closure — и кто импортирует тех. */
+/**
+ * Кто импортирует файл или запускает его через ExecMacroFile; с --closure —
+ * и кто импортирует тех. Отвечает тот же вход, что и панель зависимостей.
+ */
 function importers(
     args: IRslQueryArguments,
     catalog: RslCliCatalog,
-    file: string
+    file: string,
+    session?: ReferenceSession
 ): IQueryAnswer {
-    const byModule = new Map<string, string[]>();
-
-    for (const { file: source, record } of catalog.allRecords()) {
-        for (const name of record.imports) {
-            const module = normalizeIdentifier(name.replace(/\.mac$/iu, ""));
-            const list = byModule.get(module) || [];
-
-            list.push(source);
-            byModule.set(module, list);
-        }
-    }
-
+    const view = new (lazy.projectView().RslProjectIndexView)(
+        projectOf(args, catalog, session).index
+    );
     const lines: IQueryLine[] = [];
     const visited = new Set<string>([key(file)]);
     const queue: Array<{ file: string; depth: number }> = [{ file, depth: 0 }];
 
-    for (let at = 0; at < queue.length; at++) {
-        const current = queue[at];
-        /*
-         * Import идёт по имени, и у одноимённых файлов в разных каталогах
-         * импортёры общие. Неоднозначное имя честно отдаёт всех.
-         */
-        const resolved = catalog.resolveModule(catalog.moduleName(current.file));
+    for (const { file: current, depth } of queue) {
+        for (const { uri, ambiguous } of view.dependentsOf(pathToUri(current))) {
+            const source = uriToPath(uri);
 
-        if (!resolved.some(target => key(target) === key(current.file))) {
-            continue;
-        }
-
-        for (const source of byModule.get(catalog.moduleName(current.file)) || []) {
             if (visited.has(key(source))) {
                 continue;
             }
@@ -194,24 +186,19 @@ function importers(
             /* Строка Import — по сверенной записи. */
             const record = catalog.record(source, true);
             const at = (record?.imports || []).findIndex(name =>
-                normalizeIdentifier(name.replace(/\.mac$/iu, "")) ===
-                    catalog.moduleName(current.file)
-            );
+                rslModuleBaseName(name) === catalog.moduleName(current));
 
             lines.push({
                 file: catalog.relative(source),
                 line: (record?.details?.importLines[at] ?? -1) + 1,
-                depth: current.depth,
-                text: "Import " + path.basename(current.file, path.extname(current.file))
+                depth,
+                text: "Import " + path.basename(current, path.extname(current)) +
+                    (ambiguous ? "  (одноимённых файлов несколько)" : "")
             });
 
             if (args.closure) {
-                queue.push({ file: source, depth: current.depth + 1 });
+                queue.push({ file: source, depth: depth + 1 });
             }
-        }
-
-        if (!args.closure) {
-            break;
         }
     }
 
@@ -221,13 +208,35 @@ function importers(
     );
 
     const direct = lines.filter(line => !line.depth).length;
+    const launches = view.launchersOf(pathToUri(file))
+        .flatMap(uri => launchLines(catalog, uriToPath(uri), file));
 
     return {
         summary: [
             catalog.relative(file) + ": импортируют файлов " + direct +
             (args.closure ? ", с учётом цепочек " + lines.length : "") +
+            "; запускают через ExecMacroFile: мест " + launches.length +
             "; закомментированные Import не считаются; " + searched(catalog)
         ],
-        lines
+        lines: [...lines, ...launches]
     };
+}
+
+/** Где файл запускают: `ExecMacroFile("имя", "Процедура")`. */
+function launchLines(
+    catalog: RslCliCatalog,
+    source: string,
+    target: string
+): IQueryLine[] {
+    const code = readFullDeclarations(source)?.source || "";
+    const lines = code.split(/\r?\n/u);
+
+    return lazy.macroFiles().GetMacroFileReferencesFromTokens(lexRsl(code).tokens)
+        .filter(({ value }) =>
+            rslModuleBaseName(value) === catalog.moduleName(target))
+        .map(({ token }) => ({
+            file: catalog.relative(source),
+            line: token.line + 1,
+            text: lines[token.line].trim()
+        }));
 }

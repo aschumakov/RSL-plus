@@ -6,7 +6,9 @@ export type RslDependencyState =
     | "unloaded"
     | "missing"
     | "ambiguous"
-    | "platform";
+    | "platform"
+    /** Файл не подключают, а запускают: ExecMacroFile("имя"). */
+    | "launch";
 
 export interface IRslDependencyNode {
     /** Имя, как написано в Import. */

@@ -140,7 +140,7 @@ export class RslQuerySession {
                 "кто зовёт и что заденет — повторите позже";
 
             /* Само объявление и список использований графа не ждут. */
-            return command === "changes"
+            return command === "changes" || command === "unused"
                 ? [note]
                 : [...renderText(args, await answer(
                     { ...args, links: false, impact: false },

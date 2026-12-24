@@ -401,6 +401,25 @@ test("перезапись Import обновляет обратный индек
     assert.deepStrictEqual(resolved(B_LIB), [ONE, TWO].sort());
 });
 
+test("кто запускает файл через ExecMacroFile — тоже зависит от него", () => {
+    const index = project();
+    const menu = "file:///d:/tree/menu.mac";
+    const source = 'Macro Menu()\n  ExecMacroFile ("utils.mac", "Util");\nEnd;\n';
+
+    index.registerWorkspaceFiles([MAIN, COMMON, UTILS, CARDS_ONE, CARDS_TWO, menu]);
+    index.updateOpenModule(menu, source, 1);
+
+    assert.deepStrictEqual(
+        level(index, UTILS, { direction: "dependents" })
+            .map(item => [item.name, item.state]),
+        [["common", "resolved"], ["menu", "launch"]]
+    );
+    assert.deepStrictEqual(
+        findRslImportRange({ index }, menu, "utils")?.start,
+        { line: 1, character: 17 }
+    );
+});
+
 (async () => {
     platformModules = new PlatformModuleCatalog({ log: () => undefined });
 

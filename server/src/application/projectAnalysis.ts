@@ -20,11 +20,21 @@ import type { Diagnostic } from "vscode-languageserver";
 import { rangeInModule } from "../core/documentPosition";
 import { uriKey } from "../core/identity/uriKey";
 import { decodeRslSourceText, isRslBinaryText } from "../core/textDecoding";
-import { cachedSignificantTokens } from "../parsing/lexer";
+import { cachedSignificantTokens, normalizeReferenceIdentifier } from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import { collectRslCallSites, countCallArguments } from "../analysis/callSiteFacts";
-import { resolveRslStringCallSite } from "../analysis/callSiteResolution";
-import { packRslGraphPlace, type IRslGraphLinks } from "../analysis/referenceGraph";
+import { resolveRslStringCallSite, unseenNameOf } from "../analysis/callSiteResolution";
+import {
+    isRslImporterNamePlace,
+    RslImporterNames
+} from "../analysis/imports/importerNames";
+import { RslProjectLinks } from "../analysis/projectLinks";
+import {
+    packRslGraphPlace,
+    RSL_UNSEEN,
+    type IRslGraphLinks,
+    type RslReferenceGraph
+} from "../analysis/referenceGraph";
 import { extractCompactDeclarations } from "../analysis/declarationExtractor";
 import { compareRslDiagnostics } from "../diagnostics";
 import { RslDiagnosticEngine } from "../diagnostics/diagnosticEngine";
@@ -276,6 +286,13 @@ export class RslProjectAnalysis {
         );
     }
 
+    /** Файл с полным разбором; его зависимости не читаются. */
+    open(file: string): IIndexedModule {
+        this.openRequested(absolutePath(this.contextRoot, file));
+
+        return this.module(file) as IIndexedModule;
+    }
+
     /**
      * Состав всего проекта из каталога: для поиска ссылок.
      *
@@ -339,6 +356,15 @@ export class RslProjectAnalysis {
         );
     }
 
+    /** Ссылки проекта по графу; состав к этому времени загружен. */
+    links(graph: RslReferenceGraph): RslProjectLinks {
+        return new RslProjectLinks(graph, this.index, this.importerNames());
+    }
+
+    importerNames(): RslImporterNames {
+        return new RslImporterNames(this.index, this.platformModules);
+    }
+
     /**
      * Ссылки файла на объявления других файлов: запись для графа ссылок.
      *
@@ -375,13 +401,21 @@ export class RslProjectAnalysis {
         this.index.withTransientOpenModule(uri, source, module => {
             const tokens = cachedSignificantTokens(module.syntax.tokens);
             const add = (
-                target: { uri: string; symbol: RslSymbol } | undefined,
+                /* Строка — имя, которого файл сам не видит. */
+                target: { uri: string; symbol: RslSymbol } | string | undefined,
                 place: { line: number; character: number },
                 length: number,
                 start: number,
                 args: number
             ): void => {
-                if (!target || !target.uri.startsWith("file:")) {
+                if (!target) {
+                    return;
+                }
+
+                const unseen = typeof target === "string";
+                const targetUri = unseen ? RSL_UNSEEN : target.uri;
+
+                if (!unseen && !targetUri.startsWith("file:")) {
                     return;
                 }
 
@@ -390,7 +424,7 @@ export class RslProjectAnalysis {
                  * этих ссылок цепочка «кого заденет» обрывалась бы на каждой
                  * процедуре, которую зовут из своего же файла.
                  */
-                if (uriKey(target.uri) === own) {
+                if (!unseen && uriKey(targetUri) === own) {
                     const { kind, selectionRange } = target.symbol;
 
                     if (
@@ -404,8 +438,10 @@ export class RslProjectAnalysis {
                 }
 
                 result.data.push(
-                    numberOf(uris, result.uris, target.uri),
-                    numberOf(ids, result.ids, target.symbol.id),
+                    numberOf(uris, result.uris, targetUri),
+                    numberOf(ids, result.ids, unseen
+                        ? normalizeReferenceIdentifier(target)
+                        : target.symbol.id),
                     numberOf(
                         ids, result.ids, enclosingId(module.symbolTree, start)
                     ),
@@ -423,9 +459,16 @@ export class RslProjectAnalysis {
                 }
 
                 const next = tokens[at + 1];
+                const target = this.resolver.resolveAt(
+                    uri, module.symbolTree, token.start
+                );
+
+                if (!target && !isRslImporterNamePlace(tokens, at)) {
+                    continue;
+                }
 
                 add(
-                    this.resolver.resolveAt(uri, module.symbolTree, token.start),
+                    target || token.value,
                     token,
                     token.endCharacter - token.character,
                     token.start,
@@ -438,7 +481,8 @@ export class RslProjectAnalysis {
             for (const site of collectRslCallSites(module.syntax.tokens)) {
                 if (site.kind !== "call" && site.kind !== "method") {
                     add(
-                        resolveRslStringCallSite(this.index, module, site),
+                        resolveRslStringCallSite(this.index, module, site) ||
+                            unseenNameOf(site),
                         rangeInModule(module, site.start, site.end).start,
                         site.end - site.start,
                         site.start,

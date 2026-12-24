@@ -76,6 +76,12 @@ function cp866Pattern(query: string): RegExp | undefined {
     return new RegExp(parts.join(""), "u");
 }
 
+function anyOf(patterns: ReadonlyArray<RegExp | undefined>): RegExp | undefined {
+    const known = patterns.flatMap(item => item ? [item.source] : []);
+
+    return known.length > 0 ? new RegExp(known.join("|"), "u") : undefined;
+}
+
 /** То же для байтов UTF-8. */
 function utf8Pattern(query: string): RegExp {
     return new RegExp([...query].map(char => "(?:" + caseVariants(char)
@@ -103,30 +109,33 @@ function encodingOf(bytes: Buffer): Encoding {
 /**
  * Найти текст во всех файлах, без учёта регистра.
  *
+ * @param query несколько вариантов — подойдёт любой.
  * @param limit сколько строк отдать; счёт по файлам — всегда полный.
  * @param word только целым словом: `t_name` без `t_nameaccount`.
  */
 export function searchRslText(
     files: readonly string[],
-    query: string,
+    query: string | readonly string[],
     limit: number,
     word = false
 ): IRslTextSearchResult {
-    const needle = query.toLowerCase();
+    const queries = typeof query === "string" ? [query] : query;
+    const needles = queries.map(item => item.toLowerCase());
     const whole = word
         ? new RegExp(
             "(?<![\\p{L}\\p{N}_])" +
-            query.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&") +
+            "(?:" + queries.map(item =>
+                item.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("|") + ")" +
             "(?![\\p{L}\\p{N}_])",
             "iu"
         )
         : undefined;
     const matches = (line: string): boolean => whole
         ? whole.test(line)
-        : line.toLowerCase().includes(needle);
+        : needles.some(needle => line.toLowerCase().includes(needle));
     const patterns = {
-        cp866: cp866Pattern(query),
-        utf8: utf8Pattern(query)
+        cp866: anyOf(queries.map(cp866Pattern)),
+        utf8: anyOf(queries.map(utf8Pattern))
     };
     const result: IRslTextSearchResult = { hits: [], perFile: new Map(), total: 0 };
 

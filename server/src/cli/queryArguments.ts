@@ -18,8 +18,10 @@ export const RSL_QUERY_USAGE = [
     "  rsl-plus imports <файл.mac> [--closure] [--reverse]",
     "  rsl-plus hierarchy <Класс> [--up|--down]",
     "  rsl-plus refs <имя> [--in <файл>] [--count] [--impact]",
+    "  rsl-plus unused <файл.mac>",
     "  rsl-plus changes [<ревизия git>]",
     "  rsl-plus text <текст> [--word] [--folder <каталог>] [--limit N]",
+    "  rsl-plus table <таблица> [--folder <каталог>] [--limit N]",
     "  rsl-plus quality <файл.mac> [ещё файлы] [--macro <Имя или Класс.Метод>] [--count] [--hide-strings]",
     "  rsl-plus index status|build|clean",
     "",
@@ -294,6 +296,46 @@ export function resolveFile(
     }
 
     return moduleFile(name, catalog);
+}
+
+/** Часть проекта, названная в folder: каталог или один файл. */
+export interface IRslFolderScope {
+    /** Как назвать её в ответе. */
+    title: string;
+    /** Путь — от корня проекта, как у RslCliCatalog.relative. */
+    includes(relative: string): boolean;
+}
+
+/** Каталога, которого нет, быть не может: «0 совпадений» был бы неправдой. */
+export function folderScope(
+    folder: string | undefined,
+    catalog: RslCliCatalog
+): IRslFolderScope | undefined {
+    if (!folder) {
+        return undefined;
+    }
+
+    if (/\.mac$/iu.test(folder)) {
+        const file = catalog.relative(moduleFile(
+            catalog.relative(canonicalPath(catalog.contextRoot, folder)), catalog
+        ));
+
+        return {
+            title: "в файле " + file,
+            includes: relative => relative === file
+        };
+    }
+
+    const title = folder.replace(/\\/gu, "/").replace(/^\.?\/+|\/+$/gu, "") + "/";
+    const prefix = title.toLowerCase();
+    const includes = (relative: string): boolean =>
+        relative.toLowerCase().startsWith(prefix);
+
+    if (!catalog.files.some(file => includes(catalog.relative(file)))) {
+        throw new QueryError("в проекте нет каталога с файлами .mac: " + folder);
+    }
+
+    return { title: "в каталоге " + title, includes };
 }
 
 /**

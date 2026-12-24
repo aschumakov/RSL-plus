@@ -1,6 +1,5 @@
 /**
- * Команды запросов: def, symbols, outline, imports, hierarchy, refs, quality,
- * index.
+ * Команды запросов к проекту.
  *
  * Отвечают агенту и человеку по индексу, который строит сервер: одна
  * строка на результат, `путь:строка  сигнатура`, или JSON Lines. Ответ на
@@ -19,8 +18,10 @@ export const RSL_QUERY_COMMANDS = [
     "imports",
     "hierarchy",
     "refs",
+    "unused",
     "changes",
     "text",
+    "table",
     "quality",
     "index"
 ] as const;

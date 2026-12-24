@@ -24,6 +24,8 @@ export interface IRslModuleModel {
     symbolTree: RslSymbol;
     syntax: IRslParseResult;
     lex: IRslLexResult;
+    /** Модули, запущенные строкой; знает только тот, кто читал текст. */
+    fileReferences?: readonly string[];
     imports: string[];
     definitionRanges?: IRslDefinitionRanges;
 }
@@ -105,6 +107,7 @@ export function createExternalModuleSummaryFromDeclarations(
         syntax: EMPTY_PARSE_RESULT,
         lex: EMPTY_LEX_RESULT,
         imports: declarations.imports,
+        fileReferences: declarations.fileReferences,
         definitionRanges: built.definitionRanges
     };
 }

@@ -91,12 +91,22 @@ test("по всему проекту — из графа ссылок", () => {
 
     index.registerWorkspaceFiles([MAIN]);
 
-    const titles = () => buildRslCodeLenses(
-        index.updateOpenModule(MAIN, SOURCE.join("\n") + "\n", 1), graph
+    const { RslProjectLinks } = require("../server/out/analysis/projectLinks");
+    const {
+        RslImporterNames
+    } = require("../server/out/analysis/imports/importerNames");
+    const links = new RslProjectLinks(graph, index, new RslImporterNames(index));
+    const titles = (more = "") => buildRslCodeLenses(
+        index.updateOpenModule(MAIN, SOURCE.join("\n") + "\n" + more, 1), links
     ).map(lens => lens.command.title).filter(title => title !== "кто вызывает");
 
     assert.strictEqual(titles()[0], "использований в проекте: 5, файлов: 2");
     assert.strictEqual(titles()[3], "из проекта не вызывается");
+
+    assert.strictEqual(
+        titles('Macro Run(o)\n  o.Lonely();\nEnd;\n')[3],
+        "вызовов не найдено, имя есть в этом файле в строке или после точки"
+    );
 
     graph.put(file("file:///d:/lens/named.mac"));
     assert.strictEqual(

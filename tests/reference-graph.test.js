@@ -158,6 +158,36 @@ test("правки чужих модулей не оставляют в граф
     assert.strictEqual((await same(session, "late.mac", "Late")).length, 2);
 });
 
+test("имя приходит от файла, который подключает этот", async () => {
+    reset();
+    /* У part своего Import нет: Helper ему даёт whole. */
+    write("part.mac", "Macro Part()", "  Helper(7, 8);", "End;");
+    write("whole.mac", "Import base, part;", "Macro Whole()", "End;");
+
+    const session = new RslQuerySession(PROJECT);
+
+    await build(session);
+    assert.ok((await same(session, "base.mac", "Helper"))
+        .includes("part.mac:2:2-8"));
+
+    /* Правка подключающего файла меняет ответ, хотя part не трогали. */
+    write("whole.mac", "Import part;", "Macro Whole()", "End;");
+    assert.ok(!(await same(session, "base.mac", "Helper"))
+        .includes("part.mac:2:2-8"));
+
+    write("near.mac", "Macro Helper(a)", "End;");
+    write("whole.mac", "Import near, base, part;", "Macro Whole()", "End;");
+    assert.ok((await same(session, "near.mac", "Helper"))
+        .includes("part.mac:2:2-8"));
+    assert.ok(!(await same(session, "base.mac", "Helper"))
+        .includes("part.mac:2:2-8"));
+
+    /* Своё объявление сильнее. */
+    write("part.mac", "Macro Helper()", "End;", "Macro Part()", "  Helper();", "End;");
+    assert.ok(!(await same(session, "near.mac", "Helper"))
+        .some(item => item.startsWith("part.mac")));
+});
+
 test("несохранённая правка открытого модуля видна сразу", async () => {
     reset();
 

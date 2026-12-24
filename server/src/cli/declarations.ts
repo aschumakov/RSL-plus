@@ -4,6 +4,11 @@ import type {
     IRslDeclarationDescriptor,
     IRslHiddenDeclaration
 } from "../analysis/declarationExtractor";
+import {
+    isRslOwner,
+    rslOwnedDeclarations,
+    splitRslDottedName
+} from "../analysis/declarationPath";
 import { normalizeIdentifier } from "../parsing/lexer";
 import type { RslCliCatalog } from "../indexing/projectCatalog";
 import { type IRslQueryArguments, resolveFile } from "./queryArguments";
@@ -65,24 +70,15 @@ export function* publicDeclarations(
     file: string,
     declarations: readonly IRslDeclarationDescriptor[]
 ): Iterable<IFoundDeclaration> {
-    for (const declaration of declarations) {
-        yield { file, declaration };
-
-        if (declaration.kind !== "class") {
-            continue;
-        }
-
-        for (const member of declaration.children) {
-            if (!member.isParameter) {
-                yield {
-                    file,
-                    declaration: member,
-                    container: declaration,
-                    /* Приватный член виден только наследникам класса. */
-                    hidden: member.visibility !== "public" || undefined
-                };
-            }
-        }
+    for (const { declaration, container, isPrivate } of
+        rslOwnedDeclarations(declarations)) {
+        yield {
+            file,
+            declaration,
+            container: container ? { name: container } : undefined,
+            /* Приватный член виден только наследникам класса. */
+            hidden: isPrivate || undefined
+        };
     }
 }
 
@@ -97,11 +93,12 @@ export function findDefinitions(
     catalog: RslCliCatalog,
     name: string
 ): IFoundDeclaration[] {
-    const wanted = normalizeIdentifier(name);
+    const wanted = splitRslDottedName(name);
     const own = args.inFile ? resolveFile(args.inFile, args, catalog) : undefined;
     const scope = own ? visibleFiles(catalog, own) : catalog.files;
     const matches = (item: IFoundDeclaration): boolean =>
-        normalizeIdentifier(item.declaration.name) === wanted &&
+        normalizeIdentifier(item.declaration.name) === wanted.name &&
+        isRslOwner(item.container?.name, wanted) &&
         (!args.kind || item.declaration.kind === args.kind);
     const visible: IFoundDeclaration[] = [];
     const hidden: IFoundDeclaration[] = [];
@@ -230,7 +227,7 @@ export function signature(
     if (declaration.kind === "class") {
         return hidden + "class " +
             (declaration.baseClassName ? "(" + declaration.baseClassName + ") " : "") +
-            declaration.name + parameters;
+            owner + declaration.name + parameters;
     }
 
     const value = declaration.value && declaration.value.length <= 60

@@ -64,10 +64,13 @@ export interface IClaudePluginSync {
 /**
  * Привести постоянный каталог к плагину из расширения.
  *
+ * Сверяется содержимое, а не версия: пересобранное расширение той же версии
+ * несёт другой плагин. Файлов в нём десяток.
+ *
  * Файлы переписываются на месте и только изменившиеся: пока идёт сессия
  * Claude, run.cmd этого каталога может исполняться, и подменять каталог
  * целиком (переименованием) на Windows нельзя. Лишние файлы прежней версии
- * удаляются. Версия та же — ничего не делается: это проверка одного файла.
+ * удаляются.
  *
  * Файл версии пишется последним: если копирование оборвалось (закрыли
  * VS Code, файл держит антивирус), версия в каталоге остаётся прежней, и
@@ -101,33 +104,51 @@ async function runSync(
     const version = claudePluginVersion(source);
     const previous = claudePluginVersion(home);
 
-    if (!version || version === previous) {
+    if (!version) {
         return { changed: false, version, previous };
     }
 
     const marker = path.join(...VERSION_FILE);
+    let changed = false;
 
     for (const part of PARTS) {
-        await mirror(path.join(source, part), path.join(home, part), [
+        changed = await mirror(path.join(source, part), path.join(home, part), [
             path.resolve(home, marker)
-        ]);
+        ]) || changed;
     }
 
-    await fs.promises.copyFile(
+    changed = await copyChanged(
         path.join(source, marker),
         path.join(home, marker)
-    );
+    ) || changed;
 
-    return { changed: true, version, previous };
+    return { changed, version, previous };
 }
 
+/** Скопировать файл, если он другой. */
+async function copyChanged(from: string, to: string): Promise<boolean> {
+    const next = await fs.promises.readFile(from);
+    const current = await fs.promises.readFile(to).catch(() => undefined);
+
+    if (current?.equals(next)) {
+        return false;
+    }
+
+    await fs.promises.writeFile(to, next);
+
+    return true;
+}
+
+/** true — в каталоге что-то изменилось. */
 async function mirror(
     from: string,
     to: string,
     /* Эти файлы не пишутся здесь, но и не удаляются как лишние. */
     deferred: readonly string[] = []
-): Promise<void> {
+): Promise<boolean> {
     await fs.promises.mkdir(to, { recursive: true });
+
+    let changed = false;
 
     const wanted = new Set<string>();
 
@@ -137,7 +158,7 @@ async function mirror(
         const target = path.join(to, entry.name);
 
         if (entry.isDirectory()) {
-            await mirror(source, target, deferred);
+            changed = await mirror(source, target, deferred) || changed;
             continue;
         }
 
@@ -145,12 +166,7 @@ async function mirror(
             continue;
         }
 
-        const next = await fs.promises.readFile(source);
-        const current = await fs.promises.readFile(target).catch(() => undefined);
-
-        if (!current || !current.equals(next)) {
-            await fs.promises.writeFile(target, next);
-        }
+        changed = await copyChanged(source, target) || changed;
     }
 
     for (const entry of await fs.promises.readdir(to, { withFileTypes: true })) {
@@ -159,8 +175,11 @@ async function mirror(
                 recursive: true,
                 force: true
             });
+            changed = true;
         }
     }
+
+    return changed;
 }
 
 /**
@@ -284,6 +303,8 @@ interface IMarketplace {
 
 interface IInstalledPlugin {
     id?: string;
+    version?: string;
+    /** Каталог, откуда Claude читает плагин; старые версии его не называют. */
     readFromFolder?: string;
 }
 
@@ -338,11 +359,20 @@ export async function connectClaudePlugin(
         (await step(["plugin", "list", "--json"])).stdout
     ).find(item => item.id === RSL_CLAUDE_PLUGIN_ID);
 
-    if (installed) {
-        await step(["plugin", "update", RSL_CLAUDE_PLUGIN_ID]);
-    } else {
-        await step(["plugin", "install", RSL_CLAUDE_PLUGIN_ID]);
+    /*
+     * Claude, который держит копию плагина, при той же версии её не обновит:
+     * update сравнивает только номер. Тогда плагин ставится заново.
+     */
+    const stale = installed && installed.version === claudePluginVersion(home) &&
+        !samePath(installed.readFromFolder, path.join(home, "claude-plugin"));
+
+    if (stale) {
+        await step(["plugin", "uninstall", RSL_CLAUDE_PLUGIN_ID, "--keep-data"]);
     }
+
+    await step([
+        "plugin", installed && !stale ? "update" : "install", RSL_CLAUDE_PLUGIN_ID
+    ]);
 
     return "Плагин RSL-plus подключён к Claude Code из " + home +
         ". Начните новую сессию Claude; при первом обращении к инструментам " +

@@ -21,6 +21,12 @@ export const lazy = {
         typeof import("../application/referenceGraphBuilder"),
     referenceShards: () => require("../analysis/referenceShards") as
         typeof import("../analysis/referenceShards"),
+    projectView: () => require("../indexing/projectIndexView") as
+        typeof import("../indexing/projectIndexView"),
+    projectUsage: () => require("../analysis/projectUsage") as
+        typeof import("../analysis/projectUsage"),
+    macroFiles: () => require("../execMacroDefinition") as
+        typeof import("../execMacroDefinition"),
     platform: () => require("../builtins/platformModuleCatalog") as
         typeof import("../builtins/platformModuleCatalog"),
     projectCheck: () => require("./projectCheck") as

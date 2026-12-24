@@ -3,6 +3,7 @@ import * as path from "path";
 import type {
     IRslDeclarationDescriptor
 } from "../../analysis/declarationExtractor";
+import { isRslOwner, splitRslDottedName } from "../../analysis/declarationPath";
 import { normalizeIdentifier } from "../../parsing/lexer";
 import { RSL_CHECK_EXIT } from "../cliOutput";
 import {
@@ -120,7 +121,8 @@ export function symbols(
     catalog: RslCliCatalog,
     query: string
 ): IQueryAnswer {
-    const wanted = normalizeIdentifier(query);
+    const dotted = splitRslDottedName(query);
+    const wanted = dotted.name;
     const matches: Array<{ rank: number; item: IFoundDeclaration }> = [];
 
     for (const { file, record } of catalog.allRecords()) {
@@ -131,7 +133,8 @@ export function symbols(
             const name = normalizeIdentifier(item.declaration.name);
             const at = name.indexOf(wanted);
 
-            if (at < 0 || (args.kind && item.declaration.kind !== args.kind)) {
+            if (at < 0 || !isRslOwner(item.container?.name, dotted) ||
+                (args.kind && item.declaration.kind !== args.kind)) {
                 continue;
             }
 
@@ -156,7 +159,7 @@ export function symbols(
         summary: [
             "«" + query + "»: найдено " + matches.length +
             (shown.length < matches.length
-                ? ", показано " + shown.length + " (--limit N)"
+                ? ", показано " + shown.length + " — уточните имя"
                 : "") +
             "; " + searched(catalog) + ", включая private"
         ],

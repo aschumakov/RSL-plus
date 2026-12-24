@@ -122,8 +122,16 @@ const LINK_FIELDS = 6;
 /*
  * 3: обращения к приватным членам базы из другого файла.
  * 4: private строкой выше объявления.
+ * 5: имена, которых файл сам не видит: см. RSL_UNSEEN.
  */
-const GRAPH_VERSION = 4;
+const GRAPH_VERSION = 5;
+/**
+ * Цель имени, которого нет ни в файле, ни в его Import.
+ *
+ * Его даёт тот, кто подключил файл (см. RslImporterNames). Граф помнит только
+ * само имя: чьё оно, зависит от чужих Import, и решается при вопросе.
+ */
+export const RSL_UNSEEN = "unseen:";
 const DEFAULT_BUCKETS = 64;
 const MANIFEST = "graph.json";
 const LENGTH_LIMIT = 255;
@@ -431,6 +439,26 @@ export class RslReferenceGraph {
         return this.nodes.get(uriKey(uri))?.links !== undefined;
     }
 
+    /** Другие файлы, где встречается имя: в вызове, строке или комментарии. */
+    filesMentioning(uri: string, name: string): string[] {
+        const own = uriKey(uri);
+        const hashes = [hashReferenceIdentifier(name)];
+        const { mayContain } = this.options;
+
+        return [...this.nodes].filter(([key, node]) => key !== own &&
+            mayContain?.(node.uri, node.fingerprint, hashes))
+            .map(([, node]) => node.uri).sort();
+    }
+
+    /** Файлы, имена которых неизвестны: о них mentionsElsewhere не ответит. */
+    withoutNames(): string[] {
+        const { mayContain } = this.options;
+
+        return [...this.nodes.values()]
+            .filter(node => mayContain?.(node.uri, node.fingerprint, []))
+            .map(node => node.uri);
+    }
+
     /**
      * В скольких других файлах встречается каждое имя.
      *
@@ -506,7 +534,16 @@ export class RslReferenceGraph {
 
     /** Ссылки на объявление; из своего файла — только на процедуры и классы. */
     linksTo(targetUri: string, symbolId: string): IRslGraphLink[] {
-        const target = this.uris.find(uriKey(targetUri));
+        return this.linksBetween(uriKey(targetUri), symbolId);
+    }
+
+    /** Где встречается имя, которого сам файл не видит: см. RSL_UNSEEN. */
+    unseenLinks(name: string): IRslGraphLink[] {
+        return this.linksBetween(RSL_UNSEEN, name);
+    }
+
+    private linksBetween(uri: string, symbolId: string): IRslGraphLink[] {
+        const target = this.uris.find(uri);
         const id = this.ids.find(symbolId);
         const result: IRslGraphLink[] = [];
 
@@ -541,19 +578,20 @@ export class RslReferenceGraph {
         return result;
     }
 
-    /** Куда ссылается файл. */
+    /** Куда ссылается файл; у невидимого ему имени uri — RSL_UNSEEN. */
     linksFrom(uri: string): IRslGraphTarget[] {
         const data = this.nodes.get(uriKey(uri))?.links;
         const result: IRslGraphTarget[] = [];
 
         for (let at = 0; data && at < data.length; at += LINK_FIELDS) {
-            const target = this.nodes.get(
-                this.uris.value(data[at]) as UriKey
-            );
+            const key = this.uris.value(data[at]);
+            const target = key === RSL_UNSEEN
+                ? key
+                : this.nodes.get(key as UriKey)?.uri;
 
             if (target) {
                 result.push({
-                    uri: target.uri,
+                    uri: target,
                     symbolId: this.ids.value(data[at + 1]),
                     from: this.ids.value(data[at + 2]),
                     line: data[at + 3],

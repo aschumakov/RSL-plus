@@ -10,7 +10,10 @@ import {
     loadRslMacFile,
     type IRslMacFile
 } from "../core/macFile";
+import { isRslOwner, splitRslDottedName } from "../analysis/declarationPath";
+import { normalizeIdentifier } from "../parsing/lexer";
 import { runRslCheck } from "./checkCommand";
+import { flatten } from "./commands/definitions";
 import { readDeclarationsOf, readFullDeclarations } from "../indexing/projectCatalog";
 import { RslQuerySession } from "./querySession";
 
@@ -34,21 +37,21 @@ const WHOLE_FILE_LINES = 300;
 
 const FILE = {
     type: "string",
-    description: "Путь от корня проекта или имя модуля; модуль ищется в проекте, " +
-        "затем в библиотеках поставки"
+    description: "Путь от корня проекта или имя модуля (и из поставки)"
 };
 
 export const RSL_MCP_TOOLS = [
     {
         name: "rsl_find",
         description:
-            "Где объявлен макрос, класс, метод, константа или переменная RSL " +
-            "(файлы .mac): файл, строка, параметры; во всём проекте, включая " +
-            "private, нет точного имени — похожие. Единственный макрос — сразу " +
+            "Где объявлено имя RSL (макрос, класс, метод, переменная; файлы " +
+            ".mac): файл, строка, параметры; во всём проекте, включая " +
+            "private, нет точного — похожие. Единственный макрос — сразу " +
             "с текстом, с тем, кого он зовёт и кто зовёт его. Имена платформы " +
             "(SubStr, RsdRecordset) — с подписью, членами и Import. Ответ полон, " +
-            "grep не нужен. text вместо name — где встречается текст (сообщение, " +
-            "SQL, комментарий) в кодировке файла и в каком макросе.",
+            "grep не нужен. text вместо name — где есть текст (сообщение, SQL, " +
+            "комментарий) и в каком макросе. table вместо name — кто меняет и " +
+            "кто читает таблицу базы.",
         inputSchema: {
             type: "object",
             properties: {
@@ -57,15 +60,19 @@ export const RSL_MCP_TOOLS = [
                     description: "Имя или Класс.Член, регистр не важен"
                 },
                 text: { type: "string", description: "Текст, регистр не важен" },
-                word: { type: "boolean", description: "Для text: целым словом" },
-                folder: { type: "string", description: "Для text: только этот каталог" },
+                table: { type: "string", description: "Таблица: dparty_dbt" },
+                word: { type: "boolean", description: "text: целым словом" },
+                folder: {
+                    type: "string",
+                    description: "text, table: только этот каталог, файл"
+                },
                 body: {
                     type: "boolean",
                     description: "Текст и связи; false — только место"
                 },
                 visible_from: {
                     type: "string",
-                    description: "Файл: какое из одноимённых видно из него через Import"
+                    description: "Файл: какое из одноимённых видно из него"
                 },
                 hierarchy: {
                     type: "boolean",
@@ -75,7 +82,7 @@ export const RSL_MCP_TOOLS = [
                     type: "integer",
                     minimum: 1,
                     maximum: 5,
-                    description: "Что делает макрос: дерево вызовов на N уровней с подписями"
+                    description: "Дерево вызовов на N уровней"
                 }
             }
         },
@@ -85,9 +92,9 @@ export const RSL_MCP_TOOLS = [
         name: "rsl_usages",
         description:
             "Кто вызывает макрос или использует имя RSL (и через " +
-            "ExecMacroFile); для имени файла «X.mac» — кто его импортирует. " +
-            "Комментарии и строки не считаются, одноимённые не смешиваются. " +
-            "Первые строки — полный счёт. impact — что сломает правка. " +
+            "ExecMacroFile); для имени файла «X.mac» — кто его импортирует и запускает. " +
+            "Одноимённые не смешиваются, первые строки — полный счёт. " +
+            "impact — что сломает правка. " +
             "changed_since вместо name — что изменено в git, кого задело и " +
             "какие новые ошибки появились («проверь мои изменения»).",
         inputSchema: {
@@ -98,7 +105,7 @@ export const RSL_MCP_TOOLS = [
                     type: "string",
                     description: "Файл объявления, если одноимённых несколько"
                 },
-                folder: { type: "string", description: "Только этот каталог" },
+                folder: { type: "string", description: "Только этот каталог, файл" },
                 count_only: { type: "boolean", description: "Только счёт" },
                 impact: {
                     type: "boolean",
@@ -120,7 +127,8 @@ export const RSL_MCP_TOOLS = [
             "весь, одну процедуру (macro) или строки from–to. Длинный файл " +
             "вернёт свой состав. view: outline — состав, imports — прямые " +
             "Import, import_tree — всё дерево, check — сообщения " +
-            "проверок, quality — дефекты и что упростить.",
+            "проверок, quality — дефекты и что упростить, unused — какие " +
+            "процедуры никто не вызывает.",
         inputSchema: {
             type: "object",
             properties: {
@@ -135,7 +143,7 @@ export const RSL_MCP_TOOLS = [
                     type: "string",
                     enum: [
                         "text", "outline", "imports", "import_tree", "check",
-                        "quality"
+                        "quality", "unused"
                     ]
                 }
             },
@@ -221,6 +229,15 @@ export class RslMcpTools {
                 word: args.word === true,
                 folder: optionalText(args, "folder"),
                 limit: 40
+            });
+        }
+
+        const table = optionalText(args, "table");
+
+        if (table !== undefined && args.name === undefined) {
+            return this.session.query("table", table, {
+                folder: optionalText(args, "folder"),
+                limit: 60
             });
         }
 
@@ -333,6 +350,8 @@ export class RslMcpTools {
         switch (view) {
             case "outline":
                 return limited(await this.session.query("outline", file));
+            case "unused":
+                return limited(await this.session.query("unused", file));
             case "imports":
                 return limited(await this.session.query("imports", file));
             case "import_tree":
@@ -583,32 +602,13 @@ function findMacro(
     declarations: readonly IRslDeclarationDescriptor[],
     name: string
 ): IRslDeclarationDescriptor | undefined {
-    const [last, owner] = name.toLowerCase().split(".").reverse();
-    const visit = (
-        items: readonly IRslDeclarationDescriptor[],
-        parent: string
-    ): IRslDeclarationDescriptor | undefined => {
-        for (const item of items) {
-            const own = item.name.toLowerCase();
+    const wanted = splitRslDottedName(name);
 
-            if (
-                item.kind === "macro" && own === last &&
-                (!owner || owner === parent)
-            ) {
-                return item;
-            }
-
-            const inner = visit(item.children, own);
-
-            if (inner) {
-                return inner;
-            }
-        }
-
-        return undefined;
-    };
-
-    return visit(declarations, "");
+    return flatten(declarations).find(({ declaration, path: full }) =>
+        declaration.kind === "macro" &&
+        normalizeIdentifier(declaration.name) === wanted.name &&
+        isRslOwner(full.slice(0, -declaration.name.length - 1), wanted)
+    )?.declaration;
 }
 
 function numbered(lines: readonly string[], from: number, to: number): string[] {

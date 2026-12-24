@@ -4,21 +4,20 @@ import * as fs from "fs";
 import * as path from "path";
 
 import { pathToUri, uriToPath } from "../core/identity/filePath";
-import { collectRslCallSites } from "../analysis/callSiteFacts";
-import { resolveRslStringCallSite } from "../analysis/callSiteResolution";
-import { contentFingerprint } from "../analysis/contentFingerprint";
+import { rslOwnedDeclarations } from "../analysis/declarationPath";
+import type { RslImporterNames } from "../analysis/imports/importerNames";
+import type { RslProjectLinks } from "../analysis/projectLinks";
 import type {
     IRslDeclarationDescriptor
 } from "../analysis/declarationExtractor";
 import type { RslProjectAnalysis } from "../application/projectAnalysis";
 import type { RslReferenceGraph } from "../analysis/referenceGraph";
-import { describeRslGraphFile } from "../application/referenceGraphBuilder";
-import type { ReferenceIndex } from "../analysis/referenceIndex";
-import { rangeInModule } from "../core/documentPosition";
+import { memberMentions, orphanCalls } from "./orphanCalls";
+import type { IRslFolderScope } from "./queryArguments";
 import { newProblems } from "./changeProblems";
 import { uriKey } from "../core/identity/uriKey";
 import { decodeRslSourceText } from "../core/textDecoding";
-import { cachedSignificantTokens, normalizeIdentifier } from "../parsing/lexer";
+import { normalizeIdentifier } from "../parsing/lexer";
 
 import type { RslSymbol } from "../symbols/rslSymbol";
 import {
@@ -30,14 +29,12 @@ import {
 /**
  * Связи процедур: кого зовёт, кто зовёт, что заденет правка.
  *
- * Отвечает граф ссылок. Файлы, за которые он не отвечает (их только что
- * правили или задела чужая правка), разбираются здесь же и кладутся в него.
+ * Отвечает граф ссылок, полный: см. ReferenceSession.completeGraph.
  */
 export interface IRslRelationContext {
     catalog: RslCliCatalog;
     project: RslProjectAnalysis;
     graph: RslReferenceGraph;
-    referenceIndex: ReferenceIndex;
     /** Объявление одной строкой, как у def. */
     signature(
         declaration: IRslDeclarationDescriptor,
@@ -67,8 +64,6 @@ interface ICall {
     args: number;
 }
 
-/** Больше файлов заново не разбираются: быстрее построить граф. */
-const COMPLETE_LIMIT = 1500;
 /** Дальше цепочка вызовов не раскручивается: правка заденет «почти всё». */
 const IMPACT_LIMIT = 3000;
 const READ_BATCH = 64;
@@ -85,39 +80,12 @@ export class RslRelations {
         string, ReturnType<typeof readFullDeclarations>
     >();
 
-    constructor(private readonly context: IRslRelationContext) {}
+    private readonly names: RslImporterNames;
+    private readonly links: RslProjectLinks;
 
-    /** Досчитать недостающие файлы; false — их слишком много. */
-    complete(): boolean {
-        const { catalog, graph, project } = this.context;
-        const records = new Map(
-            [...catalog.allRecords()].map(item => [item.record.uri, item])
-        );
-        const missing = graph.missing([...records.keys()]);
-
-        if (missing.length > COMPLETE_LIMIT) {
-            return false;
-        }
-
-        for (const uri of missing) {
-            const { file, record } = records.get(uri)!;
-            let source: string;
-
-            try {
-                source = decodeRslSourceText(fs.readFileSync(file));
-            } catch (_error) {
-                continue;
-            }
-
-            graph.put({
-                ...describeRslGraphFile(uri, record),
-                ...record.stamp,
-                fingerprint: contentFingerprint(source),
-                links: project.collectOutgoingLinks(uri, source)
-            });
-        }
-
-        return true;
+    constructor(private readonly context: IRslRelationContext) {
+        this.names = context.project.importerNames();
+        this.links = context.project.links(context.graph);
     }
 
     /** Кого зовёт и кто зовёт: добавка к тексту процедуры. */
@@ -128,11 +96,10 @@ export class RslRelations {
             return [];
         }
 
-        const { graph } = this.context;
         const called = new Map<string, string>();
         let known = 0;
 
-        for (const link of graph.linksFrom(place.uri)) {
+        for (const link of this.links.from(place.uri)) {
             const target = { uri: link.uri, id: link.symbolId };
             const key = keyOf(target);
 
@@ -164,7 +131,7 @@ export class RslRelations {
             }
         }
 
-        result.push(...this.callers(calls));
+        result.push(...this.callers(calls), ...this.orphans(place, calls));
 
         return result;
     }
@@ -183,7 +150,6 @@ export class RslRelations {
             return [];
         }
 
-        const { graph } = this.context;
         const seen = new Set<string>([keyOf(root)]);
         const lines: string[] = [];
         let shown = 0;
@@ -191,7 +157,7 @@ export class RslRelations {
         const walk = (place: IPlace, level: number): void => {
             const called = new Map<string, IPlace>();
 
-            for (const link of graph.linksFrom(place.uri)) {
+            for (const link of this.links.from(place.uri)) {
                 const target = { uri: link.uri, id: link.symbolId };
                 const key = keyOf(target);
 
@@ -252,12 +218,33 @@ export class RslRelations {
         ];
     }
 
+    /** Вызовы этого имени, которые нельзя приписать никому. */
+    private orphans(
+        place: IPlace,
+        calls: readonly ICall[],
+        inside?: IRslFolderScope
+    ): string[] {
+        const names = namesOf(place.id);
+        const { catalog } = this.context;
+
+        if (!isCallable(place.id)) {
+            return [];
+        }
+
+        return names.length === 1
+            ? orphanCalls(catalog, this.links, names[0], inside)
+            : memberMentions(
+                catalog, this.links, place.uri, names[names.length - 1],
+                calls.map(call => call.uri), inside
+            );
+    }
+
     /** Что заденет правка: вызовы напрямую и через другие процедуры. */
     impact(
         file: string,
         declaration: IRslDeclarationDescriptor,
         limit: number,
-        folder?: string
+        inside?: IRslFolderScope
     ): { summary: string[]; lines: string[] } {
         const place = this.placeAt(file, declaration.selectionStart);
 
@@ -265,8 +252,6 @@ export class RslRelations {
             return { summary: ["объявление не найдено в файле"], lines: [] };
         }
 
-        const prefix = folder && folder.replace(/\\/gu, "/")
-            .replace(/^\.?\/+|\/+$/gu, "").toLowerCase() + "/";
         const seen = new Set([keyOf(place)]);
         const levels: Array<Array<{ call: ICall; via: IPlace }>> = [];
         let front: IPlace[] = [place];
@@ -330,7 +315,7 @@ export class RslRelations {
             );
         }
 
-        summary.push(NOT_VISIBLE);
+        summary.push(...this.orphans(place, direct, inside), NOT_VISIBLE);
 
         const lines: string[] = [];
         let hidden = 0;
@@ -341,7 +326,7 @@ export class RslRelations {
             for (const item of level) {
                 const name = this.relative(item.call.uri);
 
-                if (prefix && !name.toLowerCase().startsWith(prefix)) {
+                if (inside && !inside.includes(name)) {
                     continue;
                 }
 
@@ -367,7 +352,7 @@ export class RslRelations {
         });
 
         if (hidden > 0) {
-            lines.push("… ещё строк " + hidden + ": каталог или --limit");
+            lines.push("… ещё строк " + hidden + ": сузьте folder");
         }
 
         return { summary, lines };
@@ -462,15 +447,11 @@ export class RslRelations {
             }
         }
 
-        const unresolved = await this.unresolved(
-            /* Кто зовёт метод, видно по типу объекта, а не по имени. */
-            removed.filter(item => !item.isMethod)
-        );
-
         const clean = new Map<string, string[]>();
 
         for (const item of removed) {
-            const left = unresolved.get(item) || [];
+            /* Кто зовёт метод, видно по типу объекта, а не по имени. */
+            const left = item.isMethod ? [] : this.unresolved(item);
             const name = catalog.relative(item.file);
 
             if (left.length === 0) {
@@ -514,84 +495,27 @@ export class RslRelations {
         };
     }
 
-    /** Вызовы удалённых процедур, которые теперь никуда не ведут. */
-    private async unresolved(
-        removed: readonly IRemoved[]
-    ): Promise<Map<IRemoved, string[]>> {
-        const { catalog, graph, project, referenceIndex } = this.context;
-        const result = new Map<IRemoved, string[]>();
-        const files = new Map<string, {
-            source: string;
-            names: Map<string, IRemoved>;
-        }>();
+    /** Вызовы удалённой процедуры, которые теперь никуда не ведут. */
+    private unresolved(item: IRemoved): string[] {
+        const { graph } = this.context;
+        const uri = pathToUri(item.file);
+        const visible = new Set<string>(
+            item.isPrivate ? [] : graph.dependentsOf(uri)
+        );
+        const name = normalizeIdentifier(item.name);
 
-        for (const item of removed) {
-            const uri = pathToUri(item.file);
-            const visible = item.isPrivate
-                ? new Set<string>()
-                : new Set<string>(graph.dependentsOf(uri));
-            const name = normalizeIdentifier(item.name);
+        visible.add(uriKey(uri));
 
-            visible.add(uriKey(uri));
-            result.set(item, []);
-
-            for (const { uri: found, source } of await referenceIndex
-                .findCandidates(name, [...catalog.allRecords()]
-                    .map(entry => entry.record.uri)
-                    .filter(entry => visible.has(uriKey(entry))))) {
-                const file = files.get(found) || { source, names: new Map() };
-
-                file.names.set(name, item);
-                files.set(found, file);
-            }
-        }
-
-        for (const [uri, { source, names }] of files) {
-            project.index.withTransientOpenModule(uri, source, module => {
-                const tokens = cachedSignificantTokens(module.syntax.tokens);
-                const add = (item: IRemoved, line: number): void => {
-                    result.get(item)!.push(this.relative(uri) + ":" + (line + 1));
-                };
-
-                tokens.forEach((token, at) => {
-                    const item = token.kind === "identifier" &&
-                        tokens[at + 1]?.raw === "(" && tokens[at - 1]?.raw !== "."
-                        ? names.get(normalizeIdentifier(token.value))
-                        : undefined;
-
-                    if (item && !project.resolver.resolveAt(
-                        uri, module.symbolTree, token.start
-                    )) {
-                        add(item, token.line);
-                    }
-                });
-
-                for (const site of collectRslCallSites(module.syntax.tokens)) {
-                    const item = site.kind !== "call" && site.kind !== "method"
-                        ? names.get(normalizeIdentifier(site.targetName))
-                        : undefined;
-
-                    if (item && !resolveRslStringCallSite(
-                        project.index, module, site
-                    )) {
-                        add(item, rangeInModule(module, site.start, site.end)
-                            .start.line);
-                    }
-                }
-            });
-        }
-
-        return result;
+        return byPlace(graph.unseenLinks(name))
+            .filter(link => visible.has(uriKey(link.uri)) ||
+                !item.isPrivate && this.names.isBeside(link.uri, visible))
+            .filter(link => this.names.ownersOf(link.uri, name).length === 0)
+            .map(link => this.relative(link.uri) + ":" + (link.line + 1));
     }
 
-    
-
     private callsOf(places: readonly IPlace[]): ICall[] {
-        return places.flatMap(place =>
-            this.context.graph.linksTo(place.uri, place.id)
-        ).sort((left, right) =>
-            left.uri < right.uri ? -1 : left.uri > right.uri ? 1
-                : left.line - right.line);
+        return byPlace(places.flatMap(place =>
+            this.links.to(place.uri, place.id)));
     }
 
     /** Символ по месту его имени: так же его видит и граф. */
@@ -706,6 +630,12 @@ export class RslRelations {
     }
 }
 
+function byPlace<T extends { uri: string; line: number }>(links: T[]): T[] {
+    return links.sort((left, right) =>
+        left.uri < right.uri ? -1 : left.uri > right.uri ? 1
+            : left.line - right.line);
+}
+
 const keyOf = (place: IPlace): string => uriKey(place.uri) + "\n" + place.id;
 
 /** Макрос, метод или класс: см. виды в rslSymbol (3, 2, 7). */
@@ -752,9 +682,9 @@ function procedures(
     const result = new Map<string, IProcedure>();
     const add = (
         declaration: IRslDeclarationDescriptor,
-        container?: IRslDeclarationDescriptor
+        container: string
     ): void => {
-        const name = (container ? container.name + "." : "") + declaration.name;
+        const name = (container && container + ".") + declaration.name;
         let key = name.toLowerCase();
 
         while (result.has(key)) {
@@ -763,21 +693,16 @@ function procedures(
 
         result.set(key, {
             declaration,
-            container,
+            container: container ? { name: container } : undefined,
             text: full!.source.slice(declaration.start, declaration.end)
                 .replace(/\r\n/gu, "\n")
         });
     };
 
-    for (const item of full?.declarations || []) {
-        if (item.kind === "macro") {
-            add(item);
-        } else if (item.kind === "class") {
-            for (const member of item.children) {
-                if (member.kind === "macro") {
-                    add(member, item);
-                }
-            }
+    for (const { declaration, container } of
+        rslOwnedDeclarations(full?.declarations || [])) {
+        if (declaration.kind === "macro") {
+            add(declaration, container);
         }
     }
 

@@ -75,8 +75,13 @@ function testWordAndFolder() {
 
     const limited = run("t_name", "--limit", "1");
 
-    assert.match(limited, /показано 1 \(--limit N\)/u);
+    assert.match(limited, /показано 1 — сузьте folder или word/u);
     assert.match(limited, /^# ещё в файлах: \S+ \(1\)$/mu);
+    assert.match(
+        run("t_name", "--folder", "loans/doc.mac"),
+        /в файле loans\/doc\.mac: совпадений 1 /u
+    );
+    assert.throws(() => run("t_name", "--folder", "нет"), /нет каталога/u);
     assert.throws(() => run("ab"), /не короче трёх знаков/u);
     console.log("[OK] --word, --folder и --limit");
 }

@@ -4,6 +4,7 @@ import {
     countRslOwnClasses,
     rslEnclosingClassKey
 } from "../analysis/ownClasses";
+import { splitRslDottedName } from "../analysis/declarationPath";
 import { type IRslToken, isSymbolToken, normalizeIdentifier } from "../parsing/lexer";
 import { isRslVariableSymbol } from "./nameCheckScopes";
 import type { RslScopeResolver } from "../scopeResolver";
@@ -185,7 +186,7 @@ export function createRslMemberChecker(
         const catalog = resolver.workspaceIndex.catalog;
         const owners = new Set(catalog.findByName(memberName)
             .filter(symbol => symbol.container)
-            .map(symbol => normalizeIdentifier(symbol.container)));
+            .map(symbol => splitRslDottedName(symbol.container).name));
         const seen = new Set<string>();
         const queue = owners.size > 0 ? [className] : [];
 

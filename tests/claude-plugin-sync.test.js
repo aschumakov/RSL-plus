@@ -59,6 +59,17 @@ async function testSyncCopiesAndUpdates() {
     const stamp = fs.statSync(runCmd).mtimeMs;
     assert.strictEqual((await syncClaudePlugin(v1, home)).changed, false);
 
+    /* Пересобранное расширение той же версии несёт другой навык. */
+    const skill = path.join("claude-plugin", "skills", "rsl-code", "SKILL.md");
+    write(path.join(v1, skill), "навык после пересборки");
+    assert.deepStrictEqual(
+        await syncClaudePlugin(v1, home),
+        { changed: true, version: "1.5.0", previous: "1.5.0" }
+    );
+    assert.strictEqual(
+        fs.readFileSync(path.join(home, skill), "utf8"), "навык после пересборки"
+    );
+
     const second = await syncClaudePlugin(v2, home);
     assert.deepStrictEqual(second, { changed: true, version: "1.5.1", previous: "1.5.0" });
     assert.strictEqual(
@@ -194,6 +205,25 @@ async function testConnect() {
         process.platform === "win32"
             ? ["plugin marketplace list --json", "plugin list --json", "plugin update rsl-plus@rsl-plus"]
             : same.calls
+    );
+
+    /* Та же версия: копию Claude не обновит, а читающему из каталога хватит. */
+    const installed = {
+        id: "rsl-plus@rsl-plus", version: claudePluginVersion(home)
+    };
+    const copied = stub([{ name: "rsl-plus", path: home }], [installed]);
+    await connectClaudePlugin(copied.run, home, () => undefined);
+    assert.deepStrictEqual(copied.calls.slice(2), [
+        "plugin uninstall rsl-plus@rsl-plus --keep-data",
+        "plugin install rsl-plus@rsl-plus"
+    ]);
+
+    const direct = stub([{ name: "rsl-plus", path: home }], [{
+        ...installed, readFromFolder: path.join(home, "claude-plugin")
+    }]);
+    await connectClaudePlugin(direct.run, home, () => undefined);
+    assert.deepStrictEqual(
+        direct.calls.slice(2), ["plugin update rsl-plus@rsl-plus"]
     );
 
     /* Ошибка шага — исключение с последней строкой вывода. */

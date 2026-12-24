@@ -1,6 +1,6 @@
 import { searched } from "../declarations";
 import { readFullDeclarations, type RslCliCatalog } from "../../indexing/projectCatalog";
-import { type IRslQueryArguments, QueryError } from "../queryArguments";
+import { folderScope, type IRslQueryArguments, QueryError } from "../queryArguments";
 import type { IQueryAnswer, IQueryLine } from "../queryOutput";
 import { searchRslText } from "../textSearch";
 import { flatten } from "./definitions";
@@ -24,12 +24,9 @@ export function textMatches(
         throw new QueryError("текст для поиска — не короче трёх знаков");
     }
 
-    const folder = args.folder && args.folder.replace(/\\/gu, "/")
-        .replace(/^\.?\/+|\/+$/gu, "") + "/";
-    const inside = folder && folder.toLowerCase();
+    const inside = folderScope(args.folder, catalog);
     const files = inside
-        ? catalog.files.filter(file =>
-            catalog.relative(file).toLowerCase().startsWith(inside))
+        ? catalog.files.filter(file => inside.includes(catalog.relative(file)))
         : catalog.files;
     const found = searchRslText(files, query, args.limit, args.word);
     const parsed = new Map<string, Array<{ start: number; end: number; path: string }>>();
@@ -39,13 +36,13 @@ export function textMatches(
         text: hit.text.length > 160 ? hit.text.slice(0, 157) + "…" : hit.text,
         caller: enclosingMacro(parsed, hit.file, hit.line - 1)
     }));
-    const where = (folder ? " в каталоге " + folder : "") +
+    const where = (inside ? " " + inside.title : "") +
         (args.word ? ", целым словом" : "");
     const summary = [
         "«" + query + "»" + where + ": совпадений " + found.total +
         " в файлах: " + found.perFile.size +
         (found.total > lines.length
-            ? ", показано " + lines.length + " (--limit N)"
+            ? ", показано " + lines.length + " — сузьте folder или word"
             : "") +
         "; " + (inside ? "просмотрено файлов: " + files.length : searched(catalog)) +
         ", без учёта регистра, в кодировке каждого файла"
@@ -71,7 +68,7 @@ export function textMatches(
  * Макрос, в теле которого стоит строка (с нуля): как у refs, по полному
  * разбору файла. У записи индекса конец объявления не хранится.
  */
-function enclosingMacro(
+export function enclosingMacro(
     cache: Map<string, Array<{ start: number; end: number; path: string }>>,
     file: string,
     line: number
