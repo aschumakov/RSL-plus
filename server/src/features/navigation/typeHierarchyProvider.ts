@@ -39,7 +39,7 @@ function subtypesOf(
     index: WorkspaceIndex,
     className: string,
     targetUri: string | undefined
-): IRslCatalogSymbol[] {
+): readonly IRslCatalogSymbol[] {
     const candidates = index.catalog.implementationsOf(className);
 
     if (!targetUri) {

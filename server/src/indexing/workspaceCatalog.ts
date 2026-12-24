@@ -1039,26 +1039,43 @@ export class WorkspaceCatalog {
     }
 
     /** Классы, унаследованные от базового: основа Go to Implementation. */
-    implementationsOf(baseClassName: string): IRslCatalogSymbol[] {
-        const wanted = normalizeIdentifier(baseClassName);
-        const result: IRslCatalogSymbol[] = [];
+    implementationsOf(baseClassName: string): readonly IRslCatalogSymbol[] {
+        if (this.heirs?.revision !== this.revisionValue) {
+            const byBase = new Map<string, IRslCatalogSymbol[]>();
 
-        for (const module of this.modules.values()) {
-            for (const symbol of module.symbols) {
-                if (
-                    symbol.kind === CompletionItemKind.Class &&
-                    symbol.baseClassName &&
-                    normalizeIdentifier(symbol.baseClassName) === wanted
-                ) {
-                    result.push(symbol);
+            for (const module of this.modules.values()) {
+                for (const symbol of module.symbols) {
+                    if (
+                        symbol.kind !== CompletionItemKind.Class ||
+                        !symbol.baseClassName
+                    ) {
+                        continue;
+                    }
+
+                    const name = normalizeIdentifier(symbol.baseClassName);
+                    const known = byBase.get(name);
+
+                    if (known) {
+                        known.push(symbol);
+                    } else {
+                        byBase.set(name, [symbol]);
+                    }
                 }
             }
+
+            byBase.forEach(found => found.sort((left, right) =>
+                compare(left.uri, right.uri) || (left.start - right.start)));
+            this.heirs = { revision: this.revisionValue, byBase };
         }
 
-        return result.sort((left, right) =>
-            compare(left.uri, right.uri) || (left.start - right.start)
-        );
+        return this.heirs.byBase.get(normalizeIdentifier(baseClassName)) || [];
     }
+
+    /** Наследники по имени базы: собираются раз на состав каталога. */
+    private heirs?: {
+        revision: number;
+        byBase: ReadonlyMap<string, readonly IRslCatalogSymbol[]>;
+    };
 }
 
 /** Члены класса, а у вложенного класса — и его собственные. */

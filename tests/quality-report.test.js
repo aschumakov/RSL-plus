@@ -436,6 +436,19 @@ End;
         assert.deepStrictEqual(await fix(
             "  ExecSql(\"select x from t where b = '\" + GetVal() + \"'\" + GetClause());"
         ), []);
+        /* GetClause может изменить и переменную файла, местную — нет. */
+        assert.deepStrictEqual(await fix(
+            "  ExecSql(\"select x from t where b = '\" + calls + \"'\" + GetClause());"
+        ), []);
+        assert.strictEqual((await fix(
+            "  ExecSql(\"select x from t where b = '\" + name + \"'\" + GetClause());"
+        )).length, 1);
+        assert.deepStrictEqual(await fix(
+            "  ExecSql(\"select x from t where b = '\" + name + \"'\" + GetClause(name));"
+        ), [], "вызов меняет само значение");
+        assert.strictEqual((await fix(
+            "  ExecSql(\"select x \" + GetClause() + \" where b = '\" + GetVal() + \"'\");"
+        )).length, 1, "вызов слева и так выполнялся раньше");
 
         /* В кавычках база получала строку: дата остаётся строкой. */
         assert.deepStrictEqual(await fix(

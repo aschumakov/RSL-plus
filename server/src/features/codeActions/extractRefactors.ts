@@ -705,12 +705,20 @@ function keepsValue(
         tail++;
     }
 
+    /* `Load(a)` посчитают на месте, а переменную вызов прочтёт позже. */
+    const place = !hasRslOperator(value) &&
+        effects.isPlace(start, start + value.length - 1);
     /* Меняет ли это место остатка оператора то, из чего посчитано значение. */
     const changesInTail = (at: number): boolean => {
         const token = tokens[at];
 
-        if (token.kind !== "identifier" || isAfterDot(tokens, at)) {
+        if (token.kind !== "identifier") {
             return false;
+        }
+
+        /* `d.ChangeIt()` — метод: он меняет и переменные файла. */
+        if (isAfterDot(tokens, at)) {
+            return callsMatter && place && effects.leavesTrace(at, pure);
         }
 
         const word = normalizeIdentifier(token.value);
@@ -779,7 +787,17 @@ function keepsValue(
             continue;
         }
 
-        if (token.kind !== "identifier" || isSymbolToken(tokens[at - 1], ".")) {
+        if (token.kind !== "identifier") {
+            continue;
+        }
+
+        if (isAfterDot(tokens, at)) {
+            /* `d.ChangeIt;` без скобок — тоже вызов. */
+            if (callsMatter && !isSymbolToken(tokens[at + 1], "(") &&
+                effects.leavesTrace(at, true)) {
+                return false;
+            }
+
             continue;
         }
 

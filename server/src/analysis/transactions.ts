@@ -17,7 +17,7 @@ import { RslExecutionFlow } from "./flow/executionFlow";
 import { ownNamesOf } from "./flow/ownNames";
 import { isCallAt } from "./flow/wordUse";
 import { isCallableKind } from "../symbols/rslSymbol";
-import type { IIndexedModule } from "../workspaceIndex";
+import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 
 /**
  * Что происходит с транзакцией внутри макроса.
@@ -79,7 +79,9 @@ export interface IRslTransactionLeak {
 }
 
 export function findTransactionLeaks(
-    module: IIndexedModule
+    module: IIndexedModule,
+    /** Без него `Exit` из подключённого модуля считается встроенным. */
+    index?: WorkspaceIndex
 ): IRslTransactionLeak[] {
     const { tokens, root } = module.syntax;
 
@@ -100,7 +102,8 @@ export function findTransactionLeaks(
             own.some((token, at) =>
                 FINISH.has(wordOf(token)) && isCallAt(own, at)))
         .flatMap(unit => new TransactionFlow(
-            module, unit, withoutVariables(finishing, unit), fields
+            module, unit, withoutVariables(finishing, unit), fields,
+            undefined, undefined, index
         ).leaks());
 }
 
@@ -118,7 +121,8 @@ export interface IRslTransactionWait {
  * вопрос качества, а не ошибка, поэтому в Problems его нет.
  */
 export function findTransactionWaits(
-    module: IIndexedModule
+    module: IIndexedModule,
+    index?: WorkspaceIndex
 ): (unit: ICodeUnit) => IRslTransactionWait[] {
     let macros: {
         fields: ReadonlySet<string>;
@@ -161,7 +165,8 @@ export function findTransactionWaits(
             withoutVariables(macros.finishing, unit),
             macros.fields,
             macros.windows,
-            macros.waiting
+            macros.waiting,
+            index
         );
 
         flow.leaks();
@@ -331,9 +336,10 @@ class TransactionFlow extends RslExecutionFlow<number> {
         private readonly finishing: ReadonlySet<string>,
         private readonly fields: ReadonlySet<string>,
         private readonly windows: ReadonlySet<string> = new Set(),
-        private readonly waiting: ReadonlySet<string> = new Set()
+        private readonly waiting: ReadonlySet<string> = new Set(),
+        index?: WorkspaceIndex
     ) {
-        super(unit.tokens, ownNamesOf(module, unit));
+        super(unit.tokens, ownNamesOf(module, unit, index));
     }
 
     leaks(): IRslTransactionLeak[] {

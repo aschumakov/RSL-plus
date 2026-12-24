@@ -46,6 +46,13 @@ const TOOLS = [
     "  Return p;", "End;",
     "Macro Value(p)", "  value = value + p;", "  Return total;", "End;",
     "Macro AddItem(p)", "  SetParm(0, 5);", "  Return total;", "End;",
+    "Macro Count", "  value = value + 1;", "  Return value;", "End;",
+    "End;",
+    /* Те же имена, что у процедур файла и встроенных, а работа другая. */
+    "Class Base()", "Var stock = 4;",
+    "Macro Look(p:@Integer, q)", "  p = p + q;", "  Return p;", "End;",
+    "Macro Abs(p:@Integer)", "  p = p + 1;", "  stock = stock + p;",
+    "  Return stock;", "End;",
     "End;", ""
 ].join("\n");
 const PROGRAMS = 2500;
@@ -59,6 +66,15 @@ const HEAD = [
     "Macro Look(p, q)", "  Return p * 2 + q;", "End;",
     "Macro Next", "  common = common * 2;", "  Return common;", "End;", ""
 ].join("\n");
+/** Одноимённое, которое программа не вызывает: свойства вызовов — не его. */
+const NAMESAKES = [
+    "Class Other()",
+    ...["Trim", "Index", "Round", "Fill", "Change", "Look", "Abs"].flatMap(name =>
+        [`Macro ${name}(z)`, "  Return z;", "End;"]),
+    "End;",
+    "Macro Execute(z)", "  Return z;", "End;",
+    "Macro Count(z)", "  Return z;", "End;", ""
+].join("\n");
 const INPUTS = [[0, 1], [5, 2], [3, -1], [1, 0]];
 
 /** Где стоит процедура T и откуда в ней берётся чужая переменная value. */
@@ -68,6 +84,7 @@ const PLACES = {
     macro: main => "Macro Outer(a, b)\nVar value = 5;\n" + main +
         "Var got = T(a, b);\nReturn got * 1000 + value;\nEnd;\n",
     import: main => main,
+    heir: main => "Class (Base) Doc()\n" + main + "End;\n",
     implicit: main => main
 };
 
@@ -102,7 +119,7 @@ function program(random) {
     let locals = 0;
     let loops = 0;
 
-    if (place !== "file") {
+    if (!["file", "heir"].includes(place)) {
         wanted.shift();
         names.push("value", "value");
     }
@@ -115,7 +132,12 @@ function program(random) {
 
         calls.push(...tools);
         writers.push(...tools);
-        names.push("till.total");
+        names.push("till.total", "till.Count");
+    }
+
+    if (place === "heir") {
+        names.push("stock");
+        writers.push("Look", "Abs");
     }
 
     const fresh = () => random(3) === 0 && wanted.length > 0
@@ -195,8 +217,13 @@ function program(random) {
                 pick(names.filter(name => !name.includes("."))) +
                 ` = ${text(2)};\n`;
             case 4:
-            case 5: return `${indent}${pick(writers)}(` +
-                `${random(3) ? pick(names) : text(1)});\n`;
+            case 5: {
+                const name = pick(writers);
+
+                return `${indent}${name}(` +
+                    (random(3) ? pick(names) : text(1)) +
+                    (name === "Look" ? `, ${text(1)}` : "") + ");\n";
+            }
             case 6: return `${indent}Look(${text(1)}, ${pick(names)});\n`;
             case 7:
             case 8: return `${indent}if (${text(2)})\n` +
@@ -226,7 +253,7 @@ function program(random) {
     }
 
     /* Одна переменная в двух параметрах по ссылке — или общая. */
-    const linked = !["class", "macro"].includes(place) && random(2) === 0;
+    const linked = !["class", "macro", "heir"].includes(place) && random(2) === 0;
     let main = linked
         ? "Macro T(a:@Integer, b:@Integer)\n"
         : "Macro T(a, b)\n";
@@ -242,6 +269,8 @@ function program(random) {
     /* Вложенная процедура меняет переменную внешней. */
     if (random(3) === 0) {
         main += "  Var kept = a;\n  Macro Inner(p)\n" +
+            /* Имя внешней процедуры, но переменная своя. */
+            (random(2) ? "    Var b = p;\n    b = b + 1;\n" : "") +
             "    kept = kept + p;\n    Return kept;\n  End;\n";
         names.push("kept", "kept");
         calls.push("Inner", "Inner");
@@ -255,11 +284,14 @@ function program(random) {
         pick(["p, p", "p, common", "common, q", "p, q"]) +
         ");\n  Return got * 1000 + p * 10 + q;\nEnd;\n";
 
+    const withTools = ["import", "heir"].includes(place);
+
     return {
-        source: (place === "import" ? "Import tools;\n" : "") + HEAD +
+        source: (withTools ? "Import tools;\n" : "") + HEAD +
+            (withTools && random(2) ? NAMESAKES : "") +
             PLACES[place](respace(main, random)) + (linked ? start : ""),
         entry: linked ? "Start" : place === "macro" ? "Outer" : "T",
-        imported: place === "import" ? TOOLS : ""
+        imported: withTools ? TOOLS : ""
     };
 }
 
@@ -288,7 +320,7 @@ function apply(refactor, module, index, start, end) {
 }
 
 test("случайные программы: три действия ничего не меняют", () => {
-    const random = randomFrom(20261223);
+    const random = randomFrom(Number(process.env.RSL_SEED || 20261223));
     const samples = [];
     const done = { extract: 0, inline: 0, macro: 0, compared: 0, finished: 0 };
 

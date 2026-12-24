@@ -701,16 +701,20 @@ function addLocation(
     result.push({ uri, range });
 }
 
-/** Символ внутри Macro/Method не может иметь использования в другом файле. */
+/**
+ * Символ, который не может иметь использования в другом файле: внутри
+ * процедуры или приватный. Приватный член класса сюда не входит: его видят
+ * наследники, а они бывают и в других файлах.
+ */
 export function isLocalReferenceTarget(root: RslSymbol, target: RslSymbol): boolean {
-    if (target.isPrivate) {
-        return true;
-    }
-
     const path = findObjectPath(root, target);
 
     if (!path) {
-        return false;
+        return target.isPrivate;
+    }
+
+    if (target.isPrivate && path.length === 2) {
+        return true;
     }
 
     return path.slice(0, -1).some(symbol =>

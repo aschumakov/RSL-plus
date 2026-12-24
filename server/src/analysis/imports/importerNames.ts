@@ -10,7 +10,7 @@ import {
 import type { WorkspaceIndex } from "../../workspaceIndex";
 import { firstOf, RslImportLinks } from "./importLinks";
 
-/** Подключивших больше — спор одноимённых объявлений решают первые. */
+/** Подключивших больше — спор одноимённых объявлений не решается. */
 const MAX_JUDGES = 50;
 
 interface IRslOwnership {
@@ -41,7 +41,9 @@ export class RslImporterNames {
 
     constructor(
         private readonly index: WorkspaceIndex,
-        platform?: PlatformModuleCatalog
+        platform?: PlatformModuleCatalog,
+        /** Имя, которого в файле ещё нет: ответы — будто оно объявлено. */
+        private readonly added?: { uri: string; name: string }
     ) {
         this.links = new RslImportLinks(index, platform);
     }
@@ -71,12 +73,49 @@ export class RslImporterNames {
 
     private ownership(uri: string, name: string): IRslOwnership {
         const wanted = normalizeIdentifier(name);
-        const exporters = this.index.projectExports.who(wanted);
+        const exporters = this.exportersOf(wanted);
+        const count = (): IRslOwnership =>
+            this.findOwners(uri, exporters);
 
-        return exporters.size === 0
+        return exporters.length === 0
             ? NO_OWNERS
-            : this.links.once("owners " + wanted + " " + uriKey(uri), () =>
-                this.findOwners(uri, wanted, [...exporters]));
+            : this.added
+                ? count()
+                : this.links.once(
+                    "owners " + wanted + " " + uriKey(uri), count
+                );
+    }
+
+    /**
+     * Чьё объявление достанется имени без точки, если в областях самого
+     * обращения его нет: своё, из Import, а без них — от подключивших.
+     */
+    leadsFrom(uri: string, name: string): readonly string[] {
+        const winner = firstOf(
+            this.exportersOf(normalizeIdentifier(name)),
+            this.links.searchOrder(uri)
+        );
+
+        return winner ? [winner] : this.ownersOf(uri, name);
+    }
+
+    /** Подключён ли файл — самим этим или через другие. */
+    sees(from: string, uri: string): boolean {
+        return this.links.searchOrder(from).has(uri);
+    }
+
+    private exportersOf(wanted: string): string[] {
+        const result = [...this.index.projectExports.who(wanted)];
+
+        return this.isAdded(wanted) &&
+            !result.some(uri => sameUri(uri, this.added!.uri))
+            ? [...result, this.added!.uri]
+            : result;
+    }
+
+    private isAdded(wanted: string): boolean {
+        return this.added !== undefined &&
+            normalizeIdentifier(this.added.name) === wanted;
     }
 
     leadsTo(uri: string, name: string, target: string): boolean {
@@ -101,7 +140,6 @@ export class RslImporterNames {
 
     private findOwners(
         uri: string,
-        name: string,
         exporters: readonly string[]
     ): IRslOwnership {
         const above = this.above(uri);
@@ -118,26 +156,28 @@ export class RslImporterNames {
             return { owners: reached, complete: true };
         }
 
+        /*
+         * Сверх предела подключивших не спрашивают: неспрошенный мог отдать
+         * имя любому из дошедших, и в ответе остаются все.
+         */
+        if (above.length > MAX_JUDGES) {
+            return { owners: reached, complete: false };
+        }
+
         const winners = new Set<string>();
 
-        /*
-         * Сверх предела подключивших не спрашивают: ответ годится для поиска,
-         * но не для правки — неспрошенный мог отдать имя другому.
-         */
-        for (const judge of above.slice(0, MAX_JUDGES)) {
-            const winner = this.index.projectExports.of(judge).has(name)
-                ? judge
-                : firstOf(reached, this.links.searchOrder(judge));
+        for (const judge of above) {
+            const winner = reached.find(owner => sameUri(owner, judge)) ||
+                firstOf(reached, this.links.searchOrder(judge));
 
             if (winner) {
                 winners.add(winner);
             }
         }
 
-        return {
-            owners: winners.size > 0 ? [...winners] : reached,
-            complete: winners.size > 0 && above.length <= MAX_JUDGES
-        };
+        return winners.size > 0
+            ? { owners: [...winners], complete: true }
+            : { owners: reached, complete: false };
     }
 
     /** Кто подключает файл сам или через других: ближние первыми. */

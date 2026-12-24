@@ -234,6 +234,67 @@ test("RunError и Exit подключённого модуля — его про
     }
 });
 
+/** Находки в файле с подключённым tools.mac: «код:строка». */
+function withTools(tools, main) {
+    const index = new WorkspaceIndex();
+    const uri = "file:///d:/flow/tools.mac";
+
+    index.registerWorkspaceFiles([URI, uri]);
+    index.updateExternalModule(uri, tools, 1);
+    index.updateOpenModule(URI, main, 1);
+
+    return buildRslDiagnostics(index.getModule(URI), index)
+        .filter(({ code }) =>
+            /^(?:unset|unreachable|transaction)/u.test(String(code)))
+        .map(({ code, range }) => code + ":" + (range.start.line + 1));
+}
+
+test("унаследованный RunError — свой метод, не встроенный", () => {
+    for (const name of ["RunError", "RsbThrow", "Exit"]) {
+        const base = `Class Base()\n  Macro ${name}(a)\n    Return a;\n` +
+            "  End;\nEnd;\n";
+        const child = "Class (Base) Child()\n  Macro T(a)\n" +
+            `    ${name}(a);\n    a = 5;\n    Return a;\n  End;\nEnd;\n`;
+
+        assert.deepStrictEqual(
+            withTools(base, "Import tools;\n" + child), [], name
+        );
+        assert.deepStrictEqual(withTools("", base + child), [], name);
+    }
+});
+
+test("Exit подключённого модуля транзакцию не бросает", () => {
+    const own = "Macro Exit(a)\n  Return a;\nEnd;\n" +
+        "Macro RunError(a)\n  Return a;\nEnd;\n";
+    const body = "Macro T(a)\n  BeginTrans();\n  Exit(1);\n" +
+        "  CommitTrans();\n  Return 1;\nEnd;\n";
+
+    assert.deepStrictEqual(withTools(own, "Import tools;\n" + body), []);
+    assert.strictEqual(withTools("", "Import tools;\n" + body)
+        .filter(item => item.startsWith("transaction")).length, 1);
+    assert.strictEqual(withTools(own, "Import tools;\nMacro T(a)\n" +
+        "  BeginTrans();\n  if (a)\n    RunError(1);\n    Return 0;\n" +
+        "  end;\n  CommitTrans();\nEnd;\n").length, 1,
+    "после своего RunError выполнение доходит до RETURN");
+});
+
+test("одноимённый метод постороннего класса вызову не помеха", () => {
+    assert.deepStrictEqual(withTools(
+        "Macro Change(z:@Integer)\n  z = 7;\nEnd;\n",
+        "Import tools;\nClass Other()\n  Macro Change(z)\n    Return z;\n" +
+            "  End;\nEnd;\nMacro T(a)\n  Var u;\n  Change(u);\n" +
+            "  Return u.id;\nEnd;\n"
+    ), []);
+});
+
+test("вызов меняет переменную после того, как посчитает аргументы", () => {
+    assert.deepStrictEqual(
+        unset("Var u;", "u = Look(u, u.id);"), ["3-3"]);
+    assert.deepStrictEqual(unset("Var u;", "Look((u), u.id);"), ["3-3"]);
+    assert.deepStrictEqual(unset("Var u;", "u = Look(Fill(u), u.id);"), [],
+        "Fill выполнится раньше, чем прочитают u.id");
+});
+
 test("переменных в макросе больше, чем битов в слове", () => {
     const names = Array.from({ length: 70 }, (_, at) => "v" + at);
     const lines = missing => [

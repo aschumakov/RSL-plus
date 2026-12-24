@@ -2,12 +2,18 @@ import {
     isAfterDot,
     isSymbolToken,
     lowerBoundTokenIndex,
+    matchingParenIndex,
     normalizeIdentifier,
     type IRslToken
 } from "../../parsing/lexer";
 import type { IRslSyntaxNode } from "../../parsing/syntaxTree";
 import type { IIndexedModule, WorkspaceIndex } from "../../workspaceIndex";
-import { isUnitNode, wordOf, type ICodeUnit } from "../codeUnits";
+import {
+    isUnitNode,
+    openBracketBefore,
+    wordOf,
+    type ICodeUnit
+} from "../codeUnits";
 import { RslCallEffects } from "../callEffects";
 import { RslExecutionFlow, type RslFlowStop } from "./executionFlow";
 import { ownNamesOf } from "./ownNames";
@@ -132,9 +138,11 @@ class LocalFlow extends RslExecutionFlow<Assigned> {
                 this.readBeforeAssigned(name);
                 break;
             default:
-                if (this.isPassedByValue()) {
+                if (this.isPassedByValue(this.at)) {
                     return state;
                 }
+
+                this.readBeforeCall(name, this.at);
         }
 
         return this.assign(state, variable.index);
@@ -181,9 +189,39 @@ class LocalFlow extends RslExecutionFlow<Assigned> {
                     this.report(name, token);
                 }
 
-                if (use !== "read") {
+                if (use !== "read" && !(
+                    use === "change" && this.isPassedByValue(at)
+                )) {
+                    if (use === "change") {
+                        this.readBeforeCall(name, at);
+                    }
+
                     return;
                 }
+            }
+        }
+    }
+
+    /**
+     * `Look(u, u.id)`: вызов поменяет u не раньше, чем посчитает остальные
+     * аргументы.
+     */
+    private readBeforeCall(name: string, from: number): void {
+        let open = openBracketBefore(this.tokens, from);
+
+        /* Скобки вокруг имени — не вызов: `Look((u), u.id)`. */
+        while (open > 0 && this.tokens[open - 1].kind !== "identifier") {
+            open = openBracketBefore(this.tokens, open);
+        }
+
+        const close = open > 0 ? matchingParenIndex(this.tokens, open) : -1;
+
+        for (let at = from + 1; at < close; at++) {
+            if (wordOf(this.tokens[at]) === name &&
+                !isAfterDot(this.tokens, at) &&
+                variableUseAt(this.tokens, at) === "member") {
+                this.report(name, this.tokens[at]);
+                return;
             }
         }
     }
@@ -192,23 +230,23 @@ class LocalFlow extends RslExecutionFlow<Assigned> {
      * Имя, которое здесь только читают: аргумент, который вызов точно не
      * меняет, или просто скобки — `copy = (u)`, `If ((u))`.
      */
-    private isPassedByValue(): boolean {
-        const next = this.tokens[this.at + 1];
+    private isPassedByValue(place: number): boolean {
+        const next = this.tokens[place + 1];
 
         if (
-            isSymbolToken(this.tokens[this.at - 1], "@") ||
+            isSymbolToken(this.tokens[place - 1], "@") ||
             /* `u(0) = …`: элемент задаёт и саму переменную. */
             isSymbolToken(next, "(") || isSymbolToken(next, "[") ||
             /* `for (u, список)` задаёт счётчик. */
-            wordOf(this.tokens[this.at - 2]) === "for"
+            wordOf(this.tokens[place - 2]) === "for"
         ) {
             return false;
         }
 
         /* Номера здесь — в токенах блока, а RslCallEffects считает по файлу. */
-        const at = lowerBoundTokenIndex(this.all, this.tokens[this.at].start);
+        const at = lowerBoundTokenIndex(this.all, this.tokens[place].start);
 
-        return this.all[at] === this.tokens[this.at] &&
+        return this.all[at] === this.tokens[place] &&
             !this.effects.mayChange(at);
     }
 

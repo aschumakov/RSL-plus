@@ -147,11 +147,13 @@ function parse(source) {
             case "class": {
                 take();
 
+                /* `Class (Base) Doc()` */
+                const [base] = peek() === "(" ? list(parameter) : [];
                 const name = take().toLowerCase();
 
                 list(parameter);
 
-                return { kind: "class", name, body: closed() };
+                return { kind: "class", name, base: base?.name, body: closed() };
             }
             case "var": {
                 const items = [];
@@ -289,6 +291,10 @@ function run(source, macro, args, { lazy = true, imported = "" } = {}) {
         return scope;
     }
 
+    /** Члены класса после унаследованных: одноимённый заменяет прежний. */
+    const membersOf = ({ base, body }) => base
+        ? [...membersOf(classes.get(base)), ...body] : body;
+
     function find(scope, kind, name) {
         for (let at = scope; at; at = at.parent) {
             if (at[kind].has(name)) {
@@ -394,9 +400,10 @@ function run(source, macro, args, { lazy = true, imported = "" } = {}) {
         }
 
         if (classes.has(name)) {
-            const made = scopeOf(classes.get(name).body, shared);
+            const members = membersOf(classes.get(name));
+            const made = scopeOf(members, shared);
 
-            execute(classes.get(name).body, made);
+            execute(members, made);
 
             return made;
         }
@@ -495,14 +502,14 @@ function run(source, macro, args, { lazy = true, imported = "" } = {}) {
     const name = macro.toLowerCase();
     const owner = program.find(({ kind, body }) => kind === "class" &&
         body.some(item => item.kind === "macro" && item.name === name));
-    const outer = owner ? scopeOf(owner.body, shared) : shared;
+    const outer = owner ? scopeOf(membersOf(owner), shared) : shared;
     const answer = {};
 
     try {
         execute(program, shared);
 
         if (owner) {
-            execute(owner.body, outer);
+            execute(membersOf(owner), outer);
         }
 
         answer.result = call(

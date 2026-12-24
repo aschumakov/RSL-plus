@@ -431,9 +431,11 @@ export class RslRelations {
                         file,
                         name: item.declaration.name,
                         isMethod: !!item.container,
-                        isPrivate: ["private", "local"].includes(
-                            item.declaration.visibility || ""
-                        ),
+                        /* Приватный метод зовут и наследники. */
+                        isPrivate: !item.container &&
+                            ["private", "local"].includes(
+                                item.declaration.visibility || ""
+                            ),
                         was: this.context.signature(
                             item.declaration, item.container
                         )

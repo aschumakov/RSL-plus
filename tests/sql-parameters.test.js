@@ -54,15 +54,20 @@ test("имя таблицы без WHERE — и в кавычках, и со с�
 
         return buildRslDiagnostics(index.getModule(URI), index)
             .filter(item => item.code === "sql-without-where")
-            .map(item => /таблицу (\S+)/u.exec(item.message)?.[1]);
+            .map(item => /таблицу (.+)$/u.exec(item.message)?.[1]);
     };
 
     assert.deepStrictEqual(tables([
         "  ExecSql(\"update dparty_dbt set a = 1\");",
         "  ExecSql(\"update \\\"DPARTY_DBT\\\" set a = 1\");",
         "  ExecSql(\"delete from \\\"DPARTY_DBT\\\"\");",
-        "  ExecSql(\"update \\\"BANK\\\".\\\"DPARTY_DBT\\\" set a = 1\");"
-    ]), ["dparty_dbt", "DPARTY_DBT", "DPARTY_DBT", "BANK.DPARTY_DBT"]);
+        "  ExecSql(\"update \\\"BANK\\\".\\\"DPARTY_DBT\\\" set a = 1\");",
+        "  ExecSql(\"update \\\"BANK\\\".\\\"D-PARTY\\\" set a = 1\");",
+        "  ExecSql(\"delete from \\\"D PARTY\\\"\");"
+    ]), [
+        "dparty_dbt", "DPARTY_DBT", "DPARTY_DBT", "BANK.DPARTY_DBT",
+        "BANK.D-PARTY", "D PARTY"
+    ]);
 });
 
 test("UPDATE и DELETE без WHERE", () => {

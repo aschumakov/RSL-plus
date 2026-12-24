@@ -5,7 +5,7 @@ import {
 } from "../../parsing/lexer";
 import { wordOf } from "../codeUnits";
 import { UNKNOWN_SQL } from "./sqlBinding";
-import { rslSqlCode } from "./sqlLexer";
+import { rslSqlCode, rslSqlName } from "./sqlLexer";
 import { concatenation, targetOf } from "./sqlText";
 
 /**
@@ -79,21 +79,17 @@ export function findRslTableUses(
     names: IRslTableNames
 ): IRslTableUse[] {
     const table = new RegExp(
-        "(?<!" + LETTER + ")(?:" + names.sql.map(escaped).join("|") + ")" +
+        "(?<!" + LETTER + ")(?:" + names.sql
+            .map(name => escaped(rslSqlName(name))).join("|") + ")" +
         "(?!" + LETTER + "|\\s*\\.\\s*" + LETTER + ")",
         "giu"
     );
     const uses: IRslTableUse[] = [];
-    /** Чем кончается текст, который собирают в переменной. */
-    const tails = new Map<string, string>();
+    const texts = new CollectedTexts();
     let next = 0;
 
     tokens.forEach((token, at) => {
-        /* У каждой процедуры свои переменные: `sql` в B — не `sql` из A. */
-        if (token.kind === "identifier" && STARTS_UNIT.has(wordOf(token)) &&
-            !isSymbolToken(tokens[at - 1], ".")) {
-            tails.clear();
-        }
+        texts.pass(tokens, at);
 
         if (names.file && token.kind === "identifier") {
             const opened = openedFile(tokens, at, names.file);
@@ -112,7 +108,7 @@ export function findRslTableUses(
         /* `sql = sql + "…"`: первым слагаемым — то, что уже собрали. */
         const continued = target !== "" &&
             wordOf(tokens[parts[0][0]]) === target;
-        let before = continued ? tails.get(target) || UNKNOWN_SQL : "";
+        let before = continued ? texts.before(target) : "";
 
         next = parts[parts.length - 1][1];
 
@@ -128,7 +124,7 @@ export function findRslTableUses(
              * без кавычек. Начало берётся вместе с собранным раньше: строка
              * SQL могла открыться в прежнем куске.
              */
-            const joined = rslSqlCode(before + text).code;
+            const { code: joined, open } = rslSqlCode(before + text);
             const code = joined.slice(joined.length - text.length);
 
             for (const found of code.matchAll(table)) {
@@ -141,15 +137,105 @@ export function findRslTableUses(
                 });
             }
 
-            before = (before + text).slice(-NEAR);
+            before = tailOf(joined, before + text, open);
         }
 
         if (target) {
-            tails.set(target, before);
+            texts.set(target, before);
         }
     });
 
     return uses;
+}
+
+/**
+ * Чем кончается собранный текст. Хранится уже разобранным: обрезанный
+ * посреди строки SQL исходный текст считал бы кавычки наоборот. Как написано,
+ * остаётся только незакрытое — его закроет следующий кусок.
+ */
+function tailOf(code: string, written: string, open?: number): string {
+    if (open === undefined) {
+        return code.slice(-NEAR);
+    }
+
+    return written.length - open > NEAR
+        ? UNKNOWN_SQL
+        : (code.slice(0, open) + written.slice(open)).slice(-NEAR);
+}
+
+/** Чем кончается текст, который собирают в переменных. */
+class CollectedTexts {
+    /** У каждой процедуры свои переменные: `sql` в B — не `sql` из A. */
+    private readonly units: { texts: Map<string, string>; depth: number }[] =
+        [{ texts: new Map(), depth: 0 }];
+    /** Открытые блоки: каждый закрывает свой End. */
+    private depth = 0;
+    /** Переменная, которой сейчас присваивают, и её прежний текст. */
+    private assigned: { name: string; text: string } | undefined;
+
+    /** Текст до этого присваивания; неизвестный — UNKNOWN_SQL. */
+    before(name: string): string {
+        return this.assigned?.name === name ? this.assigned.text : this.of(name);
+    }
+
+    set(name: string, text: string): void {
+        this.units[this.units.length - 1].texts.set(name, text);
+    }
+
+    pass(tokens: readonly IRslToken[], at: number): void {
+        const token = tokens[at];
+
+        if (isSymbolToken(token, "=")) {
+            this.assign(tokens, at);
+            return;
+        }
+
+        if (token.kind !== "identifier" || isSymbolToken(tokens[at - 1], ".")) {
+            return;
+        }
+
+        const word = wordOf(token);
+
+        if (BLOCKS.has(word)) {
+            this.depth++;
+
+            if (STARTS_UNIT.has(word)) {
+                this.units.push({ texts: new Map(), depth: this.depth });
+            }
+        } else if (word === "end") {
+            const { depth } = this.units[this.units.length - 1];
+
+            if (this.units.length > 1 && depth === this.depth) {
+                /* Вложенная процедура кончилась: дальше — текст внешней. */
+                this.units.pop();
+            }
+
+            this.depth = Math.max(0, this.depth - 1);
+        }
+    }
+
+    /**
+     * `sql = GetStart()`: прежний текст заменён, новый неизвестен. Литерал
+     * справа, если он есть, запишет собранное точнее.
+     */
+    private assign(tokens: readonly IRslToken[], at: number): void {
+        const name = targetOf(tokens, at + 1);
+
+        if (!name) {
+            return;
+        }
+
+        const text = this.of(name);
+
+        this.assigned = { name, text };
+        this.set(name, wordOf(tokens[at + 1]) === name &&
+            isSymbolToken(tokens[at + 2], "+")
+            ? text + UNKNOWN_SQL : UNKNOWN_SQL);
+    }
+
+    private of(name: string): string {
+        return this.units[this.units.length - 1].texts.get(name) || UNKNOWN_SQL;
+    }
 }
 
 function isText(token: IRslToken): boolean {
@@ -254,6 +340,7 @@ function openedFile(
 
 /** С них начинается процедура: собранный текст запроса — уже чужой. */
 const STARTS_UNIT = new Set(["macro", "class"]);
+const BLOCKS = new Set(["macro", "class", "if", "while", "for", "with"]);
 
 const FILE_MODES = new Set(["key", "mem", "normal", "sort", "txt", "append"]);
 

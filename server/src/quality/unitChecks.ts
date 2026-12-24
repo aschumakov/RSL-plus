@@ -6,7 +6,7 @@ import type { IRslSyntaxNode } from "../parsing/syntaxParser";
 import type {
     IRslTransactionWait
 } from "../analysis/transactions";
-import type { IIndexedModule } from "../workspaceIndex";
+import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import {
     excerpt,
     headerEnd,
@@ -248,7 +248,8 @@ function lineOf(module: IIndexedModule, token: IRslToken): string {
 export function describeSqlUses(
     module: IIndexedModule,
     unit: ICodeUnit,
-    uses: readonly ISqlTextUse[]
+    uses: readonly ISqlTextUse[],
+    index?: WorkspaceIndex
 ): IRslQualityFinding[] {
     const quoted = uses.filter(isQuotedSql);
     const bare = uses.filter(use => !isQuotedSql(use));
@@ -258,13 +259,13 @@ export function describeSqlUses(
             rule: "sql-value" as const,
             level: "high" as const,
             ...summary,
-            fix: fixesOf(module, unit, quoted)
+            fix: fixesOf(module, unit, quoted, index)
         })),
         ...describeBareSql(module, bare).map(summary => ({
             rule: "sql-value" as const,
             level: "low" as const,
             ...summary,
-            fix: fixesOf(module, unit, bare)
+            fix: fixesOf(module, unit, bare, index)
         }))
     ];
 }
@@ -272,12 +273,13 @@ export function describeSqlUses(
 function fixesOf(
     module: IIndexedModule,
     unit: ICodeUnit,
-    uses: readonly ISqlTextUse[]
+    uses: readonly ISqlTextUse[],
+    index?: WorkspaceIndex
 ): IRslQualityDetail[] | undefined {
     const fixes: IRslQualityDetail[] = [];
 
     for (const use of uses) {
-        const fix = rewriteWithParameters(module, unit, use);
+        const fix = rewriteWithParameters(module, unit, use, index);
 
         if (fix && fixes.push(fix) === MAX_FIXES) {
             break;

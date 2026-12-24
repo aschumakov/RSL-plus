@@ -1,6 +1,5 @@
 import { CompletionItemKind } from "vscode-languageserver";
 
-import { getDefaults } from "../defaults";
 import { referenceParameterIndexes } from "../language/argumentList";
 import { LITERAL_KEYWORDS } from "../language/rslLanguageReference";
 import {
@@ -9,16 +8,19 @@ import {
     isSymbolToken,
     normalizeIdentifier
 } from "../parsing/lexer";
-import { getChildrenByName, getScopeChain } from "../resolver/scopeLookup";
 import { isCallableKind, type RslSymbol } from "../symbols/rslSymbol";
 import type {
     IIndexedModule,
     IIndexedSymbol,
     WorkspaceIndex
 } from "../workspaceIndex";
+import { projectDeclaration, visibleDeclaration } from "./calledDeclaration";
 import { openBracketBefore } from "./codeUnits";
 import { argumentIndexOf, isCallAt } from "./flow/wordUse";
-import { parameterEffectsByName } from "./parameterEffects";
+import {
+    type IRslParameterEffects,
+    parameterEffectsOf
+} from "./parameterEffects";
 import { RSL_RESERVED_WORDS } from "./procedureScope";
 import { SQL_COMMANDS, SQL_RUNNERS } from "./sql/sqlCalls";
 
@@ -177,25 +179,28 @@ export class RslCallEffects {
             return NOTHING;
         }
 
-        const own = parameterEffectsByName(this.module).get(name);
-
         if (isAfterDot(this.tokens, open - 1)) {
+            const own = this.effects.methods.get(name);
+
             /* Чей это метод, по имени не узнать. */
             return READING_METHODS.has(name) && !own?.any &&
                 !own?.positions.size && this.importedMethods(name).length === 0
                 ? NOTHING : ANYTHING;
         }
 
-        /*
-         * Процедура или метод файла с этим именем: изнутри класса `Trim(x)`
-         * без точки зовёт свой метод, а не встроенную функцию.
-         */
-        if (own) {
-            return argument => own.any || own.positions.has(argument);
+        const found = this.declared(open - 1);
+
+        if (!found) {
+            return QUIET_CALLS.has(name) || VISIBLE_CALLS.has(name)
+                ? NOTHING : ANYTHING;
         }
 
-        return (QUIET_CALLS.has(name) || VISIBLE_CALLS.has(name)) &&
-            this.imported(name).length === 0 ? NOTHING : ANYTHING;
+        const own = this.effectsOf(found);
+
+        /* Что с параметром делает процедура другого файла, отсюда не видно. */
+        return own
+            ? argument => own.any || own.positions.has(argument)
+            : ANYTHING;
     }
 
     /** Границы вместе со скобками вокруг, если это не скобки вызова. */
@@ -227,13 +232,21 @@ export class RslCallEffects {
 
         const position = argumentIndexOf(this.tokens, called + 1, at);
         const name = normalizeIdentifier(callee.value);
-        const own = parameterEffectsByName(this.module).get(name);
 
-        return own
-            ? own.any || own.positions.has(position)
-            : (isAfterDot(this.tokens, called)
-                ? this.importedMethods(name)
-                : this.imported(name).map(({ symbol }) => symbol)
+        const declared = isAfterDot(this.tokens, called)
+            ? undefined : this.declared(called);
+        const own = declared
+            ? this.effectsOf(declared)
+            : isAfterDot(this.tokens, called)
+                ? this.effects.methods.get(name)
+                : undefined;
+
+        return own?.any || own?.positions.has(position) ||
+            (declared
+                ? [declared.symbol]
+                : isAfterDot(this.tokens, called)
+                    ? this.importedMethods(name)
+                    : []
             ).some(({ parameterText }) =>
                 referenceParameterIndexes(parameterText).has(position));
     }
@@ -267,7 +280,7 @@ export class RslCallEffects {
 
         return isSymbolToken(this.tokens[at + 1], "(") &&
             !isAfterDot(this.tokens, at) && PURE_CALLS.has(name) &&
-            !this.isRedefined(name);
+            !this.declared(at);
     }
 
     /**
@@ -322,13 +335,13 @@ export class RslCallEffects {
         const name = normalizeIdentifier(callee.value);
 
         if (isAfterDot(this.tokens, at)) {
-            return parameterEffectsByName(this.module).has(name) ||
+            return this.effects.methods.has(name) ||
                 this.importedMethods(name).length > 0
                 ? Reach.Variables
                 : QUIET_METHODS.has(name) ? Reach.Nothing : Reach.Objects;
         }
 
-        if (this.isRedefined(name)) {
+        if (this.declared(at)) {
             return Reach.Variables;
         }
 
@@ -384,8 +397,7 @@ export class RslCallEffects {
         let names = this.shared.get(procedure);
 
         if (!names) {
-            const effects = parameterEffectsByName(this.module)
-                .get(normalizeIdentifier(procedure.name));
+            const effects = this.effects.byStart.get(procedure.range.start);
 
             names = new Set(procedure.children
                 .filter(symbol => symbol.isParameter)
@@ -405,14 +417,24 @@ export class RslCallEffects {
             !this.isLocal(procedure, left) && !this.isLocal(procedure, right);
     }
 
-    /** Своя процедура с именем встроенной: что она делает, неизвестно. */
-    private isRedefined(name: string): boolean {
-        return parameterEffectsByName(this.module).has(name) ||
-            this.imported(name).length > 0;
+    /** Объявление проекта за именем без точки; встроенное — undefined. */
+    private declared(at: number): IIndexedSymbol | undefined {
+        const { value, start } = this.tokens[at];
+
+        return projectDeclaration(this.module, value, start, this.index);
     }
 
-    private imported(name: string): IIndexedSymbol[] {
-        return this.index?.findImportedSymbols(this.module.uri, name) || [];
+    /** Что меняет процедура этого файла. */
+    private effectsOf(
+        { uri, symbol }: IIndexedSymbol
+    ): IRslParameterEffects | undefined {
+        return uri === this.module.uri
+            ? this.effects.byStart.get(symbol.range.start)
+            : undefined;
+    }
+
+    private get effects(): ReturnType<typeof parameterEffectsOf> {
+        return parameterEffectsOf(this.module);
     }
 
     /** Методы подключённых классов с этим именем: чей вызван, не узнать. */
@@ -445,19 +467,9 @@ export class RslCallEffects {
     }
 
     private kindOf(token: IRslToken): CompletionItemKind | undefined {
-        const name = normalizeIdentifier(token.value);
-        const scopes = getScopeChain(this.module.symbolTree, token.start);
-
-        for (let depth = scopes.length - 1; depth >= 0; depth--) {
-            const own = getChildrenByName(scopes[depth]).get(name)?.[0];
-
-            if (own) {
-                return own.kind;
-            }
-        }
-
-        return this.index?.findImportedSymbols(this.module.uri, name)[0]
-            ?.symbol.kind ?? getDefaults().findSymbol(name)?.kind;
+        return visibleDeclaration(
+            this.module, token.value, token.start, this.index
+        )?.symbol.kind;
     }
 
     /** Имени присваивают, хоть и не объявляли: это переменная. */

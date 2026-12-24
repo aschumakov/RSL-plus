@@ -201,8 +201,17 @@ function testExternalSummaryAndReferenceBoundaries() {
         "Private Macro Hidden()",
         "End;",
         "Macro PublicMacro()",
+        "End;",
+        "Class Base()",
+        "  Private Macro ForHeirs()",
+        "  End;",
         "End;"
     ].join("\n"));
+    assert.strictEqual(
+        isLocalReferenceTarget(tree, tree.find("ForHeirs")),
+        false,
+        "приватный метод видят наследники из других файлов"
+    );
     assert.strictEqual(
         isLocalReferenceTarget(tree, tree.find("localValue")),
         true

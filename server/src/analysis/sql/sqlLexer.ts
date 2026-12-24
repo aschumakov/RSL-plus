@@ -11,11 +11,11 @@
 export interface IRslSqlCode {
     /**
      * Тот же текст той же длины: строки и комментарии — пробелами, у имён в
-     * двойных кавычках кавычки — пробелами, само имя остаётся.
+     * двойных кавычках кавычки — пробелами, само имя остаётся одним словом.
      */
     code: string;
-    /** Строка или комментарий не закрыты: что дальше, неизвестно. */
-    unclosed: boolean;
+    /** Где открылась строка или комментарий, которые не закрыты. */
+    open?: number;
 }
 
 const PAIRS: Record<string, string> = { "[": "]", "(": ")", "{": "}", "<": ">" };
@@ -33,12 +33,16 @@ export function rslSqlCode(sql: string): IRslSqlCode {
         if (char === "-" && next === "-") {
             const line = sql.indexOf("\n", at);
 
-            end = line < 0 ? sql.length : line;
+            if (line < 0) {
+                return { code: code + blank(sql.slice(at)), open: at };
+            }
+
+            end = line;
         } else if (char === "/" && next === "*") {
             const close = sql.indexOf("*/", at + 2);
 
             if (close < 0) {
-                return { code: code + blank(sql.slice(at)), unclosed: true };
+                return { code: code + blank(sql.slice(at)), open: at };
             }
 
             end = close + 2;
@@ -46,17 +50,16 @@ export function rslSqlCode(sql: string): IRslSqlCode {
             end = endOfString(sql, at);
 
             if (end < 0) {
-                return { code: code + blank(sql.slice(at)), unclosed: true };
+                return { code: code + blank(sql.slice(at)), open: at };
             }
         } else if (char === "\"") {
             const close = sql.indexOf("\"", at + 1);
 
             if (close < 0) {
-                return { code: code + blank(sql.slice(at)), unclosed: true };
+                return { code: code + blank(sql.slice(at)), open: at };
             }
 
-            /* Имя остаётся, кавычки — нет: `"BANK"."T"` → ` BANK . T `. */
-            code += " " + sql.slice(at + 1, close) + " ";
+            code += quotedName(sql.slice(at + 1, close));
             at = close + 1;
             continue;
         } else {
@@ -69,8 +72,35 @@ export function rslSqlCode(sql: string): IRslSqlCode {
         at = end;
     }
 
-    return { code, unclosed: false };
+    return { code };
 }
+
+/**
+ * Имя остаётся, кавычки — нет: `"BANK"."T"` → ` BANK . T `.
+ *
+ * Внутри кавычек команды не бывает: `"update dparty_dbt"` — одно имя, и
+ * словом запроса не становится ни оно, ни `"FROM"`.
+ */
+function quotedName(name: string): string {
+    const word = name.trim();
+    /* По краям бывает пробел: `\"` в литерале RSL — два знака. */
+    const at = name.indexOf(word);
+    const edge = KEYWORD.test(word) ? "_" : " ";
+
+    return edge.repeat(at + 1) + rslSqlName(word) +
+        edge.repeat(name.length - at - word.length + 1);
+}
+
+/** Имя таблицы так, как оно стоит в разобранном коде: `D-PARTY` → `D_PARTY`. */
+export function rslSqlName(name: string): string {
+    return name.replace(/[^\p{L}\p{N}_$#\n]/gu, "_");
+}
+
+const KEYWORD = new RegExp(
+    "^(?:select|from|join|using|where|set|values|into|on|order|group|" +
+    "having|update|delete|insert|merge|truncate|table|begin|then|loop)$",
+    "iu"
+);
 
 /** Где кончается строка в апострофах; `''` внутри и `q'[…]'`. */
 function endOfString(sql: string, start: number): number {

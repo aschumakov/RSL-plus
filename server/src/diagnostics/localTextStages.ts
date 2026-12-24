@@ -90,7 +90,7 @@ export function rslTextStages({
             "transactions",
             true,
             () => {
-                result.push(...buildRslTransactionDiagnostics(module));
+                result.push(...buildRslTransactionDiagnostics(module, index));
             }
         ],
         [

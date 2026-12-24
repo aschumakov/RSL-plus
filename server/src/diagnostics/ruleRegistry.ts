@@ -164,7 +164,8 @@ export const RSL_DIAGNOSTIC_RULES: readonly IRslDiagnosticRule[] = [
         phase: "local",
         settings: [],
         requires: [],
-        depends: TEXT_ONLY,
+        /* Exit подключённого модуля из макроса не выводит. */
+        depends: WITH_IMPORTS,
         cache: "none",
         resumable: false,
         produces: true

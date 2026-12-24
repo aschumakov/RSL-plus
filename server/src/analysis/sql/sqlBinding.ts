@@ -100,8 +100,15 @@ export function findWholeTableChange(sql: string): string | undefined {
     }
 
     /* Имя в кавычках — тоже имя: `update "BANK"."DPARTY_DBT" set …`. */
-    return WHOLE_TABLE_CHANGE.exec(rslSqlCode(sql).code)?.[1]
-        .replace(/\s+/gu, "");
+    const found = WHOLE_TABLE_CHANGE.exec(rslSqlCode(sql).code);
+
+    if (!found) {
+        return undefined;
+    }
+
+    /* Показывается как написано: `"D-PARTY"` в коде — уже `D_PARTY`. */
+    return sql.slice(found[0].length - found[1].length, found[0].length)
+        .replace(/"/gu, "").replace(/\s*\.\s*/gu, ".").trim();
 }
 
 const WHOLE_TABLE_CHANGE = new RegExp(

@@ -593,6 +593,93 @@ check(
         "\n  Macro Foo(z:Integer):Integer\n    \n  End;\nEnd;\n"
 );
 
+for (const [name, header, expected = header] of [
+    ["в несколько строк", "(a,\n    b:Integer): Integer"],
+    ["с комментарием", "(a) /* ) итог */ : Integer", "(a): Integer"],
+    ["со скобкой в комментарии", "(a, /* ) */ b) : Integer"]
+]) {
+    check(
+        "переопределение сохраняет тип результата: " + name,
+        "generateOverride",
+        `Class Base()\n  Macro Foo${header}\n  End;\nEnd;\n` +
+            "Class (Base) Child()\n  Macro Own()\n    [Return 1];\n  End;\nEnd;\n",
+        `Class Base()\n  Macro Foo${header}\n  End;\nEnd;\n` +
+            "Class (Base) Child()\n  Macro Own()\n    Return 1;\n  End;\n\n" +
+            `  Macro Foo${expected.replace(") :", "):")}\n    \n  End;\nEnd;\n`
+    );
+}
+
+const PAY = "Class Base()\n  Macro Pay(x)\n  End;\nEnd;\n";
+
+for (const [name, before, after] of [
+    [
+        "в пустом классе",
+        "Class (Base) Chi[l]d()\nEnd;\n",
+        "Class (Base) Child()\n  Macro Pay(x)\n    \n  End;\nEnd;\n"
+    ],
+    [
+        "в пустом классе на одной строке",
+        "Class (Base) Chi[l]d() End;\n",
+        "Class (Base) Child() \n  Macro Pay(x)\n    \n  End;\nEnd;\n"
+    ],
+    [
+        "в классе из одних полей",
+        "Class (Base) Child()\n  Var [a], b;\n  a = 1;\nEnd;\n",
+        "Class (Base) Child()\n  Var a, b;\n  a = 1;\n\n" +
+            "  Macro Pay(x)\n    \n  End;\nEnd;\n"
+    ]
+]) {
+    check("переопределение " + name, "generateOverride",
+        PAY + before, PAY + after);
+}
+
+check(
+    "база — ближайший класс с этим именем, а не первый по тексту",
+    "generateOverride",
+    "Class Other()\n  Class Base()\n    Macro Wrong()\n    End;\n  End;\nEnd;\n" +
+        "Class Outer()\n  " + PAY.trimEnd().replace(/\n/gu, "\n  ") +
+        "\n  Class (Base) Chi[l]d()\n  End;\nEnd;\n",
+    "Class Other()\n  Class Base()\n    Macro Wrong()\n    End;\n  End;\nEnd;\n" +
+        "Class Outer()\n  " + PAY.trimEnd().replace(/\n/gu, "\n  ") +
+        "\n  Class (Base) Child()\n    Macro Pay(x)\n      \n    End;\n" +
+        "  End;\nEnd;\n"
+);
+
+/* Свойства вызова — у того объявления, которое вызвано. */
+for (const [name, tools, main] of [
+    [
+        "одноимённый метод постороннего класса не закрывает процедуру",
+        "Macro Change(z:@Integer)\n  z = 7;\nEnd;\n",
+        "Class Other()\n  Macro Change(z)\n    Return z;\n  End;\nEnd;\n" +
+            "Macro T(a)\n  Var sa[]ved = a;\n  Change(saved);\n  Return a;\nEnd;\n"
+    ],
+    [
+        "унаследованный Trim — не встроенный",
+        "Class Base()\n  Macro Trim(z:@Integer)\n    z = 7;\n  End;\nEnd;\n",
+        "Class (Base) Doc()\n  Macro T(a)\n    Var sa[]ved = a;\n" +
+            "    Trim(saved);\n    Return a;\n  End;\nEnd;\n"
+    ],
+    [
+        "процедура файла не закрывает метод подключённого класса",
+        "Class Doc()\n  Macro Execute(p, z:@Integer)\n    z = 7;\n  End;\nEnd;\n",
+        "Macro Execute(p)\n  Return p;\nEnd;\n" +
+            "Macro T(a, d)\n  Var sa[]ved = 10;\n  d.Execute(a, saved);\n" +
+            "  Return a;\nEnd;\n"
+    ],
+    ...["d.ChangeIt()", "d.ChangeIt", "d.ChangeIt() + 1"].map(call => [
+        "метод рядом меняет переменную файла: " + call,
+        "Var common = 2;\nClass Doc()\n  Macro ChangeIt()\n    common = 7;\n" +
+            "    Return 4;\n  End;\nEnd;\n",
+        "Macro Look(p, q)\n  Return p * 10 + q;\nEnd;\n" +
+            "Macro T(d)\n  Var sa[]ved = common;\n" +
+            `  Return Look(saved, ${call});\nEnd;\n`
+    ])
+]) {
+    check("подстановка: " + name, "inlineVariable",
+        "Import tools;\n" + main, null,
+        { library: { "file:///d:/ref/tools.mac": tools } });
+}
+
 check(
     "поле наследника занимает имя метода",
     "generateOverride",

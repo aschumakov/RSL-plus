@@ -9,7 +9,7 @@ import {
     type IRslToken
 } from "../../parsing/lexer";
 import { RslCallEffects } from "../callEffects";
-import type { IIndexedModule } from "../../workspaceIndex";
+import type { IIndexedModule, WorkspaceIndex } from "../../workspaceIndex";
 import {
     declaredNames,
     isSemicolon,
@@ -19,6 +19,8 @@ import {
     type ISourceNote
 } from "../codeUnits";
 import type { ISqlTextUse, ISqlValue } from "./sqlText";
+import { getScopeChain } from "../../resolver/scopeLookup";
+import { isCallableKind } from "../../symbols/rslSymbol";
 
 /**
  * Тот же запрос с SqlParam вместо склейки.
@@ -75,7 +77,9 @@ interface IEdit {
 export function rewriteWithParameters(
     module: IIndexedModule,
     unit: ICodeUnit,
-    use: ISqlTextUse
+    use: ISqlTextUse,
+    /** Без него процедуры других файлов считаются способными на всё. */
+    index?: WorkspaceIndex
 ): ISourceNote | undefined {
     if (!use.expression) {
         return undefined;
@@ -90,7 +94,7 @@ export function rewriteWithParameters(
         return undefined;
     }
 
-    if (reordersCalls(module, unit, use, from, to)) {
+    if (reordersCalls(module, unit, use, to, index)) {
         return undefined;
     }
 
@@ -138,47 +142,59 @@ export function rewriteWithParameters(
 }
 
 /**
- * Поменяет ли перенос значений в MakeArray порядок вызовов.
+ * Поменяет ли перенос значений в MakeArray порядок вычислений.
  *
- * `"… b = '" + GetVal() + "'" + GetClause()`: значение уезжает в конец, и
- * GetClause выполнится раньше GetVal. Если они делят переменную, курсор или
- * состояние объекта, запрос станет другим. Готового варианта тогда нет —
- * остаётся совет словами.
+ * `"… b = '" + calls + "'" + GetClause()`: значение уезжает в конец, и
+ * GetClause выполнится раньше, чем прочитают calls. Если она меняет эту
+ * переменную, курсор или состояние объекта, запрос станет другим. Готового
+ * варианта тогда нет — остаётся совет словами.
  */
 function reordersCalls(
     module: IIndexedModule,
     unit: ICodeUnit,
     use: ISqlTextUse,
-    from: number,
-    to: number
+    to: number,
+    index?: WorkspaceIndex
 ): boolean {
     const { tokens } = unit;
     const all = module.syntax.tokens;
-    const effects = new RslCallEffects(module);
-    const inValue = (at: number): boolean =>
-        use.values.some(({ at: [start, end] }) => at >= start && at < end);
-    const calls = (at: number): boolean => {
-        const index = lowerBoundTokenIndex(all, tokens[at].start);
+    const effects = new RslCallEffects(module, index);
+    const placeOf = (at: number): number =>
+        lowerBoundTokenIndex(all, tokens[at].start);
+    const isCall = (at: number): boolean =>
+        effects.mayCall(placeOf(at)) && !effects.isPureCall(placeOf(at));
+    const procedure = getScopeChain(module.symbolTree, unit.node.end - 1)
+        .filter(({ kind }) => isCallableKind(kind)).pop();
+    /** Переменные значений, которые уже стоят левее. */
+    const passed = new Set<string>();
+    /** Среди них есть то, что меняет и чужой вызов. */
+    let fragile = false;
 
-        return all[index] === tokens[at] && effects.mayCall(index) &&
-            !effects.isPureCall(index);
-    };
-    let moved = false;
-    let stays = false;
-
-    for (let at = from; at < to; at++) {
-        if (tokens[at].kind !== "identifier" || !calls(at)) {
+    for (let at = use.values[0]?.at[0] ?? to; at < to; at++) {
+        if (tokens[at].kind !== "identifier") {
             continue;
         }
 
-        if (inValue(at)) {
-            moved = true;
-        } else {
-            stays = true;
+        const name = wordOf(tokens[at]);
+
+        if (use.values.some(({ at: [start, end] }) => at >= start && at < end)) {
+            /* Имя вызова без последствий: `StrUpr(a)` читает только a. */
+            if (effects.isPureCall(placeOf(at))) {
+                continue;
+            }
+
+            passed.add(name);
+            fragile ||= isAfterDot(tokens, at) || isCall(at) ||
+                !procedure || !effects.isLocal(procedure, name);
+        } else if (
+            fragile && isCall(at) ||
+            passed.has(name) && effects.mayChange(placeOf(at))
+        ) {
+            return true;
         }
     }
 
-    return moved && stays;
+    return false;
 }
 
 /**

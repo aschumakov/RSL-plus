@@ -228,7 +228,26 @@ test("действие с таблицей видно по словам пере
         ["q = [update dparty_dbt set a = 1];", ["update:0"]],
         /* Начало запроса в другой процедуре — не этот запрос. */
         ['Macro A()\n  sql = "update ";\nEnd;\nMacro B(sql)\n' +
-            '  sql = sql + "dparty_dbt";\nEnd;', ["mention:4"]]
+            '  sql = sql + "dparty_dbt";\nEnd;', ["mention:4"]],
+        /* Вложенная процедура не портит текст внешней. */
+        ['Macro A()\n  sql = "select 1 from ";\n  Macro B()\n' +
+            '    If (a) sql = "update "; End;\n  End;\n' +
+            '  sql = sql + "dparty_dbt";\nEnd;', ["read:5"]],
+        /* Текст заменили неизвестным: прежнее начало к нему не относится. */
+        ['sql = "update ";\nsql = GetStart("x");\n' +
+            'sql = sql + "dparty_dbt";', ["mention:2"]],
+        /* Собранного много: где бы его ни обрезали, кавычки не собьются. */
+        ...[0, 1, 2, 3, 4, 5].map(shift => [
+            `sql = "select ${"a".repeat(shift)} from t ";\n` +
+                "sql = sql + \"and b = 'x' \";\n".repeat(400) +
+                'sql = sql + "and c in (select 1 from dparty_dbt)";',
+            ["read:401"]
+        ]),
+        ['sql = "select 1 -- from ";\nsql = sql + "dparty_dbt\\n";\n' +
+            'sql = sql + "from dparty_dbt";', ["read:2"]],
+        /* Псевдоним в кавычках — не команда. */
+        ['x("select 1 as \\"update dparty_dbt\\" from dual");', []],
+        ['x("select 1 as \\"update\\" , dparty_dbt");', ["mention:0"]]
     ]) {
         assert.deepStrictEqual(actions(text), expected, text);
     }

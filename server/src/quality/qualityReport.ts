@@ -9,7 +9,7 @@ import { rangeInModule } from "../core/documentPosition";
 import type { IRslToken } from "../parsing/lexer";
 import type { IRslSyntaxNode } from "../parsing/syntaxParser";
 import { uriFileName } from "../core/uriFileName";
-import type { IIndexedModule } from "../workspaceIndex";
+import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import {
     collectCodeUnits,
     excerpt,
@@ -78,6 +78,8 @@ export interface IRslQualityRequest {
     /** То же по имени: «Макрос», «Класс» или «Класс.Метод». */
     unitName?: string;
     settings?: IRslQualitySettings;
+    /** Проект: без него подключённые процедуры неизвестны. */
+    index?: WorkspaceIndex;
     /** Готовые сообщения Problems; undefined — их ещё нет. */
     problems?: readonly Diagnostic[];
     isCancelled?(): boolean;
@@ -114,7 +116,7 @@ export async function buildRslQualityReport(
     }
 
     const slice = createWorkSlice();
-    const waitsOf = findTransactionWaits(module);
+    const waitsOf = findTransactionWaits(module, request.index);
     const { isSuppressed } = readRslSuppression(module.lex.tokens);
     const units: IRslQualityUnitRow[] = [];
     const findings: IRslQualityFinding[] = [];
@@ -129,7 +131,9 @@ export async function buildRslQualityReport(
 
         if (limits.sqlConcatenation) {
             measured.findings.push(
-                ...describeSqlUses(module, unit, measured.sqlUses)
+                ...describeSqlUses(
+                    module, unit, measured.sqlUses, request.index
+                )
                     .filter(item =>
                         !isSuppressed(item.rule, item.range.start.line))
                     /* Готовый вариант — это и есть текст запроса. */

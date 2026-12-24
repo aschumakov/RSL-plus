@@ -29,10 +29,10 @@ import {
     buildRslRenameEdit,
     findRslRenameConflict,
     RslRenameRefusal,
-    findRslUsageConflict,
     prepareRslRename,
     type IRslPrepareRenameResult
 } from "../renameProvider";
+import { findRslUsageConflict } from "../renameConflicts";
 
 /*
  * Использования символа: подсветка вхождений, поиск ссылок, переименование.
@@ -287,12 +287,12 @@ export function createRslSymbolUsageHandlers(
             const usageConflict = edit && target && await findRslUsageConflict(
                 environment.index,
                 environment.referenceIndex,
+                environment.resolver,
                 target.uri,
+                target.symbol.selectionRange.start,
                 edit,
                 params.newName,
-                isCancelled,
-                environment.resolver,
-                target.symbol.selectionRange.start
+                isCancelled
             );
 
             if (usageConflict) {

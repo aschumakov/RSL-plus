@@ -22,9 +22,11 @@ const {
 const {
     buildRslRenameEdit,
     findRslRenameConflict,
-    findRslUsageConflict,
     RslRenameRefusal
 } = require("../server/out/features/renameProvider");
+const {
+    findRslUsageConflict
+} = require("../server/out/features/renameConflicts");
 const { ReferenceIndex } = require("../server/out/analysis/referenceIndex");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
@@ -386,8 +388,8 @@ async function symbolConflict(
         assert.ok(edit, "правка обязана получиться");
 
         return await findRslUsageConflict(
-            index, referenceIndex, target.uri, edit, newName, () => false,
-            resolver, target.symbol.selectionRange.start
+            index, referenceIndex, resolver, target.uri,
+            target.symbol.selectionRange.start, edit, newName
         );
     } finally {
         fs.rmSync(directory, { recursive: true, force: true });
@@ -499,6 +501,96 @@ test("подключающих больше предела: однозначно
     files["z.mac"] = "Import right, part;\n";
 
     assert.match(await symbolConflict(files, "Rate2"), /может вести и к/u);
+    /* Владелец за пределом: в ответ он тоже входит. */
+    assert.match(await symbolConflict({
+        ...files,
+        "main.mac": files["main.mac"].replace("^", ""),
+        "right.mac": files["right.mac"].replace("Rate", "^Rate")
+    }, "Rate2", { open: ["right.mac"], at: "right.mac" }), /может вести и к/u);
+});
+
+test("переименование задевает файлы, в которых правок нет", async () => {
+    const left = "Macro ^Old()\n  Return 1;\nEnd;\n";
+    const right = "Macro Calc()\n  Return 2;\nEnd;\n";
+    const both = body => ({
+        "main.mac": left, "right.mac": right,
+        "user.mac": body
+    });
+    const run = "Macro Run()\n  Return Calc();\nEnd;\n";
+
+    for (const open of [["main.mac"], ["main.mac", "user.mac"]]) {
+        const ask = body => symbolConflict(both(body), "Calc", { open });
+
+        assert.match(await ask("Import main, right;\n" + run),
+            /Calc здесь уже занято: user\.mac, строка 3/u, "перехват");
+        assert.strictEqual(await ask("Import right, main;\n" + run),
+            undefined, "ближе по-прежнему right");
+        assert.match(
+            await ask("Import right, main;\nMacro Run()\n" +
+                "  Return Old();\nEnd;\n"),
+            /Calc здесь уже занято: user\.mac, строка 3/u,
+            "нового имени в файле нет, а обращение ушло бы к right"
+        );
+        assert.strictEqual(
+            await ask("Import main, right;\nMacro Run()\n" +
+                "  Return Old();\nEnd;\n"),
+            undefined
+        );
+    }
+
+    const user = body => ({
+        "main.mac": left,
+        "base.mac": "Class Base()\n  Macro Calc()\n  End;\nEnd;\n",
+        "user.mac": body
+    });
+
+    assert.match(await symbolConflict(user(
+        "Import main;\nMacro Run()\n  Return Abs(1);\nEnd;\n"
+    ), "Abs"), /Abs здесь уже занято/u, "встроенная функция");
+    assert.match(await symbolConflict(user(
+        "Import main, base;\nClass (Base) Child()\n  Macro Run()\n" +
+            "    Return Old();\n  End;\nEnd;\n"
+    ), "Calc"), /user\.mac, строка 4/u, "унаследованный метод ближе");
+});
+
+test("член встроенного класса тоже унаследован", async () => {
+    const heir = "Class (TBFile) Doc()\n  Macro Run()\n";
+    const file = call => "Macro ^Old()\n  Return 1;\nEnd;\n" + heir +
+        `    ${call}();\n  End;\nEnd;\n`;
+
+    assert.match(await symbolConflict({ "main.mac": file("Old") }, "Rewind"),
+        /Rewind здесь уже занято: main\.mac, строка 6/u);
+    /* Вызов и раньше был методом TBFile и им останется. */
+    assert.strictEqual(
+        await symbolConflict({ "main.mac": file("Rewind") }, "Rewind"),
+        undefined
+    );
+    assert.match(await symbolConflict({
+        "main.mac": heir.replace("Run", "^Run") + "  End;\nEnd;\n"
+    }, "Rewind"), /Rewind здесь уже занято/u, "метод заменил бы встроенный");
+});
+
+test("приватный метод переименовывается и у наследника в другом файле", async () => {
+    const files = {
+        "main.mac": "Class Base()\n  Private Macro ^Pay()\n  End;\nEnd;\n",
+        "user.mac": "Import main;\nClass (Base) Child()\n  Macro Run()\n" +
+            "    Var Total = 1;\n    Pay();\n  End;\nEnd;\n"
+    };
+
+    assert.match(
+        await symbolConflict(files, "Total"),
+        /Total уже объявлено там, где символ используется: user\.mac, строка 5/u
+    );
+    assert.strictEqual(await symbolConflict(files, "Fresh"), undefined);
+});
+
+test("местное имя не перехватывает рекурсивный вызов и имя подключившего", async () => {
+    assert.match(await symbolConflict({
+        "main.mac": "Macro Calc()\n  Var ^total = 1;\n  Return Calc();\nEnd;\n"
+    }, "Calc"), /уже используется: строка 3/u);
+    assert.match(await symbolConflict({
+        "main.mac": "Macro Run()\n  Var ^total = 1;\n  Return Given();\nEnd;\n"
+    }, "Given"), /уже используется: строка 3/u);
 });
 
 test("новое имя перехватило бы уже существующие обращения", async () => {

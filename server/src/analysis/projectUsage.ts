@@ -91,7 +91,10 @@ function explainUnused(
     const here = hiddenNames(module, new Set(names));
 
     unused.forEach((item, at) => {
-        const files = item.symbol.isPrivate ? 0 : elsewhere?.[at];
+        const { isPrivate, kind } = item.symbol;
+        /* Приватный метод зовут и наследники из других файлов. */
+        const files = isPrivate && kind !== CompletionItemKind.Method
+            ? 0 : elsewhere?.[at];
 
         if (files === undefined) {
             item.unused = "вызовов не найдено";

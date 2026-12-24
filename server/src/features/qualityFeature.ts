@@ -62,6 +62,7 @@ export function registerRslQuality(
 
             const settings = environment.getSettings(document.uri);
             const report = await buildRslQualityReport(module, {
+                index,
                 offset: params.position &&
                     document.offsetAt(params.position),
                 settings: settings.quality,

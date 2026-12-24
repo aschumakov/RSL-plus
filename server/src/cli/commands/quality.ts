@@ -2,7 +2,7 @@ import type { IRslAnalyzedFile } from "../../application/projectAnalysis";
 import { rangeInModule } from "../../core/documentPosition";
 import { errorMessage } from "../../core/errorText";
 import type { IRslProjectSettings } from "../../config/projectSettingsFile";
-import type { IIndexedModule } from "../../workspaceIndex";
+import type { IIndexedModule, WorkspaceIndex } from "../../workspaceIndex";
 import { RSL_CHECK_EXIT } from "../cliOutput";
 import { lazy } from "../lazyModules";
 import type { RslCliCatalog } from "../../indexing/projectCatalog";
@@ -49,7 +49,8 @@ export async function quality(
             catalog.relative(file),
             analysis.module(file),
             settings,
-            checked
+            checked,
+            analysis.index
         ));
         analysis.release(file);
     }
@@ -85,7 +86,8 @@ async function qualityOfFile(
     relative: string,
     module: IIndexedModule | undefined,
     settings: IRslProjectSettings | undefined,
-    checked: IRslAnalyzedFile
+    checked: IRslAnalyzedFile,
+    index: WorkspaceIndex
 ): Promise<IQueryAnswer> {
     const same = module && args.macro
         ? lazy.codeUnits().unitsNamed(module.syntax.root, args.macro)
@@ -106,6 +108,7 @@ async function qualityOfFile(
     const report = module && await lazy.qualityReport().buildRslQualityReport(
         module,
         {
+            index,
             unitName: args.macro,
             settings: args.hideStrings
                 ? {

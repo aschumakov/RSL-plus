@@ -26,9 +26,14 @@ export interface IRslParameterEffects {
     any: boolean;
 }
 
-export interface IRslNamedEffects extends IRslParameterEffects {
-    /** Есть процедура файла с таким именем, а не только методы. */
-    procedure: boolean;
+export interface IRslModuleEffects {
+    /** По началу объявления процедуры или метода. */
+    byStart: ReadonlyMap<number, IRslParameterEffects>;
+    /**
+     * Методы классов по имени. Одноимённые складываются: после точки не
+     * узнать, чей из них вызван.
+     */
+    methods: ReadonlyMap<string, IRslParameterEffects>;
 }
 
 /** Процедура с параметрами и её границы. */
@@ -105,18 +110,11 @@ export function collectSetParmEffects<T>(
 
 const effectsByTokens = new WeakMap<
     readonly IRslToken[],
-    ReadonlyMap<string, IRslNamedEffects>
+    IRslModuleEffects
 >();
 
-/**
- * Процедуры и методы файла по имени — и что они меняют.
- *
- * Одноимённые складываются: какой из методов вызван, по имени не узнать.
- * Имени нет в ответе — такой процедуры в файле нет.
- */
-export function parameterEffectsByName(
-    module: IIndexedModule
-): ReadonlyMap<string, IRslNamedEffects> {
+/** Что меняют процедуры и методы файла. */
+export function parameterEffectsOf(module: IIndexedModule): IRslModuleEffects {
     const { tokens, root } = module.syntax;
     const known = effectsByTokens.get(tokens);
 
@@ -124,7 +122,8 @@ export function parameterEffectsByName(
         return known;
     }
 
-    const result = new Map<string, IRslNamedEffects>();
+    const byStart = new Map<number, IRslParameterEffects>();
+    const methods = new Map<string, IRslParameterEffects>();
     const macros = collectUnitNodes(root)
         .filter(node => node.kind === "MacroDeclaration");
     const filled = collectSetParmEffects(
@@ -143,9 +142,10 @@ export function parameterEffectsByName(
     );
 
     for (const node of macros) {
-        const effects = result.get(nameOf(node)) ||
-            { positions: new Set<number>(), any: false, procedure: false };
         const own = filled.get(node);
+        const effects = {
+            positions: new Set(own?.positions), any: own?.any === true
+        };
 
         parametersOf(node).forEach((parameter, position) => {
             if (
@@ -156,12 +156,21 @@ export function parameterEffectsByName(
                 effects.positions.add(position);
             }
         });
-        own?.positions.forEach(position => effects.positions.add(position));
-        effects.any = effects.any || own?.any === true;
-        effects.procedure = effects.procedure ||
-            unitNodesAround(root, node).length === 2;
-        result.set(nameOf(node), effects);
+        byStart.set(node.start, effects);
+
+        if (unitNodesAround(root, node).at(-2)?.kind === "ClassDeclaration") {
+            const known = methods.get(nameOf(node));
+
+            methods.set(nameOf(node), {
+                positions: new Set([
+                    ...known?.positions || [], ...effects.positions
+                ]),
+                any: effects.any || known?.any === true
+            });
+        }
     }
+
+    const result = { byStart, methods };
 
     effectsByTokens.set(tokens, result);
 

@@ -4,19 +4,21 @@ import {
     type WorkspaceEdit
 } from "vscode-languageserver";
 
-import { normalizeIdentifier } from "../../parsing/lexer";
+import { projectDeclaration } from "../../analysis/calledDeclaration";
+import { wordOf } from "../../analysis/codeUnits";
+import { lowerBoundTokenIndex, normalizeIdentifier } from "../../parsing/lexer";
 import type { RslSymbol } from "../../symbols/rslSymbol";
 import type { IIndexedModule, WorkspaceIndex } from "../../workspaceIndex";
 import {
     keyword,
     singleFileEdit,
-    type IRslRefactor
+    type IRslRefactor,
+    type IRslRefactorContext
 } from "./refactorRegistry";
 
 import { lineIndent } from "../../analysis/procedureScope";
 import { rangeInModule } from "../../core/documentPosition";
 import { tailOffset } from "./extractMacro";
-import { classIn } from "../../diagnostics/overrideChecks";
 /**
  * Заготовка переопределения метода базового класса.
  *
@@ -74,26 +76,21 @@ function missingOverrides(
     }
 
     /*
-     * Базовый класс обязан определиться однозначно: имён вроде `Base` в
-     * проекте несколько, и взять чужой значит предложить чужую сигнатуру.
+     * Базу находит переход к объявлению: `Base` бывает и в другом файле, и
+     * вложенным в соседний класс, а чужой класс — это чужая сигнатура.
      */
-    const baseUri = index.catalog.classDeclaringUri(
-        module.uri,
-        derived.baseClassName
+    const found = projectDeclaration(
+        module, derived.baseClassName,
+        /* Имя ищется снаружи класса: его собственный член базой не будет. */
+        Math.max(0, derived.range.start - 1), index
     );
+    const base = found?.symbol;
+    const baseModule = found && index.getModule(found.uri);
 
-    if (!baseUri) {
-        return undefined;
-    }
-
-    const baseModule = baseUri === module.uri
-        ? module
-        : index.getModule(baseUri);
-    /* Вложенный класс ищется и среди вложенных: база может быть рядом. */
-    const base = classIn(baseModule, derived.baseClassName) ||
-        (baseModule && nestedClass(baseModule.symbolTree, derived.baseClassName));
-
-    if (!base || !baseModule || base === derived) {
+    if (
+        !base || !baseModule || base.kind !== CompletionItemKind.Class ||
+        base === derived
+    ) {
         return undefined;
     }
 
@@ -109,49 +106,61 @@ function missingOverrides(
     return methods.length > 0 ? { base, methods, baseModule } : undefined;
 }
 
-/** Класс с этим именем на любой глубине; первый по тексту. */
-function nestedClass(scope: RslSymbol, name: string): RslSymbol | undefined {
-    const wanted = normalizeIdentifier(name);
-
-    for (const child of scope.children) {
-        if (!child.isContainer) {
-            continue;
-        }
-
-        if (
-            child.kind === CompletionItemKind.Class &&
-            normalizeIdentifier(child.name) === wanted
-        ) {
-            return child;
-        }
-
-        const found = nestedClass(child, name);
-
-        if (found) {
-            return found;
-        }
-    }
-
-    return undefined;
+interface IInsertionPlace {
+    offset: number;
+    indent: string;
+    /** Что написать перед заготовкой и после неё. */
+    before: string;
+    after: string;
 }
 
-/** Куда встанет заготовка: за последним членом класса, перед его END. */
+/** Куда встанет заготовка: за последним методом класса либо перед его END. */
 function insertionPoint(
-    module: IIndexedModule,
+    { module, options }: IRslRefactorContext,
     derived: RslSymbol
-): { offset: number; indent: string } | undefined {
+): IInsertionPlace | undefined {
     const members = derived.children.filter(child =>
         PROCEDURE_KINDS.has(child.kind) || child.kind === CompletionItemKind.Class);
     const last = members[members.length - 1];
+    const eol = module.lex.eol || "\n";
 
-    if (!last) {
+    if (last) {
+        /* `End; End;` закрывает и класс: заготовка встаёт до END класса. */
+        return {
+            offset: tailOffset(module, last),
+            indent: lineIndent(module, last.range.start),
+            before: eol,
+            after: eol
+        };
+    }
+
+    const { source, syntax: { tokens } } = module;
+    let at = lowerBoundTokenIndex(tokens, derived.range.end);
+
+    /* Граница класса бывает и за точкой с запятой после End. */
+    while (at > 0 && (tokens[at]?.start ?? Infinity) > derived.range.start &&
+        !(tokens[at] && wordOf(tokens[at]) === "end" &&
+            tokens[at].end <= derived.range.end)) {
+        at--;
+    }
+
+    const end = tokens[at];
+
+    if (!end || wordOf(end) !== "end" || end.start < derived.range.start) {
+        /* Класс ещё пишется. */
         return undefined;
     }
 
-    /* `End; End;` закрывает и класс: заготовка встаёт до END класса. */
+    const outer = lineIndent(module, derived.range.start);
+    const line = source.lastIndexOf("\n", end.start - 1) + 1;
+    const alone = source.slice(line, end.start).trim() === "";
+
     return {
-        offset: tailOffset(module, last),
-        indent: lineIndent(module, last.range.start)
+        offset: alone ? line : end.start,
+        indent: outer + (options.indent || "    "),
+        /* Поля отделяет пустая строка; в пустом классе отделять нечего. */
+        before: alone && derived.children.length === 0 ? "" : eol,
+        after: alone ? eol : eol + outer
     };
 }
 
@@ -171,7 +180,7 @@ export const generateOverrideRefactor: IRslRefactor = {
             derived
         );
 
-        if (!missing || !insertionPoint(context.module, derived)) {
+        if (!missing || !insertionPoint(context, derived)) {
             return [];
         }
 
@@ -193,7 +202,7 @@ export const generateOverrideRefactor: IRslRefactor = {
             context.index,
             derived
         );
-        const place = insertionPoint(context.module, derived);
+        const place = insertionPoint(context, derived);
         const wanted = normalizeIdentifier(
             String(candidate.data?.method || "")
         );
@@ -206,13 +215,12 @@ export const generateOverrideRefactor: IRslRefactor = {
 
         const eol = context.module.lex.eol || "\n";
         const inner = place.indent + (context.options.indent || "    ");
-        const text = [
-            "",
+        const text = place.before + [
             place.indent + keyword("Macro", context.options) + " " +
                 method.name + signature(method, missing!.baseModule),
             inner,
             place.indent + keyword("End", context.options) + ";"
-        ].join(eol) + eol;
+        ].join(eol) + place.after;
 
         return singleFileEdit(context.module, [{
             range: rangeInModule(context.module, place.offset, place.offset),
@@ -236,22 +244,15 @@ function signature(method: RslSymbol, module?: IIndexedModule): string {
 
 /** `: Integer` после списка параметров — как записан у базового метода. */
 function resultType(module: IIndexedModule, method: RslSymbol): string {
-    const header = module.source.slice(
-        method.selectionRange.end,
-        module.source.indexOf("\n", method.selectionRange.end) < 0
-            ? module.source.length
-            : module.source.indexOf("\n", method.selectionRange.end)
-    );
-    let depth = 0;
+    const header = module.source.slice(method.selectionRange.end);
+    const { parameterText, typeName } = method;
+    const at = header.indexOf(parameterText);
+    const written = at < 0 ? undefined
+        : RESULT_TYPE.exec(header.slice(at + parameterText.length))?.[1];
 
-    for (let at = 0; at < header.length; at++) {
-        if (header[at] === "(") {
-            depth++;
-        } else if (header[at] === ")" && --depth === 0) {
-            return /^\s*:\s*@?[\p{L}\p{N}_]+/u.exec(header.slice(at + 1))?.[0]
-                .trimStart() ?? "";
-        }
-    }
-
-    return "";
+    return written ?? (method.isTypeVariant ? "" : ": " + typeName);
 }
+
+/** Между списком и типом бывают перенос строки и комментарий. */
+const RESULT_TYPE =
+    /^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*)*(:\s*@?[\p{L}\p{N}_]+)/u;
