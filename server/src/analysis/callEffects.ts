@@ -2,6 +2,7 @@ import { CompletionItemKind } from "vscode-languageserver";
 
 import { getDefaults } from "../defaults";
 import { referenceParameterIndexes } from "../language/argumentList";
+import { LITERAL_KEYWORDS } from "../language/rslLanguageReference";
 import {
     type IRslToken,
     isAfterDot,
@@ -9,7 +10,7 @@ import {
     normalizeIdentifier
 } from "../parsing/lexer";
 import { getChildrenByName, getScopeChain } from "../resolver/scopeLookup";
-import { isCallableKind } from "../symbols/rslSymbol";
+import { isCallableKind, type RslSymbol } from "../symbols/rslSymbol";
 import type {
     IIndexedModule,
     IIndexedSymbol,
@@ -29,11 +30,10 @@ import { SQL_COMMANDS, SQL_RUNNERS } from "./sql/sqlCalls";
  * `ground = GetGround;`. Сомнение — это «может».
  */
 
-/**
- * Вызовы, которые не меняют переданных им переменных.
- *
- * Процедура из другого файла сюда не входит: что она делает с параметром,
- * отсюда не видно.
+/*
+ * Имя говорит о вызове только тогда, когда объявления с этим именем не видно:
+ * своя процедура Trim или метод Execute, хотя бы и из подключённого файла,
+ * вправе делать что угодно.
  */
 const PURE_CALLS = new Set([
     /* Строки, числа, даты: ответ зависит только от аргументов. */
@@ -49,59 +49,39 @@ const FAILING_CALLS = new Set([
     "int", "double", "money", "numeric", "decimal", "makedouble", "makemoney",
     "mod", "pow", "date", "time", "dttm", "dateshift", "monname"
 ]);
-const READING_CALLS = new Set([
-    ...PURE_CALLS,
-    /* Сообщения. */
-    "print", "println", "message", "msgbox", "msgboxex", "confwin", "errbox",
-    "trace", "runerror", "exit",
-    /* SQL и коллекции. */
-    ...SQL_RUNNERS, ...SQL_COMMANDS, "sqlparam", "loanssqlparam",
-    "makearray", "rsdrecordset", "trsbdataset", "tarray", "existfile",
-    "getenv"
+/** Читают базу, файл или среду, создают объект — и следа не оставляют. */
+const QUIET_CALLS = new Set([
+    ...PURE_CALLS, ...SQL_COMMANDS, "sqlparam", "loanssqlparam", "makearray",
+    "tarray", "existfile", "getenv"
 ]);
+/** Своих аргументов не меняют, но их выполнение заметно: вывод, SQL, выход. */
+const VISIBLE_CALLS = new Set([
+    "print", "println", "message", "msgbox", "msgboxex", "confwin", "errbox",
+    "trace", "runerror", "exit", ...SQL_RUNNERS, "rsdrecordset", "trsbdataset"
+]);
+const QUIET_METHODS = new Set(["value", "item", "field"]);
 /** Методы, чьи аргументы — номер, имя поля или добавляемое значение. */
 const READING_METHODS = new Set([
-    "value", "execute", "addparam", "additem", "item", "field"
+    ...QUIET_METHODS, "execute", "addparam", "additem"
 ]);
 
-export type IChangedArguments = (argument: number) => boolean;
+/** До чего дотягивается вызов, если не считать его аргументов. */
+enum Reach {
+    Nothing,
+    /** Экран, база, файл: переменные программы целы. */
+    World,
+    /** Поля объектов. */
+    Objects,
+    /** Переменные файла и всего, что к нему подключено. */
+    Variables
+}
+
+const LITERALS = new Set<string>(LITERAL_KEYWORDS);
+
+type IChangedArguments = (argument: number) => boolean;
 
 const NOTHING: IChangedArguments = () => false;
 const ANYTHING: IChangedArguments = () => true;
-
-/** Какие аргументы может изменить вызов, открытый этой скобкой. */
-export function changedArguments(
-    module: IIndexedModule,
-    tokens: readonly IRslToken[],
-    open: number
-): IChangedArguments {
-    const callee = tokens[open - 1];
-
-    if (callee?.kind !== "identifier") {
-        /* `F(1)(a)` — вызов неизвестно чего; прочее — просто скобки. */
-        return isSymbolToken(callee, ")") ? ANYTHING : NOTHING;
-    }
-
-    const name = normalizeIdentifier(callee.value);
-
-    if (RSL_RESERVED_WORDS.has(name)) {
-        return NOTHING;
-    }
-
-    const effects = parameterEffectsByName(module).get(name);
-    const own: IChangedArguments = argument => effects !== undefined &&
-        (effects.any || effects.positions.has(argument));
-
-    if (isAfterDot(tokens, open - 1)) {
-        /* Чей это метод, по имени не узнать. */
-        return READING_METHODS.has(name) && !effects?.any &&
-            !effects?.positions.size ? NOTHING : ANYTHING;
-    }
-
-    return effects?.procedure
-        ? own
-        : READING_CALLS.has(name) ? NOTHING : ANYTHING;
-}
 
 /** Что меняет вычисление выражения. */
 export interface IRslChanges {
@@ -109,12 +89,16 @@ export interface IRslChanges {
     names: ReadonlySet<string>;
     /** Возможно, и переменные файла или поля объектов. */
     outside: boolean;
+    /** Выполнение заметно: сообщение, запрос или изменение. */
+    traced: boolean;
 }
 
 /** Те же вопросы о местах одного файла. */
 export class RslCallEffects {
     private readonly tokens: readonly IRslToken[];
     private assigned: Set<string> | undefined;
+    private closure: ReadonlySet<string> | undefined;
+    private readonly shared = new Map<RslSymbol, ReadonlySet<string>>();
 
     constructor(
         private readonly module: IIndexedModule,
@@ -173,9 +157,41 @@ export class RslCallEffects {
 
         const open = openBracketBefore(this.tokens, at.first);
 
-        return open > 0 && changedArguments(this.module, this.tokens, open)(
+        return open > 0 && this.changedArguments(open)(
             argumentPlaceOf(this.tokens, at.first)?.position ?? 0
         );
+    }
+
+    /** Какие аргументы может изменить вызов, открытый этой скобкой. */
+    private changedArguments(open: number): IChangedArguments {
+        const callee = this.tokens[open - 1];
+
+        if (callee?.kind !== "identifier") {
+            /* `F(1)(a)` — вызов неизвестно чего; прочее — просто скобки. */
+            return isSymbolToken(callee, ")") ? ANYTHING : NOTHING;
+        }
+
+        const name = normalizeIdentifier(callee.value);
+
+        if (RSL_RESERVED_WORDS.has(name)) {
+            return NOTHING;
+        }
+
+        const own = parameterEffectsByName(this.module).get(name);
+
+        if (isAfterDot(this.tokens, open - 1)) {
+            /* Чей это метод, по имени не узнать. */
+            return READING_METHODS.has(name) && !own?.any &&
+                !own?.positions.size && this.importedMethods(name).length === 0
+                ? NOTHING : ANYTHING;
+        }
+
+        if (own?.procedure) {
+            return argument => own.any || own.positions.has(argument);
+        }
+
+        return (QUIET_CALLS.has(name) || VISIBLE_CALLS.has(name)) &&
+            this.imported(name).length === 0 ? NOTHING : ANYTHING;
     }
 
     /** Границы вместе со скобками вокруг, если это не скобки вызова. */
@@ -198,7 +214,8 @@ export class RslCallEffects {
      */
     changesForSure(place: number): boolean {
         const at = this.withoutBrackets(place, place).first;
-        const callee = this.tokens[openBracketBefore(this.tokens, at) - 1];
+        const called = openBracketBefore(this.tokens, at) - 1;
+        const callee = this.tokens[called];
 
         if (!this.mayChange(place) || callee?.kind !== "identifier") {
             return false;
@@ -210,8 +227,11 @@ export class RslCallEffects {
 
         return own
             ? own.any || own.positions.has(position)
-            : this.imported(name).some(({ symbol }) =>
-                referenceParameterIndexes(symbol.parameterText).has(position));
+            : (isAfterDot(this.tokens, called)
+                ? this.importedMethods(name)
+                : this.imported(name).map(({ symbol }) => symbol)
+            ).some(({ parameterText }) =>
+                referenceParameterIndexes(parameterText).has(position));
     }
 
     /**
@@ -274,34 +294,49 @@ export class RslCallEffects {
     }
 
     /**
-     * Мог ли вызов с этой скобкой поменять что-нибудь снаружи.
+     * Заметит ли кто-нибудь, что это имя выполнилось раньше или позже.
      *
      * onlyVariables — важны только переменные файла: метод объекта, которого
-     * в файле нет, до них не дотянется.
+     * не видно, до них не дотянется, а сообщение и запрос их не меняют.
      */
-    leavesTrace(open: number, onlyVariables = false): boolean {
-        const callee = this.tokens[open - 1];
+    leavesTrace(at: number, onlyVariables = false): boolean {
+        return this.reachOf(at) >=
+            (onlyVariables ? Reach.Variables : Reach.World);
+    }
 
-        if (callee?.kind !== "identifier") {
-            return isSymbolToken(callee, ")");
+    private reachOf(at: number): Reach {
+        const callee = this.tokens[at];
+
+        if (isSymbolToken(callee, ")") && isSymbolToken(this.tokens[at + 1], "(")) {
+            return Reach.Variables;
+        }
+
+        if (!this.mayCall(at)) {
+            return Reach.Nothing;
         }
 
         const name = normalizeIdentifier(callee.value);
 
-        if (isAfterDot(this.tokens, open - 1)) {
-            return onlyVariables
-                ? parameterEffectsByName(this.module).has(name)
-                : !READING_METHODS.has(name);
+        if (isAfterDot(this.tokens, at)) {
+            return parameterEffectsByName(this.module).has(name) ||
+                this.importedMethods(name).length > 0
+                ? Reach.Variables
+                : QUIET_METHODS.has(name) ? Reach.Nothing : Reach.Objects;
         }
 
-        return !RSL_RESERVED_WORDS.has(name) &&
-            (!READING_CALLS.has(name) || this.isRedefined(name));
+        if (this.isRedefined(name)) {
+            return Reach.Variables;
+        }
+
+        return QUIET_CALLS.has(name)
+            ? Reach.Nothing
+            : VISIBLE_CALLS.has(name) ? Reach.World : Reach.Variables;
     }
 
     /** Что вычисление этих токенов может поменять. */
     changesOf(first: number, last: number): IRslChanges {
         const names = new Set<string>();
-        let outside = false;
+        let reach = Reach.Nothing;
 
         for (let at = first; at <= last; at++) {
             const token = this.tokens[at];
@@ -310,12 +345,60 @@ export class RslCallEffects {
                 names.add(normalizeIdentifier(token.value));
             }
 
-            outside ||= isSymbolToken(token, "(")
-                ? this.leavesTrace(at)
-                : !isSymbolToken(this.tokens[at + 1], "(") && this.mayCall(at);
+            reach = Math.max(reach, this.reachOf(at));
         }
 
-        return { names, outside };
+        return {
+            names,
+            outside: reach >= Reach.Objects,
+            traced: reach >= Reach.World || names.size > 0
+        };
+    }
+
+    /**
+     * Меняет ли имя только эта процедура: её переменная, параметр, константа.
+     *
+     * Параметр, связанный с переменной вызывающего, меняют и под чужим
+     * именем: через второй такой параметр — `Test(p, p)` — или через саму
+     * переменную, если она общая.
+     */
+    isLocal(procedure: RslSymbol, name: string): boolean {
+        const has = (symbol: RslSymbol): boolean =>
+            normalizeIdentifier(symbol.name) === name;
+
+        return LITERALS.has(name) ||
+            this.module.symbolTree.children.some(symbol =>
+                symbol.kind === CompletionItemKind.Constant && has(symbol)) ||
+            (procedure.children.some(has) &&
+                !this.isShared(procedure, name) &&
+                /* Вложенная процедура видит и меняет переменные внешней. */
+                !procedure.children.some(symbol => symbol.isContainer));
+    }
+
+    /** Параметр по ссылке или тот, в который пишет SetParm. */
+    isShared(procedure: RslSymbol, name: string): boolean {
+        let names = this.shared.get(procedure);
+
+        if (!names) {
+            const effects = parameterEffectsByName(this.module)
+                .get(normalizeIdentifier(procedure.name));
+
+            names = new Set(procedure.children
+                .filter(symbol => symbol.isParameter)
+                .filter((_symbol, at) =>
+                    effects?.any || effects?.positions.has(at))
+                .map(symbol => normalizeIdentifier(symbol.name)));
+            this.shared.set(procedure, names);
+        }
+
+        return names.has(name);
+    }
+
+    /** Могут ли два разных имени значить одну переменную. */
+    mayBeSame(procedure: RslSymbol, left: string, right: string): boolean {
+        return left !== right &&
+            (this.isShared(procedure, left) || this.isShared(procedure, right)) &&
+            !this.isLocal(procedure, left) && !this.isLocal(procedure, right);
     }
 
     /** Своя процедура с именем встроенной: что она делает, неизвестно. */
@@ -326,6 +409,26 @@ export class RslCallEffects {
 
     private imported(name: string): IIndexedSymbol[] {
         return this.index?.findImportedSymbols(this.module.uri, name) || [];
+    }
+
+    /** Методы подключённых классов с этим именем: чей вызван, не узнать. */
+    private importedMethods(name: string): RslSymbol[] {
+        const { index, module: { uri } } = this;
+        const found = index?.catalog.findByName(name)
+            .filter(item => item.container && item.uri !== uri &&
+                isCallableKind(item.kind)) || [];
+
+        if (!index || found.length === 0) {
+            return [];
+        }
+
+        this.closure ||= new Set(
+            index.getImportedModules(uri).map(item => item.uri)
+        );
+
+        return found.filter(item => this.closure?.has(item.uri))
+            .map(item => index.resolveSymbolRef(item))
+            .filter(symbol => symbol !== undefined);
     }
 
     private isVariable(token: IRslToken): boolean {

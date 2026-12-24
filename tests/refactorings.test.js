@@ -737,6 +737,84 @@ check(
     }
 );
 
+/* ── Чей вызов и чья переменная ─────────────────────────────────────────── */
+
+const WRITER = "(z:@Integer)\n  z = 7;\n  Return z;\nEnd;\n";
+const TOOLS = {
+    library: {
+        "file:///d:/ref/tools.mac": "Macro Trim" + WRITER +
+            "Macro ExecSqlSelect" + WRITER +
+            "Class Doc()\nMacro Execute" + WRITER + "End;\n"
+    }
+};
+
+for (const call of ["Trim", "ExecSqlSelect", "d.Execute"]) {
+    check(
+        "подстановка: у " + call + " из Import параметр по ссылке",
+        "inlineVariable",
+        `Import tools;\nMacro Run(a, d)\n  Var [x] = a;\n  ${call}(x);\n` +
+            "  Return a;\nEnd;\n",
+        null,
+        TOOLS
+    );
+}
+
+check(
+    "подстановка: встроенная Trim переменную не меняет",
+    "inlineVariable",
+    "Macro Run(a)\n  Var [x] = a;\n  Trim(x);\n  Return a;\nEnd;\n",
+    "Macro Run(a)\n  Trim(a);\n  Return a;\nEnd;\n"
+);
+
+for (const [name, second, expected] of [
+    ["по ссылке: Run(p, p) — одна переменная", "a:@Integer, b:@Integer", null],
+    ["a — копия", "a, b:@Integer",
+        "Macro Run(a, b:@Integer)\n  b = 7;\n  Return a;\nEnd;\n"]
+]) {
+    check(
+        "подстановка: параметры " + name,
+        "inlineVariable",
+        `Macro Run(${second})\n  Var [x] = a;\n  b = 7;\n  Return x;\nEnd;\n`,
+        expected
+    );
+}
+
+for (const call of ["d.Execute()", "d.PostPayment()", "MsgBox(b)",
+    "ExecSql(\"q\")"]) {
+    check(
+        `вынос: деление не обгоняет ${call}`,
+        "extractVariable",
+        `Macro Run(d, b)\n  Return ${call} + [100 / b];\nEnd;\n`,
+        null
+    );
+    check(
+        `вынос: ${call} не обгоняет деление`,
+        "extractVariable",
+        `Macro Run(d, b)\n  Return 100 / b + [${call}];\nEnd;\n`,
+        null
+    );
+}
+
+check(
+    "вынос: Abs и деление переставить можно",
+    "extractVariable",
+    "Macro Run(b)\n  Return Abs(b) + [100 / b];\nEnd;\n",
+    "Macro Run(b)\n  Var value = 100 / b;\n  Return Abs(b) + value;\nEnd;\n"
+);
+
+for (const [name, source] of [
+    ["зовёт вложенную процедуру", "Macro Run(a)\n  Macro Inner(p)\n" +
+        "    Return p;\n  End;\n  [a = Inner(1);]\n  Return a;\nEnd;\n"],
+    ["меняет одну переменную под двумя именами",
+        "Macro Run(a:@Integer, b:@Integer)\n  Var c;\n" +
+        "  [b = 7;\n  c = a;]\n  Return c;\nEnd;\n"],
+    ["в цикле читает две переменные с прошлого круга",
+        "Macro Run(a, k)\n  While (k < 3)\n    [a = a + 1;\n" +
+        "    k = k + a;]\n  End;\nEnd;\n"]
+]) {
+    check("вынос в процедуру: блок " + name, "extractMacro", source, null);
+}
+
 /* ── Общее ──────────────────────────────────────────────────────────────── */
 
 test("один и тот же вход даёт один и тот же результат", () => {

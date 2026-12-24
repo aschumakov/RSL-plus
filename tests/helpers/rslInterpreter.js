@@ -6,7 +6,7 @@
  * Нарочно не пользуется разбором плагина: общая ошибка в приоритете операций
  * осталась бы незамеченной. Знает Var, присваивание, IF, WHILE, RETURN,
  * вызовы — и без скобок, — SetParm, параметры по ссылке, вложенные
- * процедуры и поля класса.
+ * процедуры, поля класса, объекты с методами и MsgBox.
  *
  * Деление на ноль — ответ программы, он возвращается в поле error. Любая
  * другая ошибка — самого вычислителя: она летит наружу, иначе тест молча
@@ -99,8 +99,18 @@ function parse(source) {
             throw new SyntaxError("не выражение: " + word);
         }
 
+        const name = word.toLowerCase();
+        const args = peek() === "(" ? list(expression) : undefined;
+
+        if (peek() !== ".") {
+            return { kind: "name", name, args };
+        }
+
+        take();
+
         return {
-            kind: "name", name: word.toLowerCase(),
+            kind: "member", object: { kind: "name", name, args },
+            name: take().toLowerCase(),
             args: peek() === "(" ? list(expression) : undefined
         };
     }
@@ -254,6 +264,8 @@ function parse(source) {
  */
 function run(source, macro, args, { lazy = true, imported = "" } = {}) {
     const program = [...parse(imported), ...parse(source)];
+    const classes = new Map(program.filter(({ kind }) => kind === "class")
+        .map(item => [item.name, item]));
     const shared = scopeOf(program);
     const calls = [];
     let steps = 0;
@@ -297,6 +309,14 @@ function run(source, macro, args, { lazy = true, imported = "" } = {}) {
                 return node.operator === "not" ? Number(!value) : -value;
             }
             case "binary": return binary(node, scope);
+            case "member": {
+                const object = evaluate(node.object, scope);
+                const field = object.cells.get(node.name);
+
+                return field && !node.args
+                    ? field.value
+                    : call(node.name, node.args || [], scope, object);
+            }
             default: {
                 const cell = cellOf(scope, node.name);
 
@@ -338,11 +358,21 @@ function run(source, macro, args, { lazy = true, imported = "" } = {}) {
         return a / b;
     }
 
-    function call(name, nodes, scope) {
+    function call(name, nodes, scope, object) {
         const cells = nodes.map(node => node.kind === "name" && !node.args &&
             cellOf(scope, node.name) || { value: evaluate(node, scope) });
         /* Переменная читается после соседних аргументов: худший случай. */
         const values = cells.map(cell => cell.value);
+
+        if (object) {
+            return invoke(object.macros.get(name), name, cells, values);
+        }
+
+        if (name === "msgbox") {
+            calls.push("msgbox(" + values.join(",") + ")");
+
+            return 0;
+        }
 
         if (name === "setparm") {
             const target = scope.arguments[values[0]];
@@ -352,6 +382,18 @@ function run(source, macro, args, { lazy = true, imported = "" } = {}) {
             }
 
             return 0;
+        }
+
+        if (find(scope, "macros", name)) {
+            return invoke(find(scope, "macros", name), name, cells, values);
+        }
+
+        if (classes.has(name)) {
+            const made = scopeOf(classes.get(name).body, shared);
+
+            execute(classes.get(name).body, made);
+
+            return made;
         }
 
         if (name === "abs") {
@@ -364,10 +406,12 @@ function run(source, macro, args, { lazy = true, imported = "" } = {}) {
             return values[0] % values[1];
         }
 
-        const target = find(scope, "macros", name);
+        throw new ReferenceError("нет процедуры " + name);
+    }
 
+    function invoke(target, name, cells, values) {
         if (!target) {
-            throw new ReferenceError("нет процедуры " + name);
+            throw new ReferenceError("нет метода " + name);
         }
 
         calls.push(name + "(" + values.join(",") + ")");

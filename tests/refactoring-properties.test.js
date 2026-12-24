@@ -1,7 +1,8 @@
 "use strict";
 
 /**
- * «Вынести в переменную» и «Подставить значение» не меняют программу.
+ * «Вынести в переменную», «Подставить значение» и «Вынести в процедуру» не
+ * меняют программу.
  *
  * Отдельные примеры закрепляют найденное: `2 * [3 + 4]`, `Fill(x)` с SetParm.
  * Здесь программы и выделения случайные, а верность правки решает вычислитель:
@@ -19,6 +20,9 @@ const {
     inlineVariableRefactor
 } = require("../server/out/features/codeActions/extractRefactors");
 const {
+    extractMacroRefactor
+} = require("../server/out/features/codeActions/extractMacro");
+const {
     keepsRslSyntax
 } = require("../server/out/features/codeActions/refactorRegistry");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
@@ -28,7 +32,22 @@ const { test } = require("./helpers/suite");
 
 const URI = "file:///d:/refactor/main.mac";
 const TOOLS_URI = "file:///d:/refactor/tools.mac";
-const TOOLS = "Var value = 6;\n";
+/**
+ * Подключённый модуль: имена у процедур и методов — как у встроенных, а
+ * делают они своё.
+ */
+const TOOLS = [
+    "Var value = 6;",
+    "Macro Trim(p:@Integer)", "  p = p + 4;", "  Return p;", "End;",
+    "Macro Index(p)", "  SetParm(0, 9);", "  Return p;", "End;",
+    "Macro Round(p)", "  value = value + p;", "  Return value;", "End;",
+    "Class Till()", "Var total = 2;",
+    "Macro Execute(p:@Integer)", "  p = p + total;", "  total = total + 1;",
+    "  Return p;", "End;",
+    "Macro Value(p)", "  value = value + p;", "  Return total;", "End;",
+    "Macro AddItem(p)", "  SetParm(0, 5);", "  Return total;", "End;",
+    "End;", ""
+].join("\n");
 const PROGRAMS = 2500;
 /** Процедуры, которые меняют аргумент, общую переменную или ничего. */
 const HEAD = [
@@ -75,7 +94,9 @@ function program(random) {
     const pick = list => list[random(list.length)];
     const place = pick(Object.keys(PLACES));
     const names = ["a", "b", "common"];
-    const calls = ["Take", "Bump", "Look", "Abs", "Mod"];
+    const calls = ["Take", "Bump", "Look", "Abs", "Mod", "MsgBox"];
+    /* Меняют аргумент. */
+    const writers = ["Fill", "Change", "Take", "Bump"];
     /* Имена, которые выбрал бы и сам плагин. */
     const wanted = ["value", "value2", "result", "value3"];
     let locals = 0;
@@ -84,6 +105,17 @@ function program(random) {
     if (place !== "file") {
         wanted.shift();
         names.push("value", "value");
+    }
+
+    if (place === "import") {
+        const tools = [
+            "Trim", "Index", "Round", "till.Execute", "till.Value",
+            "till.AddItem"
+        ];
+
+        calls.push(...tools);
+        writers.push(...tools);
+        names.push("till.total");
     }
 
     const fresh = () => random(3) === 0 && wanted.length > 0
@@ -159,9 +191,11 @@ function program(random) {
         }
 
         switch (kind) {
-            case 3: return `${indent}${pick(names)} = ${text(2)};\n`;
+            case 3: return `${indent}` +
+                pick(names.filter(name => !name.includes("."))) +
+                ` = ${text(2)};\n`;
             case 4:
-            case 5: return `${indent}${pick(["Fill", "Change", "Take", "Bump"])}(` +
+            case 5: return `${indent}${pick(writers)}(` +
                 `${random(3) ? pick(names) : text(1)});\n`;
             case 6: return `${indent}Look(${text(1)}, ${pick(names)});\n`;
             case 7:
@@ -191,7 +225,15 @@ function program(random) {
         return text;
     }
 
-    let main = "Macro T(a, b)\n";
+    /* Одна переменная в двух параметрах по ссылке — или общая. */
+    const linked = !["class", "macro"].includes(place) && random(2) === 0;
+    let main = linked
+        ? "Macro T(a:@Integer, b:@Integer)\n"
+        : "Macro T(a, b)\n";
+
+    if (place === "import") {
+        main += "  Var till = Till();\n";
+    }
 
     if (place === "implicit") {
         main += "  value = 3;\n";
@@ -209,10 +251,14 @@ function program(random) {
         () => statement(2, "  ")).join("");
     main += `  Return ${expression(3).text};\nEnd;\n`;
 
+    const start = "Macro Start(p, q)\n  Var got = T(" +
+        pick(["p, p", "p, common", "common, q", "p, q"]) +
+        ");\n  Return got * 1000 + p * 10 + q;\nEnd;\n";
+
     return {
         source: (place === "import" ? "Import tools;\n" : "") + HEAD +
-            PLACES[place](respace(main, random)),
-        entry: place === "macro" ? "Outer" : "T",
+            PLACES[place](respace(main, random)) + (linked ? start : ""),
+        entry: linked ? "Start" : place === "macro" ? "Outer" : "T",
         imported: place === "import" ? TOOLS : ""
     };
 }
@@ -241,10 +287,10 @@ function apply(refactor, module, index, start, end) {
         : undefined;
 }
 
-test("случайные программы: вынос и подстановка ничего не меняют", () => {
+test("случайные программы: три действия ничего не меняют", () => {
     const random = randomFrom(20261223);
     const samples = [];
-    const done = { extract: 0, inline: 0, compared: 0, finished: 0 };
+    const done = { extract: 0, inline: 0, macro: 0, compared: 0, finished: 0 };
 
     for (let round = 0; round < PROGRAMS; round++) {
         const sample = program(random);
@@ -280,6 +326,10 @@ test("случайные программы: вынос и подстановк�
             }
 
             before.forEach((answer, at) => {
+                /* Сама новая процедура — не изменение. */
+                after[at].calls = after[at].calls.filter(call =>
+                    !call.startsWith("extracted("));
+
                 assert.deepStrictEqual(after[at], answer, about);
                 done.compared++;
                 done.finished += answer.error === undefined ? 1 : 0;
@@ -292,6 +342,18 @@ test("случайные программы: вынос и подстановк�
 
             check("extract", extractVariableRefactor,
                 tokens[from].start, tokens[to].end);
+        }
+
+        /* Блок — от начала одной строки процедуры до конца другой. */
+        const lines = [...source.slice(main).matchAll(/^ +.*;$/gmu)];
+
+        for (let attempt = 0; attempt < 12; attempt++) {
+            const from = random(lines.length);
+            const last = lines[Math.min(lines.length - 1, from + random(4))];
+
+            check("macro", extractMacroRefactor,
+                main + lines[from].index + lines[from][0].search(/\S/u),
+                main + last.index + last[0].length);
         }
 
         const opened = [];
@@ -312,5 +374,6 @@ test("случайные программы: вынос и подстановк�
     assertVaried(samples);
     console.log("[METRIC] программ " + PROGRAMS + ", " + JSON.stringify(done));
     assert.ok(done.extract > PROGRAMS && done.inline > PROGRAMS / 10 &&
+        done.macro > PROGRAMS / 5 &&
         done.finished > PROGRAMS * 5, JSON.stringify(done));
 });

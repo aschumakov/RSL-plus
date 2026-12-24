@@ -11,13 +11,13 @@ import {
     lowerBoundTokenIndex,
     normalizeIdentifier
 } from "../parsing/lexer";
-import { changedArguments, type IChangedArguments } from "./callEffects";
+import { RslCallEffects } from "./callEffects";
 import {
     referenceParameterIndexes
 } from "../language/argumentList";
 import { isSemicolon } from "./codeUnits";
 import { isCallableKind, type RslSymbol } from "../symbols/rslSymbol";
-import type { IIndexedModule } from "../workspaceIndex";
+import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import {
     enclosingRslProcedure,
     lineIndent,
@@ -40,6 +40,7 @@ import {
  *   присваивают ей в самой процедуре: в новой она была бы уже другой;
  *   в выделении есть GetParm, SetParm или ParmCount: они работают с
  *   параметрами той процедуры, в которой стоят;
+ *   выделение зовёт процедуру, вложенную в эту: снаружи её не видно;
  *   выделение не начинается со своей строки.
  *
  * Переменные, которые выделение читает, становятся параметрами. Если оно
@@ -105,7 +106,13 @@ export interface IExtractMacroPlan {
 
 /** Можно ли вынести участок и что для этого передать; иначе undefined. */
 export function prepareExtractMacro(
-    context: { module: IIndexedModule; start: number; end: number }
+    context: {
+        module: IIndexedModule;
+        /** Без него о вызовах других файлов судят только по имени. */
+        index?: WorkspaceIndex;
+        start: number;
+        end: number;
+    }
 ): IExtractMacroPlan | undefined {
     const { module } = context;
     const procedure = enclosingRslProcedure(module, context.start);
@@ -145,12 +152,25 @@ export function prepareExtractMacro(
         return undefined;
     }
 
+    /* Вложенную процедуру видно только из её внешней. */
+    const nested = new Set(procedure.children
+        .filter(({ kind }) => isCallableKind(kind))
+        .map(({ name }) => normalizeIdentifier(name)));
+
+    if (nested.size > 0 && tokens.some((token, at) =>
+        token.kind === "identifier" && !isAfterDot(tokens, at) &&
+        nested.has(normalizeIdentifier(token.value)))) {
+        return undefined;
+    }
+
     const locals = localsOf(procedure);
     const declared = new Set(procedure.children
         .filter(child => LOCAL_KINDS.has(child.kind) &&
             child.range.start >= bounds.start && child.range.end <= bounds.end)
         .map(child => normalizeIdentifier(child.name)));
-    const inside = classify(tokens, locals, module);
+    const effects = new RslCallEffects(module, context.index);
+    const first = lowerBoundTokenIndex(module.syntax.tokens, bounds.start);
+    const inside = classify(tokens, locals, effects, first);
     const outside = usesOutside(module, procedure, bounds);
 
     /* Объявленное внутри и читаемое снаружи уехало бы вместе с текстом. */
@@ -201,6 +221,21 @@ export function prepareExtractMacro(
         }
 
         returned = local.name;
+    }
+
+    /*
+     * Параметр `a: @Integer` в новой процедуре станет копией. Если блок
+     * меняет его под другим именем — через второй такой параметр или вызовом,
+     * которому видна сама переменная, — копия этого не заметит.
+     */
+    if (parameters.map(normalizeIdentifier).some(name =>
+        effects.isShared(procedure, name) && (
+            [...inside.written, ...inside.others.filter(item => item.written)
+                .map(item => item.name)]
+                .some(other => effects.mayBeSame(procedure, name, other)) ||
+            tokens.some((_token, at) => effects.leavesTrace(first + at, true))
+        ))) {
+        return undefined;
     }
 
     return {
@@ -341,39 +376,19 @@ interface IUsedNames {
 function classify(
     tokens: readonly IRslToken[],
     locals: ReadonlyMap<string, RslSymbol>,
-    module: IIndexedModule
+    effects: RslCallEffects,
+    /** Номер первого токена выделения в файле. */
+    first: number
 ): IUsedNames {
     const written = new Set<string>();
     const others: IUsedNames["others"] = [];
     const used: string[] = [];
     const seen = new Set<string>();
-    /** Открытые скобки: чей это вызов и какой по счёту аргумент сейчас. */
-    const calls: Array<{ changes: IChangedArguments; argument: number }> = [];
 
     for (let index = 0; index < tokens.length; index++) {
         const token = tokens[index];
         const previous = tokens[index - 1];
         const next = tokens[index + 1];
-
-        if (isSymbolToken(token, "(")) {
-            calls.push({
-                changes: changedArguments(module, tokens, index),
-                argument: 0
-            });
-            continue;
-        }
-
-        if (isSymbolToken(token, ")")) {
-            calls.pop();
-            continue;
-        }
-
-        const call = calls[calls.length - 1];
-
-        if (call && isSymbolToken(token, ",")) {
-            call.argument++;
-            continue;
-        }
 
         if (token.kind !== "identifier" || isAfterDot(tokens, index)) {
             /* Член объекта — другое имя. */
@@ -389,13 +404,7 @@ function classify(
             continue;
         }
 
-        /*
-         * Измениться может только переменная, переданная целиком: у
-         * `Fill(a + 1)` менять нечего.
-         */
-        if (assigned || (call?.changes(call.argument) &&
-            (isSymbolToken(previous, "(") || isSymbolToken(previous, ",")) &&
-            (isSymbolToken(next, ")") || isSymbolToken(next, ",")))) {
+        if (assigned || effects.mayChange(first + index)) {
             written.add(word);
         }
 
@@ -480,6 +489,19 @@ function usesOutside(
         }
     }
 
+    /* В цикле блок на следующем круге прочитает то, что сам и записал. */
+    if (from < bounds.start) {
+        const inside = rslTokensIn(tokens, bounds.start, bounds.end);
+
+        for (const name of new Set(inside
+            .filter(token => token.kind === "identifier")
+            .map(token => normalizeIdentifier(token.value)))) {
+            if (!startsWithValue(inside, name)) {
+                needed.add(name);
+            }
+        }
+    }
+
     /* Ссылочный параметр виден вызывающему и после возврата. */
     const references = referenceParameterIndexes(procedure.parameterText);
 
@@ -491,6 +513,25 @@ function usesOutside(
         });
 
     return { names, assigned, needed };
+}
+
+/** Блок первым делом и без условий даёт имени новое значение: `x = a;`. */
+function startsWithValue(tokens: readonly IRslToken[], name: string): boolean {
+    const isName = (token: IRslToken): boolean =>
+        token.kind === "identifier" && normalizeIdentifier(token.value) === name;
+    const first = tokens.findIndex((token, at) =>
+        isName(token) && !isAfterDot(tokens, at));
+
+    if (!isSymbolToken(tokens[first + 1], "=") || tokens.slice(0, first)
+        .some(token => token.kind === "identifier" &&
+            BLOCK_START.has(normalizeIdentifier(token.value)))) {
+        return false;
+    }
+
+    const end = tokens.findIndex((token, at) =>
+        at > first && isSemicolon(token));
+
+    return !tokens.slice(first + 1, end).some(isName);
 }
 
 /**

@@ -1,6 +1,5 @@
 import {
     CodeActionKind,
-    CompletionItemKind,
     type TextEdit,
     type WorkspaceEdit
 } from "vscode-languageserver";
@@ -304,7 +303,7 @@ function isSameBefore(
     const pure = !effects.mayFail(at, last);
     const procedure = enclosingRslProcedure(module, value[0].start);
     const steady = pure && procedure !== undefined &&
-        [...names].every(name => isLocalName(module, procedure, name));
+        [...names].every(name => effects.isLocal(procedure, name));
     const changes = effects.changesOf(at, last);
     const read = new Set<string>();
     /*
@@ -337,7 +336,7 @@ function isSameBefore(
                 effects.mayFail(closed.open - 1, closed.open - 1);
 
             if (!steady && closed && isSymbolToken(tokens[closed.open], "(") &&
-                effects.leavesTrace(closed.open, pure)) {
+                effects.leavesTrace(closed.open - 1, pure)) {
                 traced = true;
             }
         } else if (
@@ -357,9 +356,7 @@ function isSameBefore(
             return false;
         } else if (
             !steady && !isSymbolToken(tokens[current + 1], "(") &&
-            !(pure && (isAfterDot(tokens, current) ||
-                isSymbolToken(tokens[current + 1], "."))) &&
-            effects.mayCall(current)
+            effects.leavesTrace(current, pure)
         ) {
             traced = true;
         }
@@ -373,17 +370,14 @@ function isSameBefore(
             effects.mayFail(current, current);
     }
 
-    if (traced || fails && leavesChanges(changes) || isReadChanged(module, procedure, changes, read)) {
+    if (traced || fails && changes.traced ||
+        isReadChanged(effects, procedure, changes, read)) {
         return false;
     }
 
     /* `a != null and a + 1 > 2`: условие слева проверяет ту же переменную. */
     return !levels.some(({ choice }) => choice) ||
         pure && ![...names].some(name => read.has(name));
-}
-
-function leavesChanges({ names, outside }: IRslChanges): boolean {
-    return outside || names.size > 0;
 }
 
 /** Имя переменной или поле, которое здесь читают. */
@@ -398,14 +392,14 @@ function isReadName(tokens: readonly IRslToken[], at: number): boolean {
 
 /** Меняет ли вычисление то, что рядом читают: порядок тогда важен. */
 function isReadChanged(
-    module: IIndexedModule,
+    effects: RslCallEffects,
     procedure: RslSymbol | undefined,
     changes: IRslChanges,
     read: ReadonlySet<string>
 ): boolean {
     return [...read].some(name => changes.names.has(name) ||
         changes.outside &&
-            !(procedure && isLocalName(module, procedure, name)));
+            !(procedure && effects.isLocal(procedure, name)));
 }
 
 function isDeclaredAt(tokens: readonly IRslToken[], at: number): boolean {
@@ -702,7 +696,8 @@ const WRITING_BUILTINS = new Set([
  * случается и до чтения. Отказ — при любом из этих:
  *
  *   чтение вне блока объявления, выше него или во вложенной процедуре;
- *   запись в переменную, из которой посчитано значение;
+ *   запись в переменную, из которой посчитано значение, — в том числе под
+ *   другим именем: `Test(p, p)` с параметрами по ссылке;
  *   вызов, который мог изменить не местную переменную;
  *   значение с вызовом или то, что может остановить программу, — если
  *   чтение не одно или до него успевает выполниться что-то ещё.
@@ -723,7 +718,7 @@ function keepsValue(
         effects, lowerBoundTokenIndex(tokens, value[0].start), value
     );
     const callsMatter = !pure || [...names].some(name =>
-        !isLocalName(module, procedure, name));
+        !effects.isLocal(procedure, name));
     const start = lowerBoundTokenIndex(tokens, value[0].start);
     const changes = effects.changesOf(start, start + value.length - 1);
 
@@ -788,6 +783,12 @@ function keepsValue(
             return false;
         }
 
+        /* `b = 7` меняет и `a`, если процедуру вызвали как `Test(p, p)`. */
+        if (isWritten(tokens, at) && [...names].some(name =>
+            effects.mayBeSame(procedure, name, word))) {
+            return false;
+        }
+
         /* Вызов без скобок; со скобками выполнится на закрывающей. */
         if (callsMatter && !isSymbolToken(tokens[at + 1], "(") &&
             effects.mayCall(at)) {
@@ -800,7 +801,7 @@ function keepsValue(
 
         /* Значение меняет то, что теперь прочитают раньше него. */
         if (at < last && isReadName(tokens, at) &&
-            isReadChanged(module, procedure, changes, new Set([word]))) {
+            isReadChanged(effects, procedure, changes, new Set([word]))) {
             return false;
         }
 
@@ -828,24 +829,7 @@ function keepsValue(
         }
     }
 
-    return !fails || pure || !leavesChanges(changes);
-}
-
-/** Меняет ли имя только эта процедура: её переменная, параметр, константа. */
-function isLocalName(
-    module: IIndexedModule,
-    procedure: RslSymbol,
-    name: string
-): boolean {
-    const has = (symbol: RslSymbol): boolean =>
-        normalizeIdentifier(symbol.name) === name;
-
-    return LITERAL_SET.has(name) ||
-        module.symbolTree.children.some(symbol =>
-            symbol.kind === CompletionItemKind.Constant && has(symbol)) ||
-        (procedure.children.some(has) &&
-            /* Вложенная процедура видит и меняет переменные внешней. */
-            !procedure.children.some(symbol => symbol.isContainer));
+    return !fails || pure || !changes.traced;
 }
 
 /** Имена, которые читает выражение: без операторов и членов объектов. */
