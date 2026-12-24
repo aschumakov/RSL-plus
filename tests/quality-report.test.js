@@ -432,6 +432,11 @@ End;
                 "SqlParam(\"name\", name), SqlParam(\"name2\", name)), false);"
         ]);
 
+        /* Значение уехало бы в MakeArray — после GetClause: порядок другой. */
+        assert.deepStrictEqual(await fix(
+            "  ExecSql(\"select x from t where b = '\" + GetVal() + \"'\" + GetClause());"
+        ), []);
+
         /* В кавычках база получала строку: дата остаётся строкой. */
         assert.deepStrictEqual(await fix(
             "  ExecSql(\"delete from t where b < to_date('\" + day + \"', 'dd.mm.yyyy') and c = \" + String(id));"

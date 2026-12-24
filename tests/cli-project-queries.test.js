@@ -18,7 +18,7 @@ process.env.RSL_PLUS_INDEX_DIR = path.join(ROOT, "index");
 
 const { RslMcpTools } = require("../server/out/cli/mcpTools");
 const { runRslQuery } = require("../server/out/cli/queryCommands");
-const { cachedSignificantTokens, lexRsl } = require("../server/out/parsing/lexer");
+const { lexRsl, syntaxTokens } = require("../server/out/parsing/lexer");
 const {
     findRslTableUses, rslTableNames
 } = require("../server/out/analysis/sql/sqlTables");
@@ -197,7 +197,7 @@ test("кто меняет и кто читает таблицу", async () => {
 
 test("действие с таблицей видно по словам перед ней", () => {
     const actions = text => findRslTableUses(
-        cachedSignificantTokens(lexRsl(text).tokens), rslTableNames("dparty_dbt")
+        syntaxTokens(lexRsl(text).tokens), rslTableNames("dparty_dbt")
     ).map(item => item.action + ":" + item.line);
 
     for (const [text, expected] of [
@@ -216,7 +216,19 @@ test("действие с таблицей видно по словам пере
         ['f = TBFile("party", "R");', ["file:0"]],
         ['file p ("party.dbt") key 0 write;', ["file write:0"]],
         ["file p (party) key 0;\nwrite(p);", ["file:0"]],
-        ["record p (party);", []]
+        ["record p (party);", []],
+        /* Слова в строках и комментариях запроса — не действие. */
+        ['x("select a from t /* update */, dparty_dbt");', ["read:0"]],
+        ["x(\"select 'delete', a from dparty_dbt\");", ["read:0"]],
+        ['x("select a -- update\\n from dparty_dbt");', ["read:0"]],
+        /* Имя в кавычках и схема через пробелы. */
+        ['x("update \\"BANK\\".\\"DPARTY_DBT\\" set a = 1");', ["update:0"]],
+        ['x("update bank . dparty_dbt set a = 1");', ["update:0"]],
+        /* SQL в квадратных скобках — тоже запрос. */
+        ["q = [update dparty_dbt set a = 1];", ["update:0"]],
+        /* Начало запроса в другой процедуре — не этот запрос. */
+        ['Macro A()\n  sql = "update ";\nEnd;\nMacro B(sql)\n' +
+            '  sql = sql + "dparty_dbt";\nEnd;', ["mention:4"]]
     ]) {
         assert.deepStrictEqual(actions(text), expected, text);
     }

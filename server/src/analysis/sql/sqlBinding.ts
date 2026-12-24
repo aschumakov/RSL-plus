@@ -19,6 +19,8 @@
  */
 
 /** Кусок текста, который известен только при выполнении. */
+import { RSL_SQL_TABLE_NAME, rslSqlCode } from "./sqlLexer";
+
 export const UNKNOWN_SQL = "\u0001";
 
 export interface ISqlPlaces {
@@ -93,11 +95,19 @@ export function findSqlPlaces(sql: string): ISqlPlaces {
 export function findWholeTableChange(sql: string): string | undefined {
     const { code, unclear } = withoutQuoted(sql);
 
-    return unclear || code.includes(UNKNOWN_SQL) || hasOwnWhere(code)
-        ? undefined
-        : /^\s*(?:delete(?:\s+from)?|update)\s+([\p{L}\p{N}_$#.]+)/iu
-            .exec(code)?.[1];
+    if (unclear || code.includes(UNKNOWN_SQL) || hasOwnWhere(code)) {
+        return undefined;
+    }
+
+    /* Имя в кавычках — тоже имя: `update "BANK"."DPARTY_DBT" set …`. */
+    return WHOLE_TABLE_CHANGE.exec(rslSqlCode(sql).code)?.[1]
+        .replace(/\s+/gu, "");
 }
+
+const WHOLE_TABLE_CHANGE = new RegExp(
+    "^\\s*(?:delete(?:\\s+from)?|update)\\s+(" + RSL_SQL_TABLE_NAME + ")",
+    "iu"
+);
 
 /** WHERE самого запроса: у вложенного SELECT в скобках — свой. */
 function hasOwnWhere(code: string): boolean {

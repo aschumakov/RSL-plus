@@ -5,6 +5,7 @@ import {
 } from "../../parsing/lexer";
 import { wordOf } from "../codeUnits";
 import { UNKNOWN_SQL } from "./sqlBinding";
+import { rslSqlCode } from "./sqlLexer";
 import { concatenation, targetOf } from "./sqlText";
 
 /**
@@ -50,10 +51,14 @@ export function rslTableNames(written: string): IRslTableNames {
 }
 
 const LETTER = "[\\p{L}\\p{N}_$#]";
-/** Действие — последние слова перед таблицей, возможно со схемой. */
+/**
+ * Действие — последние слова перед таблицей, возможно со схемой:
+ * `bank.`, `bank . ` и `"BANK".` — кавычки к этому месту уже убраны.
+ */
 const ACTION = new RegExp(
     "(?<!" + LETTER + ")(insert\\s+into|merge\\s+into|update|" +
-    "delete(?:\\s+from)?|truncate\\s+table|into)\\s+(?:[\\w$#]+\\.)?\"?$",
+    "delete(?:\\s+from)?|truncate\\s+table|into)\\s+" +
+    "(?:" + LETTER + "+\\s*\\.\\s*)?$",
     "iu"
 );
 /** Слова, с которых начинается часть запроса. */
@@ -63,21 +68,19 @@ const CLAUSE = new RegExp(
     "giu"
 );
 const SOURCES = new Set(["from", "join", "using"]);
-/** Комментарий и подсказка оптимизатору стоят между словами запроса. */
-const COMMENT = /\/\*[\s\S]*?\*\//gu;
 /** Перенос строки в литерале: `\` в конце строки и `\n`. */
-const BREAK = /\\(?:\r?\n|[nrt])/gu;
+const ESCAPE = /\\(?:\r?\n|.)/gu;
 /** Столько текста перед таблицей хватает, чтобы узнать действие. */
 const NEAR = 4000;
 
 export function findRslTableUses(
-    /** Без пробелов и комментариев. */
+    /** Без пробелов и комментариев; SQL в `[ ... ]` — тоже текст запроса. */
     tokens: readonly IRslToken[],
     names: IRslTableNames
 ): IRslTableUse[] {
     const table = new RegExp(
         "(?<!" + LETTER + ")(?:" + names.sql.map(escaped).join("|") + ")" +
-        "(?!" + LETTER + "|\\.\\w)",
+        "(?!" + LETTER + "|\\s*\\.\\s*" + LETTER + ")",
         "giu"
     );
     const uses: IRslTableUse[] = [];
@@ -86,6 +89,12 @@ export function findRslTableUses(
     let next = 0;
 
     tokens.forEach((token, at) => {
+        /* У каждой процедуры свои переменные: `sql` в B — не `sql` из A. */
+        if (token.kind === "identifier" && STARTS_UNIT.has(wordOf(token)) &&
+            !isSymbolToken(tokens[at - 1], ".")) {
+            tails.clear();
+        }
+
         if (names.file && token.kind === "identifier") {
             const opened = openedFile(tokens, at, names.file);
 
@@ -113,13 +122,22 @@ export function findRslTableUses(
                 continue;
             }
 
-            const text = tokens[from].raw.slice(1, -1);
+            const text = sqlOf(tokens[from]);
+            /*
+             * Строки и комментарии запроса — пробелами, имена в кавычках —
+             * без кавычек. Начало берётся вместе с собранным раньше: строка
+             * SQL могла открыться в прежнем куске.
+             */
+            const joined = rslSqlCode(before + text).code;
+            const code = joined.slice(joined.length - text.length);
 
-            for (const found of text.matchAll(table)) {
+            for (const found of code.matchAll(table)) {
                 uses.push({
-                    action: actionOf(before + text.slice(0, found.index)),
-                    line: tokens[from].line +
-                        (text.slice(0, found.index).match(/\n/gu)?.length || 0)
+                    action: actionOf(joined.slice(0, joined.length -
+                        text.length + found.index)),
+                    /* По написанному: `\n` в литерале строку файла не меняет. */
+                    line: tokens[from].line + (tokens[from].raw
+                        .slice(1, 1 + found.index).match(/\n/gu)?.length || 0)
                 });
             }
 
@@ -138,8 +156,37 @@ function isText(token: IRslToken): boolean {
     return token.kind === "string" || token.kind === "square";
 }
 
+/**
+ * Текст запроса в литерале той же длины, что и написан: смещения нужны для
+ * номера строки. `\"` — кавычка имени, `\n` и `\` в конце строки —
+ * перевод строки: за `--` комментарий кончается на нём.
+ */
+function sqlOf(token: IRslToken): string {
+    const text = token.raw.slice(1, -1);
+
+    return token.kind === "square"
+        ? text
+        : text.replace(ESCAPE, unescaped);
+}
+
+/** Экранированный знак той же длины: `\n` → ` \n`, `\"` → ` "`. */
+function unescaped(found: string): string {
+    const char = found.slice(1);
+
+    if (char === "n") {
+        return " \n";
+    }
+
+    if (char === "\n" || char === "\r\n") {
+        return " " + char;
+    }
+
+    return " " + (char === "t" || char === "r" ? " " : char);
+}
+
+/** Код перед таблицей: строки и комментарии запроса уже пробелами. */
 function actionOf(before: string): RslTableAction {
-    const text = before.slice(-NEAR).replace(BREAK, " ").replace(COMMENT, " ");
+    const text = before.slice(-NEAR);
     const written = ACTION.exec(text)?.[1].toLowerCase().split(/\s/u)[0];
 
     /* `insert all into a into b`: у второй таблицы слово insert — раньше. */
@@ -204,6 +251,9 @@ function openedFile(
 
     return "file";
 }
+
+/** С них начинается процедура: собранный текст запроса — уже чужой. */
+const STARTS_UNIT = new Set(["macro", "class"]);
 
 const FILE_MODES = new Set(["key", "mem", "normal", "sort", "txt", "append"]);
 

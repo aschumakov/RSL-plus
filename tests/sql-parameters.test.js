@@ -46,6 +46,25 @@ function risks(...lines) {
         .map(item => [item.code, item.severity, item.range.start.line]);
 }
 
+test("имя таблицы без WHERE — и в кавычках, и со схемой", () => {
+    const index = new WorkspaceIndex();
+    const tables = lines => {
+        index.updateOpenModule(URI, ["Macro T(id, x)", ...lines, "End;", ""]
+            .join("\n"), 1);
+
+        return buildRslDiagnostics(index.getModule(URI), index)
+            .filter(item => item.code === "sql-without-where")
+            .map(item => /таблицу (\S+)/u.exec(item.message)?.[1]);
+    };
+
+    assert.deepStrictEqual(tables([
+        "  ExecSql(\"update dparty_dbt set a = 1\");",
+        "  ExecSql(\"update \\\"DPARTY_DBT\\\" set a = 1\");",
+        "  ExecSql(\"delete from \\\"DPARTY_DBT\\\"\");",
+        "  ExecSql(\"update \\\"BANK\\\".\\\"DPARTY_DBT\\\" set a = 1\");"
+    ]), ["dparty_dbt", "DPARTY_DBT", "DPARTY_DBT", "BANK.DPARTY_DBT"]);
+});
+
 test("UPDATE и DELETE без WHERE", () => {
     assert.deepStrictEqual(risks(
         "  var sql = \"update dpay_dbt set a = 1\", from;",

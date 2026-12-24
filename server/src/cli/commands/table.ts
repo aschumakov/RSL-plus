@@ -9,7 +9,7 @@ import {
 } from "../../analysis/sql/sqlTables";
 import { decodeRslSourceText } from "../../core/textDecoding";
 import type { RslCliCatalog } from "../../indexing/projectCatalog";
-import { cachedSignificantTokens, lexRsl } from "../../parsing/lexer";
+import { lexRsl, syntaxTokens } from "../../parsing/lexer";
 import { searched } from "../declarations";
 import { folderScope, type IRslQueryArguments, QueryError } from "../queryArguments";
 import type { IQueryAnswer, IQueryLine } from "../queryOutput";
@@ -65,7 +65,8 @@ export function tableUses(
         const lines = source.split(/\r\n|\r|\n/u);
 
         for (const { action, line } of findRslTableUses(
-            cachedSignificantTokens(lexRsl(source).tokens), names
+            /* SQL в `[ ... ]` — тоже запрос: значимые токены его отбрасывают. */
+            syntaxTokens(lexRsl(source).tokens), names
         )) {
             found.push({ file, action, line, code: lines[line].trim() });
         }

@@ -4,9 +4,11 @@ import { rangeInModule } from "../../core/documentPosition";
 import {
     isAfterDot,
     isSymbolToken,
+    lowerBoundTokenIndex,
     matchingParenIndex,
     type IRslToken
 } from "../../parsing/lexer";
+import { RslCallEffects } from "../callEffects";
 import type { IIndexedModule } from "../../workspaceIndex";
 import {
     declaredNames,
@@ -88,6 +90,10 @@ export function rewriteWithParameters(
         return undefined;
     }
 
+    if (reordersCalls(module, unit, use, from, to)) {
+        return undefined;
+    }
+
     const names: string[] = [];
     const edits: IEdit[] = [];
     const parameters: string[] = [];
@@ -129,6 +135,50 @@ export function rewriteWithParameters(
         range: rangeInModule(module, tokens[from].start, tokens[to - 1].end),
         text: changedLines(module.source, start, end, edits)
     };
+}
+
+/**
+ * Поменяет ли перенос значений в MakeArray порядок вызовов.
+ *
+ * `"… b = '" + GetVal() + "'" + GetClause()`: значение уезжает в конец, и
+ * GetClause выполнится раньше GetVal. Если они делят переменную, курсор или
+ * состояние объекта, запрос станет другим. Готового варианта тогда нет —
+ * остаётся совет словами.
+ */
+function reordersCalls(
+    module: IIndexedModule,
+    unit: ICodeUnit,
+    use: ISqlTextUse,
+    from: number,
+    to: number
+): boolean {
+    const { tokens } = unit;
+    const all = module.syntax.tokens;
+    const effects = new RslCallEffects(module);
+    const inValue = (at: number): boolean =>
+        use.values.some(({ at: [start, end] }) => at >= start && at < end);
+    const calls = (at: number): boolean => {
+        const index = lowerBoundTokenIndex(all, tokens[at].start);
+
+        return all[index] === tokens[at] && effects.mayCall(index) &&
+            !effects.isPureCall(index);
+    };
+    let moved = false;
+    let stays = false;
+
+    for (let at = from; at < to; at++) {
+        if (tokens[at].kind !== "identifier" || !calls(at)) {
+            continue;
+        }
+
+        if (inValue(at)) {
+            moved = true;
+        } else {
+            stays = true;
+        }
+    }
+
+    return moved && stays;
 }
 
 /**
