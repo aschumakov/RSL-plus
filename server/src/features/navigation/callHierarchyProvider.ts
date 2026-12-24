@@ -243,6 +243,7 @@ export class RslCallHierarchyProvider {
                     )
                     : resolveRslStringCallSite(
                         this.environment.index,
+                        this.environment.resolver,
                         module,
                         site
                     );

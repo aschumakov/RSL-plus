@@ -16,6 +16,10 @@ const {
     findSqlPlaces
 } = require("../server/out/analysis/sql/sqlBinding");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
+const {
+    QUOTED_SQL_NAME, rslSqlCode
+} = require("../server/out/analysis/sql/sqlLexer");
+const { randomFrom } = require("./helpers/random");
 const { test } = require("./helpers/suite");
 
 const URI = "file:///d:/sql/main.mac";
@@ -592,4 +596,59 @@ test("после ONERROR значения неизвестны", () => {
         "OnError(e)",
         "  ExecSqlSelect(sql);"
     ), []);
+});
+
+test("временная таблица — по части имени, а не по буквам внутри", () => {
+    const found = name =>
+        risks(`  ExecSql("delete from ${name}");`).length > 0;
+
+    for (const name of [
+        "ditemprice_dbt", "itemproperties", "systemparameters",
+        "payment_templates", "login_attempts", "dtmpl_hist", "dtemplate_dbt"
+    ]) {
+        assert.ok(found(name), name);
+    }
+
+    for (const name of [
+        "dpay_tmp", "DTMP2SB_DBT", "temporary_docs", "tmp_doc", "temp_depo",
+        "doprtemp_view", "dtemporaryparty_dbt", "ec_temptable", "tempforfive"
+    ]) {
+        assert.ok(!found(name), name);
+    }
+});
+
+test("текст запроса в квадратных скобках", () => {
+    assert.deepStrictEqual(risks(
+        "  ExecSql([delete from dpay_dbt]);",
+        "  ExecSql([delete from dpay_dbt where a = 1]);"
+    ), [["sql-without-where", 2, 1]]);
+});
+
+test("разбор SQL не меняет длину текста и не зависит от разрезов", () => {
+    const parts = [
+        "select ", "a ", "'", "''", "\"", "\"ORDER\"", "--", "-", "\n", "/*",
+        "*/", "*", "/", "q'[", "]'", "]", "q'(", ")'", "q", "🙂", "ы", ".",
+        "from dparty_dbt "
+    ];
+    const random = randomFrom(20261224);
+
+    for (let round = 0; round < 20000; round++) {
+        const sql = Array.from({ length: 1 + random(12) },
+            () => parts[random(parts.length)]).join("");
+        const whole = rslSqlCode(sql);
+        const cut = random(sql.length + 1);
+        const { rest } = rslSqlCode(sql.slice(0, cut));
+        const next = rslSqlCode(rest + sql.slice(cut));
+        const about = JSON.stringify([sql, cut]);
+
+        assert.strictEqual(whole.code.length, sql.length, about);
+        assert.strictEqual(next.open, whole.open, about);
+        assert.strictEqual(
+            next.code.slice(rest.length), whole.code.slice(cut), about
+        );
+    }
+
+    assert.strictEqual(
+        rslSqlCode("'🙂' \"A\"").code, "     " + QUOTED_SQL_NAME.repeat(3)
+    );
 });

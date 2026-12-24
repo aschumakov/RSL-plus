@@ -66,7 +66,7 @@ interface IReferenceTarget {
     uri: string;
     selection: { start: number; end: number };
     includeDeclaration: boolean;
-    /** Ведёт ли к цели имя, которого файл сам не видит. */
+    /** Ведёт ли к цели имя, которого файл сам не видит или видит дважды. */
     isGivenTo(uri: string): boolean;
 }
 
@@ -93,11 +93,19 @@ function referenceTarget(
         selection: symbol.selectionRange,
         includeDeclaration,
         isGivenTo: from => {
-            if (!isPublic || !names.leadsTo(from, name, uri)) {
+            if (!isPublic) {
                 return false;
             }
 
-            if (uncertain && !names.leadsOnlyTo(from, name, uri)) {
+            /* Строка `ExecMacro("Calc")` при двух подключённых Calc. */
+            const isOneOf = names.sees(from, uri) &&
+                names.seesSeveral(from, name);
+
+            if (!isOneOf && !names.leadsTo(from, name, uri)) {
+                return false;
+            }
+
+            if (uncertain && (isOneOf || !names.leadsOnlyTo(from, name, uri))) {
                 uncertain.add(from);
             }
 
@@ -596,6 +604,7 @@ function collectModuleReferences(
     collectStringCallReferences(
         module,
         index,
+        resolver,
         target,
         result,
         seen,
@@ -616,6 +625,7 @@ function collectModuleReferences(
 function collectStringCallReferences(
     module: IIndexedModule,
     index: WorkspaceIndex,
+    resolver: RslScopeResolver,
     target: IReferenceTarget,
     result: Location[],
     seen: Set<string>,
@@ -639,7 +649,9 @@ function collectStringCallReferences(
             continue;
         }
 
-        const resolved = resolveRslStringCallSite(index, module, site);
+        const resolved = resolveRslStringCallSite(
+            index, resolver, module, site
+        );
         const leadsTo = resolved
             ? symbolKey(resolved.uri, resolved.symbol)
             : unseenNameOf(site) && RSL_UNSEEN;

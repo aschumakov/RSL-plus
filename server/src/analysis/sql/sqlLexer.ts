@@ -3,137 +3,155 @@
  *
  * Полный разбор Oracle не нужен: проверкам важно не принять слово из строки
  * или комментария за часть запроса и не потерять имя таблицы в кавычках.
- * Прежде каждая проверка решала это сама и по-своему — `update` в
- * комментарии становился изменением таблицы, а имя `"DPARTY_DBT"` пропадало
- * вместе со строками.
+ * Разбор один на всех — места параметров, WHERE, поиск таблиц: прежде каждая
+ * проверка решала это по-своему, и `update` в комментарии становился
+ * изменением таблицы, а имя `"DPARTY_DBT"` пропадало вместе со строками.
  */
 
 export interface IRslSqlCode {
     /**
-     * Тот же текст той же длины: строки и комментарии — пробелами, у имён в
-     * двойных кавычках кавычки — пробелами, само имя остаётся одним словом.
+     * Тот же текст той же длины: строки и комментарии — пробелами, имя в
+     * двойных кавычках — словом из знаков QUOTED_SQL_NAME.
      */
     code: string;
-    /** Где открылась строка или комментарий, которые не закрыты. */
-    open?: number;
+    /** Имена в кавычках: `"ORDER"` — таблица, а не слово запроса. */
+    names: readonly IRslSqlName[];
+    /** Что не закрыто к концу текста. */
+    open?: "string" | "name" | "comment" | "line";
+    /**
+     * Чем заменить этот текст, когда к нему приклеят следующий кусок: код, а
+     * от незакрытого — только его начало. Длина строки или комментария
+     * поэтому роли не играет.
+     */
+    rest: string;
 }
+
+export interface IRslSqlName {
+    /** Вместе с кавычками. */
+    start: number;
+    end: number;
+    /** Как написано, без кавычек. */
+    name: string;
+}
+
+/** Знак, которым в коде записано имя в кавычках: в запросах его не бывает. */
+export const QUOTED_SQL_NAME = "\uE000";
+/** Знак имени в разобранном коде. */
+export const SQL_NAME_CHAR = "[\\p{L}\\p{N}_$#" + QUOTED_SQL_NAME + "]";
+/** Имя таблицы, возможно со схемой: `bank . dparty_dbt`. */
+export const RSL_SQL_TABLE_NAME =
+    SQL_NAME_CHAR + "+(?:\\s*\\.\\s*" + SQL_NAME_CHAR + "+)?";
 
 const PAIRS: Record<string, string> = { "[": "]", "(": ")", "{": "}", "<": ">" };
+const START = /['"]|--|\/\*/gu;
+/** Имя длиннее Oracle не примет: кавычка просто не закрыта. */
+const LONGEST_NAME = 200;
 
-/** Код запроса без строк и комментариев; смещения не меняются. */
 export function rslSqlCode(sql: string): IRslSqlCode {
+    const names: IRslSqlName[] = [];
     let code = "";
-    let at = 0;
+    let from = 0;
 
-    while (at < sql.length) {
-        const char = sql[at];
-        const next = sql[at + 1];
-        let end: number;
+    START.lastIndex = 0;
 
-        if (char === "-" && next === "-") {
-            const line = sql.indexOf("\n", at);
+    for (let found = START.exec(sql); found; found = START.exec(sql)) {
+        const start = found.index;
+        const closing = closingOf(sql, start, found[0]);
+        const end = endOf(sql, start + found[0].length, found[0], closing);
 
-            if (line < 0) {
-                return { code: code + blank(sql.slice(at)), open: at };
-            }
+        code += sql.slice(from, start);
 
-            end = line;
-        } else if (char === "/" && next === "*") {
-            const close = sql.indexOf("*/", at + 2);
+        if (end < 0) {
+            return {
+                code: code + blank(sql.slice(start)),
+                names,
+                open: found[0] === "'" ? "string"
+                    : found[0] === "\"" ? "name"
+                        : found[0] === "--" ? "line" : "comment",
+                rest: code + openingOf(sql.slice(start), found[0], closing)
+            };
+        }
 
-            if (close < 0) {
-                return { code: code + blank(sql.slice(at)), open: at };
-            }
-
-            end = close + 2;
-        } else if (char === "'") {
-            end = endOfString(sql, at);
-
-            if (end < 0) {
-                return { code: code + blank(sql.slice(at)), open: at };
-            }
-        } else if (char === "\"") {
-            const close = sql.indexOf("\"", at + 1);
-
-            if (close < 0) {
-                return { code: code + blank(sql.slice(at)), open: at };
-            }
-
-            code += quotedName(sql.slice(at + 1, close));
-            at = close + 1;
-            continue;
+        if (found[0] === "\"") {
+            names.push({ start, end, name: sql.slice(start + 1, end - 1) });
+            code += QUOTED_SQL_NAME.repeat(end - start);
         } else {
-            code += char;
-            at++;
-            continue;
+            code += blank(sql.slice(start, end));
         }
 
-        code += blank(sql.slice(at, end));
-        at = end;
+        from = end;
+        START.lastIndex = end;
     }
 
-    return { code };
+    code += sql.slice(from);
+
+    return { code, names, rest: code };
 }
 
-/**
- * Имя остаётся, кавычки — нет: `"BANK"."T"` → ` BANK . T `.
- *
- * Внутри кавычек команды не бывает: `"update dparty_dbt"` — одно имя, и
- * словом запроса не становится ни оно, ни `"FROM"`.
- */
-function quotedName(name: string): string {
-    const word = name.trim();
-    /* По краям бывает пробел: `\"` в литерале RSL — два знака. */
-    const at = name.indexOf(word);
-    const edge = KEYWORD.test(word) ? "_" : " ";
-
-    return edge.repeat(at + 1) + rslSqlName(word) +
-        edge.repeat(name.length - at - word.length + 1);
-}
-
-/** Имя таблицы так, как оно стоит в разобранном коде: `D-PARTY` → `D_PARTY`. */
-export function rslSqlName(name: string): string {
-    return name.replace(/[^\p{L}\p{N}_$#\n]/gu, "_");
-}
-
-const KEYWORD = new RegExp(
-    "^(?:select|from|join|using|where|set|values|into|on|order|group|" +
-    "having|update|delete|insert|merge|truncate|table|begin|then|loop)$",
-    "iu"
-);
-
-/** Где кончается строка в апострофах; `''` внутри и `q'[…]'`. */
-function endOfString(sql: string, start: number): number {
-    if (/(?:^|[^\p{L}\p{N}_$#])q$/iu.test(sql.slice(Math.max(0, start - 2), start))) {
-        const open = sql[start + 1];
-        const close = (PAIRS[open] ?? open) + "'";
-        const end = sql.indexOf(close, start + 2);
-
-        return end < 0 ? -1 : end + close.length;
+function closingOf(sql: string, start: number, opening: string): string {
+    if (opening === "--") {
+        return "\n";
     }
 
-    for (let at = start + 1; at < sql.length; at++) {
-        if (sql[at] === "'") {
-            if (sql[at + 1] === "'") {
-                at++;
-                continue;
+    if (opening === "/*") {
+        return "*/";
+    }
+
+    /* `q'[…]'` — строка, внутри которой апостроф ничего не значит. */
+    const bracket = opening === "'" && /(?:^|[^\p{L}\p{N}_$#])q$/iu
+        .test(sql.slice(Math.max(0, start - 2), start))
+        ? sql[start + 1] : undefined;
+
+    return bracket === undefined
+        ? opening : (PAIRS[bracket] ?? bracket) + "'";
+}
+
+/** Где кончается строка, имя или комментарий; −1 — не закрыты. */
+function endOf(
+    sql: string,
+    from: number,
+    opening: string,
+    closing: string
+): number {
+    if (opening === "'" && closing === "'") {
+        for (let at = sql.indexOf("'", from); at >= 0;
+            at = sql.indexOf("'", at + 2)) {
+            /* `''` — апостроф внутри строки. */
+            if (sql[at + 1] !== "'") {
+                return at + 1;
             }
-
-            return at + 1;
         }
+
+        return -1;
     }
 
-    return -1;
+    /* У `q'[` первый знак после апострофа — ещё начало, а не конец. */
+    const end = sql.indexOf(closing, opening === "'" ? from + 1 : from);
+
+    return end < 0 ? -1 : end + closing.length;
 }
 
-/** Переводы строк остаются: по ним считают номер строки. */
-function blank(text: string): string {
-    return text.replace(/[^\n]/gu, " ");
+/** Самое короткое начало, после которого следующий кусок читается так же. */
+function openingOf(text: string, opening: string, closing: string): string {
+    if (opening === "\"") {
+        return text.length > LONGEST_NAME ? opening : text;
+    }
+
+    if (opening === "--" || closing === "'") {
+        return opening;
+    }
+
+    /* `*` или `]` в конце куска: закрывающий знак может начинать следующий. */
+    const start = opening === "'" ? text.slice(0, 2) : opening;
+
+    return start + (text.length > start.length && text.endsWith(closing[0])
+        ? closing[0] : "");
 }
 
 /**
- * Имя таблицы в начале кода: `bank . dparty_dbt`, `"BANK"."T"` уже без
- * кавычек. Пробелы вокруг точки — тоже имя со схемой.
+ * Переводы строк остаются: по ним считают номер строки. Длина — в тех же
+ * единицах, что и смещения: `🙂` занимает два знака.
  */
-export const RSL_SQL_TABLE_NAME =
-    "[\\p{L}\\p{N}_$#]+(?:\\s*\\.\\s*[\\p{L}\\p{N}_$#]+)?";
+function blank(text: string): string {
+    return text.replace(/[^\n]/g, " ");
+}

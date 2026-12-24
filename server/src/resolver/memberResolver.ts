@@ -1,13 +1,33 @@
-import { type IRslToken, normalizeIdentifier, tokenAtOffset } from "../parsing/lexer";
+import { CompletionItemKind } from "vscode-languageserver";
+
+import {
+    type IRslAccessSegment,
+    readRslAccessChain
+} from "../analysis/accessChain";
+import { isRslType } from "../language/rslLanguageReference";
+import {
+    type IRslToken,
+    isSymbolToken,
+    normalizeIdentifier,
+    tokenAtOffset
+} from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedSymbol } from "../workspaceIndex";
+import { RSL_BUILTIN_URI } from "./resolvedSymbol";
 import { RslResolverPart } from "./resolverPart";
 import {
     getScopeChain,
     innermostClass,
-    isAssignableObject
+    isAssignableObject,
+    isCallableSymbol
 } from "./scopeLookup";
-import { upperBoundByStart } from "./tokenLookup";
+import { findTokenIndex, upperBoundByStart } from "./tokenLookup";
+
+/** Тип значения; found — его класс, если это класс и он известен. */
+export interface IRslValueType {
+    typeName: string;
+    found?: IIndexedSymbol;
+}
 
 /**
  * Член после точки: класс получателя и сам член.
@@ -21,75 +41,188 @@ export class RslMemberResolver extends RslResolverPart {
     resolveMemberReference(
         uri: string,
         tree: RslSymbol,
+        /** Место в последнем слове получателя: у `box.Get()` — скобка. */
         receiverOffset: number,
         memberName: string
     ): IIndexedSymbol | undefined {
         const module = this.index.getModule(uri);
-        if (!module) {
-            return undefined;
-        }
+        const tokens = module && this.parts.getTokens(module);
+        const receiver = tokens &&
+            tokenAtOffset(tokens, receiverOffset, true);
 
-        const receiver = tokenAtOffset(
-            this.parts.getTokens(module),
-            receiverOffset,
-            true
+        return receiver && this.resolveMember(
+            uri, tree, tokens, findTokenIndex(tokens, receiver) + 1, memberName
         );
-        if (!receiver || receiver.kind !== "identifier") {
+    }
+
+    /** Член того, что стоит слева от точки. */
+    resolveMember(
+        uri: string,
+        tree: RslSymbol,
+        tokens: readonly IRslToken[],
+        /** Номер точки: слева от неё — получатель. */
+        dot: number,
+        memberName: string
+    ): IIndexedSymbol | undefined {
+        const chain = readRslAccessChain(tokens, dot);
+
+        /* `a.⏎b.Old()`: чей это b, решает строка выше. */
+        if (chain.length === 0 || isSymbolToken(tokens[chain[0].from - 1], ".")) {
             return undefined;
         }
 
-        return this.resolveMember(
+        const receiver = this.typeOfChain(uri, tree, chain)?.found;
+
+        return receiver && this.parts.hierarchy.resolveMemberInHierarchy(
             uri,
             tree,
-            receiverOffset,
+            tokens[dot - 1].start,
             receiver,
             memberName
         );
     }
 
-    resolveMember(
+    /**
+     * Тип цепочки обращений: `doc`, `Make()`, `box.Get().item`.
+     *
+     * Один на всех, кому нужен объект слева от точки: переход, F2, поиск
+     * ссылок, подсказка, R2M. undefined — тип неизвестен.
+     */
+    typeOfChain(
         uri: string,
         tree: RslSymbol,
-        offset: number,
-        receiver: IRslToken,
-        memberName: string
-    ): IIndexedSymbol | undefined {
-        const receiverClass = this.resolveReceiverClass(
-            uri,
-            tree,
-            offset,
-            receiver
+        chain: readonly IRslAccessSegment[]
+    ): IRslValueType | undefined {
+        const [first, ...rest] = chain;
+        let current = first.call
+            ? this.typeOfCall(uri, tree, first)
+            : this.typeOfName(uri, tree, first.start, first.name);
+
+        for (const segment of rest) {
+            const member = current?.found &&
+                this.parts.hierarchy.resolveMemberInHierarchy(
+                    uri, tree, segment.start, current.found, segment.name
+                );
+
+            /* `d.items(0)` — элемент массива, а не сам items. */
+            current = member && !(
+                segment.call && member.uri !== RSL_BUILTIN_URI &&
+                isAssignableObject(member.symbol)
+            ) ? this.typeOfValue(uri, tree, member, segment.start) : undefined;
+        }
+
+        return current;
+    }
+
+    private typeOfCall(
+        uri: string,
+        tree: RslSymbol,
+        { name, start }: IRslAccessSegment
+    ): IRslValueType | undefined {
+        const called = this.parts.names.resolveName(
+            uri, tree, name, start, isCallableSymbol
         );
 
-        if (!receiverClass) {
+        if (called) {
+            return this.typeOfValue(uri, tree, called, start);
+        }
+
+        /* Процедура прикладного модуля или класс, который ещё не загружен. */
+        const typeName = this.parts.returns
+            .getCallableResultType(uri, tree, name, start);
+        const found = this.parts.classes.findClassSymbol(uri, tree, typeName);
+
+        return found || isRslType(typeName) ? { typeName, found } : undefined;
+    }
+
+    /** Тип того, что даёт имя: класс — сам себя, процедура — результат. */
+    private typeOfValue(
+        uri: string,
+        tree: RslSymbol,
+        value: IIndexedSymbol,
+        offset: number
+    ): IRslValueType | undefined {
+        if (value.symbol.kind === CompletionItemKind.Class) {
+            return { typeName: value.symbol.name, found: value };
+        }
+
+        const { variables, returns } = this.parts;
+        const home = isAssignableObject(value.symbol)
+            ? this.index.getModule(value.uri) : undefined;
+
+        return this.typeNamed(uri, tree, !home
+            ? returns.resultTypeOf(value)
+            : value.uri === uri
+                /* Полю этого файла тип мог дать и `this.field = Doc();`. */
+                ? variables.effectiveTypeName(uri, tree, value.symbol, offset)
+                : variables.declarationTypeName(
+                    home.uri, home.symbolTree, value.symbol
+                ), value);
+    }
+
+    private typeNamed(
+        uri: string,
+        tree: RslSymbol,
+        typeName: string,
+        /** Где тип написан; нет — выведен в самом файле. */
+        declared?: IIndexedSymbol
+    ): IRslValueType | undefined {
+        if (!typeName || normalizeIdentifier(typeName) === "variant") {
             return undefined;
         }
 
-        return this.parts.hierarchy.resolveMemberInHierarchy(
-            uri,
-            tree,
-            offset,
-            receiverClass,
-            memberName
+        const found = declared
+            ? this.classNamed(uri, tree, typeName, declared)
+            : this.parts.classes.findClassSymbol(uri, tree, typeName);
+
+        return { typeName: found?.symbol.name || typeName, found };
+    }
+
+    /**
+     * Класс по имени типа, написанному у этого объявления.
+     *
+     * Имя видно оттуда, где оно написано: синглтон отдаёт объект
+     * Private-класса своего модуля, а у вызывающего файла класс с тем же
+     * именем бывает свой.
+     */
+    private classNamed(
+        uri: string,
+        tree: RslSymbol,
+        typeName: string,
+        declared: IIndexedSymbol
+    ): IIndexedSymbol | undefined {
+        const { classes } = this.parts;
+        const home = declared.uri === uri
+            ? undefined : this.index.getModule(declared.uri);
+        const returned = declared.symbol.returnClass;
+
+        return home && classes.findClassSymbol(
+            home.uri, home.symbolTree, typeName
+        ) || (
+            home && returned && normalizeIdentifier(returned.name) ===
+                normalizeIdentifier(typeName)
+                ? { uri: home.uri, symbolId: returned.id, symbol: returned }
+                : classes.findClassSymbol(uri, tree, typeName)
         );
     }
 
-    resolveReceiverClass(
+    private typeOfName(
         uri: string,
         tree: RslSymbol,
         offset: number,
-        receiver: IRslToken
-    ): IIndexedSymbol | undefined {
-        const receiverName = normalizeIdentifier(receiver.value);
-
-        if (receiverName === "this") {
+        name: string
+    ): IRslValueType | undefined {
+        if (normalizeIdentifier(name) === "this") {
             const currentClass = innermostClass(
                 getScopeChain(tree, offset)
             );
 
-            return currentClass
-                ? { uri, symbolId: currentClass.id, symbol: currentClass }
-                : undefined;
+            return currentClass && {
+                typeName: currentClass.name,
+                found: {
+                    uri, symbolId: currentClass.id, symbol: currentClass
+                }
+            };
         }
 
         /*
@@ -105,7 +238,7 @@ export class RslMemberResolver extends RslResolverPart {
         const receiverSymbol = this.parts.names.resolveName(
             uri,
             tree,
-            receiver.value,
+            name,
             offset,
             isAssignableObject
         );
@@ -162,84 +295,28 @@ export class RslMemberResolver extends RslResolverPart {
             typeName = this.parts.assignments.inferAssignedType(
                 module,
                 tree,
-                receiver.value,
+                name,
                 offset,
                 receiverObject
             );
         }
 
         /*
-         * Получатель мог оказаться не переменной, а вызовом или членом чужого
-         * модуля с объявленным типом: `Config().Value`, свойство импортированного
-         * класса. Тогда годится обычное разрешение без фильтра.
+         * Получатель мог оказаться не переменной, а процедурой, которую
+         * зовут без скобок: `Config.Value`. Тогда годится обычное
+         * разрешение без фильтра.
          */
         if (!typeName && !receiverSymbol) {
-            const anySymbol = this.parts.names.resolveName(
-                uri,
-                tree,
-                receiver.value,
-                offset
-            );
+            const called = this.parts.names
+                .resolveName(uri, tree, name, offset);
 
-            typeName = anySymbol
-                ? normalizeIdentifier(this.parts.returns.resultTypeOf(anySymbol))
-                : "";
-
-            /*
-             * Тип результата назван в файле процедуры, и класс бывает виден
-             * только там: синглтон отдаёт объект Private-класса своего
-             * модуля. Из вызывающего файла такое имя не находится, а сам
-             * объект и его члены доступны.
-             */
-            const home = anySymbol && anySymbol.uri !== uri &&
-                typeName && normalizeIdentifier(typeName) !== "variant" &&
-                !this.parts.classes.findClassSymbol(uri, tree, typeName)
-                ? this.index.getModule(anySymbol.uri)
+            /* Класс без скобок объекта не даёт: это чьё-то `doc` без Var. */
+            return called && called.symbol.kind !== CompletionItemKind.Class
+                ? this.typeOfValue(uri, tree, called, offset)
                 : undefined;
-
-            if (home && anySymbol) {
-                const returned = anySymbol.symbol.returnClass;
-
-                return this.parts.classes.findClassSymbol(
-                    home.uri,
-                    home.symbolTree,
-                    typeName
-                ) || (
-                    returned && normalizeIdentifier(returned.name) ===
-                        normalizeIdentifier(typeName)
-                        ? {
-                            uri: home.uri,
-                            symbolId: returned.id,
-                            symbol: returned
-                        }
-                        : undefined
-                );
-            }
         }
 
-        if (!typeName || normalizeIdentifier(typeName) === "variant") {
-            return undefined;
-        }
-
-        return this.parts.classes.findClassSymbol(uri, tree, typeName);
-    }
-
-    getReceiverToken(
-        tokens: IRslToken[],
-        tokenIndex: number
-    ): IRslToken | undefined {
-        if (tokenIndex < 2) {
-            return undefined;
-        }
-
-        const dot = tokens[tokenIndex - 1];
-        const receiver = tokens[tokenIndex - 2];
-
-        return dot.kind === "symbol" &&
-            dot.raw === "." &&
-            receiver.kind === "identifier"
-                ? receiver
-                : undefined;
+        return this.typeNamed(uri, tree, typeName, receiverSymbol);
     }
 
     getDotIndexBeforeOffset(
@@ -267,19 +344,5 @@ export class RslMemberResolver extends RslResolverPart {
         }
 
         return -1;
-    }
-
-    getPreviousIdentifier(
-        tokens: IRslToken[],
-        tokenIndex: number
-    ): IRslToken | undefined {
-        if (tokenIndex <= 0) {
-            return undefined;
-        }
-
-        const previous = tokens[tokenIndex - 1];
-        return previous.kind === "identifier"
-            ? previous
-            : undefined;
     }
 }

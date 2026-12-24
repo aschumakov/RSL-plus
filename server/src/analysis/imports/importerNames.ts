@@ -99,6 +99,24 @@ export class RslImporterNames {
         return winner ? [winner] : this.ownersOf(uri, name);
     }
 
+    /**
+     * Видит ли файл через Import два объявления с этим именем и ни одного
+     * своего. Имя без кавычек решает порядок Import, а для строки —
+     * `ExecMacro("Calc")` — такого правила не известно.
+     */
+    seesSeveral(uri: string, name: string): boolean {
+        const exporters = this.exportersOf(normalizeIdentifier(name));
+
+        if (exporters.length < 2) {
+            return false;
+        }
+
+        const order = this.links.searchOrder(uri);
+
+        return !exporters.some(owner => sameUri(owner, uri)) &&
+            exporters.filter(owner => order.has(owner)).length > 1;
+    }
+
     /** Подключён ли файл — самим этим или через другие. */
     sees(from: string, uri: string): boolean {
         return this.links.searchOrder(from).has(uri);

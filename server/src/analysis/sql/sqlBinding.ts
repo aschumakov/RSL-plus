@@ -18,9 +18,9 @@
  * роняют запрос, даже когда их ровно столько, сколько мест.
  */
 
-/** Кусок текста, который известен только при выполнении. */
-import { RSL_SQL_TABLE_NAME, rslSqlCode } from "./sqlLexer";
+import { RSL_SQL_TABLE_NAME, rslSqlCode, type IRslSqlCode } from "./sqlLexer";
 
+/** Кусок текста, который известен только при выполнении. */
 export const UNKNOWN_SQL = "\u0001";
 
 export interface ISqlPlaces {
@@ -62,7 +62,8 @@ const PLACE =
     /\?|(?<![:\p{L}\p{N}_$#]):\s?([\p{L}\p{N}_][\p{L}\p{N}_$#]*)/gu;
 
 export function findSqlPlaces(sql: string): ISqlPlaces {
-    const { code, unclear } = withoutQuoted(sql);
+    const parsed = rslSqlCode(sql);
+    const { code } = parsed;
     const names: string[] = [];
 
     for (const match of code.matchAll(PLACE)) {
@@ -82,7 +83,7 @@ export function findSqlPlaces(sql: string): ISqlPlaces {
     return {
         names,
         partial: code.includes(UNKNOWN_SQL),
-        unclear,
+        unclear: isUnclear(sql, parsed),
         block: /^\s*(?:begin|declare)\b/iu.test(code)
     };
 }
@@ -93,22 +94,33 @@ export function findSqlPlaces(sql: string): ISqlPlaces {
  * undefined — условие есть, запрос другой или текст известен не весь.
  */
 export function findWholeTableChange(sql: string): string | undefined {
-    const { code, unclear } = withoutQuoted(sql);
+    const parsed = rslSqlCode(sql);
+    const { code } = parsed;
 
-    if (unclear || code.includes(UNKNOWN_SQL) || hasOwnWhere(code)) {
+    if (isUnclear(sql, parsed) || code.includes(UNKNOWN_SQL) || hasOwnWhere(code)) {
         return undefined;
     }
 
     /* Имя в кавычках — тоже имя: `update "BANK"."DPARTY_DBT" set …`. */
-    const found = WHOLE_TABLE_CHANGE.exec(rslSqlCode(sql).code);
+    const found = WHOLE_TABLE_CHANGE.exec(code);
 
     if (!found) {
         return undefined;
     }
 
-    /* Показывается как написано: `"D-PARTY"` в коде — уже `D_PARTY`. */
     return sql.slice(found[0].length - found[1].length, found[0].length)
         .replace(/"/gu, "").replace(/\s*\.\s*/gu, ".").trim();
+}
+
+/**
+ * Склейка строк RSL перевода строки не даёт: за `--` в комментарий уходит всё
+ * остальное, и сервер видит так же. Если там неизвестный кусок, строка могла
+ * и закончиться.
+ */
+function isUnclear(sql: string, { rest, open }: IRslSqlCode): boolean {
+    return open === "line"
+        ? sql.includes(UNKNOWN_SQL, rest.length - "--".length)
+        : open !== undefined;
 }
 
 const WHOLE_TABLE_CHANGE = new RegExp(
@@ -131,68 +143,6 @@ function hasOwnWhere(code: string): boolean {
     }
 
     return false;
-}
-
-const QUOTES = /['"]|--|\/\*/gu;
-const PAIRS: Record<string, string> = { "[": "]", "(": ")", "{": "}", "<": ">" };
-
-/** Текст без строк, имён в кавычках и комментариев. */
-function withoutQuoted(sql: string): { code: string; unclear: boolean } {
-    let code = "";
-    let from = 0;
-
-    QUOTES.lastIndex = 0;
-
-    for (
-        let found = QUOTES.exec(sql);
-        found;
-        found = QUOTES.exec(sql)
-    ) {
-        const start = found.index;
-        const end = endOfQuoted(sql, start, found[0]);
-
-        code += sql.slice(from, start) + " ";
-
-        if (end < 0) {
-            /*
-             * Склейка строк RSL перевода строки не даёт: за `--` в
-             * комментарий уходит всё остальное, и сервер видит так же. Если
-             * там неизвестный кусок, строка могла и закончиться.
-             */
-            return {
-                code,
-                unclear: found[0] !== "--" || sql.includes(UNKNOWN_SQL, start)
-            };
-        }
-
-        from = end;
-        QUOTES.lastIndex = end;
-    }
-
-    return { code: code + sql.slice(from), unclear: false };
-}
-
-/** Где кончается строка или комментарий; -1 — не закрыт. */
-function endOfQuoted(sql: string, start: number, opening: string): number {
-    let closing = opening;
-    let from = start + opening.length;
-
-    if (opening === "--") {
-        closing = "\n";
-    } else if (opening === "/*") {
-        closing = "*/";
-    } else if (
-        opening === "'" &&
-        /(?:^|[^\p{L}\p{N}_$#])q$/iu.test(sql.slice(Math.max(0, start - 2), start))
-    ) {
-        /* `q'[…]'` — строка, внутри которой апостроф ничего не значит. */
-        closing = (PAIRS[sql[from]] ?? sql[from]) + "'";
-        from++;
-    }
-
-    const end = sql.indexOf(closing, from);
-
-    return end < 0 ? -1 : end + closing.length;
 }
 
 /** Имя, данное параметру при передаче: `SqlParam(":id", …)`. */

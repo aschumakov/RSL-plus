@@ -1,3 +1,4 @@
+import { rslChainOf } from "./accessChain";
 import { splitRslArguments } from "../language/argumentList";
 import {
     cachedSignificantTokens,
@@ -41,7 +42,7 @@ export interface IRslCallSite {
      * называет файл. У обычного вызова модуля нет — его решает Import.
      */
     moduleName?: string;
-    /** Смещение получателя: `obj.Method()` и `R2M(obj, "Method")`. */
+    /** Последнее слово получателя: `obj` в `R2M(obj, "Method")`. */
     receiverOffset?: number;
     /**
      * Имя цели известно статически.
@@ -112,7 +113,6 @@ export function collectRslCallSites(
                 targetName: token.value,
                 start: token.start,
                 end: token.end,
-                receiverOffset: tokens[index - 2]?.start,
                 staticallyResolvable: true
             });
             continue;
@@ -189,6 +189,15 @@ function literalOf(argument: readonly IRslToken[]): IRslToken | undefined {
         : undefined;
 }
 
+/** Последнее слово получателя, если он — одна цепочка: `box.Get()`. */
+export function rslReceiverOffset(
+    argument: readonly IRslToken[]
+): number | undefined {
+    return rslChainOf(argument, 0, argument.length)
+        ? argument[argument.length - 1].start
+        : undefined;
+}
+
 /** Текст строкового литерала без кавычек. */
 function literalText(token: IRslToken): string {
     const raw = token.raw;
@@ -221,7 +230,7 @@ function appendDynamicCall(
             targetName: literalText(name),
             start: name.start + 1,
             end: name.end - 1,
-            receiverOffset: args[0]?.[0]?.start,
+            receiverOffset: rslReceiverOffset(args[0]),
             staticallyResolvable: true
         });
 

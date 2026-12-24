@@ -481,7 +481,9 @@ export class RslProjectAnalysis {
             for (const site of collectRslCallSites(module.syntax.tokens)) {
                 if (site.kind !== "call" && site.kind !== "method") {
                     add(
-                        resolveRslStringCallSite(this.index, module, site) ||
+                        resolveRslStringCallSite(
+                            this.index, this.resolver, module, site
+                        ) ||
                             unseenNameOf(site),
                         rangeInModule(module, site.start, site.end).start,
                         site.end - site.start,

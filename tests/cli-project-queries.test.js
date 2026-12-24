@@ -195,6 +195,38 @@ test("кто меняет и кто читает таблицу", async () => {
     );
 });
 
+test("таблица: длинный запрос по кускам, имена в кавычках, эмодзи", () => {
+    const actions = (text, table) => findRslTableUses(
+        syntaxTokens(lexRsl(text).tokens), rslTableNames(table)
+    ).map(item => item.action + ":" + item.line);
+    const long = "x".repeat(9000);
+
+    for (const [text, table, expected] of [
+        /* Строка или комментарий длиннее любого запаса не теряются. */
+        [`s = "select '${long}";\ns = s + " update dparty_dbt '";\n` +
+            's = s + " from dparty_dbt";', "dparty_dbt", ["read:2"]],
+        [`s = "select /* ${long}";\ns = s + " update dparty_dbt */";\n` +
+            's = s + " 1 from dparty_dbt";', "dparty_dbt", ["read:2"]],
+        [`s = "select 1 -- ${long}";\ns = s + " from dparty_dbt";`,
+            "dparty_dbt", []],
+        /* Другое имя — другая таблица. */
+        ['x("select 1 from \\"D-PARTY\\"");', "D_PARTY", []],
+        ['x("select 1 from \\"D PARTY\\"");', "D_PARTY", []],
+        ['x("select 1 from \\"D-PARTY\\"");', "D-PARTY", ["read:0"]],
+        ['x("select d-party from t");', "D-PARTY", []],
+        /* Имя, совпавшее со словом SQL, — таблица только в кавычках. */
+        ['x("update \\"ORDER\\" set a = 1 order by b");', "ORDER", ["update:0"]],
+        ['x("select 1 from \\"FROM\\"");', "FROM", ["read:0"]],
+        ['x("delete from \\"BANK\\".\\"UPDATE\\"");', "UPDATE", ["delete:0"]],
+        ['x("select 1 from \\"UPDATE\\", dparty_dbt");', "dparty_dbt", ["read:0"]],
+        ['x("select 1 from \\"DPARTY_DBT\\".t");', "dparty_dbt", []],
+        ['x("select \'🙂🙂\' a from dparty_dbt");', "dparty_dbt", ["read:0"]]
+    ]) {
+        assert.deepStrictEqual(actions(text, table), expected,
+            text.replace(long, "…"));
+    }
+});
+
 test("действие с таблицей видно по словам перед ней", () => {
     const actions = text => findRslTableUses(
         syntaxTokens(lexRsl(text).tokens), rslTableNames("dparty_dbt")

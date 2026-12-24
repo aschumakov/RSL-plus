@@ -132,8 +132,9 @@ export interface IRslReferenceShardStats {
  * 4: обращения к приватным членам базы из другого файла.
  * 5: private строкой выше объявления.
  * 6: имена, которых файл сам не видит: targetKey — RSL_UNSEEN.
+ * 8: члены после вызова и скобок, методы в R2M.
  */
-const SHARD_VERSION = 7;
+const SHARD_VERSION = 8;
 const DEFAULT_BUCKETS = 64;
 const SAVE_DEBOUNCE_MS = 3000;
 

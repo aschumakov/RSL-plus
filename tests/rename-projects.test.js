@@ -8,6 +8,9 @@
  * переименование разрешено, правка применяется к текстам, проект собирается
  * заново, и каждое обращение обязано вести туда же, что и до неё. Часть файлов
  * открыта, часть закрыта: ответ от этого зависеть не должен.
+ *
+ * Обращения через точку и по строке сверяются с отдельной моделью по тексту
+ * (linesOf): резолвер в судьях у самого себя своей ошибки не увидит.
  */
 
 const assert = require("assert");
@@ -40,24 +43,40 @@ function randomProject(random) {
     const files = {};
     const classes = [];
 
-    const call = (indent, own) => {
+    /** Объект класса: переменная, скобки, вызов, цепочка. */
+    const object = (type, self) => {
+        const file = type.slice("Class".length);
+
+        return pick([
+            ...type ? ["d", "d", "(d)", `Make${file}()`, `(Make${file}())`,
+                `Box${file}().Get()`, `Box${file}().item`] : [],
+            ...self ? ["this", "this"] : []
+        ]);
+    };
+    const call = (indent, type, self) => {
         const name = pick(NAMES);
         const kind = random();
 
-        return indent + (kind < 0.55 || !own.length
+        return indent + (kind < 0.4
             ? `x = ${name}(1);`
-            : kind < 0.65
+            : kind < 0.47
                 ? `ExecMacro("${name}");`
-                : kind < 0.72 ? `${name} = 2;` : `d.${name}(1);`) + "\n";
+                : kind < 0.53
+                    ? `ExecMacroFile("${pick(FILES)}.mac", "${name}");`
+                    : kind < 0.6 || !type && !self
+                        ? `${name} = 2;`
+                        : kind < 0.72
+                            ? `R2M(${object(type, self)}, "${name}");`
+                            : `${object(type, self)}.${name}(1);`) + "\n";
     };
-    const body = (indent, visible) => {
-        const type = maybe(0.5) && pick(visible);
+    const body = (indent, visible, self = false) => {
+        const type = maybe(0.5) && pick(visible) || "";
         let text = maybe(0.25) ? `${indent}Var ${pick(NAMES)} = 1;\n` : "";
 
         text += type ? `${indent}Var d = ${type}();\n` : "";
 
         for (let left = 1 + Math.floor(random() * 3); left > 0; left--) {
-            text += call(indent, type ? [type] : []);
+            text += call(indent, type, self);
         }
 
         return text;
@@ -97,7 +116,9 @@ function randomProject(random) {
             const name = "Class" + file;
             const members = new Set();
 
-            text += `Class ${base ? `(${base}) ` : ""}${name}()\n`;
+            const from = base || (maybe(0.2) ? "TBFile" : "");
+
+            text += `Class ${from ? `(${from}) ` : ""}${name}()\n`;
 
             if (maybe(0.3)) {
                 members.add(pick(NAMES));
@@ -109,11 +130,13 @@ function randomProject(random) {
                 if (!members.has(member) && maybe(0.3)) {
                     text += (maybe(0.15) ? "  Private" : "") +
                         `  Macro ${member}(p)\n` +
-                        body("    ", classes) + "  End;\n";
+                        body("    ", classes, true) + "  End;\n";
                 }
             }
 
-            text += "End;\n";
+            text += `End;\nMacro Make${file}():${name}\n  Return ${name}();\n` +
+                `End;\nClass Box${file}()\n  Var item:${name};\n` +
+                `  Macro Get():${name}\n    Return ${name}();\n  End;\nEnd;\n`;
             classes.push(name);
         }
 
@@ -122,6 +145,129 @@ function randomProject(random) {
     }
 
     return files;
+}
+
+const DECLARED = /^( *)(Private *)?(?:Macro (\w+)\(p\)|Var (\w+);)$/u;
+const CLASS = /^Class (?:\((\w+)\) )?(\w+)\(\)$/u;
+const MEMBER = /^ +(?:R2M\((.+), "(\w+)"\)|(.+)\.(\w+)\(1\));$/u;
+const BY_NAME = /^ +ExecMacro(?:File)?\((?:"(\w+)\.mac", )?"(\w+)"\);$/u;
+
+/**
+ * Куда ведут обращения через точку и по строке — по одному тексту.
+ * Программы простые, на строке одно обращение: строка — его тождество, и
+ * правка её не сдвигает. Неизвестное — пусто.
+ */
+function linesOf(files) {
+    const classes = new Map();
+    const procedures = new Map(FILES.map(file => [file, new Map()]));
+    const imports = new Map();
+    const uses = [];
+
+    for (const file of FILES) {
+        let owner;
+        let type;
+
+        imports.set(file, /^Import (.+);/u.exec(files[file])?.[1]
+            .split(", ") || []);
+
+        files[file].split("\n").forEach((line, at) => {
+            const place = file + ":" + at;
+            const [, base, className] = CLASS.exec(line) || [];
+            const declared = DECLARED.exec(line);
+            const member = MEMBER.exec(line);
+            const named = BY_NAME.exec(line);
+
+            if (className) {
+                owner = { file, base, members: new Map() };
+                classes.set(className, owner);
+            } else if (line === "End;") {
+                owner = undefined;
+            } else if (declared) {
+                (owner ? owner.members : procedures.get(file)).set(
+                    declared[3] || declared[4],
+                    { place, isPrivate: Boolean(declared[2]) }
+                );
+                type = undefined;
+            } else if (/^ *Var d = /u.test(line)) {
+                type = /= (\w+)\(/u.exec(line)[1];
+            } else if (member) {
+                const object = member[1] || member[3];
+                const made = /(?:Make|Box)(\w+)\(\)/u.exec(object)?.[1];
+
+                uses.push({
+                    place, file, name: member[2] || member[4],
+                    from: object === "this" ? owner
+                        : made ? "Class" + made : type
+                });
+            } else if (named) {
+                uses.push({
+                    place, file, name: named[2], module: named[1], byName: true
+                });
+            }
+        });
+    }
+
+    const seenFrom = file => {
+        const result = new Set([file]);
+
+        result.forEach(item =>
+            imports.get(item).forEach(next => result.add(next)));
+
+        return result;
+    };
+    /* Приватный член снаружи не виден: такое обращение и было ошибкой. */
+    const memberOf = (from, name, isInside) => {
+        for (let at = from; at; at = classes.get(at.base)) {
+            const found = at.members.get(name);
+
+            if (found) {
+                return found.isPrivate && !isInside ? "" : found.place;
+            }
+
+            if (at.base === "TBFile" && name === "Next") {
+                return "встроенное";
+            }
+        }
+
+        return "";
+    };
+    const procedureOf = ({ file, module, name }) => {
+        const shared = [...seenFrom(file)].filter(item => {
+            const found = procedures.get(item).get(name);
+
+            return found && !found.isPrivate;
+        });
+        const target = module || (procedures.get(file).has(name)
+            ? file : shared.length === 1 ? shared[0] : undefined);
+        const found = target && procedures.get(target).get(name);
+
+        return !target && shared.length > 1
+            ? "неоднозначно"
+            : found && (!found.isPrivate || target === file)
+                ? found.place : "";
+    };
+
+    return uses.map(use => {
+        if (use.byName) {
+            return [use.place, procedureOf(use)];
+        }
+
+        const from = typeof use.from === "string"
+            ? classes.get(use.from) : use.from;
+
+        return [use.place, from && seenFrom(use.file).has(from.file)
+            ? memberOf(from, use.name, from === use.from) : ""];
+    });
+}
+
+/** Обращение, которое вело к объявлению, а теперь ведёт не туда. */
+function movedLine(files, after) {
+    const now = new Map(linesOf(after));
+    const moved = linesOf(files).find(([place, target]) =>
+        target && target !== now.get(place));
+
+    return moved && `${moved[0]}: вело ${moved[1]}, стало ` +
+        (now.get(moved[0]) || "никуда");
 }
 
 function indexOf(files, isOpen = () => true) {
@@ -270,7 +416,7 @@ test("случайные проекты: обращения ведут туда 
         }
 
         const { start, value } = places[Math.floor(random() * places.length)];
-        const names = [...NAMES, "Fresh"].filter(name => name !== value);
+        const names = [...NAMES, "Next", "Fresh"].filter(name => name !== value);
         const newName = names[Math.floor(random() * names.length)];
         const { edit, refusal } = await rename(
             files, index, module, start, newName
@@ -279,13 +425,29 @@ test("случайные проекты: обращения ведут туда 
             `открыты ${[...open].join()}\n` + FILES
             .map(file => `--- ${file}\n${files[file]}`).join("");
 
+        /* Открыты файлы или закрыты — правка и причина отказа те же. */
+        const allOpen = indexOf(files);
+
+        const again = await rename(
+            files, allOpen, allOpen.getModule(module.uri), start, newName
+        );
+        const brief = item => item.refusal
+            ? "отказ" : JSON.stringify(applied(files, item.edit));
+
+        assert.strictEqual(
+            brief(again), brief({ edit, refusal }),
+            [refusal, again.refusal, story()].join("\n")
+        );
+
         if (!edit) {
             count.refused++;
             continue;
         }
 
+        const result = applied(files, edit);
+        const moved = movedLine(files, result);
         const before = linksOf(files);
-        const after = linksOf(applied(files, edit));
+        const after = linksOf(result);
 
         /* `d.Rate()` без такого члена и раньше было ошибкой. */
         before.forEach((links, file) => links.forEach((link, word) => {
@@ -294,7 +456,8 @@ test("случайные проекты: обращения ведут туда 
             }
         }));
 
-        const same = JSON.stringify(before) === JSON.stringify(after);
+        const same = !moved &&
+            JSON.stringify(before) === JSON.stringify(after);
 
         if (refusal) {
             count.refused++;
@@ -308,6 +471,8 @@ test("случайные проекты: обращения ведут туда 
 
         count.allowed++;
         count.edits += Object.values(edit.changes).flat().length;
+
+        assert.ok(!moved, moved + "\n" + story());
 
         if (!same) {
             const file = before.findIndex((links, number) =>

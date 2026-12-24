@@ -1,7 +1,12 @@
+import {
+    type IRslAccessSegment,
+    readRslAccessChain,
+    rslChainEnd
+} from "../analysis/accessChain";
 import { type IRslHotStamp, sameRslHotStamp } from "../analysis/semanticState";
 import { type IRslToken, isAfterDot, normalizeIdentifier } from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
-import type { IIndexedModule, IIndexedSymbol } from "../workspaceIndex";
+import type { IIndexedModule } from "../workspaceIndex";
 import { getConditionalRanges, innermostRange } from "./conditionalRanges";
 import { RslResolverPart } from "./resolverPart";
 import { getScopeChain, isAssignableObject } from "./scopeLookup";
@@ -44,26 +49,14 @@ interface IConstructorAssignment {
      */
     bareClass?: string;
     /**
-     * Вызов метода получателя: `rs = cmd.Execute()`.
+     * Цепочка обращений: `rs = cmd.Execute()`, `env = Make().Environment()`.
      *
      * Тип здесь нельзя посчитать на этапе разбора токенов: сначала нужно
-     * выяснить класс получателя, а это уже разрешение имён. Поэтому имена
-     * запоминаются, а тип берётся при выводе (см. inferAssignedType).
+     * выяснить класс получателя, а это уже разрешение имён. Поэтому
+     * запоминаются звенья, а тип берётся при выводе (см. inferAssignedType).
+     * Пустая — начало цепочки осталось на другой строке.
      */
-    member?: {
-        receiver: string;
-        method: string;
-        /**
-         * Остальные звенья цепочки по порядку.
-         *
-         * `env = This.Connection().Environment()` — это два звена, и
-         * тип у переменной от второго. Раньше запоминалось только
-         * первое, остаток строки отбрасывался, и env получала тип
-         * Connection: обращения к членам окружения оказывались
-         * несуществующими.
-         */
-        rest?: readonly string[];
-    };
+    chain?: readonly IRslAccessSegment[];
 }
 
 /**
@@ -288,7 +281,7 @@ export class RslAssignmentInference extends RslResolverPart {
         tree: RslSymbol,
         assignment: IConstructorAssignment
     ): string {
-        if (assignment.member) {
+        if (assignment.chain) {
             return this.memberResultType(module, tree, assignment);
         }
 
@@ -325,9 +318,9 @@ export class RslAssignmentInference extends RslResolverPart {
         tree: RslSymbol,
         assignment: IConstructorAssignment
     ): string {
-        const member = assignment.member;
+        const { chain } = assignment;
 
-        if (!member) {
+        if (!chain?.length) {
             return "";
         }
 
@@ -338,48 +331,8 @@ export class RslAssignmentInference extends RslResolverPart {
 
         this.memberTypeGuard.add(assignment);
         try {
-            const receiverClass = this.parts.members.resolveReceiverClass(
-                module.uri,
-                tree,
-                assignment.offset,
-                { value: member.receiver } as IRslToken
-            );
-
-            if (!receiverClass) {
-                return "";
-            }
-
-            let current = receiverClass;
-            let typeName = "";
-
-            for (const name of [member.method, ...(member.rest || [])]) {
-                const resolved: IIndexedSymbol | undefined =
-                    this.parts.hierarchy.resolveMemberInHierarchy(
-                        module.uri,
-                        tree,
-                        assignment.offset,
-                        current,
-                        name
-                    );
-
-                typeName = resolved ? this.parts.returns.resultTypeOf(resolved) : "";
-
-                if (!typeName || normalizeIdentifier(typeName) === "variant") {
-                    return "";
-                }
-
-                /* Следующее звено ищется в классе этого типа. */
-                const next = this.parts.classes.findClassSymbol(module.uri, tree, typeName);
-
-                if (!next) {
-                    /* Класса нет — но сам тип известен и годится итогом. */
-                    return typeName;
-                }
-
-                current = next;
-            }
-
-            return typeName;
+            return this.parts.members
+                .typeOfChain(module.uri, tree, chain)?.typeName || "";
         } finally {
             this.memberTypeGuard.delete(assignment);
         }
@@ -440,7 +393,21 @@ export class RslAssignmentInference extends RslResolverPart {
 
             let assignment: IConstructorAssignment | undefined;
 
-            if (next.kind === "symbol" && next.raw === "(") {
+            const end = rslChainEnd(tokens, index + 2);
+
+            const chain = readRslAccessChain(tokens, end);
+
+            if (chain.length > 1 || chain[0]?.from !== index + 2) {
+                /*
+                 * Обращение к члену: `rs = cmd.Execute()`. Тип результата у
+                 * метода известен каталогу, но чтобы его взять, нужно сначала
+                 * знать класс получателя — это делается при выводе, не здесь.
+                 */
+                assignment = {
+                    offset: target.start,
+                    chain: chain[0]?.from === index + 2 ? chain : []
+                };
+            } else if (next.kind === "symbol" && next.raw === "(") {
                 /*
                  * Прямой вызов: конструктор класса или процедура. Какой именно —
                  * решается при выводе типа, разрешением имени callee в позиции
@@ -449,23 +416,6 @@ export class RslAssignmentInference extends RslResolverPart {
                 assignment = {
                     offset: target.start,
                     callee: callee.value
-                };
-            } else if (
-                next.kind === "symbol" && next.raw === "." &&
-                tokens[index + 4]?.kind === "identifier"
-            ) {
-                /*
-                 * Вызов метода: `rs = cmd.Execute()`. Тип результата у метода
-                 * известен каталогу, но чтобы его взять, нужно сначала знать
-                 * класс получателя — это делается при выводе, не здесь.
-                 */
-                assignment = {
-                    offset: target.start,
-                    member: {
-                        receiver: callee.value,
-                        method: tokens[index + 4].value,
-                        rest: chainRest(tokens, index + 5)
-                    }
                 };
             } else if (endsStatement(next)) {
                 /*
@@ -529,66 +479,6 @@ export class RslAssignmentInference extends RslResolverPart {
             target.value
         );
     }
-}
-
-/**
- * Звенья цепочки после первого вызова: `.Environment()`, `.Command`.
- *
- * Просмотр начинается со скобки первого вызова и идёт до конца
- * инструкции. Скобки пропускаются вместе с содержимым: аргумент вызова
- * сам бывает цепочкой, и его звенья к нашей не относятся.
- */
-function chainRest(
-    tokens: readonly IRslToken[],
-    openIndex: number
-): string[] {
-    const rest: string[] = [];
-    let depth = 0;
-
-    for (let at = openIndex; at < tokens.length; at++) {
-        const token = tokens[at];
-
-        if (token.kind !== "symbol") {
-            continue;
-        }
-
-        if (token.raw === "(") {
-            depth++;
-            continue;
-        }
-
-        if (token.raw === ")") {
-            depth--;
-
-            if (depth < 0) {
-                /* Закрылась чужая скобка: цепочка кончилась. */
-                break;
-            }
-
-            continue;
-        }
-
-        if (depth > 0) {
-            continue;
-        }
-
-        if (token.raw === ".") {
-            const name = tokens[at + 1];
-
-            if (!name || name.kind !== "identifier") {
-                break;
-            }
-
-            rest.push(name.value);
-            at++;
-            continue;
-        }
-
-        /* Что угодно ещё на нулевой глубине заканчивает цепочку. */
-        break;
-    }
-
-    return rest;
 }
 
 /** Стоит ли перед `.имя` именно this: `this.field`. */

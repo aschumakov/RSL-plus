@@ -1,5 +1,6 @@
 import type { CompletionItem } from "vscode-languageserver";
 
+import type { IRslAccessSegment } from "./analysis/accessChain";
 import type { IRslImportContextState } from "./analysis/importContextState";
 import type {
     IRslResolvedImportContext
@@ -12,6 +13,7 @@ import type {
 import type { BuiltinCatalog } from "./builtins/builtinSymbol";
 import type { PlatformModuleCatalog } from "./builtins/platformModuleCatalog";
 import { getDefaults } from "./defaults";
+import type { IRslValueType } from "./resolver/memberResolver";
 import type { IResolvedSymbol, IRslFastClass } from "./resolver/resolvedSymbol";
 import { RslResolverParts } from "./resolver/resolverParts";
 import { ACCEPT_ANY } from "./resolver/scopeLookup";
@@ -141,14 +143,11 @@ export class RslScopeResolver {
         return this.parts.classes.resolveTypeName(uri, tree, name);
     }
 
-    /**
-     * Разрешает имя метода, переданное строкой в R2M(object, "Method").
-     * Обычный resolveAt здесь неприменим: строковый token не является NAME, но
-     * тип receiver определяется тем же способом, что для object.Method().
-     */
+    /** Метод, названный строкой: R2M(object, "Method"). */
     resolveMemberReference(
         uri: string,
         tree: RslSymbol,
+        /** Место в последнем слове получателя. */
         receiverOffset: number,
         memberName: string
     ): IIndexedSymbol | undefined {
@@ -158,6 +157,15 @@ export class RslScopeResolver {
             receiverOffset,
             memberName
         );
+    }
+
+    /** Тип того, что стоит слева от точки: см. readRslAccessChain. */
+    typeOfChain(
+        uri: string,
+        tree: RslSymbol,
+        chain: readonly IRslAccessSegment[]
+    ): IRslValueType | undefined {
+        return this.parts.members.typeOfChain(uri, tree, chain);
     }
 
     /**

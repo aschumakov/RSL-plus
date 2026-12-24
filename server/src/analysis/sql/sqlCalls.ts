@@ -822,6 +822,11 @@ class SqlFlow implements ISqlCallScan {
                 : UNKNOWN;
         }
 
+        /* `ExecSql([delete from t])`: текст в квадратных скобках — как есть. */
+        if (token.kind === "square" && to === from + 1) {
+            return always(token.raw.slice(1, -1));
+        }
+
         if (to === from + 1) {
             const value = flow.values.get(this.word(from));
 

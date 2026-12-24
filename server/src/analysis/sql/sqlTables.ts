@@ -5,7 +5,11 @@ import {
 } from "../../parsing/lexer";
 import { wordOf } from "../codeUnits";
 import { UNKNOWN_SQL } from "./sqlBinding";
-import { rslSqlCode, rslSqlName } from "./sqlLexer";
+import {
+    rslSqlCode,
+    SQL_NAME_CHAR as LETTER,
+    type IRslSqlCode
+} from "./sqlLexer";
 import { concatenation, targetOf } from "./sqlText";
 
 /**
@@ -50,14 +54,13 @@ export function rslTableNames(written: string): IRslTableNames {
         : { sql: [name, "d" + name + "_dbt"], file: name };
 }
 
-const LETTER = "[\\p{L}\\p{N}_$#]";
 /**
  * Действие — последние слова перед таблицей, возможно со схемой:
- * `bank.`, `bank . ` и `"BANK".` — кавычки к этому месту уже убраны.
+ * `bank.`, `bank . ` и `"BANK".`.
  */
 const ACTION = new RegExp(
     "(?<!" + LETTER + ")(insert\\s+into|merge\\s+into|update|" +
-    "delete(?:\\s+from)?|truncate\\s+table|into)\\s+" +
+    "delete(?:\\s+from)?|truncate\\s+table|into)\\s*" +
     "(?:" + LETTER + "+\\s*\\.\\s*)?$",
     "iu"
 );
@@ -78,12 +81,7 @@ export function findRslTableUses(
     tokens: readonly IRslToken[],
     names: IRslTableNames
 ): IRslTableUse[] {
-    const table = new RegExp(
-        "(?<!" + LETTER + ")(?:" + names.sql
-            .map(name => escaped(rslSqlName(name))).join("|") + ")" +
-        "(?!" + LETTER + "|\\s*\\.\\s*" + LETTER + ")",
-        "giu"
-    );
+    const find = createTableSearch(names.sql);
     const uses: IRslTableUse[] = [];
     const texts = new CollectedTexts();
     let next = 0;
@@ -120,24 +118,22 @@ export function findRslTableUses(
 
             const text = sqlOf(tokens[from]);
             /*
-             * Строки и комментарии запроса — пробелами, имена в кавычках —
-             * без кавычек. Начало берётся вместе с собранным раньше: строка
-             * SQL могла открыться в прежнем куске.
+             * Начало берётся вместе с собранным раньше: строка SQL могла
+             * открыться в прежнем куске.
              */
-            const { code: joined, open } = rslSqlCode(before + text);
-            const code = joined.slice(joined.length - text.length);
+            const parsed = rslSqlCode(before + text);
 
-            for (const found of code.matchAll(table)) {
+            for (const at of find(parsed, before.length)) {
                 uses.push({
-                    action: actionOf(joined.slice(0, joined.length -
-                        text.length + found.index)),
+                    action: actionOf(parsed.code.slice(0, at)),
                     /* По написанному: `\n` в литерале строку файла не меняет. */
                     line: tokens[from].line + (tokens[from].raw
-                        .slice(1, 1 + found.index).match(/\n/gu)?.length || 0)
+                        .slice(1, 1 + Math.max(0, at - before.length))
+                        .match(/\n/gu)?.length || 0)
                 });
             }
 
-            before = tailOf(joined, before + text, open);
+            before = parsed.rest.slice(-NEAR);
         }
 
         if (target) {
@@ -148,20 +144,42 @@ export function findRslTableUses(
     return uses;
 }
 
-/**
- * Чем кончается собранный текст. Хранится уже разобранным: обрезанный
- * посреди строки SQL исходный текст считал бы кавычки наоборот. Как написано,
- * остаётся только незакрытое — его закроет следующий кусок.
- */
-function tailOf(code: string, written: string, open?: number): string {
-    if (open === undefined) {
-        return code.slice(-NEAR);
-    }
+/** Где в разобранном запросе стоит таблица; отсчёт — с этого места. */
+function createTableSearch(
+    names: readonly string[]
+): (sql: IRslSqlCode, from: number) => number[] {
+    /* `D-PARTY` и ORDER таблицей бывают только в кавычках. */
+    const plain = names.filter(name => PLAIN_NAME.test(name));
+    const quoted = new Set(names);
+    const table = plain.length === 0 ? undefined : new RegExp(
+        "(?<!" + LETTER + ")(?:" + plain.map(escaped).join("|") + ")" +
+        "(?!" + LETTER + "|" + MEMBER + ")",
+        "giu"
+    );
 
-    return written.length - open > NEAR
-        ? UNKNOWN_SQL
-        : (code.slice(0, open) + written.slice(open)).slice(-NEAR);
+    return ({ code, names: written }, from) => [
+        ...table
+            ? [...code.slice(from).matchAll(table)]
+                .map(({ index }) => from + index)
+            : [],
+        ...written
+            .filter(({ end, name }) => end > from &&
+                quoted.has(name.trim().toLowerCase()) &&
+                !IS_SCHEMA.test(code.slice(end, end + LONGEST_GAP)))
+            .map(({ start }) => start)
+    ].sort((left, right) => left - right);
 }
+
+/** За именем точка: это схема, а не таблица. */
+const MEMBER = "\\s*\\.\\s*" + LETTER;
+const IS_SCHEMA = new RegExp("^" + MEMBER, "u");
+const LONGEST_GAP = 40;
+const PLAIN_NAME = new RegExp(
+    "^(?!(?:select|from|join|using|where|set|values|into|on|order|group|" +
+    "having|update|delete|insert|merge|truncate|table|begin|then|loop)$)" +
+    "[\\p{L}\\p{N}_$#]+$",
+    "iu"
+);
 
 /** Чем кончается текст, который собирают в переменных. */
 class CollectedTexts {

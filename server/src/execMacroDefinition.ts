@@ -1,3 +1,4 @@
+import { rslReceiverOffset } from "./analysis/callSiteFacts";
 import {
     isRslImportWord,
     startsRslImportDirective
@@ -73,7 +74,7 @@ interface IParsedCall {
 export interface IProcedureReferenceTarget {
     kind: "macro" | "method";
     name: string;
-    /** Позиция объекта в R2M(object, "Method"). */
+    /** Последнее слово объекта в R2M(object, "Method"). */
     receiverOffset?: number;
 }
 
@@ -202,16 +203,13 @@ export function GetProcedureReferenceTargetFromTokens(
         }
 
         if (call.name === "r2m" && argumentIndex === 1) {
-            const receiver = call.arguments[0]?.tokens.find(token =>
-                token.kind === "identifier"
+            const receiverOffset = rslReceiverOffset(
+                call.arguments[0].tokens
             );
-            return receiver
-                ? {
-                    kind: "method",
-                    name,
-                    receiverOffset: receiver.start
-                }
-                : undefined;
+
+            return receiverOffset === undefined
+                ? undefined
+                : { kind: "method", name, receiverOffset };
         }
 
         if (isProcedureCallbackArgument(call.name, argumentIndex)) {

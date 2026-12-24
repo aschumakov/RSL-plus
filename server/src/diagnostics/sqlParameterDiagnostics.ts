@@ -95,9 +95,14 @@ export function createSqlParameterStage(
 /**
  * Временные таблицы чистят целиком намеренно: `tmp_doc`, `DTMP2SB_DBT`.
  *
- * `payment_templates` и `login_attempts` к ним не относятся.
+ * Temp — отдельная часть имени: в `payment_templates`, `login_attempts` и
+ * `systemparameters` эти буквы — случайность. `tmp` говорит сам за себя.
  */
-const TEMPORARY = /(?<!at)te?mp(?!l|o(?!rar))/iu;
+const TEMPORARY = new RegExp(
+    "tmp(?!l)|(?<!\\p{L})d?temp(?!l|er|t(?!able)|o(?!rar))|" +
+    "(?<!at)temp(?!\\p{L})",
+    "iu"
+);
 
 /** Таблица, если без WHERE остаётся любой из возможных текстов. */
 function wholeTableOf(call: ISqlCall): string | undefined {

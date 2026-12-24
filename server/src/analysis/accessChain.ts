@@ -1,4 +1,9 @@
-import { type IRslToken, isSymbolToken } from "../parsing/lexer";
+import { isRslKeyword } from "../language/rslLanguageReference";
+import {
+    type IRslToken,
+    isSymbolToken,
+    matchingParenIndex
+} from "../parsing/lexer";
 
 /**
  * Цепочка обращений слева от точки.
@@ -29,13 +34,15 @@ export interface IRslAccessSegment {
      * закрывающей скобке оно вызова не видит.
      */
     insideCall?: number;
+    /** Номер токена, с которого звено начинается: у `(d)` — скобка. */
+    from: number;
 }
 
 const OPENING = new Set(["(", "[", "{"]);
 const CLOSING = new Set([")", "]", "}"]);
 
 /**
- * Звенья цепочки, кончающейся точкой перед этим смещением.
+ * Звенья цепочки, кончающейся перед этим токеном: точкой или концом выражения.
  *
  * Пусто, если слева от точки не цепочка обращений, а что-то другое — конец
  * строки, литерал, оператор. Первое звено идёт первым: разрешать их надо
@@ -60,6 +67,14 @@ export function readRslAccessChain(
                 return [];
             }
 
+            const callee = tokens[open - 1];
+
+            if (callee?.kind !== "identifier" || isRslKeyword(callee.value)) {
+                /* `(d).Old()`: скобки вокруг, а не вызов. */
+                return isSymbolToken(callee, ")") || isSymbolToken(callee, "]")
+                    ? [] : withinBrackets(tokens, open, at, segments);
+            }
+
             call = true;
             insideCall = tokens[open].end;
             at = open - 1;
@@ -76,7 +91,8 @@ export function readRslAccessChain(
             call,
             start: token.start,
             end: token.end,
-            insideCall
+            insideCall,
+            from: at
         });
 
         /*
@@ -97,6 +113,61 @@ export function readRslAccessChain(
 
         at -= 2;
     }
+}
+
+/** Скобки вокруг цепочки значения не меняют; вокруг `a + b` — не цепочка. */
+function withinBrackets(
+    tokens: readonly IRslToken[],
+    open: number,
+    close: number,
+    rest: readonly IRslAccessSegment[]
+): IRslAccessSegment[] {
+    const [first, ...inner] = readRslAccessChain(tokens, close);
+
+    return first?.from === open + 1
+        ? [{ ...first, from: open }, ...inner, ...rest]
+        : [];
+}
+
+/** Где кончается цепочка, начатая этим именем: номер следующего токена. */
+export function rslChainEnd(
+    tokens: readonly IRslToken[],
+    first: number
+): number {
+    let at = first + 1;
+
+    for (;;) {
+        if (isSymbolToken(tokens[at], "(")) {
+            const close = matchingParenIndex(tokens, at);
+
+            if (close < 0) {
+                return at;
+            }
+
+            at = close + 1;
+        }
+
+        if (
+            !isSymbolToken(tokens[at], ".") ||
+            tokens[at + 1]?.kind !== "identifier"
+        ) {
+            return at;
+        }
+
+        at += 2;
+    }
+}
+
+/** Цепочка, если это выражение — она целиком и ничего больше. */
+export function rslChainOf(
+    tokens: readonly IRslToken[],
+    first: number,
+    /** Следующий за последним. */
+    end: number
+): readonly IRslAccessSegment[] | undefined {
+    const chain = readRslAccessChain(tokens, end);
+
+    return chain[0]?.from === first ? chain : undefined;
 }
 
 /**

@@ -2,6 +2,7 @@ import { CompletionItemKind, type WorkspaceEdit } from "vscode-languageserver";
 
 import { collectRslCallSites } from "../analysis/callSiteFacts";
 import { unseenNameOf } from "../analysis/callSiteResolution";
+import { findRslClassMember } from "../analysis/fastClassChain";
 import {
     RslClassTree,
     type IRslClassPlace
@@ -112,8 +113,8 @@ export async function findRslUsageConflict(
     };
 
     return await read(newName, closed) ||
-        /* Нового имени в файле нет, но его класс наследует такой член. */
-        await read(target.symbol.name, check.inheritingNewName(closed));
+        /* Нового имени в тексте нет, но файл видит его по-другому. */
+        await read(target.symbol.name, check.suspects(closed));
 }
 
 interface IRenameTarget {
@@ -201,51 +202,25 @@ class RenameCheck {
             }
         }
 
-        const owner = own && this.index.getModule(own.uri);
+        const owner = own && this.inheritsOutside(own) &&
+            this.index.getModule(own.uri);
 
-        if (owner && this.isBuiltinMember(owner, this.target.start)) {
-            return this.captured(owner.uri, owner.lex.lineStarts
-                .filter(start => start <= this.target.start).length - 1);
-        }
-
-        if (!this.isTopLevel) {
-            return undefined;
-        }
-
-        for (const uri of this.uris) {
-            if (sameUri(uri, this.target.uri)) {
-                continue;
-            }
-
-            if (this.isTakenIn(uri)) {
-                const [first] = this.edited.get(uriKey(uri)) || [];
-
-                return this.captured(uri, first?.line ?? 0);
-            }
-        }
-
-        return undefined;
+        return owner
+            ? this.captured(owner.uri, owner.lex.lineStarts
+                .filter(start => start <= this.target.start).length - 1)
+            : undefined;
     }
 
     /** Достанется ли переименованное имя в этом файле другому объявлению. */
     private isTakenIn(uri: string): boolean {
-        const { uri: declared, symbol } = this.target;
+        const declared = this.target.uri;
         const owners = this.after.leadsFrom(uri, this.newName);
-        const isGiven = !this.after.sees(uri, declared);
-
-        if (
-            /* Имя названо вместе с файлом: `ExecMacroFile`. */
-            isGiven && !this.before.leadsTo(uri, symbol.name, declared) ||
-            /* О своём объявлении файла скажут точнее, прочитав его. */
-            owners.length === 1 && sameUri(owners[0], uri)
-        ) {
-            return false;
-        }
 
         return owners.some(owner => !sameUri(owner, declared)) ||
             this.seesLibrary(uri) ||
             /* Имя от подключившего файла уступает встроенному. */
-            isGiven && getDefaults().findSymbol(this.newName) !== undefined;
+            !this.after.sees(uri, declared) &&
+                getDefaults().findSymbol(this.newName) !== undefined;
     }
 
     /** Файлы, где новое имя что-то меняет: правимые первыми. */
@@ -264,19 +239,17 @@ class RenameCheck {
         return result.values();
     }
 
-    /** Правимые файлы, где класс унаследовал член с новым именем. */
-    inheritingNewName(uris: readonly string[]): string[] {
-        const edited = uris.filter(uri => this.edited.has(uriKey(uri)));
-
-        if (!this.isTopLevel || edited.length === 0) {
-            return [];
-        }
-
-        const files = new Set(this.classes
-            .withDescendants(this.classes.declaring(this.newName))
-            .map(({ uri }) => uriKey(uri)));
-
-        return edited.filter(uri => files.has(uriKey(uri)));
+    /**
+     * Правимые файлы, где новое имя уже занято или неоднозначно, хотя в
+     * тексте его может и не быть: его даёт Import или базовый класс.
+     */
+    suspects(uris: readonly string[]): string[] {
+        return this.isTopLevel
+            ? uris.filter(uri => this.edited.has(uriKey(uri)) && (
+                this.isTakenIn(uri) || this.after.seesSeveral(uri, this.newName) ||
+                this.classes.classesOf(uri).some(place => this.inherits(place))
+            ))
+            : [];
     }
 
     conflictIn(module: IIndexedModule): string | undefined {
@@ -317,8 +290,12 @@ class RenameCheck {
         const at = lowerBoundTokenIndex(tokens, offset);
         const isOwn = sameUri(module.uri, this.target.uri);
 
+        if (tokens[at]?.start !== offset) {
+            return this.ofRenamedString(module, offset);
+        }
+
         if (
-            tokens[at]?.kind !== "identifier" || isAfterDot(tokens, at) ||
+            tokens[at].kind !== "identifier" || isAfterDot(tokens, at) ||
             isOwn && offset === this.target.start
         ) {
             return undefined;
@@ -345,8 +322,31 @@ class RenameCheck {
             }
         }
 
-        return this.isTopLevel && this.isInherited(module, chain, offset)
+        return this.isTopLevel && (
+            this.isInherited(module, chain) ||
+            !isOwn && this.isTakenIn(module.uri)
+        )
             ? this.captured(module.uri, tokens[at].line)
+            : undefined;
+    }
+
+    /** Имя в строке: `ExecMacro("Calc")`; областей у него нет. */
+    private ofRenamedString(
+        module: IIndexedModule,
+        offset: number
+    ): string | undefined {
+        const { tokens } = module.syntax;
+        const site = collectRslCallSites(tokens)
+            .find(({ start }) => start === offset);
+
+        /* `ExecMacroFile("main.mac", "Old")` называет и файл. */
+        return this.isTopLevel && !sameUri(module.uri, this.target.uri) &&
+            site && unseenNameOf(site) !== undefined &&
+            (this.isTakenIn(module.uri) ||
+                this.after.seesSeveral(module.uri, this.newName))
+            ? this.captured(
+                module.uri, tokens[lowerBoundTokenIndex(tokens, offset) - 1].line
+            )
             : undefined;
     }
 
@@ -365,7 +365,11 @@ class RenameCheck {
         const change = this.isTopLevel && !isOwn
             ? this.changeOf(module.uri) : "all";
 
-        if (change === "none") {
+        const isAmbiguous = this.isTopLevel &&
+            this.after.seesSeveral(module.uri, this.newName) &&
+            this.after.sees(module.uri, this.target.uri);
+
+        if (change === "none" && !isAmbiguous) {
             return undefined;
         }
 
@@ -373,7 +377,7 @@ class RenameCheck {
         const imports = root.children
             .filter(({ kind }) => kind === "ImportDeclaration");
 
-        for (let at = 0; at < tokens.length; at++) {
+        for (let at = 0; at < tokens.length && change !== "none"; at++) {
             const token = tokens[at];
 
             if (
@@ -418,7 +422,7 @@ class RenameCheck {
         if (this.isTopLevel) {
             return found
                 ? !isOwn && !this.isMember(found)
-                : !this.isInherited(module, chain, offset);
+                : !this.isInherited(module, chain);
         }
 
         const depth = classDepth(chain);
@@ -446,29 +450,29 @@ class RenameCheck {
 
     /** Наследует ли класс вокруг член с новым именем. */
     private isInherited(
-        module: IIndexedModule,
-        chain: readonly RslSymbol[],
-        offset: number
+        { uri }: IIndexedModule,
+        chain: readonly RslSymbol[]
     ): boolean {
         const path = classPathOf(chain);
 
-        if (path === undefined) {
-            return false;
-        }
+        return path !== undefined && this.inherits({ uri, path });
+    }
 
-        /* Предки из проекта: каталог знает их и незагруженными. */
-        return this.classes.ancestors({ uri: module.uri, path })
-            .some(place => this.classes.member(place, this.newName)) ||
-            this.isBuiltinMember(module, offset);
+    /** По каталогу: он знает предков и в незагруженных файлах. */
+    private inherits(place: IRslClassPlace): boolean {
+        return this.classes.ancestors(place)
+            .some(item => this.classes.member(item, this.newName)) ||
+            this.inheritsOutside(place);
     }
 
     /** `Class (TBFile) Doc`: `Rewind` внутри него — метод TBFile. */
-    private isBuiltinMember(module: IIndexedModule, offset: number): boolean {
-        const found = this.resolver.resolveName(
-            module.uri, module.symbolTree, this.newName, offset
-        );
-
-        return found?.uri === RSL_BUILTIN_URI && this.isMember(found);
+    private inheritsOutside(place: IRslClassPlace): boolean {
+        return this.classes.outsideBases(place).some(({ uri, name }) =>
+            findRslClassMember(name, this.newName, {
+                resolver: this.resolver,
+                uri,
+                imports: this.index.catalog.importsOf(uri)
+            }) !== undefined);
     }
 
     /** Кому достаются обращения файла, где нового имени нет. */

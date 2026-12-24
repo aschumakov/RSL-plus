@@ -333,7 +333,11 @@ test("слово языка и слишком длинное имя в Import б
 /* ── Символ ─────────────────────────────────────────────────────────────── */
 
 /** Причина отказа переименовать символ под меткой ^ в файле main. */
-async function symbolConflict(
+const symbolConflict = async (files, newName, options) =>
+    (await renameSymbol(files, newName, options)).conflict;
+
+/** Тексты после F2 на метке ^ — или причина отказа. */
+async function renameSymbol(
     files, newName, { open = ["main.mac"], at = "main.mac" } = {}
 ) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-f2-"));
@@ -367,7 +371,7 @@ async function symbolConflict(
         );
 
         if (early) {
-            return early;
+            return { conflict: early };
         }
 
         const target = resolver.resolveAt(module.uri, module.symbolTree, offset);
@@ -379,7 +383,7 @@ async function symbolConflict(
             );
         } catch (error) {
             if (error instanceof RslRenameRefusal) {
-                return error.message;
+                return { conflict: error.message };
             }
 
             throw error;
@@ -387,10 +391,28 @@ async function symbolConflict(
 
         assert.ok(edit, "правка обязана получиться");
 
-        return await findRslUsageConflict(
-            index, referenceIndex, resolver, target.uri,
-            target.symbol.selectionRange.start, edit, newName
-        );
+        const texts = names.map(name => {
+            const lines = files[name].replace("^", "").split("\n");
+
+            (edit.changes[uriOf(name)] || [])
+                .sort((left, right) =>
+                    right.range.start.character - left.range.start.character)
+                .forEach(({ range: { start, end } }) => {
+                    lines[start.line] = lines[start.line]
+                        .slice(0, start.character) + newName +
+                        lines[start.line].slice(end.character);
+                });
+
+            return [name, lines.join("\n")];
+        });
+
+        return {
+            texts: Object.fromEntries(texts),
+            conflict: await findRslUsageConflict(
+                index, referenceIndex, resolver, target.uri,
+                target.symbol.selectionRange.start, edit, newName
+            )
+        };
     } finally {
         fs.rmSync(directory, { recursive: true, force: true });
     }
@@ -629,6 +651,170 @@ test("новое имя перехватило бы уже существующ�
         "main.mac": "Macro ^Before()\n  Return 2;\nEnd;\n" +
             "Macro Run()\n  Return Before();\nEnd;\n"
     }, "After"), undefined);
+});
+
+/* ── Объект слева от точки ─────────────────────────────────────────────── */
+
+const SHAPES = "Class Doc()\n  Var Old2;\n  Macro Old()\n    Return 1;\n  End;\n" +
+    "End;\nClass (Doc) Child()\nEnd;\nClass Box()\n  Var item:Doc;\n" +
+    "  Macro Get():Doc\n    Return Doc();\n  End;\nEnd;\n" +
+    "Macro Make():Doc\n  Return Doc();\nEnd;\n" +
+    "Macro Auto()\n  Return Doc();\nEnd;\n" +
+    "Macro GetBox():Box\n  Return Box();\nEnd;\n";
+/** Обращения к методу Old класса Doc: имя метода — последнее Old. */
+const MEMBER_USES = [
+    "d.Old();", "(d).Old();", "((d)).Old();", "x = (d).Old();",
+    "If ((d).Old()) End;", "Make().Old();", "(Make()).Old();", "Make.Old();",
+    "Doc().Old();", "Child().Old();", "Auto().Old();", "box.item.Old();",
+    "box.Get().Old();", "GetBox().Get().Old();", "GetBox().item.Old();",
+    "(GetBox().item).Old();", "Make().Old = 2;", "box.Get().Old = 2;",
+    "made.Old();", "got.Old();",
+    'R2M(d, "Old");', 'R2M(c, "Old");', 'R2M(Make(), "Old");',
+    'R2M(box.item, "Old");', 'RunDialog(1, R2M(d, "Old"));'
+];
+/** Чей это Old, неизвестно, — но уж точно не процедура Old. */
+const UNKNOWN_USES = [
+    "(d + 1).Old();", "Unknown().Old();", "list(0).Old();", "list[0].Old();",
+    "box.none.Old();", 'R2M(d + 1, "Old");', 'R2M(list, "Old");'
+];
+
+function usesOf(lines) {
+    return "Macro T(d:Doc, box:Box, list, x)\n  Var c = Child();\n" +
+        "  Var made = GetBox().Get();\n  Var got = box.item;\n  " +
+        lines.join("\n  ") + "\nEnd;\n";
+}
+
+/** Тот же проект одним файлом, двумя открытыми и с закрытой библиотекой. */
+const LAYOUTS = [
+    ["один файл", text => ({ "main.mac": SHAPES + text }), ["main.mac"]],
+    ["оба открыты", text => ({
+        "main.mac": "Import lib;\n" + text, "lib.mac": SHAPES
+    }), ["main.mac", "lib.mac"]],
+    ["lib закрыт", text => ({
+        "main.mac": "Import lib;\n" + text, "lib.mac": SHAPES
+    }), ["main.mac"]]
+];
+
+test("метод переименовывается во всех формах обращения", async () => {
+    for (const [name, project, open] of LAYOUTS) {
+        const text = usesOf(["d.^Old();", ...MEMBER_USES, "Old();"]) +
+            "Macro Old()\nEnd;\n";
+        const { texts, conflict } = await renameSymbol(
+            project(text), "Calc", { open }
+        );
+
+        assert.strictEqual(conflict, undefined, name);
+        assert.ok(texts["main.mac"].endsWith(usesOf([
+            "d.Calc();",
+            ...MEMBER_USES.map(use => use.replace(/\bOld\b/u, "Calc")),
+            "Old();"
+        ]) + "Macro Old()\nEnd;\n"), name + "\n" + texts["main.mac"]);
+    }
+});
+
+test("одноимённая процедура чужих членов не трогает", async () => {
+    for (const [name, project, open] of LAYOUTS) {
+        const uses = [...MEMBER_USES, ...UNKNOWN_USES];
+        const { texts } = await renameSymbol(
+            project("Macro ^Old()\nEnd;\n" + usesOf([...uses, "Old();"])),
+            "Calc", { open }
+        );
+
+        assert.ok(texts["main.mac"].endsWith(
+            "Macro Calc()\nEnd;\n" + usesOf([...uses, "Calc();"])
+        ), name + "\n" + texts["main.mac"]);
+    }
+});
+
+test("R2M(this, …) ведёт к методу своего класса и базы", async () => {
+    const { texts } = await renameSymbol({
+        "main.mac": "Import lib;\nClass (Doc) Own()\n  Macro Run()\n" +
+            '    RunDialog(1, R2M(this, "Old"));\n    this.^Old();\n  End;\n' +
+            "End;\nMacro Old()\nEnd;\n",
+        "lib.mac": SHAPES
+    }, "Calc");
+
+    assert.match(texts["main.mac"], /R2M\(this, "Calc"\)/u);
+    assert.match(texts["main.mac"], /Macro Old\(\)/u);
+});
+
+test("тип берётся там, где он написан", async () => {
+    /* У main свой Doc, но Make из lib отдаёт объект класса lib. */
+    const { texts } = await renameSymbol({
+        "main.mac": "Import lib;\nClass Doc()\n  Macro ^Old()\n  End;\nEnd;\n" +
+            "Macro T(d:Doc)\n  d.Old();\n  Make().Old();\nEnd;\n",
+        "lib.mac": SHAPES
+    }, "Calc", { open: ["main.mac", "lib.mac"] });
+
+    assert.match(texts["main.mac"], /d\.Calc\(\);\n {2}Make\(\)\.Old\(\)/u);
+});
+
+/* ── Конфликты, которых не видно по тексту ─────────────────────────────── */
+
+test("встроенный метод базы виден и в закрытом файле", async () => {
+    const main = "Macro ^Old()\n  Return 1;\nEnd;\n";
+    const user = base => `Class (${base}) Child()\n  Macro Run()\n` +
+        "    Return Old();\n  End;\nEnd;\n";
+
+    for (const [name, files] of [
+        ["сразу", { "user.mac": "Import main;\n" + user("TBFile") }],
+        ["через свой класс", { "user.mac": "Import main;\n" +
+            "Class (TBFile) Middle()\nEnd;\n" + user("Middle") }],
+        ["через другие файлы", {
+            "user.mac": "Import main, middle;\n" + user("Middle"),
+            "middle.mac": "Import far;\nClass (Far) Middle()\nEnd;\n",
+            "far.mac": "Class (TBFile) Far()\nEnd;\n"
+        }]
+    ]) {
+        const project = { "main.mac": main, ...files };
+
+        for (const newName of ["Rewind", "Next", "GetEQ"]) {
+            for (const open of [["main.mac"], Object.keys(project)]) {
+                assert.match(
+                    await symbolConflict(project, newName, { open }) || "",
+                    /здесь уже занято: user\.mac/u,
+                    `${name}, ${newName}, открыты ${open.join()}`
+                );
+            }
+        }
+
+        assert.strictEqual(
+            await symbolConflict(project, "Fresh"), undefined, name
+        );
+    }
+});
+
+test("вызов по строке не становится неоднозначным", async () => {
+    const project = (imports, call) => ({
+        "main.mac": "Macro ^Old()\nEnd;\n",
+        "other.mac": "Macro Calc()\nEnd;\n",
+        "user.mac": `Import ${imports};\nMacro T()\n  ${call};\nEnd;\n`
+    });
+
+    for (const imports of ["main, other", "other, main"]) {
+        for (const call of [
+            'ExecMacro("Old")', 'ExecMacro2("Old", 1)', 'RunDialog(1, "Old")',
+            /* Было однозначно Calc из other. */
+            'ExecMacro("Calc")'
+        ]) {
+            assert.match(
+                await symbolConflict(project(imports, call), "Calc") || "",
+                /здесь уже занято: user\.mac, строка 3/u,
+                imports + ": " + call
+            );
+        }
+
+        /* Было два Calc, после правки строка молча повела бы к другому. */
+        assert.match(await symbolConflict({
+            ...project(imports, 'ExecMacro("Calc")'),
+            "main.mac": "Macro ^Calc()\nEnd;\n"
+        }, "Fresh") || "", /Вызов Calc в user\.mac может вести и к/u, imports);
+
+        /* Файл назван явно: одноимённая процедура другого ни при чём. */
+        assert.strictEqual(await symbolConflict(
+            project(imports, 'ExecMacroFile("main.mac", "Old")'), "Calc"
+        ), undefined, imports);
+    }
 });
 
 void runPlanned();

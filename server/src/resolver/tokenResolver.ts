@@ -1,6 +1,7 @@
 import { type IRslHotStamp, sameRslHotStamp } from "../analysis/semanticState";
 import {
     type IRslToken,
+    isAfterDot,
     normalizeReferenceIdentifier,
     tokenAtOffset
 } from "../parsing/lexer";
@@ -124,15 +125,15 @@ export class RslTokenResolver extends RslResolverPart {
         tokens: IRslToken[]
     ): IResolvedSymbol | undefined {
         const tokenIndex = findTokenIndex(tokens, token);
-        const receiver = this.parts.members.getReceiverToken(tokens, tokenIndex);
         const referenceName = normalizeReferenceIdentifier(token.value);
 
-        if (receiver) {
+        /* После точки имя — только член: общих имён там не бывает. */
+        if (isAfterDot(tokens, tokenIndex)) {
             const member = this.parts.members.resolveMember(
                 uri,
                 tree,
-                offset,
-                receiver,
+                tokens,
+                tokenIndex - 1,
                 token.value
             );
 

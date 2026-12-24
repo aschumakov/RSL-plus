@@ -1022,6 +1022,12 @@ export class WorkspaceCatalog {
             .flatMap(uri => byUri.get(uri) || []);
     }
 
+    /** Классы файла вместе с вложенными. */
+    classesOf(uri: string): IRslCatalogSymbol[] {
+        return (this.modules.get(uri)?.symbols || [])
+            .filter(({ kind }) => kind === CompletionItemKind.Class);
+    }
+
     /** Файлы, экспортирующие имя: кандидаты для адресной загрузки. */
     modulesExporting(name: string): string[] {
         return [

@@ -1,6 +1,7 @@
 import type { IRslCallSite } from "./callSiteFacts";
 import { normalizeIdentifier } from "../parsing/lexer";
 import { normalizeModuleName } from "../language/moduleName";
+import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 
 import { isCallableKind, type RslSymbol } from "../symbols/rslSymbol";
@@ -23,6 +24,7 @@ export interface IRslCallTarget {
  */
 export function resolveRslStringCallSite(
     index: WorkspaceIndex,
+    resolver: RslScopeResolver,
     module: IIndexedModule,
     site: IRslCallSite
 ): IRslCallTarget | undefined {
@@ -34,6 +36,15 @@ export function resolveRslStringCallSite(
 
     if (!wanted) {
         return undefined;
+    }
+
+    /* `R2M(d, "Old")` — метод объекта: процедуры с этим именем ни при чём. */
+    if (site.kind === "r2m") {
+        return site.receiverOffset === undefined
+            ? undefined
+            : resolver.resolveMemberReference(
+                module.uri, module.symbolTree, site.receiverOffset, wanted
+            );
     }
 
     /*

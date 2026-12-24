@@ -24,8 +24,7 @@ import {
 import type { RslSymbol } from "../symbols/rslSymbol";
 import {
     findRslChainDot,
-    readRslAccessChain,
-    type IRslAccessSegment
+    readRslAccessChain
 } from "./accessChain";
 import {
     findRslMemberSetMember,
@@ -420,9 +419,15 @@ export class RslTypeEngine {
 
             const chain = readRslAccessChain(tokens, dot);
 
-            return chain.length === 0
-                ? rslUnknownType()
-                : this.typeOfChain(uri, chain);
+            const type = chain.length > 0 && this.resolver
+                .typeOfChain(uri, module.symbolTree, chain);
+
+            return type
+                ? this.withSource(
+                    uri, this.typed(type.typeName),
+                    chain[chain.length - 1].start
+                )
+                : rslUnknownType();
         });
     }
 
@@ -490,54 +495,6 @@ export class RslTypeEngine {
                     : undefined;
             }
         };
-    }
-
-    /**
-     * Тип цепочки: звено за звеном слева направо.
-     *
-     * Первое звено разрешается как обычное имя, каждое следующее — как
-     * член класса предыдущего. Как только тип перестал быть классом,
-     * дальше идти некуда: у примитива и у variant членов нет.
-     */
-    private typeOfChain(
-        uri: string,
-        chain: readonly IRslAccessSegment[]
-    ): IRslResolvedType {
-        let current = chain[0].call
-            ? this.typed(this.returnTypeOfCall(
-                uri,
-                chain[0].insideCall ?? chain[0].start
-            ))
-            : this.resolveTypeAt(uri, chain[0].start);
-
-        for (let at = 1; at < chain.length; at++) {
-            if (!isRslClassType(current)) {
-                return current.kind === "unknown"
-                    ? rslUnknownType()
-                    : current;
-            }
-
-            const segment = chain[at];
-            const options = this.memberOptions(uri, segment.start);
-            const set = getRslMemberSet(current.name, options);
-            const member = findRslMemberSetMember(
-                set,
-                segment.name,
-                options
-            );
-
-            if (!member) {
-                return rslUnknownType();
-            }
-
-            current = this.typed(member.typeName);
-        }
-
-        return this.withSource(
-            uri,
-            current,
-            chain[chain.length - 1].start
-        );
     }
 
     /**

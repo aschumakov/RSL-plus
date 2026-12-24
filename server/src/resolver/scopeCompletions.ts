@@ -1,5 +1,6 @@
 import { type CompletionItem, CompletionItemKind } from "vscode-languageserver";
 
+import { readRslAccessChain } from "../analysis/accessChain";
 import { deduplicateCompletionItems } from "../core/completionItems";
 import {
     displayTypeName,
@@ -83,53 +84,35 @@ export class RslScopeCompletions extends RslResolverPart {
         const dotIndex = this.parts.members.getDotIndexBeforeOffset(tokens, offset);
 
         if (dotIndex >= 0) {
-            const receiver = this.parts.members.getPreviousIdentifier(tokens, dotIndex);
-
-            if (receiver) {
-                const classObject = this.parts.members.resolveReceiverClass(
-                    uri,
-                    tree,
-                    offset,
-                    receiver
-                );
-
-                if (classObject) {
-                    return deduplicateCompletionItems(
-                        this.parts.hierarchy.collectMembersInHierarchy(
-                            uri,
-                            tree,
-                            offset,
-                            classObject
-                        ).map(child => withCompletionPriority(
-                            child.completionItem,
-                            "0"
-                        ))
-                    );
-                }
-
-                /*
-                 * После точки предлагаются только члены — и ничего, если класс
-                 * получателя неизвестен.
-                 *
-                 * Раньше здесь начинался общий список области видимости, и на
-                 * `doc.rec.` подсказка показывала локальные переменные и
-                 * процедуры файла. Членами они не являются: тип Record
-                 * описывается словарём базы данных, состав его полей
-                 * расширению неизвестен, и честный ответ — пустой список, а не
-                 * посторонние имена.
-                 */
-                return [];
-            }
+            const chain = readRslAccessChain(tokens, dotIndex);
+            const classObject = chain.length > 0
+                ? this.parts.members.typeOfChain(uri, tree, chain)?.found
+                : undefined;
 
             /*
-             * Точка есть, а простого получателя перед ней нет: значит слева
-             * цепочка вроде `GetRecordset().` или `cmd.Execute().`. Разобрать
-             * её здесь нечем — тип результата вызова знает слой типов, а он
-             * стоит выше резолвера, — но провалиться в общий список нельзя:
-             * после точки общих имён не бывает. Пустой ответ отдаст
-             * вызывающему право спросить состав по цепочке.
+             * После точки предлагаются только члены — и ничего, если класс
+             * получателя неизвестен.
+             *
+             * Раньше здесь начинался общий список области видимости, и на
+             * `doc.rec.` подсказка показывала локальные переменные и
+             * процедуры файла. Членами они не являются: тип Record
+             * описывается словарём базы данных, состав его полей
+             * расширению неизвестен, и честный ответ — пустой список, а не
+             * посторонние имена.
              */
-            return [];
+            return classObject
+                ? deduplicateCompletionItems(
+                    this.parts.hierarchy.collectMembersInHierarchy(
+                        uri,
+                        tree,
+                        offset,
+                        classObject
+                    ).map(child => withCompletionPriority(
+                        child.completionItem,
+                        "0"
+                    ))
+                )
+                : [];
         }
 
         const result: CompletionItem[] = [];

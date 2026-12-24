@@ -54,11 +54,18 @@ export class RslClassTree {
                 .map(placeOf));
     }
 
-    /** Классы, где объявлен член с этим именем. */
-    declaring(name: string): IRslClassPlace[] {
-        return this.index.catalog.findByName(name)
-            .filter(item => item.container !== "")
-            .map(({ uri, container }) => ({ uri, path: container }));
+    classesOf(uri: string): IRslClassPlace[] {
+        return this.index.catalog.classesOf(uri).map(placeOf);
+    }
+
+    /** Базы самого класса и предков, которых в проекте нет: `TBFile`. */
+    outsideBases(place: IRslClassPlace): { uri: string; name: string }[] {
+        return [place, ...this.ancestors(place)].flatMap(item => {
+            const symbol = this.symbolOf(item);
+
+            return symbol?.baseClassName && !this.baseOf(symbol)
+                ? [{ uri: item.uri, name: symbol.baseClassName }] : [];
+        });
     }
 
     private walk(

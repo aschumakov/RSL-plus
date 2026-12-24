@@ -6,6 +6,7 @@ import {
 import { countRslOwnClasses } from "../analysis/ownClasses";
 import {
     isInlineTriviaToken,
+    isSymbolToken,
     isTriviaToken,
     lowerBoundTokenIndex,
     normalizeIdentifier,
@@ -154,7 +155,12 @@ export function findRslReceiverBefore(
 
     const receiver = tokens[index];
 
-    return receiver && receiver.kind === "identifier" ? receiver : undefined;
+    index--;
+    skip();
+
+    /* `box.item.Old`: item — член box, а не имя файла. Ответит модель. */
+    return receiver?.kind === "identifier" && !isSymbolToken(tokens[index], ".")
+        ? receiver : undefined;
 }
 
 /** Член класса получателя: искать что-то другое здесь нельзя. */

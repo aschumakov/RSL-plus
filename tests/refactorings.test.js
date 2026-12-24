@@ -231,6 +231,18 @@ check(
     null
 );
 
+for (const method of ["Execute", "Value", "AddItem"]) {
+    const text = (before, value) =>
+        `Macro T(a)\n  Class Doc()\n    Macro ${method}(z:@Integer)\n` +
+        "      z = 7;\n      Return z;\n    End;\n  End;\n" +
+        `  Var d = Doc();\n${before}  d.${method}(${value});\n  Return a;\nEnd;\n`;
+
+    check(
+        `параметр по ссылке у метода ${method} класса внутри процедуры`,
+        "inlineVariable", text("  Var [x] = a;\n", "x"), null
+    );
+}
+
 check(
     "соседний аргумент меняет переменную до чтения",
     "inlineVariable",

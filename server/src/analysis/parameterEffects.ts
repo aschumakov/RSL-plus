@@ -158,7 +158,7 @@ export function parameterEffectsOf(module: IIndexedModule): IRslModuleEffects {
         });
         byStart.set(node.start, effects);
 
-        if (unitNodesAround(root, node).at(-2)?.kind === "ClassDeclaration") {
+        if (unitNodesAround(root, node)[1]?.kind === "ClassDeclaration") {
             const known = methods.get(nameOf(node));
 
             methods.set(nameOf(node), {
