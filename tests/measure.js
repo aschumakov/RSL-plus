@@ -116,20 +116,35 @@ function assertLinearGrowth(
     /*
      * Не сошлось — меряем дальше: минимум помеху переживёт, а настоящая
      * квадратичность останется при любом числе повторов.
+     *
+     * Повторы подобраны по первому замеру, а прогрев к нему ещё не кончился:
+     * минимум из последующих бывал короче порога (37,6 мс при пороге 50), и
+     * сравнивались снова планировочные тики. Тогда повторов вдвое больше и
+     * всё сначала.
      */
-    for (
-        let round = 1;
-        round < ROUNDS || (round < ROUNDS * 4 && large >= small * limit);
-        round++
-    ) {
-        small = Math.min(small, elapsed(
-            () => measure(smallCount),
-            iterations
-        ));
-        large = Math.min(large, elapsed(
-            () => measure(largeCount),
-            iterations
-        ));
+    for (;;) {
+        for (
+            let round = 1;
+            round < ROUNDS || (round < ROUNDS * 4 && large >= small * limit);
+            round++
+        ) {
+            small = Math.min(small, elapsed(
+                () => measure(smallCount),
+                iterations
+            ));
+            large = Math.min(large, elapsed(
+                () => measure(largeCount),
+                iterations
+            ));
+        }
+
+        if (small >= MINIMUM_SAMPLE_MS || iterations >= MAXIMUM_ITERATIONS) {
+            break;
+        }
+
+        iterations *= 2;
+        small = elapsed(() => measure(smallCount), iterations);
+        large = elapsed(() => measure(largeCount), iterations);
     }
 
     const ratio = large / Math.max(small, 0.001);

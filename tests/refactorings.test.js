@@ -586,6 +586,38 @@ check(
 );
 
 check(
+    "переопределение сохраняет тип результата",
+    "generateOverride",
+    "Class Base()\n  Macro Foo(z:Integer):Integer\n  End;\nEnd;\nClass (Base) Child()\n  Macro Own()\n    [Return 1];\n  End;\nEnd;\n",
+    "Class Base()\n  Macro Foo(z:Integer):Integer\n  End;\nEnd;\nClass (Base) Child()\n  Macro Own()\n    Return 1;\n  End;\n" +
+        "\n  Macro Foo(z:Integer):Integer\n    \n  End;\nEnd;\n"
+);
+
+check(
+    "поле наследника занимает имя метода",
+    "generateOverride",
+    "Class Base()\n  Macro Foo()\n  End;\nEnd;\nClass (Base) Child()\n  Var Foo = 1;\n  Macro Own()\n    [Return 1];\n  End;\nEnd;\n",
+    null
+);
+
+check(
+    "вложенный наследник получает переопределение своей базы",
+    "generateOverride",
+    "Class Base()\n  Macro Foo()\n  End;\nEnd;\nClass Outer()\n  Macro Baz()\n  End;\n  Class (Base) Inner()\n" +
+        "    Macro Own()\n      [Return 1];\n    End;\n  End;\nEnd;\n",
+    "Class Base()\n  Macro Foo()\n  End;\nEnd;\nClass Outer()\n  Macro Baz()\n  End;\n  Class (Base) Inner()\n" +
+        "    Macro Own()\n      Return 1;\n    End;\n\n    Macro Foo()\n      \n    End;\n  End;\nEnd;\n"
+);
+
+check(
+    "во вложенном классе не предлагается метод базы внешнего",
+    "generateOverride",
+    "Class Base()\n  Macro Foo()\n  End;\nEnd;\nClass (Base) Outer()\n  Class Inner()\n    Macro Own()\n" +
+        "      [Return 1];\n    End;\n  End;\nEnd;\n",
+    null
+);
+
+check(
     "переопределение встаёт до END класса на той же строке",
     "generateOverride",
     "Class Base()\n  Macro Pay(x)\n  End;\nEnd;\nClass (Base) Child()\n  Macro Own(a)\n    Return [a];\n  End; End;\n",

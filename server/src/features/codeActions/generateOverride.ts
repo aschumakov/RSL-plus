@@ -36,15 +36,27 @@ const PROCEDURE_KINDS = new Set<number>([
     CompletionItemKind.Function
 ]);
 
-/** Класс, внутри которого лежит смещение. */
+/** Самый внутренний класс, в котором лежит смещение: и вложенный тоже. */
 function classAt(
     module: IIndexedModule,
     offset: number
 ): RslSymbol | undefined {
-    return module.symbolTree.children.find(child =>
-        child.kind === CompletionItemKind.Class &&
-        child.range.start <= offset &&
-        offset <= child.range.end);
+    let found: RslSymbol | undefined;
+    let scope: RslSymbol | undefined = module.symbolTree;
+
+    while (scope) {
+        const inner: RslSymbol | undefined = scope.children.find(child =>
+            child.isContainer &&
+            child.range.start <= offset && offset <= child.range.end);
+
+        if (inner?.kind === CompletionItemKind.Class) {
+            found = inner;
+        }
+
+        scope = inner;
+    }
+
+    return found;
 }
 
 /** Методы базового класса, которых у наследника ещё нет. */
@@ -52,7 +64,11 @@ function missingOverrides(
     module: IIndexedModule,
     index: WorkspaceIndex,
     derived: RslSymbol
-): { base: RslSymbol; methods: RslSymbol[] } | undefined {
+): {
+    base: RslSymbol;
+    methods: RslSymbol[];
+    baseModule: IIndexedModule;
+} | undefined {
     if (!derived.baseClassName) {
         return undefined;
     }
@@ -70,26 +86,53 @@ function missingOverrides(
         return undefined;
     }
 
-    const base = classIn(
-        baseUri === module.uri ? module : index.getModule(baseUri),
-        derived.baseClassName
-    );
+    const baseModule = baseUri === module.uri
+        ? module
+        : index.getModule(baseUri);
+    /* Вложенный класс ищется и среди вложенных: база может быть рядом. */
+    const base = classIn(baseModule, derived.baseClassName) ||
+        (baseModule && nestedClass(baseModule.symbolTree, derived.baseClassName));
 
-    if (!base) {
+    if (!base || !baseModule || base === derived) {
         return undefined;
     }
 
+    /* Поле с тем же именем тоже занимает его: второе объявление — ошибка. */
     const own = new Set(
-        derived.children
-            .filter(child => PROCEDURE_KINDS.has(child.kind))
-            .map(child => normalizeIdentifier(child.name))
+        derived.children.map(child => normalizeIdentifier(child.name))
     );
     const methods = base.children.filter(child =>
         PROCEDURE_KINDS.has(child.kind) &&
         !child.isPrivate &&
         !own.has(normalizeIdentifier(child.name)));
 
-    return methods.length > 0 ? { base, methods } : undefined;
+    return methods.length > 0 ? { base, methods, baseModule } : undefined;
+}
+
+/** Класс с этим именем на любой глубине; первый по тексту. */
+function nestedClass(scope: RslSymbol, name: string): RslSymbol | undefined {
+    const wanted = normalizeIdentifier(name);
+
+    for (const child of scope.children) {
+        if (!child.isContainer) {
+            continue;
+        }
+
+        if (
+            child.kind === CompletionItemKind.Class &&
+            normalizeIdentifier(child.name) === wanted
+        ) {
+            return child;
+        }
+
+        const found = nestedClass(child, name);
+
+        if (found) {
+            return found;
+        }
+    }
+
+    return undefined;
 }
 
 /** Куда встанет заготовка: за последним членом класса, перед его END. */
@@ -98,7 +141,7 @@ function insertionPoint(
     derived: RslSymbol
 ): { offset: number; indent: string } | undefined {
     const members = derived.children.filter(child =>
-        PROCEDURE_KINDS.has(child.kind));
+        PROCEDURE_KINDS.has(child.kind) || child.kind === CompletionItemKind.Class);
     const last = members[members.length - 1];
 
     if (!last) {
@@ -166,7 +209,7 @@ export const generateOverrideRefactor: IRslRefactor = {
         const text = [
             "",
             place.indent + keyword("Macro", context.options) + " " +
-                method.name + signature(method),
+                method.name + signature(method, missing!.baseModule),
             inner,
             place.indent + keyword("End", context.options) + ";"
         ].join(eol) + eol;
@@ -184,12 +227,31 @@ export const generateOverrideRefactor: IRslRefactor = {
  * Переписывать его нельзя: `@` перед именем — это передача по ссылке, и
  * потерять её значит получить метод, который молча работает с копией.
  */
-function signature(method: RslSymbol): string {
+function signature(method: RslSymbol, module?: IIndexedModule): string {
     const text = method.parameterText.trim();
+    const list = !text ? "()" : text.startsWith("(") ? text : "(" + text + ")";
 
-    if (!text) {
-        return "()";
+    return list + (module ? resultType(module, method) : "");
+}
+
+/** `: Integer` после списка параметров — как записан у базового метода. */
+function resultType(module: IIndexedModule, method: RslSymbol): string {
+    const header = module.source.slice(
+        method.selectionRange.end,
+        module.source.indexOf("\n", method.selectionRange.end) < 0
+            ? module.source.length
+            : module.source.indexOf("\n", method.selectionRange.end)
+    );
+    let depth = 0;
+
+    for (let at = 0; at < header.length; at++) {
+        if (header[at] === "(") {
+            depth++;
+        } else if (header[at] === ")" && --depth === 0) {
+            return /^\s*:\s*@?[\p{L}\p{N}_]+/u.exec(header.slice(at + 1))?.[0]
+                .trimStart() ?? "";
+        }
     }
 
-    return text.startsWith("(") ? text : "(" + text + ")";
+    return "";
 }
