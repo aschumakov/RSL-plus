@@ -67,6 +67,13 @@ write("menu/start.mac",
     "End;"
 );
 write("lost.mac", "Macro Lost()", "  Used();", "End;");
+write("bare/single.mac", "Macro Single()", "  Return 1;", "End;");
+write("bare/caller.mac", "Macro Bare()", "  Return Single;", "End;");
+write("bare/start.mac", "Import single, caller;");
+write("same/cls.mac",
+    "Class One()", "  Macro Store()", "  End;", "  Macro Go()", "    Store();",
+    "  End;", "End;", "Class Two()", "  Macro Store()", "  End;", "End;"
+);
 write("sql/change.mac",
     "File acc (accblnc) write;",
     "Macro Change()",
@@ -155,6 +162,20 @@ test("что в файле не используется", async () => {
         "lib.mac:11  macro Other.Save()  — вызовов не найдено, имя есть ещё в файлах: 1",
         "lib.mac:18  macro ByText()  — вызовов не найдено, имя есть ещё в файлах: 1"
     ].sort((left, right) => names.indexOf(left) - names.indexOf(right)));
+});
+
+test("вызов без скобок из файла без своего Import", async () => {
+    assert.match(
+        await ask("rsl_usages", { name: "Single" }),
+        /использований 1 [^]*^bare\/caller\.mac:2 {2}Return Single;/mu
+    );
+});
+
+test("одноимённый метод другого класса — не вызов", async () => {
+    const answer = await ask("rsl_file", { file: "same/cls.mac", view: "unused" });
+
+    assert.match(answer, /^same\/cls\.mac:9 {2}macro Two\.Store\(\)/mu);
+    assert.doesNotMatch(answer, /One\.Store/u);
 });
 
 test("кто меняет и кто читает таблицу", async () => {

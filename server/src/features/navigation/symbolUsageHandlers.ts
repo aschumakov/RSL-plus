@@ -28,6 +28,7 @@ import { buildRslDocumentHighlights } from "./documentHighlights";
 import {
     buildRslRenameEdit,
     findRslRenameConflict,
+    RslRenameRefusal,
     findRslUsageConflict,
     prepareRslRename,
     type IRslPrepareRenameResult
@@ -269,7 +270,15 @@ export function createRslSymbolUsageHandlers(
                 params.newName,
                 isCancelled,
                 environment.referenceShards
-            );
+            ).catch(error => {
+                if (error instanceof RslRenameRefusal) {
+                    throw new ResponseError(
+                        ErrorCodes.InvalidRequest, error.message
+                    );
+                }
+
+                throw error;
+            });
             const target = environment.resolver.resolveAt(
                 model.uri,
                 model.symbolTree,
@@ -281,7 +290,9 @@ export function createRslSymbolUsageHandlers(
                 target.uri,
                 edit,
                 params.newName,
-                isCancelled
+                isCancelled,
+                environment.resolver,
+                target.symbol.selectionRange.start
             );
 
             if (usageConflict) {

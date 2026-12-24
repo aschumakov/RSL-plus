@@ -22,7 +22,7 @@ export function unused(
         const graph = await requireGraph(search);
         const module = project.open(file);
         const usages = lazy.projectUsage()
-            .findRslUsages(module, project.links(graph));
+            .findRslUsages(module, project.links(graph), true);
         const names = new Map(
             flatten(readFullDeclarations(file)?.declarations || [])
                 .map(item => [item.declaration.selectionStart, item])

@@ -24,13 +24,31 @@ export class RslProjectLinks {
         private readonly names: RslImporterNames
     ) {}
 
-    to(uri: string, symbolId: string): IRslGraphLink[] {
+    to(
+        uri: string,
+        symbolId: string,
+        /** Сюда — файлы, где имя ведёт к цели не наверняка. */
+        uncertain?: Set<string>
+    ): IRslGraphLink[] {
         const name = TOP_LEVEL.exec(symbolId)?.[1];
 
         return [
             ...this.graph.linksTo(uri, symbolId),
             ...(name ? this.graph.unseenLinks(name) : [])
-                .filter(link => this.names.leadsTo(link.uri, name!, uri))
+                .filter(link => {
+                    if (!this.names.leadsTo(link.uri, name!, uri)) {
+                        return false;
+                    }
+
+                    if (
+                        uncertain &&
+                        !this.names.leadsOnlyTo(link.uri, name!, uri)
+                    ) {
+                        uncertain.add(link.uri);
+                    }
+
+                    return true;
+                })
         ];
     }
 

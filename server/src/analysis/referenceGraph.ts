@@ -124,7 +124,7 @@ const LINK_FIELDS = 6;
  * 4: private строкой выше объявления.
  * 5: имена, которых файл сам не видит: см. RSL_UNSEEN.
  */
-const GRAPH_VERSION = 5;
+const GRAPH_VERSION = 6;
 /**
  * Цель имени, которого нет ни в файле, ни в его Import.
  *

@@ -76,7 +76,9 @@ function referenceTarget(
     root: RslSymbol,
     uri: string,
     symbol: RslSymbol,
-    includeDeclaration: boolean
+    includeDeclaration: boolean,
+    /** Сюда — файлы, где имя ведёт к цели не наверняка. */
+    uncertain?: Set<string>
 ): IReferenceTarget {
     const name = normalizeIdentifier(symbol.name);
     const isPublic = !symbol.isPrivate && (
@@ -90,7 +92,17 @@ function referenceTarget(
         uri,
         selection: symbol.selectionRange,
         includeDeclaration,
-        isGivenTo: from => isPublic && names.leadsTo(from, name, uri)
+        isGivenTo: from => {
+            if (!isPublic || !names.leadsTo(from, name, uri)) {
+                return false;
+            }
+
+            if (uncertain && !names.leadsOnlyTo(from, name, uri)) {
+                uncertain.add(from);
+            }
+
+            return true;
+        }
     };
 }
 
@@ -153,7 +165,9 @@ export async function findRslReferencesInWorkspace(
     includeDeclaration: boolean,
     isCancelled: () => boolean = () => false,
     /* Постоянные записи о ссылках, если сервер их ведёт. */
-    shards?: RslReferenceShardStore
+    shards?: RslReferenceShardStore,
+    /** Сюда — файлы, где имя ведёт к цели не наверняка. */
+    uncertain?: Set<string>
 ): Promise<Location[]> {
     const sourceModule = index.getModule(uri);
 
@@ -175,7 +189,8 @@ export async function findRslReferencesInWorkspace(
         target.symbol,
         includeDeclaration,
         isCancelled,
-        shards
+        shards,
+        uncertain
     );
 }
 
@@ -193,7 +208,9 @@ export async function findRslReferencesForSymbol(
     includeDeclaration: boolean,
     isCancelled: () => boolean = () => false,
     /* Постоянные записи о ссылках, если сервер их ведёт. */
-    shards?: RslReferenceShardStore
+    shards?: RslReferenceShardStore,
+    /** Сюда — файлы, где имя ведёт к цели не наверняка. */
+    uncertain?: Set<string>
 ): Promise<Location[]> {
     const sourceModule = index.getModule(targetUri);
 
@@ -204,7 +221,7 @@ export async function findRslReferencesForSymbol(
     const names = new RslImporterNames(index, resolver.platformModuleCatalog);
     const target = referenceTarget(
         names, sourceModule.symbolTree, targetUri, targetObject,
-        includeDeclaration
+        includeDeclaration, uncertain
     );
     const result: Location[] = [];
     const seen = new Set<string>();
@@ -248,7 +265,7 @@ export async function findRslReferencesForSymbol(
     /* Файлы, за которые не ответил граф; без графа — все. */
     const unanswered = shards?.graph && collectGraphReferences(
         new RslProjectLinks(shards.graph, index, names),
-        index, targetUri, targetObject, openUris, result, seen
+        index, targetUri, targetObject, openUris, result, seen, uncertain
     );
 
     if (unanswered?.size === 0) {
@@ -432,7 +449,8 @@ function collectGraphReferences(
     target: RslSymbol,
     openUris: ReadonlySet<string>,
     result: Location[],
-    seen: Set<string>
+    seen: Set<string>,
+    uncertain?: Set<string>
 ): Set<UriKey> | undefined {
     const { graph } = links;
 
@@ -452,7 +470,7 @@ function collectGraphReferences(
         unanswered.add(uriKey(uri));
     }
 
-    for (const link of links.to(targetUri, target.id)) {
+    for (const link of links.to(targetUri, target.id, uncertain)) {
         const key = uriKey(link.uri);
 
         if (!openUris.has(key) && !unanswered.has(key)) {

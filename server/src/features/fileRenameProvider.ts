@@ -12,6 +12,7 @@ import {
     type IImportDefinitionTarget,
     type IRslMacroFileReference
 } from "../execMacroDefinition";
+import { isReservedWord } from "../language/rslLanguageReference";
 import { lexRsl, type IRslToken } from "../parsing/lexer";
 import { rangeAtOffsets } from "../core/documentPosition";
 import {
@@ -371,7 +372,15 @@ function renameEditsIn(
 }
 
 /** Имя, которое в Import пишется без кавычек. */
-const PLAIN_NAME = /^[A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*$/u;
+const PLAIN_NAME = /^[A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]{0,79}$/u;
+
+/**
+ * Прочтётся ли имя в Import без кавычек: не только буквы, но и не слово
+ * языка — `Import end;` закончил бы файл — и не длиннее предела имени.
+ */
+function isPlainName(name: string): boolean {
+    return PLAIN_NAME.test(name) && !isReservedWord(name);
+}
 
 /** Правка имени модуля в директиве Import: кавычки остаются как написаны. */
 function importNameEdit(
@@ -391,8 +400,8 @@ function importNameEdit(
     const quoted = /["']/u.test(text.charAt(target.nameStart - 1));
     /* `Import lib;` → `Import "my-lib.mac";`: без кавычек такое не прочтётся. */
     const needsQuotes = !quoted &&
-        PLAIN_NAME.test(moduleNameOf(rename.oldUri)) &&
-        !PLAIN_NAME.test(moduleNameOf(rename.newUri));
+        isPlainName(moduleNameOf(rename.oldUri)) &&
+        !isPlainName(moduleNameOf(rename.newUri));
 
     return TextEdit.replace(
         rangeAtOffsets(lineStarts, target.nameStart, target.nameEnd),

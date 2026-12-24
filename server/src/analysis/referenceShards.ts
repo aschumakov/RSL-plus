@@ -133,7 +133,7 @@ export interface IRslReferenceShardStats {
  * 5: private строкой выше объявления.
  * 6: имена, которых файл сам не видит: targetKey — RSL_UNSEEN.
  */
-const SHARD_VERSION = 6;
+const SHARD_VERSION = 7;
 const DEFAULT_BUCKETS = 64;
 const SAVE_DEBOUNCE_MS = 3000;
 

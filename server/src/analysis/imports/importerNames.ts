@@ -13,6 +13,20 @@ import { firstOf, RslImportLinks } from "./importLinks";
 /** Подключивших больше — спор одноимённых объявлений решают первые. */
 const MAX_JUDGES = 50;
 
+interface IRslOwnership {
+    owners: readonly string[];
+    /** Спросили всех подключивших: ответ годится и для правки. */
+    complete: boolean;
+}
+
+const NO_OWNERS: IRslOwnership = { owners: [], complete: true };
+
+/** После них имя объявляют, а не называют. */
+const DECLARING_WORDS = new Set([
+    "macro", "class", "var", "const", "private", "public", "local", "array",
+    "record", "file", "import"
+]);
+
 /**
  * Имена, которые файл получает от того, кто его подключил.
  *
@@ -38,11 +52,29 @@ export class RslImporterNames {
      * получать и разные одноимённые.
      */
     ownersOf(uri: string, name: string): readonly string[] {
+        return this.ownership(uri, name).owners;
+    }
+
+    /**
+     * Ведёт ли имя только к этому объявлению — и известно ли это наверняка.
+     *
+     * Поиску ссылок хватает «может вести»: он показывает все варианты.
+     * Переименованию нужно «ведёт только сюда»: файл, который запускают из
+     * разных мест, получает одноимённые процедуры разных модулей, и правка
+     * вызова под одно объявление сломала бы запуск через другое.
+     */
+    leadsOnlyTo(uri: string, name: string, target: string): boolean {
+        const { owners, complete } = this.ownership(uri, name);
+
+        return complete && owners.length === 1 && sameUri(owners[0], target);
+    }
+
+    private ownership(uri: string, name: string): IRslOwnership {
         const wanted = normalizeIdentifier(name);
         const exporters = this.index.projectExports.who(wanted);
 
         return exporters.size === 0
-            ? []
+            ? NO_OWNERS
             : this.links.once("owners " + wanted + " " + uriKey(uri), () =>
                 this.findOwners(uri, wanted, [...exporters]));
     }
@@ -71,11 +103,11 @@ export class RslImporterNames {
         uri: string,
         name: string,
         exporters: readonly string[]
-    ): readonly string[] {
+    ): IRslOwnership {
         const above = this.above(uri);
 
         if (above.length === 0) {
-            return [];
+            return NO_OWNERS;
         }
 
         const judges = new Set(above.map(uriKey));
@@ -83,11 +115,15 @@ export class RslImporterNames {
             (judges.has(uriKey(owner)) || this.isBeside(owner, judges)));
 
         if (reached.length < 2) {
-            return reached;
+            return { owners: reached, complete: true };
         }
 
         const winners = new Set<string>();
 
+        /*
+         * Сверх предела подключивших не спрашивают: ответ годится для поиска,
+         * но не для правки — неспрошенный мог отдать имя другому.
+         */
         for (const judge of above.slice(0, MAX_JUDGES)) {
             const winner = this.index.projectExports.of(judge).has(name)
                 ? judge
@@ -98,7 +134,10 @@ export class RslImporterNames {
             }
         }
 
-        return winners.size > 0 ? [...winners] : reached;
+        return {
+            owners: winners.size > 0 ? [...winners] : reached,
+            complete: winners.size > 0 && above.length <= MAX_JUDGES
+        };
     }
 
     /** Кто подключает файл сам или через других: ближние первыми. */
@@ -119,19 +158,35 @@ export class RslImporterNames {
 }
 
 /**
- * Обращение, которое может вести к имени подключившего файла: вызов или база
- * класса. Прочие неизвестные имена — обычно необъявленные переменные.
+ * Обращение, которое может вести к имени подключившего файла: вызов, база
+ * класса или имя без скобок — `Return Single;` тоже вызывает процедуру.
+ * Прочие неизвестные имена — обычно необъявленные переменные: их отсеивает
+ * то, что в проекте такого имени никто не объявляет.
  */
 export function isRslImporterNamePlace(
     tokens: readonly IRslToken[],
     at: number
 ): boolean {
     const previous = normalizeIdentifier(tokens[at - 1]?.raw || "");
+    const next = tokens[at + 1];
 
-    return !isRslKeyword(tokens[at].value) && !isAfterDot(tokens, at) && (
-        isSymbolToken(tokens[at + 1], "(") &&
-            previous !== "macro" && previous !== "class" ||
+    if (isRslKeyword(tokens[at].value) || isAfterDot(tokens, at)) {
+        return false;
+    }
+
+    if (isSymbolToken(next, "(")) {
+        return previous !== "macro" && previous !== "class";
+    }
+
+    if (
         previous === "(" &&
-            normalizeIdentifier(tokens[at - 2]?.raw || "") === "class"
-    );
+        normalizeIdentifier(tokens[at - 2]?.raw || "") === "class"
+    ) {
+        return true;
+    }
+
+    /* Слева от «=» — переменная: процедуре не присваивают. */
+    return !isSymbolToken(next, "=") && !isSymbolToken(next, ".") &&
+        !DECLARING_WORDS.has(previous) &&
+        (tokens[at - 1]?.kind !== "identifier" || isRslKeyword(previous));
 }

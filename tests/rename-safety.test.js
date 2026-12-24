@@ -22,7 +22,8 @@ const {
 const {
     buildRslRenameEdit,
     findRslRenameConflict,
-    findRslUsageConflict
+    findRslUsageConflict,
+    RslRenameRefusal
 } = require("../server/out/features/renameProvider");
 const { ReferenceIndex } = require("../server/out/analysis/referenceIndex");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
@@ -314,17 +315,32 @@ test("имя, которое без кавычек не прочтётся, бе
     );
 });
 
+test("слово языка и слишком длинное имя в Import берутся в кавычки", async () => {
+    assert.deepStrictEqual(
+        await renameFile("Import lib;\n", "lib.mac", "end.mac"),
+        ['"end.mac"']
+    );
+    const long = "a".repeat(81);
+
+    assert.deepStrictEqual(
+        await renameFile("Import lib;\n", "lib.mac", long + ".mac"),
+        ['"' + long + '.mac"']
+    );
+});
+
 /* ── Символ ─────────────────────────────────────────────────────────────── */
 
 /** Причина отказа переименовать символ под меткой ^ в файле main. */
-async function symbolConflict(files, newName, { open = ["main.mac"] } = {}) {
+async function symbolConflict(
+    files, newName, { open = ["main.mac"], at = "main.mac" } = {}
+) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-f2-"));
 
     try {
         const index = new WorkspaceIndex();
         const uriOf = name =>
             pathToFileURL(path.join(directory, name)).toString();
-        const offset = files["main.mac"].indexOf("^");
+        const offset = files[at].indexOf("^");
         const names = Object.keys(files);
 
         index.registerWorkspaceFiles(names.map(uriOf));
@@ -341,7 +357,7 @@ async function symbolConflict(files, newName, { open = ["main.mac"] } = {}) {
             }
         }
 
-        const module = index.getModule(uriOf("main.mac"));
+        const module = index.getModule(uriOf(at));
         const resolver = new RslScopeResolver(index);
         const referenceIndex = new ReferenceIndex();
         const early = findRslRenameConflict(
@@ -353,14 +369,25 @@ async function symbolConflict(files, newName, { open = ["main.mac"] } = {}) {
         }
 
         const target = resolver.resolveAt(module.uri, module.symbolTree, offset);
-        const edit = await buildRslRenameEdit(
-            module, index, resolver, referenceIndex, offset, newName
-        );
+        let edit;
+
+        try {
+            edit = await buildRslRenameEdit(
+                module, index, resolver, referenceIndex, offset, newName
+            );
+        } catch (error) {
+            if (error instanceof RslRenameRefusal) {
+                return error.message;
+            }
+
+            throw error;
+        }
 
         assert.ok(edit, "правка обязана получиться");
 
         return await findRslUsageConflict(
-            index, referenceIndex, target.uri, edit, newName
+            index, referenceIndex, target.uri, edit, newName, () => false,
+            resolver, target.symbol.selectionRange.start
         );
     } finally {
         fs.rmSync(directory, { recursive: true, force: true });
@@ -437,6 +464,79 @@ test("местное имя не закрывает функцию, котору
         undefined,
         "в этой области Alone не вызывают"
     );
+});
+
+test("вызов, который подключающие отдают разным процедурам, не правится", async () => {
+    const files = {
+        "main.mac": "Macro ^Rate()\n  Return 1;\nEnd;\n",
+        "right.mac": "Macro Rate()\n  Return 2;\nEnd;\n",
+        "part.mac": "Macro P()\n  Return Rate();\nEnd;\n",
+        "a.mac": "Import main, part;\n",
+        "b.mac": "Import right, part;\n"
+    };
+
+    assert.match(
+        await symbolConflict(files, "Rate2"),
+        /Вызов Rate в part\.mac может вести и к одноимённой процедуре/u
+    );
+
+    /* Владелец один — правится и вызов без своего Import. */
+    delete files["b.mac"];
+    assert.strictEqual(await symbolConflict(files, "Rate2"), undefined);
+});
+
+test("подключающих больше предела: однозначность не проверить", async () => {
+    const files = {
+        "main.mac": "Macro ^Rate()\n  Return 1;\nEnd;\n",
+        "right.mac": "Macro Rate()\n  Return 2;\nEnd;\n",
+        "part.mac": "Macro P()\n  Return Rate();\nEnd;\n"
+    };
+
+    for (let at = 0; at < 52; at++) {
+        files[`e${at}.mac`] = "Import main, part;\n";
+    }
+
+    files["z.mac"] = "Import right, part;\n";
+
+    assert.match(await symbolConflict(files, "Rate2"), /может вести и к/u);
+});
+
+test("новое имя перехватило бы уже существующие обращения", async () => {
+    const cases = [
+        ["подключённая процедура", {
+            "lib.mac": "Macro Calc()\n  Return 5;\nEnd;\n",
+            "main.mac": "Import lib;\nMacro ^Before()\n  Return 2;\nEnd;\n" +
+                "Macro Run()\n  Return Before() + Calc();\nEnd;\n"
+        }, "Calc"],
+        ["встроенная функция", {
+            "main.mac": "Macro ^Before(x)\n  Return 2;\nEnd;\n" +
+                "Macro Run()\n  Return Before(1) + Abs(-1);\nEnd;\n"
+        }, "Abs"],
+        ["неявно объявленная переменная", {
+            "main.mac": "Macro ^Before()\n  Return 2;\nEnd;\n" +
+                "Macro Run()\n  Save = 1;\n  Return Before() + Save;\nEnd;\n"
+        }, "Save"],
+        ["метод наследника", {
+            "main.mac": "Class Base()\n  Macro ^Pay()\n  End;\nEnd;\n" +
+                "Class (Base) Child()\n  Macro Save()\n  End;\nEnd;\n" +
+                "Macro Run()\n  Var d = Child();\n  d.Pay();\nEnd;\n"
+        }, "Save"]
+    ];
+
+    for (const [name, files, newName] of cases) {
+        assert.match(
+            await symbolConflict(files, newName, {
+                open: Object.keys(files)
+            }) || "",
+            /поведёт к другому объявлению/u,
+            name
+        );
+    }
+
+    assert.strictEqual(await symbolConflict({
+        "main.mac": "Macro ^Before()\n  Return 2;\nEnd;\n" +
+            "Macro Run()\n  Return Before();\nEnd;\n"
+    }, "After"), undefined);
 });
 
 void runPlanned();

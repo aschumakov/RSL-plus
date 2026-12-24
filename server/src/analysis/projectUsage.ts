@@ -34,7 +34,13 @@ const USAGE_KINDS = new Set<number>([
 export function findRslUsages(
     module: IIndexedModule,
     /** Ссылки проекта, если граф сверен. */
-    links?: RslProjectLinks
+    links?: RslProjectLinks,
+    /**
+     * Свой файл считать по графу, а не по вхождениям имени: `Save` в
+     * классе One — не вызов Two.Save. Годится, когда граф построен по тому
+     * же тексту файла: так у запроса «что не используется».
+     */
+    exact = false
 ): IRslUsage[] {
     const targets = usageTargets(module);
 
@@ -53,7 +59,9 @@ export function findRslUsages(
         return {
             symbol,
             ...inFile,
-            ...links && countInProject(module, symbol, inFile.uses, links)
+            ...links && countInProject(
+                module, symbol, inFile.uses, links, exact
+            )
         };
     });
 
@@ -274,7 +282,8 @@ function countInProject(
     module: IIndexedModule,
     symbol: RslSymbol,
     inFile: number,
-    links: RslProjectLinks
+    links: RslProjectLinks,
+    exact: boolean
 ): { uses: number; files: number } {
     const own = uriKey(module.uri);
     const files = new Set<string>();
@@ -292,7 +301,12 @@ function countInProject(
         }
     }
 
-    const ownUses = Math.max(inFile, inside);
+    /*
+     * Вхождения имени — оценка сверху: одноимённый метод другого класса и
+     * переменная тоже в них попадают. Строке над объявлением её хватает,
+     * запросу «что не используется» — нет.
+     */
+    const ownUses = exact ? inside : Math.max(inFile, inside);
 
     return {
         uses: outside + ownUses,

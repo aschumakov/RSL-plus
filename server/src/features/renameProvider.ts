@@ -1,4 +1,4 @@
-import type { Range, WorkspaceEdit } from "vscode-languageserver";
+import type { Range, TextEdit, WorkspaceEdit } from "vscode-languageserver";
 
 import { findRslReferencesInWorkspace } from "../analysis/references";
 import type { ReferenceIndex } from "../analysis/referenceIndex";
@@ -6,7 +6,7 @@ import type {
     RslReferenceShardStore
 } from "../analysis/referenceShards";
 import { isReservedWord } from "../language/rslLanguageReference";
-import { sameUri } from "../core/identity/uriKey";
+import { sameUri, uriKey } from "../core/identity/uriKey";
 import { uriFileName } from "../core/uriFileName";
 import {
     isAfterDot,
@@ -20,6 +20,9 @@ import {
 } from "../scopeResolver";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
+
+/** Переименование невозможно: причину нужно показать пользователю. */
+export class RslRenameRefusal extends Error {}
 
 export interface IRslPrepareRenameResult {
     range: Range;
@@ -69,6 +72,7 @@ export async function buildRslRenameEdit(
     ) {
         return null;
     }
+    const uncertain = new Set<string>();
     const locations = await findRslReferencesInWorkspace(
         index,
         resolver,
@@ -77,10 +81,27 @@ export async function buildRslRenameEdit(
         offset,
         true,
         isCancelled,
-        referenceShards
+        referenceShards,
+        uncertain
     );
     if (isCancelled() || locations.length === 0) {
         return null;
+    }
+    if (uncertain.size > 0) {
+        /*
+         * Файл без своего Import получает имя от того, кто его подключил, а
+         * подключают его по-разному: под одной программой вызов ведёт сюда,
+         * под другой — к одноимённой процедуре другого модуля. Переименовав
+         * такой вызов, правка сломала бы второй запуск.
+         */
+        const [first] = [...uncertain].sort();
+
+        throw new RslRenameRefusal(
+            `Вызов ${target.symbol.name} в ${uriFileName(first)} может ` +
+                "вести и к одноимённой процедуре другого модуля: файл " +
+                "подключают из разных мест, или подключающих слишком много, " +
+                "чтобы проверить всех"
+        );
     }
     const changes: NonNullable<WorkspaceEdit["changes"]> = {};
     for (const location of locations) {
@@ -222,9 +243,14 @@ export async function findRslUsageConflict(
     declarationUri: string,
     edit: WorkspaceEdit,
     newName: string,
-    isCancelled: () => boolean = () => false
+    isCancelled: () => boolean = () => false,
+    /** С ним проверяется и то, что прежние обращения не сменят владельца. */
+    resolver?: RslScopeResolver,
+    /** Начало имени в объявлении. */
+    declaration?: number
 ): Promise<string | undefined> {
     const changes = edit.changes || {};
+
     const closed: string[] = [];
     const check = (uri: string, module: IIndexedModule): string | undefined => {
         for (const { range: { start, end } } of changes[uri]) {
@@ -284,7 +310,290 @@ export async function findRslUsageConflict(
         }
     }
 
-    return undefined;
+    return resolver && declaration !== undefined
+        ? capturedUses(
+            index, referenceIndex, resolver, declarationUri, declaration,
+            edit, newName, isCancelled
+        )
+        : undefined;
+}
+
+/**
+ * Обращение, которое уже носит новое имя или переименовано, и после правки
+ * поведёт к другому объявлению.
+ *
+ * `Before` переименовали в `Calc`, а рядом зовут `Calc` из подключённого
+ * модуля: теперь этот вызов достанется своей процедуре. То же со встроенной
+ * функцией, переменной и методом наследника: `d.Pay()` после переименования
+ * `Base.Pay` в `Save` вёл бы к уже существующему `Child.Save`.
+ *
+ * Файлы с правкой разбираются заново во временных моделях, индекс не
+ * меняется. Каталог имён проекта при этом прежний, поэтому файлу, который
+ * подключает объявление, новое имя из подключённого модуля не видно: там
+ * обращение к чужому объявлению с новым именем считается конфликтом сразу.
+ */
+async function capturedUses(
+    index: WorkspaceIndex,
+    referenceIndex: ReferenceIndex,
+    resolver: RslScopeResolver,
+    declarationUri: string,
+    declaration: number,
+    edit: WorkspaceEdit,
+    newName: string,
+    isCancelled: () => boolean
+): Promise<string | undefined> {
+    const changes = edit.changes || {};
+    const wanted = normalizeIdentifier(newName);
+    const sources = new Map<string, string>();
+
+    for (const uri of Object.keys(changes)) {
+        const module = index.getModule(uri);
+
+        if (module?.isOpen) {
+            sources.set(uri, module.source);
+        }
+    }
+
+    for (const { uri, source } of await referenceIndex.findCandidates(
+        wanted,
+        Object.keys(changes).filter(uri => !sources.has(uri)),
+        isCancelled
+    )) {
+        sources.set(uri, source);
+    }
+
+    /* Объявление проверяется всегда: его правка и есть переименование. */
+    if (!sources.has(declarationUri)) {
+        const source = index.getModule(declarationUri)?.source;
+
+        if (source !== undefined) {
+            sources.set(declarationUri, source);
+        }
+    }
+
+    if (isCancelled()) {
+        return undefined;
+    }
+
+    const files = [...sources].map(([uri, source]) => ({
+        uri,
+        source,
+        edits: changes[uri] || [],
+        shift: offsetShift(source, changes[uri] || [], newName)
+    }));
+    const placeOf = (uri: string, found: IResolved | undefined): string =>
+        found ? uriKey(found.uri) + "@" + (sameUri(found.uri, uri) ||
+            sameUri(found.uri, declarationUri)
+            ? String(found.start)
+            : found.id) : "-";
+    /* До правки: куда ведёт каждое обращение с новым именем. */
+    const before = new Map<string, string[]>();
+
+    for (const file of files) {
+        before.set(file.uri, index.withTransientOpenModule(
+            file.uri, file.source, module =>
+                namedUses(module, wanted).map(at =>
+                    placeOf(file.uri, resolvedAt(resolver, module, at)))));
+    }
+
+    const target = "" + uriKey(declarationUri) + "@" +
+        String(shiftOf(files, declarationUri, declaration));
+
+    return withTransientModules(index, files.map(file => ({
+        uri: file.uri,
+        source: applyTextEdits(file.source, file.edits)
+    })), () => {
+        for (const file of files) {
+            const module = index.getModule(file.uri);
+
+            if (!module) {
+                continue;
+            }
+
+            const was = before.get(file.uri) || [];
+            let old = 0;
+
+            for (const at of namedUses(module, wanted)) {
+                const token = module.syntax.tokens[at];
+                const renamed = file.shift.renamed.has(token.start);
+                const found = resolvedAt(resolver, module, at);
+                const now = placeOf(file.uri, found);
+                const expected = renamed
+                    ? target
+                    : shiftPlace(files, was[old++] || "-");
+                /* Чужой модуль с новым именем: каталог об этом не знает. */
+                const imported = !renamed && found !== undefined &&
+                    !sameUri(found.uri, file.uri) &&
+                    !sameUri(found.uri, declarationUri) &&
+                    !sameUri(file.uri, declarationUri);
+
+                if (renamed && token.start === file.shift.forward(
+                    sameUri(file.uri, declarationUri) ? declaration : -1
+                )) {
+                    continue;
+                }
+
+                /*
+                 * Переименованное место в другом файле: каталог имён во
+                 * временных моделях прежний, и новое имя там может не
+                 * найтись. Конфликт — только если оно нашлось у другого.
+                 */
+                if (renamed && found === undefined &&
+                    !sameUri(file.uri, declarationUri)) {
+                    continue;
+                }
+
+                if (now !== expected || imported) {
+                    return `Имя ${newName} здесь уже занято: ` +
+                        `${uriFileName(file.uri)}, строка ${token.line + 1} — ` +
+                        "после переименования обращение поведёт к другому " +
+                        "объявлению";
+                }
+            }
+        }
+
+        return undefined;
+    });
+}
+
+interface IResolved {
+    uri: string;
+    start: number;
+    id: string;
+}
+
+function resolvedAt(
+    resolver: RslScopeResolver,
+    module: IIndexedModule,
+    at: number
+): IResolved | undefined {
+    const found = resolver.resolveAt(
+        module.uri, module.symbolTree, module.syntax.tokens[at].start
+    );
+
+    return found && {
+        uri: found.uri,
+        start: found.symbol.selectionRange.start,
+        id: String(found.symbol.id)
+    };
+}
+
+/** Обращения с этим именем; после точки — тоже: `d.Save()`. */
+function namedUses(module: IIndexedModule, wanted: string): number[] {
+    const result: number[] = [];
+
+    module.syntax.tokens.forEach((token, at) => {
+        if (
+            token.kind === "identifier" &&
+            normalizeIdentifier(token.value) === wanted
+        ) {
+            result.push(at);
+        }
+    });
+
+    return result;
+}
+
+interface IOffsetShift {
+    /** Смещения переименованных мест в новом тексте. */
+    renamed: Set<number>;
+    forward(offset: number): number;
+}
+
+/** Где после правки окажется смещение старого текста. */
+function offsetShift(
+    source: string,
+    edits: readonly TextEdit[],
+    newName: string
+): IOffsetShift {
+    const starts = lineStartsOf(source);
+    const spans = edits
+        .map(({ range }) => ({
+            start: starts[range.start.line] + range.start.character,
+            end: starts[range.end.line] + range.end.character
+        }))
+        .sort((left, right) => left.start - right.start);
+    const forward = (offset: number): number => {
+        let delta = 0;
+
+        for (const span of spans) {
+            if (span.start >= offset) {
+                break;
+            }
+
+            delta += newName.length - (span.end - span.start);
+        }
+
+        return offset + delta;
+    };
+
+    return {
+        renamed: new Set(spans.map(span => forward(span.start))),
+        forward
+    };
+}
+
+function shiftOf(
+    files: ReadonlyArray<{ uri: string; shift: IOffsetShift }>,
+    uri: string,
+    offset: number
+): number {
+    return files.find(file => sameUri(file.uri, uri))?.shift.forward(offset) ??
+        offset;
+}
+
+/** Место до правки — в координатах после неё. */
+function shiftPlace(
+    files: ReadonlyArray<{ uri: string; shift: IOffsetShift }>,
+    place: string
+): string {
+    const at = place.lastIndexOf("@");
+    const offset = Number(place.slice(at + 1));
+    const file = files.find(item => uriKey(item.uri) === place.slice(0, at));
+
+    return at < 0 || !file || !/^\d+$/u.test(place.slice(at + 1))
+        ? place
+        : place.slice(0, at + 1) + String(file.shift.forward(offset));
+}
+
+function lineStartsOf(source: string): number[] {
+    const result = [0];
+
+    for (let at = 0; at < source.length; at++) {
+        if (source.charCodeAt(at) === 10) {
+            result.push(at + 1);
+        }
+    }
+
+    return result;
+}
+
+function applyTextEdits(source: string, edits: readonly TextEdit[]): string {
+    const starts = lineStartsOf(source);
+    const offset = (position: { line: number; character: number }): number =>
+        starts[position.line] + position.character;
+    let result = source;
+
+    for (const item of [...edits].sort((left, right) =>
+        offset(right.range.start) - offset(left.range.start))) {
+        result = result.slice(0, offset(item.range.start)) + item.newText +
+            result.slice(offset(item.range.end));
+    }
+
+    return result;
+}
+
+/** Все файлы сразу: имя одного разрешается через другой. */
+function withTransientModules<T>(
+    index: WorkspaceIndex,
+    files: ReadonlyArray<{ uri: string; source: string }>,
+    action: () => T,
+    from = 0
+): T {
+    return from >= files.length
+        ? action()
+        : index.withTransientOpenModule(files[from].uri, files[from].source,
+            () => withTransientModules(index, files, action, from + 1));
 }
 
 function sameName(left: string, right: string): boolean {
