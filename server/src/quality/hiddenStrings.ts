@@ -16,6 +16,9 @@ import type { IIndexedModule } from "../workspaceIndex";
 const MEANINGFUL = 3;
 const HIDDEN = "***";
 
+/** Что прячется целиком: строки, комментарии и SQL в `[ ... ]`. */
+const HIDDEN_KINDS = new Set(["string", "comment", "square"]);
+
 const sources = new WeakMap<IIndexedModule, Map<boolean, string>>();
 
 /**
@@ -48,13 +51,13 @@ function sourceWithoutStrings(module: IIndexedModule): string {
     let from = 0;
 
     for (const { kind, start, end } of module.lex.tokens) {
-        if (kind !== "string" && kind !== "comment") {
+        if (!HIDDEN_KINDS.has(kind)) {
             continue;
         }
 
-        /* Кавычки и начало комментария остаются: видно, что здесь было. */
-        const inside = start + (kind === "string" ? 1 : 2);
-        const last = kind === "string" ? end - 1 : end;
+        /* Кавычки, скобки и начало комментария остаются: видно, что было. */
+        const inside = start + (kind === "comment" ? 2 : 1);
+        const last = kind === "comment" ? end : end - 1;
 
         if (last > inside) {
             result += module.source.slice(from, inside) +
@@ -71,42 +74,93 @@ export function withoutStringValues(
     module: IIndexedModule,
     problems: readonly Diagnostic[]
 ): Diagnostic[] {
-    const names = new Set<string>();
-    const values = new Set<string>();
-
-    for (const token of module.syntax.tokens) {
-        if (token.kind === "identifier") {
-            names.add(normalizeIdentifier(token.value));
-        } else if (token.kind === "string") {
-            for (const value of [token.raw.slice(1, -1), token.value]) {
-                values.add(value.trim());
-            }
-        }
-    }
-
-    /* Имя из кода — не тайна, а без него сообщение не понять. */
-    const secret = [...values]
-        .filter(value => value.length >= MEANINGFUL &&
-            !names.has(normalizeIdentifier(value)))
-        .sort((left, right) => right.length - left.length);
+    const secret = secretsOf(module);
     const known = new Map<string, string>();
 
     return problems.map(problem => {
         let message = known.get(problem.message);
 
         if (message === undefined) {
-            message = problem.message
-                .replace(/"(?:\\.|[^"\\])*"/gu, `"${HIDDEN}"`);
-
-            for (const value of secret) {
-                if (message.includes(value)) {
-                    message = message.split(value).join(HIDDEN);
-                }
-            }
-
+            message = hideSecrets(problem.message, secret);
             known.set(problem.message, message);
         }
 
         return { ...problem, message };
+    });
+}
+
+/**
+ * Что нельзя показывать: строки, комментарии и SQL в скобках, как в коде и
+ * со сжатыми пробелами — так их печатают куски кода в сообщениях.
+ */
+function secretsOf(module: IIndexedModule): string[] {
+    const names = new Set<string>();
+    const values = new Set<string>();
+    const add = (value: string): void => {
+        for (const variant of [value, value.replace(/\s+/gu, " ")]) {
+            values.add(variant.trim());
+        }
+    };
+
+    for (const token of module.syntax.tokens) {
+        if (token.kind === "identifier") {
+            names.add(normalizeIdentifier(token.value));
+        }
+    }
+
+    for (const token of module.lex.tokens) {
+        if (token.kind === "string") {
+            add(token.raw.slice(1, -1));
+            add(token.value);
+        } else if (token.kind === "comment") {
+            add(token.raw.replace(/^(?:\/\/|\/\*|--)/u, "")
+                .replace(/\*\/$/u, ""));
+        } else if (token.kind === "square") {
+            add(token.raw.slice(1, -1));
+        }
+    }
+
+    /* Имя из кода — не тайна, а без него сообщение не понять. */
+    return [...values]
+        .filter(value => value.length >= MEANINGFUL &&
+            !names.has(normalizeIdentifier(value)))
+        .sort((left, right) => right.length - left.length);
+}
+
+function hideSecrets(text: string, secret: readonly string[]): string {
+    /* Строки и комментарии, в том числе оборванные многоточием. */
+    let message = text
+        .replace(/"(?:\\.|[^"\\])*(?:"|…)/gu,
+            found => `"${HIDDEN}${found.endsWith("…") ? "…" : "\""}`)
+        .replace(/\/\*[^]*?(?:\*\/|…)/gu,
+            found => `/*${HIDDEN}${found.endsWith("…") ? "…" : "*/"}`);
+
+    for (const value of secret) {
+        if (message.includes(value)) {
+            message = message.split(value).join(HIDDEN);
+        }
+    }
+
+    return hideCutSecrets(message, secret);
+}
+
+/**
+ * Кусок кода, обрезанный многоточием: `F("CANARY_0123…`. Значения целиком в
+ * нём уже нет, есть только его начало — его и прячем.
+ */
+function hideCutSecrets(message: string, secret: readonly string[]): string {
+    return message.replace(/[^…]+(?=…)/gu, before => {
+        for (let from = 0; from <= before.length - MEANINGFUL; from++) {
+            const tail = before.slice(from).trimStart();
+
+            if (
+                tail.length >= MEANINGFUL &&
+                secret.some(value => value.startsWith(tail))
+            ) {
+                return before.slice(0, before.length - tail.length) + HIDDEN;
+            }
+        }
+
+        return before;
     });
 }

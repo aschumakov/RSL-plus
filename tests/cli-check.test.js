@@ -137,6 +137,44 @@ test("--hide-strings: в сообщениях нет значений строк
     }
 });
 
+test("--hide-strings: длинные строки, комментарии и SQL в скобках", async () => {
+    const long = "CANARY_LONG_" + "0123456789".repeat(5);
+    const project = await createProject({
+        "a.mac": "Macro A(rs)\n" +
+            "  ExecSql(\"delete from t where a = '\" +\n" +
+            "      F(\"" + long + "\", rs) +\n" +
+            "      \"'\");\n" +
+            "  F(/* CANARY_COMMENT */ rs, rs);\n" +
+            "  ExecSql(\"select x from t where a = '\" + F(/* CANARY_NEAR */ rs) + \"'\");\n" +
+            "  Var q = [select CANARY_SQUARE from t];\n" +
+            "  Var s = \"select CANARY_TAIL from t where b = \" + rs;\n" +
+            "  ExecSql(s);\n" +
+            "End;\n"
+    });
+    const outputs = [
+        ["check", "--context", project, "--hide-strings", "a.mac"],
+        ["check", "--context", project, "--hide-strings", "--format",
+            "jsonl", "a.mac"],
+        ["quality", path.join(project, "a.mac"), "--hide-strings"],
+        ["quality", path.join(project, "a.mac"), "--hide-strings",
+            "--format", "jsonl"]
+    ].map(args => run(args).out);
+
+    try {
+        for (const out of outputs) {
+            assert.ok(!/CANARY/u.test(out), out);
+        }
+
+        assert.ok(/CANARY/u.test(run([
+            "check", "--context", project, "a.mac"
+        ]).out));
+    } finally {
+        await fs.promises.rm(project, {
+            recursive: true, force: true, maxRetries: 20, retryDelay: 25
+        });
+    }
+});
+
 test("jsonl: номер замечания не зависит от правок выше", async () => {
     const project = await createProject(BASIC);
     const secret = "Qwerty987";
