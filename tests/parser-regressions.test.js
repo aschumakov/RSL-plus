@@ -208,6 +208,46 @@ function testSingleHugeExpressionDoesNotOverflowStack() {
     }
 }
 
+/*
+ * Рабочий путь строит модель без дерева выражений. Сообщения разбора от этого
+ * меняться не должны: `With (a)` однажды стал ошибкой только там.
+ */
+function testFastParseKeepsDiagnostics() {
+    const snippets = [
+        "Macro T(a)\n  With (a)\n    Message(a);\n  End;\n  With (this) End;\n  With (a.b) End;\n  With (F()) End;\nEnd;",
+        "Macro T(a)\n  With ()\n  End;\n  With (this.x, 1)\n End;\nEnd;",
+        "Macro T(a:@Integer, b):Integer\n  If ((a > 1) and not b) a = 1; Elif (b) b = 2; Else a = (3 + ; End;\n  While (a < 10) a = a + 1; End;\n  For (Var i, 1, 10, 2) Message(i); End;\n  OnError(e) Message(e.Message);\n  Return a;\nEnd;",
+        "Class (Base) Doc(p)\n  Var x = p;\n  Macro Save(a) Return x[a] + F(1)(2); End;\nEnd;",
+        "Var s = \"a\" + [select 1 from dual];\nRecord r(tbl);\nArray m;\nm(1) = -;",
+        "Macro T()\n  Return (1 + (2 * 3);\n  a = = 1;\n  If (a == ) End;\nEnd;"
+    ];
+    const key = source => options => parseRslSyntax(source, undefined, options)
+        .diagnostics.map(item => JSON.stringify(item)).sort().join("\n");
+    let checked = 0;
+
+    for (const snippet of snippets) {
+        /* Обрывы и выпавшие знаки: так выглядит код во время набора. */
+        const variants = [snippet];
+
+        for (let at = 1; at < snippet.length; at++) {
+            if (/[\s(),;]/u.test(snippet[at])) {
+                variants.push(snippet.slice(0, at),
+                    snippet.slice(0, at) + snippet.slice(at + 1));
+            }
+        }
+
+        for (const variant of variants) {
+            const of = key(variant);
+
+            assert.strictEqual(of({ buildExpressionTree: false }), of(),
+                JSON.stringify(variant));
+            checked++;
+        }
+    }
+
+    assert.ok(checked > 300);
+}
+
 testSqlInjectionGrammar();
 console.log("[OK] grammar корректно ограничивает SQL-блок");
 
@@ -222,3 +262,6 @@ console.log("[OK] поиск токена использует оптимизи�
 
 testLinearDeclarationExtraction();
 console.log("[OK] извлечение деклараций остаётся линейным");
+
+testFastParseKeepsDiagnostics();
+console.log("[OK] разбор без дерева выражений даёт те же сообщения");

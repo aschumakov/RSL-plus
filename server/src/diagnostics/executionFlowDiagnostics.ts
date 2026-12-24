@@ -7,7 +7,7 @@ import {
 import { collectCodeUnits, type ICodeUnit } from "../analysis/codeUnits";
 import type { RslFlowStop } from "../analysis/flow/executionFlow";
 import { analyzeLocalFlow } from "../analysis/flow/localFlow";
-import type { IIndexedModule } from "../workspaceIndex";
+import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import {
     createOffsetDiagnostic,
     createTokenDiagnostic
@@ -38,7 +38,9 @@ export function createExecutionFlowStage(
     module: IIndexedModule,
     result: Diagnostic[],
     /** Сообщать ли о недостижимом коде. */
-    structure: boolean
+    structure: boolean,
+    /** `RunError` из подключённого модуля — не встроенная процедура. */
+    index?: WorkspaceIndex
 ): IRslDiagnosticStage {
     let units: readonly ICodeUnit[] | undefined;
     let next = 0;
@@ -51,7 +53,7 @@ export function createExecutionFlowStage(
         units = units || collectCodeUnits(module, module.syntax.root);
 
         while (next < units.length) {
-            const flow = analyzeLocalFlow(module, units[next++]);
+            const flow = analyzeLocalFlow(module, units[next++], index);
 
             for (const { first, last, why } of structure
                 ? flow.unreachable

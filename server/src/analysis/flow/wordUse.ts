@@ -105,6 +105,21 @@ export function argumentPlaceOf(
         return undefined;
     }
 
+    return {
+        callee: wordOf(tokens[open - 1]),
+        position: argumentIndexOf(tokens, open, at)
+    };
+}
+
+/**
+ * Каким по счёту аргументом стоит имя в скобках, открытых на `open`; у
+ * метода после точки — тоже: `d.Execute(a, x)` — x второй.
+ */
+export function argumentIndexOf(
+    tokens: readonly IRslToken[],
+    open: number,
+    at: number
+): number {
     let position = 0;
     let depth = 0;
 
@@ -120,5 +135,5 @@ export function argumentPlaceOf(
         }
     }
 
-    return { callee: wordOf(tokens[open - 1]), position };
+    return position;
 }

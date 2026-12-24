@@ -6,12 +6,12 @@ import {
     type IRslToken
 } from "../../parsing/lexer";
 import type { IRslSyntaxNode } from "../../parsing/syntaxTree";
-import type { IIndexedModule } from "../../workspaceIndex";
+import type { IIndexedModule, WorkspaceIndex } from "../../workspaceIndex";
 import { isUnitNode, wordOf, type ICodeUnit } from "../codeUnits";
-import { parameterEffectsByName } from "../parameterEffects";
+import { RslCallEffects } from "../callEffects";
 import { RslExecutionFlow, type RslFlowStop } from "./executionFlow";
 import { ownNamesOf } from "./ownNames";
-import { argumentPlaceOf, variableUseAt } from "./wordUse";
+import { variableUseAt } from "./wordUse";
 
 /** Операторы, до которых выполнение не доходит. */
 export interface IRslUnreachableCode {
@@ -55,9 +55,13 @@ const EMPTY_TYPES = new Set(["", "object", "variant"]);
 /** Недостижимый код и незаданные переменные блока: за один обход. */
 export function analyzeLocalFlow(
     module: IIndexedModule,
-    unit: ICodeUnit
+    unit: ICodeUnit,
+    /** Без него имена подключённых модулей неизвестны. */
+    index?: WorkspaceIndex
 ): IRslLocalFlow {
-    return new LocalFlow(module, unit, candidatesOf(module, unit)).analyze();
+    return new LocalFlow(
+        module, unit, candidatesOf(module, unit), index
+    ).analyze();
 }
 
 /**
@@ -71,17 +75,21 @@ export function analyzeLocalFlow(
 class LocalFlow extends RslExecutionFlow<Assigned> {
     private readonly dead: IRslUnreachableCode[] = [];
     private readonly unset = new Map<string, IRslToken>();
+    /** Что вызов делает с аргументом: тот же ответ, что у рефакторингов. */
+    private readonly effects: RslCallEffects;
     /** Всё, что задали где-либо: с этим попадают в ONERROR. */
     private readonly ever: Assigned;
     /** Весь файл: по нему видно, где стоит вложенный макрос. */
     private readonly all: readonly IRslToken[];
 
     constructor(
-        private readonly module: IIndexedModule,
+        module: IIndexedModule,
         unit: ICodeUnit,
-        private readonly candidates: Candidates
+        private readonly candidates: Candidates,
+        index?: WorkspaceIndex
     ) {
-        super(unit.tokens, ownNamesOf(module, unit));
+        super(unit.tokens, ownNamesOf(module, unit, index));
+        this.effects = new RslCallEffects(module, index);
         this.all = module.syntax.tokens;
         this.ever = new Uint32Array(Math.ceil(candidates.size / 32));
     }
@@ -180,18 +188,28 @@ class LocalFlow extends RslExecutionFlow<Assigned> {
         }
     }
 
-    /** Аргумент макроса этого файла, который его точно не меняет. */
+    /**
+     * Имя, которое здесь только читают: аргумент, который вызов точно не
+     * меняет, или просто скобки — `copy = (u)`, `If ((u))`.
+     */
     private isPassedByValue(): boolean {
-        if (isSymbolToken(this.tokens[this.at - 1], "@")) {
+        const next = this.tokens[this.at + 1];
+
+        if (
+            isSymbolToken(this.tokens[this.at - 1], "@") ||
+            /* `u(0) = …`: элемент задаёт и саму переменную. */
+            isSymbolToken(next, "(") || isSymbolToken(next, "[") ||
+            /* `for (u, список)` задаёт счётчик. */
+            wordOf(this.tokens[this.at - 2]) === "for"
+        ) {
             return false;
         }
 
-        const place = argumentPlaceOf(this.tokens, this.at);
-        const effects = place &&
-            parameterEffectsByName(this.module).get(place.callee);
+        /* Номера здесь — в токенах блока, а RslCallEffects считает по файлу. */
+        const at = lowerBoundTokenIndex(this.all, this.tokens[this.at].start);
 
-        return effects !== undefined && effects.procedure && !effects.any &&
-            !effects.positions.has(place?.position as number);
+        return this.all[at] === this.tokens[this.at] &&
+            !this.effects.mayChange(at);
     }
 
     protected join(left: Assigned, right: Assigned): Assigned {

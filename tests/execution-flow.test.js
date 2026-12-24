@@ -204,6 +204,36 @@ test("свой макрос, не меняющий аргумент, перем�
     assert.strictEqual(run("  SetParm(0, User());"), 0, "меняет через SetParm");
 });
 
+test("скобки вокруг имени и встроенная функция переменную не задают", () => {
+    const run = line => found("unset-variable", [
+        "Macro Look(p, q)", "  Return p;", "End;",
+        "Macro T()", "  Var u; Var copy;", "  " + line, "  Return u.id;", "End;"
+    ]).length;
+
+    for (const line of [
+        "copy = (u);", "If ((u)) End;", "Look((u), 0);", "Abs(u);"
+    ]) {
+        assert.strictEqual(run(line), 1, line);
+    }
+});
+
+test("RunError и Exit подключённого модуля — его процедуры", () => {
+    for (const name of ["RunError", "RsbThrow", "Exit"]) {
+        const index = new WorkspaceIndex();
+        const tools = "file:///d:/flow/tools.mac";
+
+        index.registerWorkspaceFiles([URI, tools]);
+        index.updateExternalModule(tools,
+            `Macro ${name}(p)\n  Return p + 1;\nEnd;\n`, 1);
+        index.updateOpenModule(URI, `Import tools;\nMacro T(a)\n  ${name}(a);\n` +
+            "  a = 5;\n  Return a;\nEnd;\n", 1);
+
+        assert.deepStrictEqual(
+            buildRslDiagnostics(index.getModule(URI), index)
+                .filter(item => item.code === "unreachable-code"), [], name);
+    }
+});
+
 test("переменных в макросе больше, чем битов в слове", () => {
     const names = Array.from({ length: 70 }, (_, at) => "v" + at);
     const lines = missing => [

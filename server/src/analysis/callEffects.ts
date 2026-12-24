@@ -17,7 +17,7 @@ import type {
     WorkspaceIndex
 } from "../workspaceIndex";
 import { openBracketBefore } from "./codeUnits";
-import { argumentPlaceOf, isCallAt } from "./flow/wordUse";
+import { argumentIndexOf, isCallAt } from "./flow/wordUse";
 import { parameterEffectsByName } from "./parameterEffects";
 import { RSL_RESERVED_WORDS } from "./procedureScope";
 import { SQL_COMMANDS, SQL_RUNNERS } from "./sql/sqlCalls";
@@ -158,7 +158,7 @@ export class RslCallEffects {
         const open = openBracketBefore(this.tokens, at.first);
 
         return open > 0 && this.changedArguments(open)(
-            argumentPlaceOf(this.tokens, at.first)?.position ?? 0
+            argumentIndexOf(this.tokens, open, at.first)
         );
     }
 
@@ -221,7 +221,7 @@ export class RslCallEffects {
             return false;
         }
 
-        const position = argumentPlaceOf(this.tokens, at)?.position ?? 0;
+        const position = argumentIndexOf(this.tokens, called + 1, at);
         const name = normalizeIdentifier(callee.value);
         const own = parameterEffectsByName(this.module).get(name);
 

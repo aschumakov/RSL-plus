@@ -223,6 +223,15 @@ check(
 );
 
 check(
+    "второй аргумент метода по ссылке не подставляется",
+    "inlineVariable",
+    "Class Doc()\n  Macro Execute(p, z:@Integer)\n    z = 7;\n  End;\nEnd;\n" +
+        "Macro T(a)\n  Var d = Doc();\n  Var [x] = 10;\n  d.Execute(a, x);\n" +
+        "  Return a;\nEnd;\n",
+    null
+);
+
+check(
     "действие работает и от места чтения",
     "inlineVariable",
     "Macro Run(a)\n  Var sum = a + 1;\n  Log([sum] * 2);\nEnd;\n",

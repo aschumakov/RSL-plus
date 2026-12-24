@@ -224,7 +224,8 @@ export const RSL_DIAGNOSTIC_RULES: readonly IRslDiagnosticRule[] = [
         phase: "local",
         settings: ["structure"],
         requires: [],
-        depends: TEXT_ONLY,
+        /* RunError и Exit подключённого модуля — его процедуры. */
+        depends: WITH_IMPORTS,
         cache: "file",
         resumable: true,
         produces: true

@@ -32,6 +32,7 @@ import { createExecutionFlowStage } from "./executionFlowDiagnostics";
 /** Проверки по тексту файла: разбор, скобки, Import, запросы. */
 export function rslTextStages({
     module,
+    index,
     options,
     result,
     information,
@@ -156,7 +157,7 @@ export function rslTextStages({
         [
             "unreachable",
             true,
-            createExecutionFlowStage(module, result, options.structure)
+            createExecutionFlowStage(module, result, options.structure, index)
         ],
         [
             "duplicates",

@@ -394,7 +394,8 @@ export abstract class RslBlockParser extends RslDeclarationParser {
             );
             target = this.parseExpression(inner);
 
-            if (!target) {
+            /* Без дерева выражения (рабочий путь) судим по самим токенам. */
+            if (this.buildExpressionTree ? !target : inner.length === 0) {
                 this.error(
                     "expected-with-target",
                     "В WITH ожидается объект",
