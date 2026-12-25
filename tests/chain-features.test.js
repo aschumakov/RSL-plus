@@ -18,6 +18,7 @@
  */
 
 const assert = require("assert");
+const { lexRsl, syntaxTokens } = require("../server/out/parsing/lexer");
 
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
@@ -125,7 +126,7 @@ async function afterChain(marker) {
     const resolverItems = resolver
         .getCompletions(URI, module.symbolTree, offset)
         .map(item => String(item.label));
-    const type = engine.resolveReceiverType(URI, offset);
+    const type = engine.resolveReceiverType(URI, offset, true);
     const options = engine.memberOptions(URI, offset);
     const set = type.kind === "class"
         ? getRslMemberSet(type.name, options)
@@ -209,7 +210,7 @@ test("состав по цепочке — тот же общий набор", a
     );
 });
 
-test("цепочка не переходит через перевод строки", async () => {
+test("при наборе цепочка не переходит через перевод строки", async () => {
     /*
      * Незаконченное `obj.` в конце строки — обычное состояние при наборе, и
      * предыдущая строка к этому обращению отношения не имеет. Без правила
@@ -222,10 +223,19 @@ test("цепочка не переходит через перевод стро�
 
     assert.ok(dot >= 0);
     assert.deepStrictEqual(
-        readRslAccessChain(module.syntax.tokens, dot)
+        readRslAccessChain(module.syntax.tokens, dot, true)
             .map(item => item.name),
         ["obj", "Child"],
         "звенья обязаны быть только из своей строки"
+    );
+
+    /* Всем остальным нужно то, что написано: в RSL это одно обращение. */
+    const { tokens } = lexRsl("(box. // откуда\n  Get()).\n  Old.\n  Value");
+
+    assert.deepStrictEqual(
+        readRslAccessChain(syntaxTokens(tokens), syntaxTokens(tokens).length - 2)
+            .map(item => item.name),
+        ["box", "Get", "Old"]
     );
 });
 

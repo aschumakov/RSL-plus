@@ -18,7 +18,12 @@
  * роняют запрос, даже когда их ровно столько, сколько мест.
  */
 
-import { RSL_SQL_TABLE_NAME, rslSqlCode, type IRslSqlCode } from "./sqlLexer";
+import {
+    rslSqlCode,
+    SQL_TABLE_NAME,
+    sqlWord,
+    type IRslSqlCode
+} from "./sqlLexer";
 
 /** Кусок текста, который известен только при выполнении. */
 export const UNKNOWN_SQL = "\u0001";
@@ -123,16 +128,19 @@ function isUnclear(sql: string, { rest, open }: IRslSqlCode): boolean {
         : open !== undefined;
 }
 
+/** `delete from (select …)`: from — не имя таблицы. */
 const WHOLE_TABLE_CHANGE = new RegExp(
-    "^\\s*(?:delete(?:\\s+from)?|update)\\s+(" + RSL_SQL_TABLE_NAME + ")",
+    "^\\s*" + sqlWord("(?:delete(?:\\s+from)?|update)") +
+    "\\s*(?!" + sqlWord("from") + ")(" + SQL_TABLE_NAME + ")",
     "iu"
 );
+const WHERE = new RegExp("[()]|" + sqlWord("where"), "giu");
 
 /** WHERE самого запроса: у вложенного SELECT в скобках — свой. */
 function hasOwnWhere(code: string): boolean {
     let depth = 0;
 
-    for (const [word] of code.matchAll(/[()]|\bwhere\b/giu)) {
+    for (const [word] of code.matchAll(WHERE)) {
         if (word === "(") {
             depth++;
         } else if (word === ")") {

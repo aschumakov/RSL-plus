@@ -125,7 +125,7 @@ const LINK_FIELDS = 6;
  * 5: имена, которых файл сам не видит: см. RSL_UNSEEN.
  * 7: члены после вызова и скобок, методы в R2M.
  */
-const GRAPH_VERSION = 7;
+const GRAPH_VERSION = 8;
 /**
  * Цель имени, которого нет ни в файле, ни в его Import.
  *

@@ -47,10 +47,16 @@ const CLOSING = new Set([")", "]", "}"]);
  * Пусто, если слева от точки не цепочка обращений, а что-то другое — конец
  * строки, литерал, оператор. Первое звено идёт первым: разрешать их надо
  * слева направо, как читает человек.
+ *
+ * Перенос строки цепочку не прерывает: `box.⏎Get().Old()` — одно обращение.
+ * Иначе только у подсказки при наборе (isTyping): незаконченное `obj.` в
+ * конце строки там — обычное состояние текста, и строка под ним к нему
+ * отношения не имеет.
  */
 export function readRslAccessChain(
     tokens: readonly IRslToken[],
-    dotIndex: number
+    dotIndex: number,
+    isTyping = false
 ): IRslAccessSegment[] {
     const segments: IRslAccessSegment[] = [];
     let at = dotIndex - 1;
@@ -72,7 +78,7 @@ export function readRslAccessChain(
             if (callee?.kind !== "identifier" || isRslKeyword(callee.value)) {
                 /* `(d).Old()`: скобки вокруг, а не вызов. */
                 return isSymbolToken(callee, ")") || isSymbolToken(callee, "]")
-                    ? [] : withinBrackets(tokens, open, at, segments);
+                    ? [] : withinBrackets(tokens, open, at, segments, isTyping);
             }
 
             call = true;
@@ -95,18 +101,12 @@ export function readRslAccessChain(
             from: at
         });
 
-        /*
-         * Слева ещё точка — значит цепочка продолжается. Но только в
-         * пределах строки: незаконченное `obj.` в конце строки — обычное
-         * состояние текста при наборе, и предыдущая строка к этому
-         * обращению отношения не имеет. Без этого правила цепочка
-         * склеивалась через перевод строки и приводила к чужому классу.
-         */
+        /* Слева ещё точка — значит цепочка продолжается. */
         const dot = tokens[at - 1];
 
         if (
             !isSymbolToken(dot, ".") ||
-            dot.line !== token.line
+            isTyping && dot.line !== token.line
         ) {
             return segments;
         }
@@ -120,9 +120,10 @@ function withinBrackets(
     tokens: readonly IRslToken[],
     open: number,
     close: number,
-    rest: readonly IRslAccessSegment[]
+    rest: readonly IRslAccessSegment[],
+    isTyping: boolean
 ): IRslAccessSegment[] {
-    const [first, ...inner] = readRslAccessChain(tokens, close);
+    const [first, ...inner] = readRslAccessChain(tokens, close, isTyping);
 
     return first?.from === open + 1
         ? [{ ...first, from: open }, ...inner, ...rest]

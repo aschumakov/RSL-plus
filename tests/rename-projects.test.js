@@ -34,6 +34,7 @@ const { plan: test, runPlanned } = require("./helpers/suite");
 const PROJECTS = Number(process.env.RSL_F2_PROJECTS || 1500);
 const FILES = ["one", "two", "three", "four"];
 const NAMES = ["Calc", "Rate", "Save", "Abs"];
+const BROKEN_DOT = ". // дальше\n        ";
 const uriOf = name => "file:///d:/f2/" + name + ".mac";
 
 /** Случайный проект: имя файла → текст. */
@@ -43,13 +44,15 @@ function randomProject(random) {
     const files = {};
     const classes = [];
 
+    /** Точка обращения: за ней бывает и перенос строки. */
+    const dot = () => maybe(0.4) ? BROKEN_DOT : ".";
     /** Объект класса: переменная, скобки, вызов, цепочка. */
     const object = (type, self) => {
         const file = type.slice("Class".length);
 
         return pick([
             ...type ? ["d", "d", "(d)", `Make${file}()`, `(Make${file}())`,
-                `Box${file}().Get()`, `Box${file}().item`] : [],
+                `Box${file}()${dot()}Get()`, `Box${file}()${dot()}item`] : [],
             ...self ? ["this", "this"] : []
         ]);
     };
@@ -67,7 +70,7 @@ function randomProject(random) {
                         ? `${name} = 2;`
                         : kind < 0.72
                             ? `R2M(${object(type, self)}, "${name}");`
-                            : `${object(type, self)}.${name}(1);`) + "\n";
+                            : `${object(type, self)}${dot()}${name}(1);`) + "\n";
     };
     const body = (indent, visible, self = false) => {
         const type = maybe(0.5) && pick(visible) || "";
@@ -170,7 +173,8 @@ function linesOf(files) {
         imports.set(file, /^Import (.+);/u.exec(files[file])?.[1]
             .split(", ") || []);
 
-        files[file].split("\n").forEach((line, at) => {
+        /* Перенос внутри обращения модели не важен: строк столько же. */
+        files[file].replaceAll(BROKEN_DOT, ".").split("\n").forEach((line, at) => {
             const place = file + ":" + at;
             const [, base, className] = CLASS.exec(line) || [];
             const declared = DECLARED.exec(line);

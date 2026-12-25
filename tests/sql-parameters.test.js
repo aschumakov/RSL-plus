@@ -67,11 +67,23 @@ test("имя таблицы без WHERE — и в кавычках, и со с�
         "  ExecSql(\"delete from \\\"DPARTY_DBT\\\"\");",
         "  ExecSql(\"update \\\"BANK\\\".\\\"DPARTY_DBT\\\" set a = 1\");",
         "  ExecSql(\"update \\\"BANK\\\".\\\"D-PARTY\\\" set a = 1\");",
-        "  ExecSql(\"delete from \\\"D PARTY\\\"\");"
+        "  ExecSql(\"delete from \\\"D PARTY\\\"\");",
+        /* Перед кавычкой пробел не обязателен. */
+        "  ExecSql(\"UPDATE\\\"DPARTY_DBT\\\" SET id=1\");",
+        "  ExecSql(\"DELETE FROM\\\"DPARTY_DBT\\\"\");",
+        "  ExecSql([DELETE\"DPARTY_DBT\"]);",
+        "  ExecSql(\"delete fromage\");",
+        "  ExecSql(\"update t set a = 1, nowhere = 2\");"
     ]), [
         "dparty_dbt", "DPARTY_DBT", "DPARTY_DBT", "BANK.DPARTY_DBT",
-        "BANK.D-PARTY", "D PARTY"
+        "BANK.D-PARTY", "D PARTY", "DPARTY_DBT", "DPARTY_DBT", "DPARTY_DBT",
+        "fromage", "t"
     ]);
+    assert.deepStrictEqual(tables([
+        "  ExecSql(\"delete from\\\"T\\\"where a = 1\");",
+        "  ExecSql(\"delete from (select a from t)\");",
+        "  ExecSql(\"update_log x\");"
+    ]), []);
 });
 
 test("UPDATE и DELETE без WHERE", () => {

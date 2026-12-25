@@ -401,9 +401,13 @@ export class RslTypeEngine {
      */
     resolveReceiverType(
         uri: string,
-        offset: number
+        offset: number,
+        /** Для подсказки при наборе: см. readRslAccessChain. */
+        isTyping = false
     ): IRslResolvedType {
-        return this.cachedType(uri, "receiver:" + offset, () => {
+        const key = (isTyping ? "typing:" : "receiver:") + offset;
+
+        return this.cachedType(uri, key, () => {
             const module = this.index.getModule(uri);
 
             if (!module) {
@@ -417,7 +421,7 @@ export class RslTypeEngine {
                 return rslUnknownType();
             }
 
-            const chain = readRslAccessChain(tokens, dot);
+            const chain = readRslAccessChain(tokens, dot, isTyping);
 
             const type = chain.length > 0 && this.resolver
                 .typeOfChain(uri, module.symbolTree, chain);

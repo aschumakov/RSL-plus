@@ -11,6 +11,7 @@
  */
 
 const assert = require("assert");
+const callSiteFacts = require("../server/out/analysis/callSiteFacts");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -670,17 +671,26 @@ const MEMBER_USES = [
     "(GetBox().item).Old();", "Make().Old = 2;", "box.Get().Old = 2;",
     "made.Old();", "got.Old();",
     'R2M(d, "Old");', 'R2M(c, "Old");', 'R2M(Make(), "Old");',
-    'R2M(box.item, "Old");', 'RunDialog(1, R2M(d, "Old"));'
+    'R2M(box.item, "Old");', 'RunDialog(1, R2M(d, "Old"));',
+    /* Перенос строки цепочку не прерывает, где бы он ни стоял. */
+    "box.\n    Get().Old();", "box\n    .Get().Old();", "box.Get().\n    Old();",
+    "box. /* откуда\n    взяли */ Get().Old();", "box. // откуда\n  Get().Old();",
+    "GetBox().\n    item.\n    Old();", "(box.\n    Get()).Old();",
+    "box.Get(\n    ).Old();", "x = box.\n    Get().Old();",
+    "far.Old();", 'R2M(box.\n    Get(), "Old");', 'R2M(box.\n    item, "Old");'
 ];
 /** Чей это Old, неизвестно, — но уж точно не процедура Old. */
 const UNKNOWN_USES = [
     "(d + 1).Old();", "Unknown().Old();", "list(0).Old();", "list[0].Old();",
-    "box.none.Old();", 'R2M(d + 1, "Old");', 'R2M(list, "Old");'
+    "box.none.Old();", 'R2M(d + 1, "Old");', 'R2M(list, "Old");',
+    /* Make — член box, которого нет, а не процедура Make. */
+    "box.\n    Make().Old();"
 ];
 
 function usesOf(lines) {
     return "Macro T(d:Doc, box:Box, list, x)\n  Var c = Child();\n" +
-        "  Var made = GetBox().Get();\n  Var got = box.item;\n  " +
+        "  Var made = GetBox().Get();\n  Var got = box.item;\n" +
+        "  Var far = GetBox().\n    Get();\n  " +
         lines.join("\n  ") + "\nEnd;\n";
 }
 
@@ -814,6 +824,35 @@ test("вызов по строке не становится неоднозна�
         assert.strictEqual(await symbolConflict(
             project(imports, 'ExecMacroFile("main.mac", "Old")'), "Calc"
         ), undefined, imports);
+    }
+});
+
+test("вызовы файла собираются раз, сколько бы в нём ни было правок", async () => {
+    const collect = callSiteFacts.collectRslCallSites;
+    let passes = 0;
+
+    callSiteFacts.collectRslCallSites = tokens => {
+        passes++;
+
+        return collect(tokens);
+    };
+
+    try {
+        const passesFor = async count => {
+            passes = 0;
+            assert.strictEqual(await symbolConflict({
+                "main.mac": "Macro ^Old()\nEnd;\n",
+                "user.mac": "Import main;\nMacro T()\n" +
+                    '  ExecMacro("Old");\n'.repeat(count) + "End;\n"
+            }, "Fresh", { open: ["main.mac", "user.mac"] }), undefined);
+
+            return passes;
+        };
+
+        assert.strictEqual(await passesFor(60), await passesFor(2));
+        assert.ok(passes > 0);
+    } finally {
+        callSiteFacts.collectRslCallSites = collect;
     }
 });
 

@@ -7,7 +7,6 @@ import {
 import { isRslType } from "../language/rslLanguageReference";
 import {
     type IRslToken,
-    isSymbolToken,
     normalizeIdentifier,
     tokenAtOffset
 } from "../parsing/lexer";
@@ -66,8 +65,7 @@ export class RslMemberResolver extends RslResolverPart {
     ): IIndexedSymbol | undefined {
         const chain = readRslAccessChain(tokens, dot);
 
-        /* `a.⏎b.Old()`: чей это b, решает строка выше. */
-        if (chain.length === 0 || isSymbolToken(tokens[chain[0].from - 1], ".")) {
+        if (chain.length === 0) {
             return undefined;
         }
 

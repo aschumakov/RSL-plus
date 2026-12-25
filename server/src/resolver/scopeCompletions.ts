@@ -84,7 +84,7 @@ export class RslScopeCompletions extends RslResolverPart {
         const dotIndex = this.parts.members.getDotIndexBeforeOffset(tokens, offset);
 
         if (dotIndex >= 0) {
-            const chain = readRslAccessChain(tokens, dotIndex);
+            const chain = readRslAccessChain(tokens, dotIndex, true);
             const classObject = chain.length > 0
                 ? this.parts.members.typeOfChain(uri, tree, chain)?.found
                 : undefined;

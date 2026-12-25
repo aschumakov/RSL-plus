@@ -294,7 +294,7 @@ export class RslCompletionProvider {
         offset: number
     ): CompletionItem[] | undefined {
         const engine = this.typeEngine();
-        const type = engine.resolveReceiverType(uri, offset);
+        const type = engine.resolveReceiverType(uri, offset, true);
 
         if (type.kind !== "class") {
             return undefined;

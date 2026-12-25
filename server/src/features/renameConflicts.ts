@@ -1,6 +1,9 @@
 import { CompletionItemKind, type WorkspaceEdit } from "vscode-languageserver";
 
-import { collectRslCallSites } from "../analysis/callSiteFacts";
+import {
+    collectRslCallSites,
+    type IRslCallSite
+} from "../analysis/callSiteFacts";
 import { unseenNameOf } from "../analysis/callSiteResolution";
 import { findRslClassMember } from "../analysis/fastClassChain";
 import {
@@ -159,6 +162,11 @@ class RenameCheck {
     /** Класс, член которого переименовывают, и все его наследники. */
     private readonly heirs: readonly IRslClassPlace[];
     private readonly uris: readonly string[];
+    /** Вызовы проверяемого файла: собираются раз на файл, а не на правку. */
+    private sites?: {
+        module: IIndexedModule;
+        byStart: ReadonlyMap<number, IRslCallSite>;
+    };
 
     constructor(
         private readonly index: WorkspaceIndex,
@@ -330,14 +338,25 @@ class RenameCheck {
             : undefined;
     }
 
+    private sitesOf(module: IIndexedModule): ReadonlyMap<number, IRslCallSite> {
+        if (this.sites?.module !== module) {
+            this.sites = {
+                module,
+                byStart: new Map(collectRslCallSites(module.syntax.tokens)
+                    .map(site => [site.start, site]))
+            };
+        }
+
+        return this.sites.byStart;
+    }
+
     /** Имя в строке: `ExecMacro("Calc")`; областей у него нет. */
     private ofRenamedString(
         module: IIndexedModule,
         offset: number
     ): string | undefined {
         const { tokens } = module.syntax;
-        const site = collectRslCallSites(tokens)
-            .find(({ start }) => start === offset);
+        const site = this.sitesOf(module).get(offset);
 
         /* `ExecMacroFile("main.mac", "Old")` называет и файл. */
         return this.isTopLevel && !sameUri(module.uri, this.target.uri) &&
@@ -401,7 +420,7 @@ class RenameCheck {
         }
 
         /* `ExecMacro("Calc")`: имя строкой ищется так же, но без областей. */
-        const site = collectRslCallSites(tokens).find(item =>
+        const site = [...this.sitesOf(module).values()].find(item =>
             item.kind !== "call" && item.kind !== "method" &&
             unseenNameOf(item) !== undefined &&
             normalizeIdentifier(item.targetName) === this.wanted &&

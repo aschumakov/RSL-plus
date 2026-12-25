@@ -9,6 +9,7 @@ const {
   planUpdatedDiagnostics,
   resolveActiveDocumentUri
 } = require("../server/out/diagnostics/diagnosticVisibility");
+const { failOnError } = require("./helpers/log");
 const { test } = require("./helpers/suite");
 
 const activeUri = "file:///active.mac";
@@ -421,7 +422,7 @@ async function testTwoWavePublicationIsStable() {
     {
       isParseBusy: () => false,
       waitForIdle: () => Promise.resolve(),
-      log: message => { throw new Error(message); },
+      log: failOnError,
       onImports: () => undefined,
       localDebounceMs: 0,
       workspaceDebounceMs: 120,

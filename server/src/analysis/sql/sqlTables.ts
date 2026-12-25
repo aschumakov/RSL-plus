@@ -7,7 +7,8 @@ import { wordOf } from "../codeUnits";
 import { UNKNOWN_SQL } from "./sqlBinding";
 import {
     rslSqlCode,
-    SQL_NAME_CHAR as LETTER,
+    SQL_NAME,
+    sqlWord,
     type IRslSqlCode
 } from "./sqlLexer";
 import { concatenation, targetOf } from "./sqlText";
@@ -54,22 +55,24 @@ export function rslTableNames(written: string): IRslTableNames {
         : { sql: [name, "d" + name + "_dbt"], file: name };
 }
 
-/**
- * Действие — последние слова перед таблицей, возможно со схемой:
- * `bank.`, `bank . ` и `"BANK".`.
- */
+/** Схема перед таблицей: `bank.`, `bank . ` и `"BANK".`. */
+const SCHEMA = SQL_NAME + "\\s*\\.\\s*";
+/** Действие — последние слова перед таблицей, возможно со схемой. */
 const ACTION = new RegExp(
-    "(?<!" + LETTER + ")(insert\\s+into|merge\\s+into|update|" +
-    "delete(?:\\s+from)?|truncate\\s+table|into)\\s*" +
-    "(?:" + LETTER + "+\\s*\\.\\s*)?$",
+    sqlWord("(insert\\s+into|merge\\s+into|update|" +
+        "delete(?:\\s+from)?|truncate\\s+table|into)") +
+    "\\s*(?:" + SCHEMA + ")?$",
     "iu"
 );
 /** Слова, с которых начинается часть запроса. */
 const CLAUSE = new RegExp(
-    "(?<!" + LETTER + ")(select|from|join|using|where|set|values|into|on|" +
-    "order|group|having|update|delete|begin|then|loop)(?!" + LETTER + ")",
+    sqlWord("(select|from|join|using|where|set|values|into|on|" +
+        "order|group|having|update|delete|begin|then|loop)"),
     "giu"
 );
+/** `from other dparty_dbt`: за именем или скобкой — псевдоним, не таблица. */
+const ALIAS = new RegExp("(?:" + SQL_NAME + "|\\))\\s*$", "u");
+const ENDS_WITH_SCHEMA = new RegExp(SCHEMA + "$", "u");
 const SOURCES = new Set(["from", "join", "using"]);
 /** Перенос строки в литерале: `\` в конце строки и `\n`. */
 const ESCAPE = /\\(?:\r?\n|.)/gu;
@@ -106,62 +109,76 @@ export function findRslTableUses(
         /* `sql = sql + "…"`: первым слагаемым — то, что уже собрали. */
         const continued = target !== "" &&
             wordOf(tokens[parts[0][0]]) === target;
-        let before = continued ? texts.before(target) : "";
+        const before = continued ? texts.before(target) : "";
+        /*
+         * Склейка читается целиком и вместе с собранным раньше: и строка
+         * SQL, и имя таблицы могли начаться в прежнем куске.
+         */
+        const literals: { from: number; token: IRslToken }[] = [];
+        let sql = before;
 
         next = parts[parts.length - 1][1];
 
         for (const [from, to] of continued ? parts.slice(1) : parts) {
             if (to !== from + 1 || !isText(tokens[from])) {
-                before += UNKNOWN_SQL;
+                sql += UNKNOWN_SQL;
                 continue;
             }
 
-            const text = sqlOf(tokens[from]);
-            /*
-             * Начало берётся вместе с собранным раньше: строка SQL могла
-             * открыться в прежнем куске.
-             */
-            const parsed = rslSqlCode(before + text);
+            literals.push({ from: sql.length, token: tokens[from] });
+            sql += sqlOf(tokens[from]);
+        }
 
-            for (const at of find(parsed, before.length)) {
-                uses.push({
-                    action: actionOf(parsed.code.slice(0, at)),
-                    /* По написанному: `\n` в литерале строку файла не меняет. */
-                    line: tokens[from].line + (tokens[from].raw
-                        .slice(1, 1 + Math.max(0, at - before.length))
-                        .match(/\n/gu)?.length || 0)
-                });
+        const parsed = rslSqlCode(sql);
+        let literal = 0;
+
+        for (const start of find(parsed, before.length)) {
+            while (literals[literal + 1]?.from <= start) {
+                literal++;
             }
 
-            before = parsed.rest.slice(-NEAR);
+            const { from, token } = literals[literal];
+
+            uses.push({
+                action: actionOf(parsed.code.slice(0, start)),
+                /* По написанному: `\n` в литерале строку файла не меняет. */
+                line: token.line + (token.raw
+                    .slice(1, 1 + Math.max(0, start - from))
+                    .match(/\n/gu)?.length || 0)
+            });
         }
 
         if (target) {
-            texts.set(target, before);
+            texts.set(target, parsed.rest.slice(-NEAR));
         }
     });
 
     return uses;
 }
 
-/** Где в разобранном запросе стоит таблица; отсчёт — с этого места. */
+/** Где начинаются имена таблицы, которые кончаются после этого места. */
 function createTableSearch(
     names: readonly string[]
 ): (sql: IRslSqlCode, from: number) => number[] {
     /* `D-PARTY` и ORDER таблицей бывают только в кавычках. */
     const plain = names.filter(name => PLAIN_NAME.test(name));
     const quoted = new Set(names);
-    const table = plain.length === 0 ? undefined : new RegExp(
-        "(?<!" + LETTER + ")(?:" + plain.map(escaped).join("|") + ")" +
-        "(?!" + LETTER + "|" + MEMBER + ")",
+    const longest = Math.max(0, ...plain.map(({ length }) => length));
+    const table = new RegExp(
+        sqlWord("(?:" + plain.map(escaped).join("|") + ")") +
+        "(?!" + MEMBER + ")",
         "giu"
     );
+    const plainIn = (code: string, from: number): number[] => {
+        table.lastIndex = Math.max(0, from - longest);
+
+        return [...code.matchAll(table)]
+            .filter(({ index, 0: { length } }) => index + length > from)
+            .map(({ index }) => index);
+    };
 
     return ({ code, names: written }, from) => [
-        ...table
-            ? [...code.slice(from).matchAll(table)]
-                .map(({ index }) => from + index)
-            : [],
+        ...plain.length > 0 ? plainIn(code, from) : [],
         ...written
             .filter(({ end, name }) => end > from &&
                 quoted.has(name.trim().toLowerCase()) &&
@@ -171,7 +188,7 @@ function createTableSearch(
 }
 
 /** За именем точка: это схема, а не таблица. */
-const MEMBER = "\\s*\\.\\s*" + LETTER;
+const MEMBER = "\\s*\\.\\s*" + SQL_NAME;
 const IS_SCHEMA = new RegExp("^" + MEMBER, "u");
 const LONGEST_GAP = 40;
 const PLAIN_NAME = new RegExp(
@@ -304,9 +321,13 @@ function actionOf(before: string): RslTableAction {
         return written as RslTableAction;
     }
 
-    const clause = [...text.matchAll(CLAUSE)].pop()?.[1].toLowerCase();
+    const clause = [...text.matchAll(CLAUSE)].pop();
 
-    return clause && SOURCES.has(clause) ? "read" : "mention";
+    return clause && SOURCES.has(clause[1].toLowerCase()) &&
+        !ALIAS.test(text.slice(clause.index + clause[0].length)
+            .replace(ENDS_WITH_SCHEMA, ""))
+        ? "read"
+        : "mention";
 }
 
 /** `file acc ("accblnc.dbt") key 0 write` и `TBFile("accblnc.dbt", "W")`. */

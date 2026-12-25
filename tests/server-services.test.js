@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("assert");
+const { failOnError } = require("./helpers/log");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -259,9 +260,7 @@ async function testProblemsDoNotWaitForConfigurationRequest() {
         },
         {
             isParseBusy: () => false,
-            log: message => {
-                throw new Error(message);
-            },
+            log: failOnError,
             onImports: () => undefined,
             localDebounceMs: 0,
             workspaceDebounceMs: 1000
@@ -505,9 +504,7 @@ async function testOutlineIsReadyBeforeDiagnostics() {
                 analysis?.isBusyFor(requestedUri) ?? false,
             waitForIdle: requestedUri =>
                 analysis?.whenIdle(requestedUri) ?? Promise.resolve(),
-            log: message => {
-                throw new Error(message);
-            },
+            log: failOnError,
             performance,
             onImports: () => undefined,
             localDebounceMs: 0,
@@ -522,9 +519,7 @@ async function testOutlineIsReadyBeforeDiagnostics() {
             getAvailable: () => defaults
         },
         {
-            log: message => {
-                throw new Error(message);
-            },
+            log: failOnError,
             performance,
             invalidateProviderCaches: () => undefined,
             onParsed: () => {
@@ -579,7 +574,7 @@ async function testInactiveRestoredTabIsLazy() {
         index,
         { getAvailable: () => defaults },
         {
-            log: message => { throw new Error(message); },
+            log: failOnError,
             performance: {
                 enabled: true,
                 start(event, fields) { return { event, fields }; },

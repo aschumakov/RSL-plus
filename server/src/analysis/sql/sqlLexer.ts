@@ -36,11 +36,20 @@ export interface IRslSqlName {
 
 /** Знак, которым в коде записано имя в кавычках: в запросах его не бывает. */
 export const QUOTED_SQL_NAME = "\uE000";
-/** Знак имени в разобранном коде. */
-export const SQL_NAME_CHAR = "[\\p{L}\\p{N}_$#" + QUOTED_SQL_NAME + "]";
+/** Знак слова: команды или имени без кавычек. */
+const LETTER = "[\\p{L}\\p{N}_$#]";
+/**
+ * Имя в разобранном коде: слово или имя в кавычках. Это разные элементы:
+ * в `update"T"` и `"A"join` пробел между ними не обязателен.
+ */
+export const SQL_NAME = "(?:" + LETTER + "+|" + QUOTED_SQL_NAME + "+)";
 /** Имя таблицы, возможно со схемой: `bank . dparty_dbt`. */
-export const RSL_SQL_TABLE_NAME =
-    SQL_NAME_CHAR + "+(?:\\s*\\.\\s*" + SQL_NAME_CHAR + "+)?";
+export const SQL_TABLE_NAME =
+    SQL_NAME + "(?:\\s*\\.\\s*" + SQL_NAME + ")?";
+
+/** Слово целиком: `update`, но не начало `update_log`. */
+export const sqlWord = (word: string): string =>
+    "(?<!" + LETTER + ")" + word + "(?!" + LETTER + ")";
 
 const PAIRS: Record<string, string> = { "[": "]", "(": ")", "{": "}", "<": ">" };
 const START = /['"]|--|\/\*/gu;

@@ -277,6 +277,42 @@ test("действие с таблицей видно по словам пере
         ]),
         ['sql = "select 1 -- from ";\nsql = sql + "dparty_dbt\\n";\n' +
             'sql = sql + "from dparty_dbt";', ["read:2"]],
+        /* Имя схемы начинается как команда. */
+        ...["update_log", "updates", "update2", "delete_archive", "deleteX",
+            "intobank", "insert$", "merge_into", "truncate_table", "from_x",
+            "Bank", '\\"UPDATE\\"'
+        ].map(schema => [
+            `x("select 1 from ${schema}.dparty_dbt");`, ["read:0"]
+        ]),
+        ['x("delete fromage.dparty_dbt");', ["delete:0"]],
+        /* Между словом и кавычкой пробела может не быть. */
+        ...[
+            ["select 1 from", "read"], ["select 1 from a join", "read"],
+            ["insert into", "insert"], ["merge into", "merge"],
+            ["update", "update"], ["delete", "delete"],
+            ["delete from", "delete"], ["truncate table", "truncate"]
+        ].flatMap(([words, action]) => ["", '\\"BANK\\".'].map(schema => [
+            `x("${words}${schema}\\"DPARTY_DBT\\"");`, [action + ":0"]
+        ])),
+        ['x("select 1 from \\"A\\"join dparty_dbt on 1 = 1");', ["read:0"]],
+        /* Имя, разрезанное склейкой. */
+        ['x("select 1 from dparty" + "_dbt");', ["read:0"]],
+        ['x("update ba" + "nk.dpa" +\n "rty_dbt set a = 1");', ["update:0"]],
+        ['x("update " +\n "bank" + ".dparty_dbt");', ["update:1"]],
+        ['x("select 1 from \\"DPARTY" + "_DBT\\"");', ["read:0"]],
+        ['s = "select 1 from dparty";\ns = s + "_dbt t";', ["read:1"]],
+        ['x("select 1 from dparty_dbt" + "_old");', []],
+        ['x("select 1 from my" + "dparty_dbt");', []],
+        ['x("select 1 from dparty_dbt" + ".t");', []],
+        ['x("select 1 from dparty_dbt" + tail);', ["read:0"]],
+        ['s = "select 1 from dparty_dbt";\ns = s + " where a = 1";', ["read:0"]],
+        /* За именем или скобкой стоит псевдоним. */
+        ['x("select 1 from other dparty_dbt");', ["mention:0"]],
+        ['x("select 1 from bank.other dparty_dbt");', ["mention:0"]],
+        ['x("select 1 from (select 1 from b) dparty_dbt");', ["mention:0"]],
+        ['x("select 1 from other o, dparty_dbt");', ["read:0"]],
+        ['x("select 1 from (dparty_dbt a join b on 1 = 1)");', ["read:0"]],
+        ['x("select 1 from " + a + " dparty_dbt");', ["read:0"]],
         /* Псевдоним в кавычках — не команда. */
         ['x("select 1 as \\"update dparty_dbt\\" from dual");', []],
         ['x("select 1 as \\"update\\" , dparty_dbt");', ["mention:0"]]

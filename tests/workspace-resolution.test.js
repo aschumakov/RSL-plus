@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("assert");
+const { failOnError } = require("./helpers/log");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -498,9 +499,7 @@ async function testWorkspaceLoaderUsesActiveImports() {
             }
         };
         const loader = new WorkspaceModuleLoader(index, {
-            log: message => {
-                throw new Error(message);
-            },
+            log: failOnError,
             onModuleLoaded() {},
             onModuleCountChanged() {}
         });
@@ -555,9 +554,7 @@ async function testActiveDocumentPreemptsQueuedModules() {
         const loaded = [];
         const index = new WorkspaceIndex();
         const loader = new WorkspaceModuleLoader(index, {
-            log: message => {
-                throw new Error(message);
-            },
+            log: failOnError,
             onModuleLoaded: module => loaded.push(module.uri),
             onModuleCountChanged() {}
         });
@@ -619,9 +616,7 @@ async function testActiveDocumentPreemptsQueuedParses() {
             })
         },
         {
-            log: message => {
-                throw new Error(message);
-            },
+            log: failOnError,
             invalidateProviderCaches: () => undefined,
             onParsed: module => parsed.push(module.uri),
             onImports: () => undefined,
@@ -1166,9 +1161,7 @@ async function testParseReadinessDoesNotWaitForSettings() {
             })
         },
         {
-            log: message => {
-                throw new Error(message);
-            },
+            log: failOnError,
             performance: {
                 enabled: true,
                 start(event) {
@@ -1509,9 +1502,7 @@ async function testImportedSymbolLoadsOnDemand() {
         const source = "Import library;\nMacro Test()\n Shared();\nEnd;";
         index.updateOpenModule(mainUri, source, 1);
         const loader = new WorkspaceModuleLoader(index, {
-            log: message => {
-                throw new Error(message);
-            },
+            log: failOnError,
             onModuleLoaded: () => undefined,
             onModuleCountChanged: () => undefined
         });
@@ -1575,9 +1566,7 @@ async function testAutoImportSearchLoadsOnlyExporter() {
         );
         const index = new WorkspaceIndex();
         const loader = new WorkspaceModuleLoader(index, {
-            log: message => {
-                throw new Error(message);
-            },
+            log: failOnError,
             onModuleLoaded: () => undefined,
             onModuleCountChanged: () => undefined
         });
@@ -1634,7 +1623,7 @@ async function testServerSideWorkspaceDiscovery() {
         );
         let discovered;
         const service = new WorkspaceFileDiscoveryService({
-            log: message => { throw new Error(message); },
+            log: failOnError,
             initialDelayMs: 0,
             interactivePauseMs: 0,
             onFiles: uris => { discovered = Array.from(uris); }
