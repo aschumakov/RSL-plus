@@ -1,3 +1,10 @@
+/*
+ * Индекс проекта в памяти: модели файлов, Import, символы.
+ *
+ * Собирает вместе moduleStore, importGraph, symbolIndex и каталог и обновляет
+ * их одним действием. Отсюда берут данные почти все службы.
+ */
+
 import {
     catalogExports,
     recordExports,

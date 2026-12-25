@@ -6,7 +6,7 @@ import { searchRslText } from "../textSearch";
 import { flatten } from "./definitions";
 
 /**
- * Команда text.
+ * Команда text: поиск текста в файлах проекта.
  */
 
 /**

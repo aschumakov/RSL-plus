@@ -1,3 +1,10 @@
+/*
+ * Заголовок класса: база, имя и параметры.
+ *
+ * Для быстрых проходов, которые не строят дерева. Полный разбор — в
+ * declarationParser.
+ */
+
 import { type IRslToken, isSymbolToken, isTriviaToken } from "./lexer";
 
 export interface IClassDeclarationHeader {

@@ -1,3 +1,10 @@
+/*
+ * Не подменит ли правка Import процедуру тем, кто подключает файл.
+ *
+ * Проверяет каждого подключившего по каталогу проекта. Им пользуется
+ * importChange, на который опираются советы и действия с Import.
+ */
+
 import type { PlatformModuleCatalog } from "../../builtins/platformModuleCatalog";
 import { uriKey } from "../../core/identity/uriKey";
 import {
@@ -34,6 +41,8 @@ const MAX_WEAK_LINKS = 5;
 export class RslImporterWinners {
     private readonly links: RslImportLinks;
     private readonly old = new Map<string, RslSearchOrder>();
+    /** Один набор Import спрашивают для каждого подключившего. */
+    private readonly targets = new Map<readonly string[], readonly string[]>();
     private importers: readonly string[] | undefined;
 
     constructor(
@@ -66,13 +75,7 @@ export class RslImporterWinners {
 
         for (const importer of this.importers) {
             const own = this.index.projectExports.of(importer);
-            let old = this.old.get(importer);
-
-            if (!old) {
-                old = this.searchOrder(importer, this.before);
-                this.old.set(importer, old);
-            }
-
+            const old = this.oldOrder(importer);
             const next = this.searchOrder(importer, after);
 
             for (const [name, owners] of names) {
@@ -112,7 +115,7 @@ export class RslImporterWinners {
 
         for (const importer of [this.uri, ...this.importers]) {
             const own = this.index.projectExports.of(importer);
-            const seen = this.searchOrder(importer, this.before);
+            const seen = this.oldOrder(importer);
             const weak = this.weakLinks(importer, seen);
 
             for (const [name, owners] of weak.length > 0 ? names : []) {
@@ -139,7 +142,7 @@ export class RslImporterWinners {
     ): boolean {
         /* Путь, который ни к одному объявлению не ведёт, ничего не решает. */
         const links = weak.filter(({ to }) => {
-            const below = this.searchOrder(to, this.before);
+            const below = this.oldOrder(to);
 
             return owners.some(uri => below.has(uri));
         });
@@ -184,17 +187,17 @@ export class RslImporterWinners {
 
     /** Модули, до которых путь через Import файла стал другим. */
     private moved(after: readonly string[]): Set<string> {
-        const next = this.links.targetsOf(after);
+        const next = this.targetsOf(after);
+        const kept = this.targetsOf(this.before);
         const result = new Set<string>();
 
-        this.links.targetsOf(this.before).forEach((target, at) => {
+        kept.forEach((target, at) => {
             if (next[at] !== target) {
                 result.add(target);
             }
         });
         next.forEach(target => result.add(target));
 
-        const kept = this.links.targetsOf(this.before);
         let same = 0;
 
         while (same < kept.length && kept[same] === next[same]) {
@@ -249,13 +252,36 @@ export class RslImporterWinners {
             this.allImporters(uri).length > RSL_MAX_LISTED_IMPORTERS);
     }
 
+    /** Порядок поиска при нынешних Import: его спрашивают для каждой правки. */
+    private oldOrder(from: string): RslSearchOrder {
+        let order = this.old.get(from);
+
+        if (!order) {
+            order = this.searchOrder(from, this.before);
+            this.old.set(from, order);
+        }
+
+        return order;
+    }
+
+    private targetsOf(own: readonly string[]): readonly string[] {
+        let result = this.targets.get(own);
+
+        if (!result) {
+            result = this.links.targetsOf(own);
+            this.targets.set(own, result);
+        }
+
+        return result;
+    }
+
     /** own — Import самого файла: в каталоге они ещё прежние. */
     private searchOrder(
         from: string,
         own: readonly string[],
         without: readonly IRslImportLink[] = []
     ): RslSearchOrder {
-        const links = this.links.targetsOf(own);
+        const links = this.targetsOf(own);
 
         return this.links.searchOrder(
             from,

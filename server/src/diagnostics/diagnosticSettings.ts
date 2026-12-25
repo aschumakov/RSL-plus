@@ -1,3 +1,11 @@
+/*
+ * Умолчания и приведение настроек проверок.
+ *
+ * Клиент может прислать не всё: недостающее берётся из умолчаний. Типы
+ * настроек — в shared/protocol/settings, чтение в редакторе — в
+ * client/src/clientSettings.
+ */
+
 import { IRslDiagnosticSettings } from "../interfaces";
 import { normalizeSpecialVariablesMode } from "./specialVariableDiagnostics";
 import { normalizeUnknownVariablesMode } from "./unknownVariableDiagnostics";

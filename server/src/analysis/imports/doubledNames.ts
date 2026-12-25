@@ -1,3 +1,9 @@
+/*
+ * Имена, объявленные сразу в нескольких подключённых модулях.
+ *
+ * По ним видно, где порядок Import решает, какая процедура сработает.
+ */
+
 import { normalizeIdentifier } from "../../parsing/lexer";
 import type { RslSymbol } from "../../symbols/rslSymbol";
 import type { IIndexedModule } from "../../workspaceIndex";

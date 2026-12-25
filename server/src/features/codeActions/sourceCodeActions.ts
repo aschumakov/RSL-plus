@@ -1,3 +1,10 @@
+/*
+ * Действия над всем файлом: Source Action.
+ *
+ * Сейчас это «исправить всё»: только правки, которые безопасны все сразу.
+ * Действия с Import — в importSourceActions.
+ */
+
 import {
     CodeAction,
     CodeActionKind,

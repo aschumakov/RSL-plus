@@ -1,3 +1,10 @@
+/*
+ * Сбор Quick Fix и рефакторингов для места в файле.
+ *
+ * Исправления выбираются по коду сообщения. Простые — в codeActions,
+ * рефакторинги — в refactorRegistry.
+ */
+
 import {
     CodeAction,
     CodeActionKind,

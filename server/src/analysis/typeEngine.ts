@@ -210,40 +210,6 @@ export class RslTypeEngine {
     }
 
     /**
-     * Тип выражения.
-     *
-     * Пока распознаётся то, что распознаётся дёшево и без догадок: имя,
-     * обращение к члену и вызов. Всё остальное — пусто, и это честный ответ:
-     * «не знаю» лучше выдуманного типа.
-     */
-    typeOfExpression(uri: string, start: number, end: number): string {
-        return this.cached(uri, "expr:" + start + ":" + end, () => {
-            const module = this.index.getModule(uri);
-
-            if (!module) {
-                return "";
-            }
-
-            const tokens = significantTokensWithin(module, start, end);
-
-            if (tokens.length === 0) {
-                return "";
-            }
-
-            /* Вызов: тип — это тип результата вызываемого. */
-            const last = tokens[tokens.length - 1];
-
-            if (last.kind === "symbol" && last.raw === ")") {
-                const call = this.resolveCall(uri, last.start);
-
-                return call ? this.typeOfSymbol(call.symbol, call.uri) : "";
-            }
-
-            return this.typeOfSymbolAt(uri, tokens[tokens.length - 1].start);
-        });
-    }
-
-    /**
      * Какое объявление вызывается в этом месте.
      *
      * Место может быть и внутри списка аргументов: тогда возвращается ещё и
@@ -277,13 +243,6 @@ export class RslTypeEngine {
             symbol: resolved.symbol,
             argumentIndex: context.activeParameter
         };
-    }
-
-    /** Тип результата вызова в этом месте. */
-    returnTypeOfCall(uri: string, offset: number): string {
-        const call = this.resolveCall(uri, offset);
-
-        return call ? this.typeOfSymbol(call.symbol, call.uri) : "";
     }
 
     /**
@@ -375,20 +334,6 @@ export class RslTypeEngine {
 
             return this.assignmentTargetType(module, offset);
         });
-    }
-
-    /**
-     * Тип символа в этой позиции — значением, а не строкой.
-     *
-     * Строка несла одно сведение, имя; всё прочее каждый потребитель
-     * добывал сам и приходил к разным выводам. См. IRslResolvedType.
-     */
-    resolveTypeAt(uri: string, offset: number): IRslResolvedType {
-        return this.withSource(
-            uri,
-            this.typed(this.typeOfSymbolAt(uri, offset)),
-            offset
-        );
     }
 
     /**
@@ -672,30 +617,6 @@ export function parameterTypeAt(
     return colon < 0
         ? ""
         : canonicalTypeName(label.substring(colon + 1).trim());
-}
-
-function significantTokensWithin(
-    module: IIndexedModule,
-    start: number,
-    end: number
-): IRslToken[] {
-    const result: IRslToken[] = [];
-
-    for (const token of module.syntax.tokens) {
-        if (token.end <= start) {
-            continue;
-        }
-
-        if (token.start >= end) {
-            break;
-        }
-
-        if (!isTriviaToken(token)) {
-            result.push(token);
-        }
-    }
-
-    return result;
 }
 
 function lastSignificantBefore(

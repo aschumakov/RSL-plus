@@ -1,3 +1,10 @@
+/*
+ * Недостижимый код и незаданные переменные макроса.
+ *
+ * Состояние переменных для обхода из executionFlow. Сообщения по результату
+ * пишет diagnostics/executionFlowDiagnostics.
+ */
+
 import {
     isAfterDot,
     isSymbolToken,

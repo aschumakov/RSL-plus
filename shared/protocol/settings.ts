@@ -1,3 +1,10 @@
+/*
+ * Все настройки rslPlus: общие типы клиента и сервера.
+ *
+ * Новая настройка — это package.json, этот файл, client/src/clientSettings и
+ * её умолчание на сервере.
+ */
+
 import type { IRslQualitySettings } from "./quality";
 
 /**

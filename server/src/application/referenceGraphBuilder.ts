@@ -3,6 +3,7 @@ import * as fs from "fs";
 import { pathToUri } from "../core/identity/filePath";
 import { RslCliCatalog } from "../indexing/projectCatalog";
 import { uriKey } from "../core/identity/uriKey";
+import { readRslAhead } from "../core/readAhead";
 import { decodeRslSourceText } from "../core/textDecoding";
 import type { IRslCatalogRecord } from "../indexing/catalogStore";
 import { contentFingerprint } from "../analysis/contentFingerprint";
@@ -73,15 +74,14 @@ export async function* buildRslReferenceGraph(
     analysis.prepare();
     analysis.loadCatalog(records);
 
-    for (const { file, record } of queue) {
-        let source: string;
-
-        try {
-            source = decodeRslSourceText(await fs.promises.readFile(file));
-        } catch (_error) {
+    for await (const { item: { file, record }, value } of readRslAhead(
+        queue, item => fs.promises.readFile(item.file).catch(() => undefined)
+    )) {
+        if (!value) {
             continue;
         }
 
+        const source = decodeRslSourceText(value);
         const uri = pathToUri(file);
 
         yield {

@@ -1,3 +1,11 @@
+/*
+ * Команда rsl-plus check: аргументы, проверка файлов, вывод.
+ *
+ * Настройки берутся из rsl-plus.json и параметров, а не из профиля VS Code:
+ * результат не должен зависеть от машины. Файлы проверяет
+ * application/projectAnalysis.
+ */
+
 import * as fs from "fs";
 import * as path from "path";
 

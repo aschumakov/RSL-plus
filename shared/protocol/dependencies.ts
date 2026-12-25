@@ -1,3 +1,10 @@
+/*
+ * Запросы панели зависимостей.
+ *
+ * Панель — client/src/dependencyView, ответы —
+ * features/navigation/dependencyTree.
+ */
+
 import type { IRslRange } from "./position";
 
 /** Чем оказалось имя из Import. */

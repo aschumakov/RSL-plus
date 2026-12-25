@@ -1,3 +1,10 @@
+/*
+ * К какому объявлению ведёт вызов по имени в строке.
+ *
+ * Обычный вызов `Foo()` сюда не попадает: его разрешает resolver. Один ответ
+ * для поиска ссылок, графа, иерархии вызовов и F2.
+ */
+
 import type { IRslCallSite } from "./callSiteFacts";
 import { normalizeIdentifier } from "../parsing/lexer";
 import { normalizeModuleName } from "../language/moduleName";

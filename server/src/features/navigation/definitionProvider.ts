@@ -1,3 +1,10 @@
+/*
+ * Переход к объявлению.
+ *
+ * Прежде всего имена в строках: ExecMacro и ExecMacroFile. Обычное имя ведёт
+ * resolver, вход для редактора — interactiveHandlers.
+ */
+
 import * as fs from "fs";
 import * as path from "path";
 

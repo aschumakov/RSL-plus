@@ -1,3 +1,11 @@
+/*
+ * Что означает имя: вход к резолверу и его кэш.
+ *
+ * Работу делают части из resolver: области, Import, классы, члены, типы.
+ * Спрашивают его на каждом имени файла, поэтому обходить здесь весь файл
+ * заново нельзя.
+ */
+
 import type { CompletionItem } from "vscode-languageserver";
 
 import type { IRslAccessSegment } from "./analysis/accessChain";

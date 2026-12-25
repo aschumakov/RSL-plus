@@ -1,3 +1,10 @@
+/*
+ * Вызовы, которые нельзя приписать объявлению: что о них ответить.
+ *
+ * Вместо «использований 0» называет файлы, где имя есть: процедуру там не
+ * видно через Import или тип объекта неизвестен.
+ */
+
 import { uriToPath } from "../core/identity/filePath";
 import { uriKey } from "../core/identity/uriKey";
 import { normalizeIdentifier } from "../parsing/lexer";

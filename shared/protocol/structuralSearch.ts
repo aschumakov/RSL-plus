@@ -1,3 +1,9 @@
+/*
+ * Запросы поиска и замены по структуре.
+ *
+ * Команды — в client/src/commands/structuralSearch, поиск — в features/search.
+ */
+
 import type { IRslRange } from "./position";
 
 export interface IRslStructuralSearchRequest {

@@ -687,8 +687,8 @@ function enclosingId(tree: RslSymbol, offset: number): string {
 
     for (;;) {
         const inner = current.children.find(child =>
-            child.isContainer &&
-            child.range.start <= offset && offset < child.range.end
+            child.range.start <= offset && offset < child.range.end &&
+            child.isContainer
         );
 
         if (!inner) {

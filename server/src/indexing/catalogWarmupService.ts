@@ -1,3 +1,4 @@
+import { RSL_READ_AHEAD } from "../core/readAhead";
 import { systemRslClock, type IRslClock } from "../core/clock";
 import type { WorkspaceIndex } from "../workspaceIndex";
 import type { ICompactModuleResponse } from "./compactModuleProtocol";
@@ -94,7 +95,6 @@ export interface IRslCatalogWarmupProgress {
     complete: boolean;
 }
 
-const DEFAULT_CONCURRENCY = 2;
 const DEFAULT_BUDGET_MS = 10;
 const DEFAULT_PAUSE_MS = 25;
 const DEFAULT_IDLE_MS = 1500;
@@ -296,7 +296,7 @@ export class RslCatalogWarmupService {
 
                 const batch = this.queue.splice(
                     0,
-                    Math.max(1, this.options.concurrency ?? DEFAULT_CONCURRENCY)
+                    Math.max(1, this.options.concurrency ?? RSL_READ_AHEAD)
                 );
 
                 for (const uri of batch) {

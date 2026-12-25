@@ -17,7 +17,7 @@ import { type IRslQueryArguments, QueryError } from "../queryArguments";
 import type { IQueryAnswer, IQueryLine } from "../queryOutput";
 
 /**
- * Команда hierarchy.
+ * Команда hierarchy: предки и наследники класса.
  */
 
 export function hierarchy(

@@ -1,3 +1,11 @@
+/*
+ * Замечания отчёта о макросе: длинные условия, одинаковые ветки, SQL в цикле,
+ * закомментированный код.
+ *
+ * Каждая проверка смотрит на один макрос. Сложность считает complexity,
+ * повторы ищет repeatedCode, собирает отчёт qualityReport.
+ */
+
 import type { Range } from "vscode-languageserver";
 
 import { isSymbolToken, type IRslToken } from "../parsing/lexer";

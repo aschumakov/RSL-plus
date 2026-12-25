@@ -1,3 +1,10 @@
+/*
+ * Подключение обработчиков LSP: подсказка, F2, ссылки, форматирование.
+ *
+ * Сами обработчики живут в features; здесь их создают, дают им общие службы и
+ * связывают с соединением.
+ */
+
 import type { IIndexedModule } from "../workspaceIndex";
 import type {
     CancellationToken,

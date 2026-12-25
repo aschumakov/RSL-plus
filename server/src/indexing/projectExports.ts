@@ -1,3 +1,10 @@
+/*
+ * Публичные имена проекта: что объявляет файл и кто объявляет имя.
+ *
+ * Два источника с одним ответом: каталог у редактора и записи индекса у
+ * командной строки.
+ */
+
 import { normalizeIdentifier } from "../parsing/lexer";
 import type { WorkspaceCatalog } from "./workspaceCatalog";
 

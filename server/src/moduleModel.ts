@@ -1,3 +1,10 @@
+/*
+ * Модель файла: полная у открытого, краткая у подключённого.
+ *
+ * Полная держит текст, токены и дерево; краткая — только Import и внешние
+ * объявления, чтобы тысячи файлов помещались в память.
+ */
+
 import { normalizeIdentifier, type IRslLexResult } from "./parsing/lexer";
 import {
     type IRslParseResult,

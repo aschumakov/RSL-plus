@@ -1,3 +1,9 @@
+/*
+ * Общие типы индекса: модуль, символ, ответ на имя модуля.
+ *
+ * Лежат отдельно, чтобы части индекса не зависели друг от друга.
+ */
+
 import type { IRslModuleModel } from "../moduleModel";
 import type { RslSymbol, SymbolId } from "../symbols/rslSymbol";
 

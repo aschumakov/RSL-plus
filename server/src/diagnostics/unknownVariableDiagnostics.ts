@@ -1,3 +1,10 @@
+/*
+ * Имя, которого нигде нет: ни в файле, ни в Import, ни у платформы.
+ *
+ * Межфайловая фаза: ждёт, пока прочитаны все Import. Присваивание
+ * необъявленной переменной проверяет undeclaredAssignmentDiagnostics.
+ */
+
 import { RslTypeEngine } from "../analysis/typeEngine";
 import {
     Diagnostic,

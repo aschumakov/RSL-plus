@@ -1,3 +1,10 @@
+/*
+ * Встроенные процедуры, классы и константы RSL: данные.
+ *
+ * Готовые символы из этих данных строит defaults. Прикладные модули платформы
+ * описаны отдельно: platformModuleCatalog.
+ */
+
 import { CompletionItemKind } from "vscode-languageserver";
 
 export interface IRslBuiltinDefinition {

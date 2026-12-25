@@ -1,3 +1,10 @@
+/*
+ * Этап плана для проверок одного оператора.
+ *
+ * Сами проверки — в statementChecks; здесь они встроены в порционный обход
+ * файла.
+ */
+
 import { Diagnostic } from "vscode-languageserver";
 
 import type { IRslDocumentUnit } from "../analysis/documentUnits";

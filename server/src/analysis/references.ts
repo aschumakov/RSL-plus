@@ -1,3 +1,10 @@
+/*
+ * Поиск ссылок на символ: по открытым файлам и по всему проекту.
+ *
+ * Сначала отвечает граф ссылок; файлы, за которые он не отвечает, отбирает
+ * индекс имён и разбирает resolver. Локальное имя весь проект не обходит.
+ */
+
 import { RslRequestSourceCache } from "./requestSourceCache";
 import { rslSymbolRefKey } from "../symbols/symbolRef";
 import {

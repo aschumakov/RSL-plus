@@ -1,3 +1,10 @@
+/*
+ * Наборы слов, по которым парсер узнаёт предложения и блоки.
+ *
+ * Сами слова описаны в language/rslLanguageReference; своих перечней здесь
+ * нет.
+ */
+
 import {
     BLOCK_BOUNDARY_KEYWORDS,
     DECLARATION_MODIFIERS,

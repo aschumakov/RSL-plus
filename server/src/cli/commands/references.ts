@@ -25,7 +25,7 @@ import { memberMentions, orphanCalls } from "../orphanCalls";
 import { flatten, type INestedDeclaration } from "./definitions";
 
 /**
- * Команда refs.
+ * Команда refs: где используют имя и что заденет его правка.
  */
 
 /** Длина строки кода в ответе refs. */

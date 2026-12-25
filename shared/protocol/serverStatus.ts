@@ -1,3 +1,10 @@
+/*
+ * Запросы о состоянии сервера и индекса.
+ *
+ * Команды — в client/src/commands/inspectors, отчёты — в
+ * features/inspectorReports.
+ */
+
 export interface IRslStatusEntry {
     name: string;
     /** Сколько записей: файлов, документов, символов. */

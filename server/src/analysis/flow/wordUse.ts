@@ -4,7 +4,7 @@ import {
     normalizeIdentifier,
     type IRslToken
 } from "../../parsing/lexer";
-import { openBracketBefore, wordOf } from "../codeUnits";
+import { wordOf } from "../codeUnits";
 
 /**
  * Что делает с именем место, где оно написано.
@@ -97,23 +97,6 @@ export function isCallAt(tokens: readonly IRslToken[], at: number): boolean {
         (previous === undefined || (previous.kind === "symbol"
             ? previous.raw === ";" || previous.raw === ")"
             : !NOT_A_STATEMENT.has(wordOf(previous))));
-}
-
-/** Каким по счёту аргументом какого вызова стоит имя: `F(a, u)`. */
-export function argumentPlaceOf(
-    tokens: readonly IRslToken[],
-    at: number
-): { callee: string; position: number } | undefined {
-    const open = openBracketBefore(tokens, at);
-
-    if (open < 1 || isAfterDot(tokens, open - 1)) {
-        return undefined;
-    }
-
-    return {
-        callee: wordOf(tokens[open - 1]),
-        position: argumentIndexOf(tokens, open, at)
-    };
 }
 
 /**

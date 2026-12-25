@@ -1,3 +1,10 @@
+/*
+ * Команда, которая создаёт заглушку внешнего модуля.
+ *
+ * Текст заглушки готовит сервер (features/codeActions/stubGenerator). Она
+ * открывается новым документом: куда её положить, решает пользователь.
+ */
+
 import { commands, window, workspace, type ExtensionContext } from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 import { sendRslRequest } from "../rslRequests";

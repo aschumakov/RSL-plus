@@ -1,3 +1,10 @@
+/*
+ * Встроенные символы стандартной библиотеки: готовый каталог.
+ *
+ * Собирается один раз из builtins/standardLibraryData и системных переменных,
+ * дальше не меняется.
+ */
+
 import { CompletionItemKind } from "vscode-languageserver";
 
 import { BuiltinCatalog } from "./builtins/builtinSymbol";

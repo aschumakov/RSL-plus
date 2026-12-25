@@ -489,6 +489,15 @@ export function readCatalogRecord(file: string): IRslCatalogRecord | undefined {
         return undefined;
     }
 
+    return catalogRecordOf(file, stat, content);
+}
+
+/** Состав уже прочитанного файла; stat — снятый до чтения. */
+export function catalogRecordOf(
+    file: string,
+    stat: fs.Stats,
+    content: Buffer
+): IRslCatalogRecord {
     const source = decodeRslSourceText(content);
     const tokens = lexRsl(source, { includeTrivia: false }).tokens;
     const snapshot = extractCompactDeclarations(source, {

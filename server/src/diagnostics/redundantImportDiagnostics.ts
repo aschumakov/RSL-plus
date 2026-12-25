@@ -1,3 +1,10 @@
+/*
+ * Import, который уже приходит через другой Import.
+ *
+ * Что Import лишний и его можно убрать, решает
+ * analysis/imports/redundantImports; здесь только сообщение.
+ */
+
 import {
     Diagnostic,
     DiagnosticSeverity,

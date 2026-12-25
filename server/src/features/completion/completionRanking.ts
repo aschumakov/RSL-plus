@@ -1,3 +1,10 @@
+/*
+ * Порядок подсказок под набранное начало имени.
+ *
+ * Сначала точное начало, затем вхождение и нестрогое совпадение; среди равных
+ * — подходящие по типу.
+ */
+
 import type { CompletionItem } from "vscode-languageserver/node";
 
 import { normalizeIdentifier } from "../../parsing/lexer";

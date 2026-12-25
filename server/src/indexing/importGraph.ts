@@ -1,3 +1,10 @@
+/*
+ * Кто подключает файл: обратные связи Import.
+ *
+ * Хранит только сами связи. Модулями владеет moduleStore, а собирает всё
+ * workspaceIndex.
+ */
+
 import * as path from "path";
 
 import type { IIndexedModule } from "./indexTypes";

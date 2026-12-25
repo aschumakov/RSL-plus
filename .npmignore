@@ -33,6 +33,7 @@ client/src/**
 build/**
 tests/**
 docs/**
+CLAUDE.md
 patches/**
 **/*.ts
 **/*.map

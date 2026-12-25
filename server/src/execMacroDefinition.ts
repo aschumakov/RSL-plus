@@ -1,3 +1,10 @@
+/*
+ * Имена макросов и файлов в строках: ExecMacro, ExecMacroFile, Import.
+ *
+ * Работает по готовым токенам и отвечает, что за имя под курсором и куда оно
+ * ведёт. Отсюда же берут список Import файла.
+ */
+
 import { rslReceiverOffset } from "./analysis/callSiteFacts";
 import {
     isRslImportWord,

@@ -1,3 +1,10 @@
+/*
+ * Переименование символа (F2): допустимо ли имя и какие места править.
+ *
+ * Здесь правки и конфликты имён в своём файле; места по проекту даёт поиск
+ * ссылок, чужие файлы проверяет renameConflicts.
+ */
+
 import type { Range, WorkspaceEdit } from "vscode-languageserver";
 
 import { findRslReferencesInWorkspace } from "../analysis/references";

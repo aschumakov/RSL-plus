@@ -1,3 +1,10 @@
+/*
+ * Типы синтаксического дерева.
+ *
+ * Строит дерево syntaxParser со своими частями: blockParser,
+ * declarationParser, statementParser.
+ */
+
 import { IRslLexResult, IRslToken } from "./lexer";
 
 export type RslSyntaxKind =

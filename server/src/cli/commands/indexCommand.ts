@@ -12,12 +12,13 @@ import {
     setRslIndexWritable,
     writeRslIndexManifest
 } from "../../core/indexDirectory";
+import { readRslAhead } from "../../core/readAhead";
 import { RslCatalogStore } from "../../indexing/catalogStore";
 import { readRslGitSnapshot } from "../../indexing/gitSnapshot";
 import { readPluginVersion } from "../../paths";
 import { type IRslCheckOutput, RSL_CHECK_EXIT } from "../cliOutput";
 import { lazy } from "../lazyModules";
-import { readCatalogRecord, RslCliCatalog } from "../../indexing/projectCatalog";
+import { catalogRecordOf, RslCliCatalog } from "../../indexing/projectCatalog";
 import { type IRslQueryArguments, QueryError } from "../queryArguments";
 import { ReferenceSession } from "../referenceSession";
 
@@ -148,14 +149,14 @@ async function buildIndex(
 
     let read = 0;
 
-    for (const uri of uris) {
-        if (store.isConfirmed(uri) || await store.isUnchanged(uri)) {
-            continue;
-        }
+    for await (const { item: uri, value } of readRslAhead(
+        uris, item => readChanged(store, item)
+    )) {
+        if (value) {
+            const record = catalogRecordOf(
+                uriToPath(uri), value.stat, value.content
+            );
 
-        const record = readCatalogRecord(uriToPath(uri));
-
-        if (record) {
             read++;
             void store.record(
                 uri,
@@ -185,6 +186,25 @@ async function buildIndex(
     );
 
     return RSL_CHECK_EXIT.ok;
+}
+
+/** Файл с диска; undefined — не изменился или не читается. */
+async function readChanged(
+    store: RslCatalogStore,
+    uri: string
+): Promise<{ stat: fs.Stats; content: Buffer } | undefined> {
+    if (store.isConfirmed(uri) || await store.isUnchanged(uri)) {
+        return undefined;
+    }
+
+    try {
+        const file = uriToPath(uri);
+        const stat = await fs.promises.stat(file);
+
+        return { stat, content: await fs.promises.readFile(file) };
+    } catch (_error) {
+        return undefined;
+    }
 }
 
 /**

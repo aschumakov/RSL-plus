@@ -1,3 +1,10 @@
+/*
+ * Для каких документов показывать Problems.
+ *
+ * Пока активен файл RSL, видны только его сообщения; результаты остальных ждут
+ * в кэше. Публикует diagnosticsCoordinator.
+ */
+
 import type { Diagnostic } from "vscode-languageserver";
 
 export interface IDiagnosticPublication {

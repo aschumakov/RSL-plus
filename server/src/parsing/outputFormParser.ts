@@ -1,3 +1,10 @@
+/*
+ * Печатные формы в квадратных скобках: поля и форматы.
+ *
+ * Отличает двоеточие формата от двоеточия типа, чтобы буквы формата не
+ * считались именами.
+ */
+
 import { splitRslArguments } from "../language/argumentList";
 import { isTriviaToken, matchingParenIndex, type IRslToken } from "./lexer";
 

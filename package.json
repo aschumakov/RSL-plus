@@ -707,6 +707,8 @@
       "test": "npm run compile && node tests/run-all.js",
       "test:fast": "npm run compile && node tests/run-all.js --fast",
       "test:quick": "node tests/run-all.js --fast",
+      "map": "node build/code-map.js",
+      "where": "node build/where.js",
       "postinstall": "npm ci --prefix client && npm ci --prefix server",
       "test:diagnostics": "npm run compile && node tests/diagnostics.test.js",
       "test:features": "npm run compile && node tests/language-features.test.js",

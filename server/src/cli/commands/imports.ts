@@ -13,7 +13,7 @@ import type { IQueryAnswer, IQueryLine } from "../queryOutput";
 import { projectOf, type ReferenceSession } from "../referenceSession";
 
 /**
- * Команда imports.
+ * Команда imports: что подключает файл и кто подключает его.
  */
 
 export function imports(

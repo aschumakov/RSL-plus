@@ -1,3 +1,10 @@
+/*
+ * Запуск команд запросов: выбор команды, индекс, общий ответ.
+ *
+ * answer выбирает команду, сами они лежат в cli/commands. Те же ответы
+ * получает MCP — через querySession.
+ */
+
 import { readRslProjectConfig } from "../config/projectConfig";
 import { errorMessage } from "../core/errorText";
 import { resolveRslIndexDirectory } from "../core/indexDirectory";

@@ -1,3 +1,10 @@
+/*
+ * Символ RSL: объявление с видом, типом, диапазоном и детьми.
+ *
+ * Одинаков для открытых файлов, подключённых модулей и встроенных имён. О
+ * разборе и LSP не знает.
+ */
+
 import {
     CompletionItem,
     CompletionItemKind,
@@ -64,6 +71,21 @@ export interface IRslSymbolInit {
     children?: RslSymbol[];
 }
 
+/*
+ * Наборы собраны заранее. CompletionItemKind приходит из библиотеки через
+ * цепочку getter-ов, а вид символа спрашивают на каждом имени проекта: в
+ * собранном файле на это уходила шестая часть построения индекса.
+ */
+const CALLABLE_KINDS: ReadonlySet<CompletionItemKind> = new Set([
+    CompletionItemKind.Function,
+    CompletionItemKind.Method
+]);
+const CONTAINER_KINDS: ReadonlySet<CompletionItemKind> = new Set([
+    ...CALLABLE_KINDS,
+    CompletionItemKind.Unit,
+    CompletionItemKind.Class
+]);
+
 /**
  * Процедура или метод: то, что вызывают со скобками.
  *
@@ -71,8 +93,7 @@ export interface IRslSymbolInit {
  * Constructor, которого у символов RSL не бывает.
  */
 export function isCallableKind(kind: CompletionItemKind): boolean {
-    return kind === CompletionItemKind.Function ||
-        kind === CompletionItemKind.Method;
+    return CALLABLE_KINDS.has(kind);
 }
 
 /**
@@ -156,10 +177,7 @@ export class RslSymbol {
     }
 
     get isContainer(): boolean {
-        return this.kind === CompletionItemKind.Unit ||
-            this.kind === CompletionItemKind.Class ||
-            this.kind === CompletionItemKind.Function ||
-            this.kind === CompletionItemKind.Method;
+        return CONTAINER_KINDS.has(this.kind);
     }
 
     contains(offset: number): boolean {

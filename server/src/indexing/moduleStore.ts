@@ -1,3 +1,9 @@
+/*
+ * Модели открытых и загруженных файлов в памяти.
+ *
+ * Пользуется им только workspaceIndex.
+ */
+
 import type {
     IIndexedModule,
     ModuleResolution

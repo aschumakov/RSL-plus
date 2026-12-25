@@ -1,3 +1,11 @@
+/*
+ * Объявления файла: быстрый проход для закрытых и по дереву для открытых.
+ *
+ * Быстрый проход extractCompactDeclarations читает токены и не строит дерева:
+ * им живут индекс и подключённые модули. Меняется состав записи — поднимите
+ * версии кэшей compactModuleCache и catalogStore.
+ */
+
 import {
     isRslImportWord,
     startsRslImportDirective

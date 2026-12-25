@@ -1,3 +1,9 @@
+/*
+ * Типы ответов резолвера.
+ *
+ * Лежат отдельно, чтобы части резолвера не зависели друг от друга.
+ */
+
 import type { IRslToken } from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 

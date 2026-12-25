@@ -1,3 +1,10 @@
+/*
+ * Места вызова в файле, в том числе по имени в строке: ExecMacro, R2M.
+ *
+ * Только что написано: вид вызова, имя, число аргументов. К какому объявлению
+ * ведёт имя из строки, отвечает callSiteResolution.
+ */
+
 import { rslChainOf } from "./accessChain";
 import { splitRslArguments } from "../language/argumentList";
 import {

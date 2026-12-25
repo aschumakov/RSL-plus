@@ -1,3 +1,10 @@
+/*
+ * Системные переменные в фигурных скобках: `{curdate}`.
+ *
+ * Список — из справки и globals.mac поставки. Имена хранятся без скобок.
+ * Проверка — в diagnostics/specialVariableDiagnostics.
+ */
+
 import { normalizeIdentifier } from "./parsing/lexer";
 
 export type RslSystemSpecialVariableType =
