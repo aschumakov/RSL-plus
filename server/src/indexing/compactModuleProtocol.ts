@@ -2,6 +2,7 @@ import type {
     IRslDeclarationDescriptor,
     IRslFileDetails
 } from "../analysis/declarationExtractor";
+import type { IRslFileStamp } from "../core/fileStamp";
 
 /**
  * Протокол компактной индексации внешних файлов.
@@ -112,6 +113,8 @@ export interface ICompactModuleIndexed
     extends ICompactModuleResponseBase, ICompactModuleFingerprint {
     status: "indexed";
     mtimeMs: number;
+    /** Дата и размер прочитанного; нет — файл менялся во время чтения. */
+    stamp?: IRslFileStamp;
     sourceLength: number;
     declarations: IRslDeclarationDescriptor[];
     imports: string[];

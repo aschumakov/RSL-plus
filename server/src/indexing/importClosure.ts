@@ -72,6 +72,47 @@ export interface IRslImportClosureOptions {
 }
 
 /**
+ * В каком порядке RSL загружает подключённые модули: файл -> кто его привёл.
+ *
+ * Сначала Import модуля вглубь, затем он сам, затем следующий Import: проверено
+ * на интерпретаторе. Порядок решает, чья из одноимённых функций сработает.
+ * Неоднозначные имена пропускаются, как у skipAmbiguous.
+ */
+export function rslModuleLoadOrder(
+    index: IRslImportClosureIndex,
+    uri: string
+): Map<string, string> {
+    const order = new Map<string, string>();
+    const seen = new Set([uri]);
+    /* Без рекурсии: цепочки Import бывают длинными. */
+    const stack = [{ uri, parent: "", at: 0 }];
+
+    while (stack.length > 0) {
+        const current = stack[stack.length - 1];
+        const name = index.getModule(current.uri)?.imports[current.at++];
+
+        if (name === undefined) {
+            stack.pop();
+
+            if (current.parent) {
+                order.set(current.uri, current.parent);
+            }
+
+            continue;
+        }
+
+        const found = index.resolveWorkspaceFile(name);
+
+        if (found.kind === "resolved" && !seen.has(found.value)) {
+            seen.add(found.value);
+            stack.push({ uri: found.value, parent: current.uri, at: 0 });
+        }
+    }
+
+    return order;
+}
+
+/**
  * Транзитивное Import-замыкание документа.
  *
  * Имя разрешается каталогом проекта, а не поиском среди загруженных модулей:

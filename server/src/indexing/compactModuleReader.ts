@@ -18,6 +18,7 @@ import type {
     ICompactModuleRequest,
     ICompactModuleResponse
 } from "./compactModuleProtocol";
+import { type IRslFileStamp, readStampedFile } from "../core/fileStamp";
 import { decodeRslSourceText } from "../core/textDecoding";
 
 import { errorSummary } from "../core/errorText";
@@ -156,7 +157,7 @@ export async function readCompactModule(
         return { ...base, status: "missing", error: errorSummary(error) };
     }
 
-    const mtimeMs = Math.floor(stat.mtimeMs);
+    let mtimeMs = Math.floor(stat.mtimeMs);
 
     try {
         /*
@@ -173,9 +174,11 @@ export async function readCompactModule(
          *
          * Макросы бывают в UTF-8 и в CP866; см. decodeRslSource.
          */
-        const source = decodeRslSourceText(
-            await fs.promises.readFile(filePath)
-        );
+        const { content, stamp } = await readStampedFile(filePath, stat);
+        const source = decodeRslSourceText(content);
+
+        mtimeMs = Math.floor(stamp?.mtimeMs ?? stat.mtimeMs);
+
         const fingerprint = fingerprintOf(source);
 
         if (request.knownFingerprint === fingerprint) {
@@ -204,6 +207,7 @@ export async function readCompactModule(
                 request,
                 remembered.snapshot,
                 mtimeMs,
+                stamp,
                 fingerprint,
                 remembered.sourceLength,
                 true
@@ -263,6 +267,7 @@ export async function readCompactModule(
             request,
             snapshot,
             mtimeMs,
+            stamp,
             fingerprint,
             source.length,
             false
@@ -299,6 +304,7 @@ function indexed(
     request: ICompactModuleRequest,
     snapshot: IRslDeclarationSnapshot,
     mtimeMs: number,
+    stamp: IRslFileStamp | undefined,
     fingerprint: string,
     sourceLength: number,
     reused: boolean
@@ -311,6 +317,7 @@ function indexed(
         ...base,
         status: "indexed",
         mtimeMs,
+        stamp,
         fingerprint,
         sourceLength,
         declarations: snapshot.declarations,

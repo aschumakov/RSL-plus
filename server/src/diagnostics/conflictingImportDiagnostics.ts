@@ -11,7 +11,10 @@ import { moduleIdOf } from "../core/identity/uriKey";
 import { decodeRslSourceText } from "../core/textDecoding";
 import { uriFileName } from "../core/uriFileName";
 import { GetImportDefinitionTargetsFromTokens } from "../execMacroDefinition";
-import { collectRslImportClosure } from "../indexing/importClosure";
+import {
+    collectRslImportClosure,
+    rslModuleLoadOrder
+} from "../indexing/importClosure";
 import { lexRsl, normalizeIdentifier, type IRslToken } from "../parsing/lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
@@ -23,8 +26,13 @@ import { findDoubledNames } from "../analysis/imports/doubledNames";
  *
  * Файл подключает — сам или по цепочке — два модуля, где объявлена функция с
  * одним именем, а вызывает её третий модуль, который знал только про одну.
- * Какая сработает, зависит от порядка загрузки, и по самому вызывающему
- * модулю этого не видно: он написан правильно.
+ * По самому вызывающему модулю этого не видно: он написан правильно.
+ *
+ * Проверено на интерпретаторе: функции всех подключённых модулей лежат в одном
+ * списке. Из исходников второе объявление останавливает макрос с ошибкой
+ * «переопределение идентификатора». Оттранслированный модуль (.rsm) молча
+ * уступает загруженному раньше, и вызывающий получает чужую функцию. Есть ли
+ * рядом .rsm, проверка не смотрит: код обязан работать и без него.
  *
  * Вызов в самом файле сюда не относится: о нём говорит ambiguous-reference.
  *
@@ -44,7 +52,8 @@ interface IRslImportConflict {
     item: IRslDirectImport;
     declaring: readonly IIndexedModule[];
     names: Set<string>;
-    callers: Set<string>;
+    /** Кто вызывает -> модуль, на который он рассчитан. */
+    callers: Map<string, string>;
 }
 
 export function buildConflictingImportDiagnostics(
@@ -88,8 +97,10 @@ export function buildConflictingImportDiagnostics(
              * Не видит ни одной — имя у него своё. Видит обе — неоднозначен
              * он сам, и предупреждение стоит у него.
              */
-            if (declaring.filter(item =>
-                seen.has(item.module.uri)).length !== 1) {
+            const expected = declaring.filter(item =>
+                seen.has(item.module.uri));
+
+            if (expected.length !== 1) {
                 continue;
             }
 
@@ -123,11 +134,11 @@ export function buildConflictingImportDiagnostics(
                 item,
                 declaring: modules,
                 names: new Set<string>(),
-                callers: new Set<string>()
+                callers: new Map<string, string>()
             };
 
             conflict.names.add(declaring[0].name);
-            conflict.callers.add(uriFileName(caller.uri));
+            conflict.callers.set(caller.uri, expected[0].module.uri);
             conflicts.set(key, conflict);
         }
     }
@@ -141,6 +152,7 @@ export function buildConflictingImportDiagnostics(
             .map(item => [moduleIdOf(item.moduleName) as string, item])
     );
     const result: Diagnostic[] = [];
+    const order = rslModuleLoadOrder(index, module.uri);
 
     for (const conflict of conflicts.values()) {
         const reference = references.get(
@@ -152,7 +164,11 @@ export function buildConflictingImportDiagnostics(
                 module,
                 reference,
                 DiagnosticSeverity.Warning,
-                conflictMessage(conflict),
+                conflictMessage(
+                    conflict, module.uri, order,
+                    loadedFirst(conflict, order, uri =>
+                        certainClosure(index, uri, closures))
+                ),
                 RSL_CONFLICTING_IMPORT_CODE
             ));
         }
@@ -161,23 +177,83 @@ export function buildConflictingImportDiagnostics(
     return result;
 }
 
-function conflictMessage(conflict: IRslImportConflict): string {
+/**
+ * Чьё объявление загрузится первым; undefined — по Import не определить.
+ *
+ * Если один из модулей подключает другой, порядок не проверялся.
+ */
+function loadedFirst(
+    { declaring }: IRslImportConflict,
+    order: ReadonlyMap<string, string>,
+    closure: (uri: string) => ReadonlySet<string>
+): string | undefined {
+    const uris = declaring.map(item => item.uri);
+
+    if (uris.some(uri => !order.has(uri) ||
+        uris.some(other => other !== uri && closure(uri).has(other)))) {
+        return undefined;
+    }
+
+    return [...order.keys()].find(uri => uris.includes(uri));
+}
+
+function conflictMessage(
+    conflict: IRslImportConflict,
+    main: string,
+    order: ReadonlyMap<string, string>,
+    first: string | undefined
+): string {
     const names = [...conflict.names];
+    const several = names.length > 1;
     const listed = names.slice(0, MAX_LISTED_NAMES).join(", ") +
         (names.length > MAX_LISTED_NAMES
             ? ` и ещё ${names.length - MAX_LISTED_NAMES}`
             : "");
-    const several = names.length > 1;
-    const files = conflict.declaring
-        .map(item => uriFileName(item.uri))
-        .sort()
-        .join(" и ");
+    /* Первым — тот, кого приносит подчёркнутый Import: он и виноват. */
+    const files = conflict.declaring.map(item => item.uri)
+        .sort((left, right) => uriFileName(left).localeCompare(uriFileName(right)))
+        .sort((left, right) =>
+            Number(conflict.item.certainUris.has(right)) -
+            Number(conflict.item.certainUris.has(left)))
+        .map(uri => {
+            const parent = order.get(uri);
+
+            return uriFileName(uri) + (parent && parent !== main
+                ? ` (через ${uriFileName(parent)})` : "");
+        });
 
     return `${several ? "Функции" : "Функция"} ${listed} ` +
-        `${several ? "объявлены" : "объявлена"} в ${files}, ` +
-        `а вызывает ${several ? "их" : "её"} ` +
-        `${[...conflict.callers].sort().join(", ")}: ` +
-        "какая сработает, зависит от порядка загрузки";
+        `${several ? "объявлены" : "объявлена"} и в ${files.join(", и в ")}. ` +
+        "Из исходников макрос остановится: «переопределение идентификатора»; " +
+        "после трансляции " + outcome(conflict, first, several);
+}
+
+/** Что получат вызывающие; обманутые важнее тех, кому повезло с порядком. */
+function outcome(
+    { callers }: IRslImportConflict,
+    first: string | undefined,
+    several: boolean
+): string {
+    const work = several ? "сработают" : "сработает";
+    const list = (items: ReadonlyArray<[string, string]>): string =>
+        [...new Set(items.map(([uri]) => uriFileName(uri)))].sort().join(", ");
+
+    if (first === undefined) {
+        return (several ? "какие сработают у " : "какая сработает у ") + list([...callers]) +
+            ", зависит от порядка загрузки";
+    }
+
+    const deceived = [...callers].filter(([, uri]) => uri !== first);
+
+    if (deceived.length === 0) {
+        return `${work} из ${uriFileName(first)}, как и нужно ` +
+            list([...callers]);
+    }
+
+    return `${work} из ${uriFileName(first)}, а ${list(deceived)} ` +
+        (deceived.length > 1 ? "рассчитаны" : "рассчитан") + " на " +
+        [...new Set(deceived.map(([, uri]) => uriFileName(uri)))]
+            .sort().join(", ");
 }
 
 function visibleModules(

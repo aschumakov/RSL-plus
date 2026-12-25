@@ -13,7 +13,6 @@ import type { RslReferenceShardStore } from "../analysis/referenceShards";
 import * as fs from "fs";
 import { collectRslMacFiles } from "../config/projectFiles";
 import { relativeRslPath } from "../core/rslFiles";
-import * as path from "path";
 
 import type { Diagnostic } from "vscode-languageserver";
 
@@ -108,16 +107,6 @@ export class RslUnreadableFileError extends Error {
         super("Не удалось прочитать " + file + ": " + reason);
         this.name = "RslUnreadableFileError";
     }
-}
-
-
-/** Лежит ли файл внутри корня контекста. */
-export function isInsideContext(contextRoot: string, target: string): boolean {
-    const relative = relativeRslPath(contextRoot, target);
-
-    return relative.length > 0 &&
-        !relative.startsWith("../") &&
-        !path.isAbsolute(relative);
 }
 
 export class RslProjectAnalysis {
@@ -298,8 +287,9 @@ export class RslProjectAnalysis {
      *
      * Проверке хватает зависимостей проверяемых файлов, а поиску ссылок —
      * нет: имя в файле-кандидате разрешается через его собственные Import,
-     * и без них ссылка через цепочку модулей не нашлась бы. Состав берётся
-     * из индекса, файлы не читаются.
+     * и без них ссылка через цепочку модулей не нашлась бы. Модули библиотек
+     * нужны здесь же: цепочка часто идёт через них. Состав берётся из
+     * каталога, файлы не читаются.
      */
     loadCatalog(records: Iterable<IRslCatalogRecord>): void {
         for (const record of records) {

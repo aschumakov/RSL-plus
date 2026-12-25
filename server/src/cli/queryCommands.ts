@@ -23,6 +23,7 @@ import { references } from "./commands/references";
 import { tableUses } from "./commands/table";
 import { textMatches } from "./commands/text";
 import { unused } from "./commands/unused";
+import { findUnusedLibraryDefinitions } from "./declarations";
 import { platformReference } from "./platformReference";
 import { RslCliCatalog, SILENT_UNINDEXED } from "../indexing/projectCatalog";
 import {
@@ -153,15 +154,28 @@ export async function answer(
     switch (args.command) {
         case "def": {
             const name = requireName(args, "имя");
-            const found = definitions(args, catalog, name);
-            const result = args.links
-                ? await withLinks(args, catalog, found, session)
-                : found;
+            let found = definitions(args, catalog, name);
             /*
              * Справка по платформе — только если в проекте имени нет:
              * объявленное в проекте заслоняет встроенное (свой Open).
+             * Найденное только в библиотеке справку не отменяет.
              */
-            const platform = result.lines.length > 0 ? [] : platformReference(name);
+            const platform = found.lines.some(line => line.note !== "library")
+                ? [] : platformReference(name);
+
+            if (
+                found.lines.length === 0 && platform.length === 0 &&
+                !args.inFile
+            ) {
+                found = definitions(
+                    args, catalog, name,
+                    findUnusedLibraryDefinitions(args, catalog, name)
+                );
+            }
+
+            const result = args.links
+                ? await withLinks(args, catalog, found, session)
+                : found;
 
             return platform.length === 0
                 ? result

@@ -54,9 +54,9 @@ export class ReferenceSession {
                 libraryPaths: this.libraryPaths
             });
             this.analysis.prepare();
-            this.analysis.loadCatalog(
-                [...this.catalog.allRecords()].map(item => item.record)
-            );
+            this.analysis.loadCatalog([
+                ...this.catalog.allRecords(), ...this.catalog.libraryRecords()
+            ].map(item => item.record));
         }
 
         return this.analysis;

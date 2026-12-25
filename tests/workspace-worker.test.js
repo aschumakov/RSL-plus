@@ -128,7 +128,7 @@ function writeModule(directory, name, source) {
                 [
                     "declarations", "details", "exportsRequestedName",
                     "fileReferences", "fingerprint", "generation", "id", "identifierHashes",
-                    "imports", "mtimeMs", "reused", "sourceLength", "status",
+                    "imports", "mtimeMs", "reused", "sourceLength", "stamp", "status",
                     "uri"
                 ],
                 "Состав ответа расширился — проверьте, не попал ли в него " +

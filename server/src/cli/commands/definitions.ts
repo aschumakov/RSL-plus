@@ -1,14 +1,14 @@
-import * as path from "path";
-
 import type {
     IRslDeclarationDescriptor
 } from "../../analysis/declarationExtractor";
 import { isRslOwner, splitRslDottedName } from "../../analysis/declarationPath";
+import { canonicalPath } from "../../core/identity/filePath";
 import { normalizeIdentifier } from "../../parsing/lexer";
 import { RSL_CHECK_EXIT } from "../cliOutput";
 import {
     declarationLine,
     findDefinitions,
+    type IUnusedLibraryAnswer,
     hiddenDeclarations,
     type IFoundDeclaration,
     publicDeclarations,
@@ -38,14 +38,17 @@ const DETAILED_DECLARATIONS = 3;
 export function definitions(
     args: IRslQueryArguments,
     catalog: RslCliCatalog,
-    name: string
+    name: string,
+    /** Поиск по всем библиотекам: когда в проекте и его Import имени нет. */
+    unused?: IUnusedLibraryAnswer
 ): IQueryAnswer {
-    const found = findDefinitions(args, catalog, name);
+    const found = unused?.found || findDefinitions(args, catalog, name);
     const hidden = found.filter(item => item.hidden).length;
     const where = args.inFile
         ? "видно из " + catalog.relative(resolveFile(args.inFile, args, catalog)) +
             " (сам файл и его Import)"
-        : searched(catalog) + ", включая private и вложенные";
+        : searched(catalog, true) + ", включая private и вложенные" +
+            (unused?.searched || "");
     /* Скрипту, который разбирает jsonl, нужны все. */
     const detailed = args.format === "jsonl"
         ? found.length
@@ -125,10 +128,16 @@ export function symbols(
     const wanted = dotted.name;
     const matches: Array<{ rank: number; item: IFoundDeclaration }> = [];
 
-    for (const { file, record } of catalog.allRecords()) {
+    const project = new Set(catalog.files);
+
+    for (const { file, record } of [
+        ...catalog.allRecords(), ...catalog.libraryRecords()
+    ]) {
+        const own = project.has(file);
+
         for (const item of [
             ...publicDeclarations(file, record.declarations),
-            ...hiddenDeclarations(file, record.details?.hidden)
+            ...(own ? hiddenDeclarations(file, record.details?.hidden) : [])
         ]) {
             const name = normalizeIdentifier(item.declaration.name);
             const at = name.indexOf(wanted);
@@ -140,9 +149,9 @@ export function symbols(
 
             matches.push({
                 rank: (name === wanted ? 0 : at === 0 ? 1 : 2) +
-                    /* Скрытые — после видимых той же точности. */
-                    (item.hidden ? 0.5 : 0),
-                item
+                    /* Скрытые и чужие — после видимых той же точности. */
+                    (item.hidden ? 0.5 : own ? 0 : 0.25),
+                item: own ? item : { ...item, library: "used" }
             });
         }
     }
@@ -161,7 +170,7 @@ export function symbols(
             (shown.length < matches.length
                 ? ", показано " + shown.length + " — уточните имя"
                 : "") +
-            "; " + searched(catalog) + ", включая private"
+            "; " + searched(catalog, true) + ", включая private"
         ],
         lines: shown.map(({ item }) => declarationLine(catalog, item))
     };
@@ -219,7 +228,8 @@ export async function withLinks(
     return withRelations(args, catalog, session, async relations => {
         for (const line of found.lines.slice(0, DETAILED_DECLARATIONS)) {
             if (line.offset !== undefined && line.kind !== "variable") {
-                const file = path.join(catalog.contextRoot, line.file);
+                /* У файла библиотеки путь в ответе полный. */
+                const file = canonicalPath(catalog.contextRoot, line.file);
 
                 line.body = [
                     ...(line.body || []),

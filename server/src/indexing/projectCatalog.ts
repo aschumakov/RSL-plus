@@ -7,12 +7,14 @@ import {
     type IRslDeclarationDescriptor
 } from "../analysis/declarationExtractor";
 import { collectRslMacFiles } from "../config/projectFiles";
-import { relativeRslPath } from "../core/rslFiles";
+import { filePathKey } from "../core/identity/uriKey";
+import { isInsideRslRoot, relativeRslPath } from "../core/rslFiles";
 import {
     readRslIndexManifest,
     RSL_INDEX_FILES,
     type IRslIndexManifest
 } from "../core/indexDirectory";
+import { type IRslFileStamp, isSameFileStamp } from "../core/fileStamp";
 import { decodeRslSourceText } from "../core/textDecoding";
 import { GetMacroFileReferenceNamesFromTokens } from "../execMacroDefinition";
 import {
@@ -57,6 +59,8 @@ export class RslCliCatalog {
     private readonly records = new Map<string, IRslCatalogRecord>();
     /** Записи, уже сверенные с диском в этом запуске. */
     private readonly verified = new Set<string>();
+    /** Ответ libraryRecords до следующей сверки. */
+    private reachable: ReturnType<RslCliCatalog["libraryRecords"]> | undefined;
     /** Имя модуля (без .mac, нижний регистр) -> файлы проекта. */
     private readonly byModule = new Map<string, string[]>();
     /** Прочитан ли индекс: см. ensureIndex. */
@@ -116,6 +120,7 @@ export class RslCliCatalog {
 
         this.collectFiles();
         this.verified.clear();
+        this.reachable = undefined;
 
         const after = new Set(this.files);
         const changed = [
@@ -267,8 +272,7 @@ export class RslCliCatalog {
                 const stat = await fs.promises.stat(file).catch(() => undefined);
 
                 if (
-                    stat && stamp && stat.size === stamp.size &&
-                    stat.mtimeMs === stamp.mtimeMs
+                    stat && stamp && isSameFileStamp(stat, stamp)
                 ) {
                     this.verified.add(uri);
                 } else {
@@ -356,6 +360,63 @@ export class RslCliCatalog {
                 yield { file, record };
             }
         }
+    }
+
+    /**
+     * Модули библиотек, до которых проект доходит через Import.
+     *
+     * Их функции проект зовёт наравне со своими, поэтому поиску объявлений и
+     * графу ссылок они нужны. Вся поставка — 9457 файлов, а доступно из
+     * рабочего проекта 550: первый раз это около секунды, дальше — сверка
+     * даты, одна на запрос.
+     */
+    libraryRecords(): ReadonlyArray<{ file: string; record: IRslCatalogRecord }> {
+        return this.reachable ??= this.collectLibraryRecords();
+    }
+
+    private collectLibraryRecords(): Array<{
+        file: string;
+        record: IRslCatalogRecord;
+    }> {
+        if (this.libraryPaths.length === 0) {
+            return [];
+        }
+
+        const names = new Set<string>();
+        const result = new Map<string, IRslCatalogRecord>();
+
+        for (const { record } of this.allRecords()) {
+            record.imports.forEach(name => names.add(name));
+        }
+
+        /* Set обходит и то, что добавили по дороге. */
+        for (const name of names) {
+            if (this.byModule.has(moduleKey(name))) {
+                continue;
+            }
+
+            for (const file of this.resolveModule(name)) {
+                const record = result.has(file)
+                    ? undefined : this.record(file, true);
+
+                if (record) {
+                    result.set(file, record);
+                    record.imports.forEach(item => names.add(item));
+                }
+            }
+        }
+
+        return [...result].map(([file, record]) => ({ file, record }));
+    }
+
+    /** Все файлы библиотек, кроме тех, что лежат в самом проекте. */
+    libraryFiles(): string[] {
+        const root = filePathKey(this.contextRoot);
+
+        return [...new Set(this.libraryPaths.map(item => absolutePath(item)))]
+            .filter(item => filePathKey(item) !== root)
+            .flatMap(item => collectRslMacFiles(item))
+            .filter(file => !isInsideRslRoot(this.contextRoot, file));
     }
 
     /**
@@ -463,10 +524,7 @@ function moduleKey(file: string): string {
 
 function isSameStamp(file: string, record: IRslCatalogRecord): boolean {
     try {
-        const stat = fs.statSync(file);
-
-        return stat.size === record.stamp.size &&
-            stat.mtimeMs === record.stamp.mtimeMs;
+        return isSameFileStamp(fs.statSync(file), record.stamp);
     } catch (_error) {
         return false;
     }
@@ -492,10 +550,10 @@ export function readCatalogRecord(file: string): IRslCatalogRecord | undefined {
     return catalogRecordOf(file, stat, content);
 }
 
-/** Состав уже прочитанного файла; stat — снятый до чтения. */
+/** Состав уже прочитанного файла; stamp — снятый до чтения. */
 export function catalogRecordOf(
     file: string,
-    stat: fs.Stats,
+    stamp: IRslFileStamp,
     content: Buffer
 ): IRslCatalogRecord {
     const source = decodeRslSourceText(content);
@@ -508,7 +566,7 @@ export function catalogRecordOf(
 
     return {
         uri: pathToUri(file),
-        stamp: { mtimeMs: stat.mtimeMs, size: stat.size },
+        stamp: { mtimeMs: stamp.mtimeMs, size: stamp.size },
         declarations: snapshot.declarations,
         imports: snapshot.imports,
         fileReferences: GetMacroFileReferenceNamesFromTokens(tokens),

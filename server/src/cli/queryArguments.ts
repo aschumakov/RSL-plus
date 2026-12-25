@@ -2,6 +2,8 @@ import * as fs from "fs";
 import * as path from "path";
 
 import { canonicalPath } from "../core/identity/filePath";
+import { filePathKey } from "../core/identity/uriKey";
+import { isInsideRslRoot } from "../core/rslFiles";
 import { readEditorLibraryPaths } from "../core/editorSettingsFile";
 import { readRslProjectSettings } from "../config/projectSettingsFile";
 import { RSL_CHECK_EXIT } from "./cliOutput";
@@ -20,7 +22,7 @@ export const RSL_QUERY_USAGE = [
     "  rsl-plus refs <имя> [--in <файл>] [--count] [--impact]",
     "  rsl-plus unused <файл.mac>",
     "  rsl-plus changes [<ревизия git>]",
-    "  rsl-plus text <текст> [--word] [--folder <каталог>] [--limit N]",
+    "  rsl-plus text <текст> [--word] [--regex] [--folder <каталог>] [--limit N]",
     "  rsl-plus table <таблица> [--folder <каталог>] [--limit N]",
     "  rsl-plus quality <файл.mac> [ещё файлы] [--macro <Имя или Класс.Метод>] [--count] [--hide-strings]",
     "  rsl-plus index status|build|clean",
@@ -62,6 +64,8 @@ export interface IRslQueryArguments {
     folder?: string;
     /** text: только целым словом. */
     word?: boolean;
+    /** text: искать регулярным выражением. */
+    regex?: boolean;
     /** def --links: дерево вызовов вниз на столько уровней. */
     tree?: number;
     /** def: что объявление зовёт и кто зовёт его. */
@@ -157,6 +161,7 @@ export function parseArguments(
             case "--links": result.links = true; break;
             case "--impact": result.impact = true; break;
             case "--word": result.word = true; break;
+            case "--regex": result.regex = true; break;
             case "--tree": {
                 const depth = Number(value());
 
@@ -304,6 +309,19 @@ export interface IRslFolderScope {
     title: string;
     /** Путь — от корня проекта, как у RslCliCatalog.relative. */
     includes(relative: string): boolean;
+    /** Файлы каталога, если он не в проекте, а в библиотеке. */
+    files?: string[];
+}
+
+/** Какие файлы просматривать: названная часть или весь проект. */
+export function scopeFiles(
+    inside: IRslFolderScope | undefined,
+    catalog: RslCliCatalog
+): string[] {
+    return inside
+        ? inside.files || catalog.files.filter(file =>
+            inside.includes(catalog.relative(file)))
+        : catalog.files;
 }
 
 /** Каталога, которого нет, быть не может: «0 совпадений» был бы неправдой. */
@@ -313,6 +331,12 @@ export function folderScope(
 ): IRslFolderScope | undefined {
     if (!folder) {
         return undefined;
+    }
+
+    const library = libraryScope(folder, catalog);
+
+    if (library) {
+        return library;
     }
 
     if (/\.mac$/iu.test(folder)) {
@@ -336,6 +360,29 @@ export function folderScope(
     }
 
     return { title: "в каталоге " + title, includes };
+}
+
+/** Каталог или файл библиотеки, названный полным путём. */
+function libraryScope(
+    folder: string,
+    catalog: RslCliCatalog
+): IRslFolderScope | undefined {
+    const wanted = canonicalPath(catalog.contextRoot, folder);
+
+    if (
+        !path.isAbsolute(folder) || isInsideRslRoot(catalog.contextRoot, wanted)
+    ) {
+        return undefined;
+    }
+
+    const files = catalog.libraryFiles().filter(file =>
+        filePathKey(file) === filePathKey(wanted) || isInsideRslRoot(wanted, file));
+
+    return files.length === 0 ? undefined : {
+        title: "в библиотеке " + catalog.relative(wanted),
+        includes: () => false,
+        files
+    };
 }
 
 /**

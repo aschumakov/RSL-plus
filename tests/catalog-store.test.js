@@ -20,6 +20,7 @@ const path = require("path");
 const { pathToFileURL } = require("url");
 
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
+const { readFileStamp } = require("../server/out/core/fileStamp");
 const { RslCatalogStore } = require("../server/out/indexing/catalogStore");
 const { readRslGitSnapshot } = require("../server/out/indexing/gitSnapshot");
 const {
@@ -101,6 +102,7 @@ function createWarmup(project, store, reads) {
                 declarations: compact.declarations,
                 imports: compact.imports,
                 fileReferences: [],
+                stamp: await readFileStamp(uri),
                 reused: false
             };
         }
@@ -445,14 +447,16 @@ test("правка во время сохранения не теряется", 
     });
 
     try {
-        await store.record(target.uri, declare("V1"), [], []);
+        const stamp = await readFileStamp(target.uri);
+
+        await store.record(target.uri, declare("V1"), [], [], undefined, stamp);
 
         const saving = store.flush();
 
         await renameReached;
 
         /* Второй состав того же файла приходит посреди записи. */
-        await store.record(target.uri, declare("V2"), [], []);
+        await store.record(target.uri, declare("V2"), [], [], undefined, stamp);
 
         releaseRename();
         await saving;

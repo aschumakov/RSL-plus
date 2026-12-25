@@ -1,7 +1,6 @@
-import * as fs from "fs";
-
 import { pathToUri } from "../core/identity/filePath";
 import { RslCliCatalog } from "../indexing/projectCatalog";
+import { isSameFileStamp, readStampedFile } from "../core/fileStamp";
 import { uriKey } from "../core/identity/uriKey";
 import { readRslAhead } from "../core/readAhead";
 import { decodeRslSourceText } from "../core/textDecoding";
@@ -38,9 +37,12 @@ export interface IRslGraphBuildOptions {
 /** Файл графа и набор его имён: второй нужен индексу идентификаторов. */
 export interface IRslBuiltGraphFile {
     file: IRslGraphFile;
-    hashes: Uint32Array;
-    /** Import как написаны: по ним сужаются кандидаты поиска. */
-    importNames: string[];
+    /** Нет — файл изменили во время подсчёта. */
+    names?: {
+        hashes: Uint32Array;
+        /** Import как написаны: по ним сужаются кандидаты поиска. */
+        importNames: string[];
+    };
 }
 
 export async function* buildRslReferenceGraph(
@@ -49,6 +51,7 @@ export async function* buildRslReferenceGraph(
     const catalog = options.catalog || new RslCliCatalog({
         contextRoot: options.contextRoot,
         indexDirectory: options.indexDirectory,
+        libraryPaths: options.libraryPaths,
         files: options.files
     });
 
@@ -71,18 +74,39 @@ export async function* buildRslReferenceGraph(
         }
     }
 
+    records.push(...catalog.libraryRecords().map(item => item.record));
     analysis.prepare();
     analysis.loadCatalog(records);
 
     for await (const { item: { file, record }, value } of readRslAhead(
-        queue, item => fs.promises.readFile(item.file).catch(() => undefined)
+        queue, item => readStampedFile(item.file).catch(() => undefined)
     )) {
         if (!value) {
             continue;
         }
 
-        const source = decodeRslSourceText(value);
         const uri = pathToUri(file);
+
+        /*
+         * Файл изменили после того, как прочитали его состав. Ссылки соседей
+         * посчитаны по прежнему составу, поэтому в граф ложится он же — без
+         * ссылок и без отпечатка: следующая сверка увидит правку и заодно
+         * пересчитает всех, кого она задела.
+         */
+        if (!value.stamp || !isSameFileStamp(value.stamp, record.stamp)) {
+            yield {
+                file: {
+                    ...describeRslGraphFile(uri, record),
+                    ...record.stamp,
+                    blob: record.blob,
+                    fingerprint: ""
+                }
+            };
+
+            continue;
+        }
+
+        const source = decodeRslSourceText(value.content);
 
         yield {
             file: {
@@ -93,8 +117,10 @@ export async function* buildRslReferenceGraph(
                 fingerprint: contentFingerprint(source),
                 links: analysis.collectOutgoingLinks(uri, source)
             },
-            hashes: collectIdentifierHashes(source),
-            importNames: record.imports
+            names: {
+                hashes: collectIdentifierHashes(source),
+                importNames: record.imports
+            }
         };
     }
 }

@@ -11,7 +11,12 @@ import type {
 } from "../analysis/declarationExtractor";
 import type { IRslGitSnapshot } from "./gitSnapshot";
 
-import { readFileStamp, stableBucket } from "../core/fileStamp";
+import {
+    type IRslFileStamp,
+    isSameFileStamp,
+    readFileStamp,
+    stableBucket
+} from "../core/fileStamp";
 /**
  * Постоянный каталог проекта: состав файлов между запусками.
  *
@@ -27,12 +32,6 @@ import { readFileStamp, stableBucket } from "../core/fileStamp";
  * Записи разложены по корзинам и читаются целиком: в отличие от ссылок,
  * каталог нужен весь и сразу — по нему отвечает Ctrl+T.
  */
-
-/** Признак неизменности файла без его чтения: см. referenceShards. */
-export interface IRslCatalogStamp {
-    mtimeMs: number;
-    size: number;
-}
 
 /**
  * Запись, восстановленная с диска, считается несверенной.
@@ -51,7 +50,7 @@ export interface IRslCatalogStamp {
 /** Состав одного файла, каким его знает каталог. */
 export interface IRslCatalogRecord {
     uri: string;
-    stamp: IRslCatalogStamp;
+    stamp: IRslFileStamp;
     /**
      * Хэш объекта git, если при чтении файл был неизменённым в git.
      *
@@ -105,7 +104,7 @@ const SAVE_DEBOUNCE_MS = 5000;
 
 /** Что известно о файле между сохранениями: без состава. */
 interface IRslCatalogEntry {
-    stamp: IRslCatalogStamp;
+    stamp: IRslFileStamp;
     /** Запись сделана в этой сессии по прочитанному файлу или сверена git. */
     confirmed: boolean;
     blob?: string;
@@ -136,6 +135,10 @@ export class RslCatalogStore extends RslBucketStore {
     private changedSinceSnapshot = new Set<string>();
     /** Записей, сверенных через git без чтения, при последней загрузке. */
     private trustedByGit = 0;
+    /** Когда снят снимок git: более поздний текст в него не вошёл. */
+    private snapshotAt = 0;
+    /** Последняя начатая запись файла; отменённых и сменённых здесь нет. */
+    private writing = new Map<string, symbol>();
     /** Незаконченные записи: их обязан дождаться flush. */
     private inFlight = new Set<Promise<void>>();
 
@@ -240,6 +243,7 @@ export class RslCatalogStore extends RslBucketStore {
         snapshot: Promise<IRslGitSnapshot | undefined> | undefined
     ): void {
         this.gitSnapshot = snapshot;
+        this.snapshotAt = Date.now();
         this.changedSinceSnapshot.clear();
     }
 
@@ -299,9 +303,15 @@ export class RslCatalogStore extends RslBucketStore {
         return this.trustedByGit;
     }
 
-    /** Хэш git для новой записи: только если файл не менялся в сессии. */
-    private async blobOf(uri: string): Promise<string | undefined> {
-        if (!this.gitSnapshot || this.changedSinceSnapshot.has(uri)) {
+    /** Хэш git для новой записи: только если файл не менялся после снимка. */
+    private async blobOf(
+        uri: string,
+        stamp: IRslFileStamp
+    ): Promise<string | undefined> {
+        if (
+            !this.gitSnapshot || this.changedSinceSnapshot.has(uri) ||
+            stamp.mtimeMs >= this.snapshotAt
+        ) {
             return undefined;
         }
 
@@ -324,7 +334,7 @@ export class RslCatalogStore extends RslBucketStore {
         const record = this.entries.get(uri);
 
         /*
-         * Несверенная запись неизменности не доказывает: см. IRslCatalogStamp.
+         * Несверенная запись неизменности не доказывает: см. IRslCatalogRecord.
          * Так фоновый обход читает восстановленный проект один раз за сессию,
          * а повторные обходы — уже нет.
          */
@@ -334,28 +344,35 @@ export class RslCatalogStore extends RslBucketStore {
 
         const stamp = await readFileStamp(uri);
 
-        return !!stamp &&
-            stamp.size === record.stamp.size &&
-            stamp.mtimeMs === record.stamp.mtimeMs;
+        return !!stamp && isSameFileStamp(stamp, record.stamp);
     }
 
     /**
      * Запомнить состав файла.
      *
-     * Обход зовёт запись, не дожидаясь её: он занят своим делом, а запись
-     * начинается с обращения к файловой системе за датой. Поэтому незаконченные
-     * записи учитываются, и flush ждёт их — иначе состав последних файлов
-     * обхода не попадал бы на диск.
+     * Обход зовёт запись, не дожидаясь её: он занят своим делом, а запись ждёт
+     * ответа git. Поэтому незаконченные записи учитываются, и flush ждёт их —
+     * иначе состав последних файлов обхода не попадал бы на диск.
+     *
+     * stamp снимает тот, кто читал файл: см. readStampedFile. undefined —
+     * содержимое менялось во время чтения, и записи о файле не остаётся.
      */
     record(
         uri: string,
         declarations: readonly IRslDeclarationDescriptor[],
         imports: readonly string[],
         fileReferences: readonly string[],
-        details?: IRslFileDetails
+        details: IRslFileDetails | undefined,
+        stamp: IRslFileStamp | undefined
     ): Promise<void> {
+        if (!stamp) {
+            this.invalidate(uri);
+
+            return Promise.resolve();
+        }
+
         const running = this.write(
-            uri, declarations, imports, fileReferences, details
+            uri, declarations, imports, fileReferences, details, stamp
         )
             .finally(() => this.inFlight.delete(running));
 
@@ -369,16 +386,21 @@ export class RslCatalogStore extends RslBucketStore {
         declarations: readonly IRslDeclarationDescriptor[],
         imports: readonly string[],
         fileReferences: readonly string[],
-        details?: IRslFileDetails
+        details: IRslFileDetails | undefined,
+        stamp: IRslFileStamp
     ): Promise<void> {
-        const [stamp, blob] = await Promise.all([
-            readFileStamp(uri),
-            this.blobOf(uri)
-        ]);
+        const own = Symbol(uri);
 
-        if (!stamp) {
+        this.writing.set(uri, own);
+
+        const blob = await this.blobOf(uri, stamp);
+
+        /* Пока отвечал git, файл изменили или прочитали заново. */
+        if (this.writing.get(uri) !== own) {
             return;
         }
+
+        this.writing.delete(uri);
 
         /*
          * Состав не изменился — переписывать корзину незачем.
@@ -390,8 +412,7 @@ export class RslCatalogStore extends RslBucketStore {
         const previous = this.entries.get(uri);
         if (
             previous?.confirmed && previous.blob && previous.blob === blob &&
-            previous.stamp.size === stamp.size &&
-            previous.stamp.mtimeMs === stamp.mtimeMs
+            isSameFileStamp(previous.stamp, stamp)
         ) {
             return;
         }
@@ -415,6 +436,7 @@ export class RslCatalogStore extends RslBucketStore {
     invalidate(uri: string): void {
         /* Содержимое уже не то, что в снимке git: хэш к нему не приложить. */
         this.changedSinceSnapshot.add(uri);
+        this.writing.delete(uri);
 
         if (!this.entries.delete(uri) && !this.pending.has(uri)) {
             return;

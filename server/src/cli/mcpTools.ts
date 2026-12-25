@@ -2,6 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 
 import { canonicalPath } from "../core/identity/filePath";
+import { relativeRslPath } from "../core/rslFiles";
 import { decodeRslSourceText } from "../core/textDecoding";
 import type { IRslDeclarationDescriptor } from "../analysis/declarationExtractor";
 import {
@@ -37,20 +38,20 @@ const WHOLE_FILE_LINES = 300;
 
 const FILE = {
     type: "string",
-    description: "Путь от корня проекта или имя модуля (и из поставки)"
+    description: "Путь от корня или имя модуля (и из поставки)"
 };
 
 export const RSL_MCP_TOOLS = [
     {
         name: "rsl_find",
         description:
-            "Где объявлено имя RSL (макрос, класс, метод, переменная; файлы " +
-            ".mac): файл, строка, параметры; во всём проекте, включая " +
-            "private, нет точного — похожие. Единственный макрос — сразу " +
-            "с текстом, с тем, кого он зовёт и кто зовёт его. Имена платформы " +
+            "Где объявлено имя RSL (макрос, класс, метод, переменная в " +
+            ".mac): файл, строка, параметры; в проекте, включая private, и в " +
+            "библиотеках; нет точного — похожие. Единственный макрос — сразу " +
+            "с текстом, кого зовёт и кто зовёт его. Имена платформы " +
             "(SubStr, RsdRecordset) — с подписью, членами и Import. Ответ полон, " +
             "grep не нужен. text вместо name — где есть текст (сообщение, SQL, " +
-            "комментарий) и в каком макросе. table вместо name — кто меняет и " +
+            "комментарий) и в каком макросе. table — кто меняет и " +
             "кто читает таблицу базы.",
         inputSchema: {
             type: "object",
@@ -62,9 +63,11 @@ export const RSL_MCP_TOOLS = [
                 text: { type: "string", description: "Текст, регистр не важен" },
                 table: { type: "string", description: "Таблица: dparty_dbt" },
                 word: { type: "boolean", description: "text: целым словом" },
+                regex: { type: "boolean", description: "text — выражение" },
                 folder: {
                     type: "string",
-                    description: "text, table: только этот каталог, файл"
+                    description: "text, table: каталог или файл; " +
+                        "библиотека — полным путём"
                 },
                 body: {
                     type: "boolean",
@@ -72,7 +75,7 @@ export const RSL_MCP_TOOLS = [
                 },
                 visible_from: {
                     type: "string",
-                    description: "Файл: какое из одноимённых видно из него"
+                    description: "Файл: что видно из него"
                 },
                 hierarchy: {
                     type: "boolean",
@@ -103,14 +106,13 @@ export const RSL_MCP_TOOLS = [
                 name: { type: "string", description: "Имя или файл X.mac" },
                 declared_in: {
                     type: "string",
-                    description: "Файл объявления, если одноимённых несколько"
+                    description: "Файл объявления среди одноимённых"
                 },
                 folder: { type: "string", description: "Только этот каталог, файл" },
                 count_only: { type: "boolean", description: "Только счёт" },
                 impact: {
                     type: "boolean",
-                    description: "Вызовы напрямую и через другие процедуры, " +
-                        "с числом аргументов"
+                    description: "Прямые и косвенные вызовы, число аргументов"
                 },
                 changed_since: {
                     type: "string",
@@ -227,6 +229,7 @@ export class RslMcpTools {
         if (search !== undefined && args.name === undefined) {
             return this.session.query("text", search, {
                 word: args.word === true,
+                regex: args.regex === true,
                 folder: optionalText(args, "folder"),
                 limit: 40
             });
@@ -534,7 +537,7 @@ export class RslMcpTools {
     }
 
     private relative(file: string): string {
-        return path.relative(this.session.contextRoot, file).replace(/\\/gu, "/");
+        return relativeRslPath(this.session.contextRoot, file);
     }
 }
 

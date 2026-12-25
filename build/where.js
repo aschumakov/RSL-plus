@@ -35,6 +35,8 @@ function search(project) {
     );
     const service = ts.createLanguageService({
         ...ts.sys,
+        /* У ts.sys это признак, а службе нужна функция. */
+        useCaseSensitiveFileNames: () => ts.sys.useCaseSensitiveFileNames,
         getScriptFileNames: () => config.fileNames,
         getScriptVersion: () => "1",
         getScriptSnapshot: file => {

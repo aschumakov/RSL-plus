@@ -1,6 +1,7 @@
 import * as path from "path";
 
 import { pathToUri, uriToPath } from "../../core/identity/filePath";
+import { isInsideRslRoot } from "../../core/rslFiles";
 import { rslModuleBaseName } from "../../language/moduleName";
 import { lexRsl, normalizeIdentifier } from "../../parsing/lexer";
 import { key, searched } from "../declarations";
@@ -85,7 +86,7 @@ function importedBy(
 
             if (!args.closure || !seen) {
                 /* Вне проекта — значит из библиотеки поставки: так и сказать. */
-                const library = outsideRoot(args.contextRoot, target);
+                const library = !isInsideRslRoot(args.contextRoot, target);
 
                 lines.push({
                     ...base,
@@ -110,13 +111,6 @@ function importedBy(
         summary: importSummary(catalog.relative(file), lines, args.closure),
         lines
     };
-}
-
-/** Файл вне корня проекта: библиотека поставки. */
-function outsideRoot(root: string, file: string): boolean {
-    const relative = path.relative(root, file);
-
-    return relative.startsWith("..") || path.isAbsolute(relative);
 }
 
 /** Итог Import: сколько модулей каждого рода и кто зовёт ненайденные. */

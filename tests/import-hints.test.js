@@ -306,11 +306,16 @@ const context = (stand, start = 0) => ({
 
             assert.strictEqual(found.length, 1);
             assert.ok(
-                /Shared .*one\.mac и two\.mac.*caller\.mac/u
+                /Shared .*two\.mac, и в one\.mac \(через caller\.mac\).*переопределение идентификатора.*сработает из one\.mac, как и нужно caller\.mac$/u
                     .test(found[0].message),
                 found[0].message
             );
             assert.strictEqual(found[0].range.start.character, 15);
+            /* Проверено на интерпретаторе: caller получает чужую Shared. */
+            assert.match(
+                ask("Import two, caller;\n")[0].message,
+                /сработает из two\.mac, а caller\.mac рассчитан на one\.mac$/u
+            );
             assert.strictEqual(
                 ask("Import silent, two;\n").length, 0, "никто не вызывает");
             assert.strictEqual(

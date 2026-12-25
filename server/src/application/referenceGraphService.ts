@@ -357,14 +357,15 @@ export class RslReferenceGraphService {
 
             const answered = new Set<UriKey>();
 
-            for (const { file, hashes, importNames } of built) {
+            for (const { file, names } of built) {
                 const key = uriKey(file.uri);
 
                 answered.add(key);
 
-                if (!this.touched.has(key)) {
+                if (names && !this.touched.has(key)) {
                     this.options.referenceIndex.acceptScannedFacts(
-                        file.uri, file.fingerprint, hashes, importNames
+                        file.uri, file.fingerprint,
+                        names.hashes, names.importNames
                     );
                 }
             }

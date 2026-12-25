@@ -84,6 +84,23 @@ function testWordAndFolder() {
     assert.throws(() => run("t_name", "--folder", "нет"), /нет каталога/u);
     assert.throws(() => run("ab"), /не короче трёх знаков/u);
     console.log("[OK] --word, --folder и --limit");
+
+    /* Для JavaScript \w и \b — только латиница. */
+    fs.writeFileSync(at("names.mac"), cp866([
+        "Macro Получить_Адрес(id)", "End;", "Macro ПолучитьИмя()", "End;", ""
+    ].join("\r\n")));
+
+    const count = (...args) =>
+        Number(/совпадений (\d+)/u.exec(run(...args, "--regex"))[1]);
+
+    assert.strictEqual(count("macro\\s+\\w+\\("), 6, "русские имена — тоже \\w");
+    assert.strictEqual(count("macro\\s+получить\\w*"), 2);
+    assert.strictEqual(count("\\bимя\\b"), 0, "Имя — часть слова");
+    assert.strictEqual(count("\\bполучитьимя\\b"), 1);
+    assert.strictEqual(count("macro\\s+[\\w]+_[^\\W]*адрес"), 1);
+    assert.strictEqual(count("sql\\ \\=\\ \\\"select"), 1, "лишние \\ не мешают");
+    assert.strictEqual(count("получить\\-?", "--word"), 0);
+    console.log("[OK] --regex: русские буквы — буквы");
 }
 
 testEncodings();

@@ -1,8 +1,10 @@
 import { searched } from "../declarations";
 import { readFullDeclarations, type RslCliCatalog } from "../../indexing/projectCatalog";
-import { folderScope, type IRslQueryArguments, QueryError } from "../queryArguments";
+import {
+    folderScope, type IRslQueryArguments, QueryError, scopeFiles
+} from "../queryArguments";
 import type { IQueryAnswer, IQueryLine } from "../queryOutput";
-import { searchRslText } from "../textSearch";
+import { searchRslPattern, searchRslText } from "../textSearch";
 import { flatten } from "./definitions";
 
 /**
@@ -25,10 +27,15 @@ export function textMatches(
     }
 
     const inside = folderScope(args.folder, catalog);
-    const files = inside
-        ? catalog.files.filter(file => inside.includes(catalog.relative(file)))
-        : catalog.files;
-    const found = searchRslText(files, query, args.limit, args.word);
+    const files = scopeFiles(inside, catalog);
+    const found = args.regex
+        ? searchRslPattern(files, query, args.limit, args.word)
+        : searchRslText(files, query, args.limit, args.word);
+
+    if (!found) {
+        throw new QueryError("выражение с ошибкой: " + query);
+    }
+
     const parsed = new Map<string, Array<{ start: number; end: number; path: string }>>();
     const lines: IQueryLine[] = found.hits.map(hit => ({
         file: catalog.relative(hit.file),
@@ -37,7 +44,7 @@ export function textMatches(
         caller: enclosingMacro(parsed, hit.file, hit.line - 1)
     }));
     const where = (inside ? " " + inside.title : "") +
-        (args.word ? ", целым словом" : "");
+        (args.word ? ", целым словом" : "") + (args.regex ? ", выражение" : "");
     const summary = [
         "«" + query + "»" + where + ": совпадений " + found.total +
         " в файлах: " + found.perFile.size +

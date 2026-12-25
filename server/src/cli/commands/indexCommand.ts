@@ -4,6 +4,7 @@ import * as path from "path";
 import { pathToUri, uriToPath } from "../../core/identity/filePath";
 import type { IRslGraphFile } from "../../analysis/referenceGraph";
 import { errorMessage } from "../../core/errorText";
+import { readStampedFile } from "../../core/fileStamp";
 import {
     normalizeRslProjectRoot,
     readRslGitHead,
@@ -153,9 +154,15 @@ async function buildIndex(
         uris, item => readChanged(store, item)
     )) {
         if (value) {
-            const record = catalogRecordOf(
-                uriToPath(uri), value.stat, value.content
-            );
+            const { content, stamp } = value;
+
+            if (!stamp) {
+                /* Файл меняют прямо сейчас: прочтёт первый же запрос. */
+                store.invalidate(uri);
+                continue;
+            }
+
+            const record = catalogRecordOf(uriToPath(uri), stamp, content);
 
             read++;
             void store.record(
@@ -163,7 +170,8 @@ async function buildIndex(
                 record.declarations,
                 record.imports,
                 record.fileReferences,
-                record.details
+                record.details,
+                stamp
             );
         }
     }
@@ -192,16 +200,13 @@ async function buildIndex(
 async function readChanged(
     store: RslCatalogStore,
     uri: string
-): Promise<{ stat: fs.Stats; content: Buffer } | undefined> {
+): Promise<Awaited<ReturnType<typeof readStampedFile>> | undefined> {
     if (store.isConfirmed(uri) || await store.isUnchanged(uri)) {
         return undefined;
     }
 
     try {
-        const file = uriToPath(uri);
-        const stat = await fs.promises.stat(file);
-
-        return { stat, content: await fs.promises.readFile(file) };
+        return await readStampedFile(uriToPath(uri));
     } catch (_error) {
         return undefined;
     }
@@ -238,7 +243,7 @@ async function buildGraph(
     if (missing.length > 0) {
         const built: IRslGraphFile[] = [];
 
-        for await (const { file, hashes, importNames } of lazy.graphBuilder()
+        for await (const { file, names } of lazy.graphBuilder()
             .buildRslReferenceGraph({
                 contextRoot: args.contextRoot,
                 indexDirectory,
@@ -247,9 +252,13 @@ async function buildGraph(
                 catalog
             })) {
             built.push(file);
-            session.referenceIndex.acceptScannedFacts(
-                file.uri, file.fingerprint, hashes, importNames
-            );
+
+            if (names) {
+                session.referenceIndex.acceptScannedFacts(
+                    file.uri, file.fingerprint,
+                    names.hashes, names.importNames
+                );
+            }
         }
 
         await graph.accept(built);

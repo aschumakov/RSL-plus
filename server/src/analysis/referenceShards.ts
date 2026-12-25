@@ -15,7 +15,7 @@ import {
     type IRslReadSource
 } from "./requestSourceCache";
 
-import { readFileStamp, stableBucket } from "../core/fileStamp";
+import { isSameFileStamp, readFileStamp, stableBucket } from "../core/fileStamp";
 /**
  * Постоянные записи о ссылках: что и куда ссылается в закрытых файлах.
  *
@@ -133,8 +133,9 @@ export interface IRslReferenceShardStats {
  * 5: private строкой выше объявления.
  * 6: имена, которых файл сам не видит: targetKey — RSL_UNSEEN.
  * 8: члены после вызова и скобок, методы в R2M.
+ * 10: ссылки на функции библиотек.
  */
-const SHARD_VERSION = 9;
+const SHARD_VERSION = 10;
 const DEFAULT_BUCKETS = 64;
 const SAVE_DEBOUNCE_MS = 3000;
 
@@ -220,7 +221,7 @@ export class RslReferenceShardStore extends RslBucketStore {
     ): Promise<boolean> {
         const stamp = await readFileStamp(uri);
 
-        if (!stamp || !sameStamp(stamp, entry.stamp)) {
+        if (!stamp || !isSameFileStamp(stamp, entry.stamp)) {
             this.forgetEntry(uri);
 
             return false;
@@ -504,13 +505,6 @@ export class RslReferenceShardStore extends RslBucketStore {
             payload.files.length > 0 ? payload : undefined
         );
     }
-}
-
-function sameStamp(
-    left: { mtimeMs: number; size: number },
-    right: { mtimeMs: number; size: number }
-): boolean {
-    return left.size === right.size && left.mtimeMs === right.mtimeMs;
 }
 
 /** Своё чтение, когда общего кэша запроса нет: см. RslRequestSourceCache. */

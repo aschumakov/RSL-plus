@@ -1,8 +1,11 @@
 
+import * as path from "path";
+
 import { pathToUri, uriToPath } from "../../core/identity/filePath";
 import {
     declarationLine,
     findDefinitions,
+    findUnusedLibraryDefinitions,
     type IFoundDeclaration,
     key,
     searched
@@ -44,17 +47,32 @@ export async function references(
         return line.file + ":" + line.line + "  " + line.text;
     };
 
+    let looked = "";
+
+    if (found.length === 0 && !args.inFile) {
+        const unused = findUnusedLibraryDefinitions(args, catalog, name);
+
+        found.push(...unused.found);
+        looked = unused.searched;
+    }
+
     if (found.length === 0) {
-        throw new QueryError("объявление не найдено: " + name, 1);
+        throw new QueryError(
+            "объявление не найдено: " + name + looked + "; где встречается само имя, " +
+            "покажет поиск текста целым словом (text, word)", 1
+        );
     }
 
     /*
      * Какое из одноимённых: с --in — первое видимое (своё заслоняет
-     * импортированное), без него — единственное видимое через Import.
+     * импортированное), без него — единственное видимое через Import. Своё в
+     * проекте сильнее библиотечного: спрашивают почти всегда о нём.
      */
     const own = args.inFile && resolveFile(args.inFile, args, catalog);
     const inOwn = found.filter(item => item.file === own);
-    const visible = found.filter(item => !item.hidden);
+    const shown = found.filter(item => !item.hidden);
+    const inProject = shown.filter(item => !item.library);
+    const visible = inProject.length === 1 ? inProject : shown;
     const targets = inOwn.length > 0
         ? inOwn
         : visible.length > 0 ? visible : found;
@@ -69,6 +87,13 @@ export async function references(
 
     const { declaration, file: absolute } = targets[0];
     const inside = folderScope(args.folder, catalog);
+
+    if (inside?.files) {
+        throw new QueryError(
+            "использования считаются только в проекте, folder — каталог проекта"
+        );
+    }
+
     const others = found.filter(item => item !== targets[0]);
 
     if (args.impact) {
@@ -218,7 +243,9 @@ function referenceAnswer(
     const folders = new Map<string, number>();
 
     for (const line of lines) {
-        const folder = line.file.includes("/") ? line.file.split("/")[0] : ".";
+        const folder = path.isAbsolute(line.file)
+            ? "библиотеки"
+            : line.file.includes("/") ? line.file.split("/")[0] : ".";
 
         folders.set(folder, (folders.get(folder) || 0) + 1);
     }

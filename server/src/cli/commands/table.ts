@@ -11,7 +11,9 @@ import { decodeRslSourceText } from "../../core/textDecoding";
 import type { RslCliCatalog } from "../../indexing/projectCatalog";
 import { lexRsl, syntaxTokens } from "../../parsing/lexer";
 import { searched } from "../declarations";
-import { folderScope, type IRslQueryArguments, QueryError } from "../queryArguments";
+import {
+    folderScope, type IRslQueryArguments, QueryError, scopeFiles
+} from "../queryArguments";
 import type { IQueryAnswer, IQueryLine } from "../queryOutput";
 import { searchRslText } from "../textSearch";
 import { enclosingMacro } from "./text";
@@ -47,9 +49,7 @@ export function tableUses(
     }
 
     const inside = folderScope(args.folder, catalog);
-    const files = inside
-        ? catalog.files.filter(file => inside.includes(catalog.relative(file)))
-        : catalog.files;
+    const files = scopeFiles(inside, catalog);
     const parsed: Parameters<typeof enclosingMacro>[0] = new Map();
     const found: IFoundUse[] = [];
 

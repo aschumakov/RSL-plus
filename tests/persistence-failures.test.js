@@ -230,7 +230,6 @@ test("сохранённый состав: отказ mkdir не теряет о
     store.configurePersistence(storeDirectory);
 
     try {
-        /* Настоящий файл: запись берёт его дату и размер. */
         const file = path.join(directory, "main.mac");
 
         await fs.promises.writeFile(file, "Macro Run()\nEnd;\n", "utf8");
@@ -250,7 +249,9 @@ test("сохранённый состав: отказ mkdir не теряет о
                 }
             ],
             [],
-            []
+            [],
+            undefined,
+            { mtimeMs: 1, size: 1 }
         );
 
         const calls = await withFailure(

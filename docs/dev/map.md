@@ -117,14 +117,14 @@
 - **lazyModules** — Модули, которые грузятся, только когда нужны.
 - **main** — Команды грузятся по требованию: check тянет движок диагностики, запросы — свой набор. Тесты: cli-check, cli-query, import-advice, path-spelling, rule-severity-suppression.
 - **mcpServer** — `rsl-plus mcp` — сервер Model Context Protocol на stdin/stdout.
-- **mcpTools** — Инструменты MCP: четыре действия вместо команд со своими ключами. Тесты: cli-project-queries.
+- **mcpTools** — Инструменты MCP: четыре действия вместо команд со своими ключами. Тесты: cli-project-queries, library-queries.
 - **orphanCalls** — Вызовы, которые нельзя приписать объявлению: что о них ответить.
 - **platformModules** — Каталог модулей платформы: только перечень, без состава модулей.
 - **platformReference** — Справка по платформе для агента: стандартная библиотека RSL и 73 модуля поставки (rsd, BankInter, CommonInter…).
 - **projectCheck** — Проверка файлов с настройками проекта для команд запросов.
 - **queryArguments** — Аргументы команд запросов: разбор, корень проекта, библиотеки, файлы. Тесты: library-editor-settings, path-spelling.
 - **queryCommandList** — Команды запросов к проекту.
-- **queryCommands** — Запуск команд запросов: выбор команды, индекс, общий ответ. Тесты: cli-project-queries, library-editor-settings.
+- **queryCommands** — Запуск команд запросов: выбор команды, индекс, общий ответ. Тесты: cli-project-queries, index-read-race, library-editor-settings.
 - **queryOutput** — Ответ команды: строки и их печать.
 - **querySession** — Запросы одного процесса: каталог и ссылки держатся между ними.
 - **referenceSession** — Поиск ссылок и граф вызовов для команд запросов.
@@ -160,7 +160,7 @@
 - **editorSettingsFile** — Пути библиотек из настроек VS Code — для клиентов без VS Code. Тесты: library-editor-settings.
 - **errorText** — Текст ошибки для журнала и ответа.
 - **eventLoop** — Отдать ход очереди событий.
-- **fileStamp** — Отметка файла на диске: время изменения и размер.
+- **fileStamp** — Время изменения и размер файла. Тесты: catalog-store.
 - **indexDirectory** — Каталог индекса проекта: где сервер хранит состав проекта между запусками. Тесты: import-advice, index-directory.
 - **interactiveActivityGate** — Окно тишины после действия пользователя. Тесты: interactive-gate.
 - **lruCache** — Небольшой ограниченный LRU-кэш без фоновых таймеров.
@@ -329,11 +329,11 @@
 
 - **catalogRestore** — Перенос сохранённого состава проекта в рабочий каталог. Тесты: catalog-restore-race, catalog-restore, catalog-store.
 - **catalogStartup** — Подъём каталога проекта: сохранённое, сверка через git, чтение остального.
-- **catalogStore** — Постоянный каталог проекта: состав файлов между запусками. Тесты: catalog-store, persistence-failures.
+- **catalogStore** — Постоянный каталог проекта: состав файлов между запусками. Тесты: catalog-store, index-read-race, persistence-failures.
 - **catalogWarmupService** — Полный каталог проекта независимо от режима индексации. Тесты: catalog-store, catalog-warmup, compact-facts-sink.
 - **compactModuleCache** — Постоянный кэш компактных сводок внешних модулей. Тесты: persistence-failures.
 - **compactModuleProtocol** — Протокол компактной индексации внешних файлов.
-- **compactModuleReader** — Чтение и компактное сканирование внешнего модуля. Тесты: catalog-warmup, cli-query, workspace-worker.
+- **compactModuleReader** — Чтение и компактное сканирование внешнего модуля. Тесты: catalog-warmup, cli-query, index-read-race, workspace-worker.
 - **compactModuleWorker** — Точка входа worker'а компактной индексации.
 - **compactModuleWorkerService** — Сколько ждать записи кэша при остановке. Тесты: compact-facts-sink, compact-file-facts, compact-worker-coalescing, workspace-worker.
 - **fileCatalog** — Каталог имён файлов не читает и не индексирует содержимое.

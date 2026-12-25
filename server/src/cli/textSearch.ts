@@ -122,13 +122,8 @@ export function searchRslText(
     const queries = typeof query === "string" ? [query] : query;
     const needles = queries.map(item => item.toLowerCase());
     const whole = word
-        ? new RegExp(
-            "(?<![\\p{L}\\p{N}_])" +
-            "(?:" + queries.map(item =>
-                item.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("|") + ")" +
-            "(?![\\p{L}\\p{N}_])",
-            "iu"
-        )
+        ? new RegExp(wholeWord(queries.map(item =>
+            item.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("|")), "iu")
         : undefined;
     const matches = (line: string): boolean => whole
         ? whole.test(line)
@@ -137,6 +132,95 @@ export function searchRslText(
         cp866: anyOf(queries.map(cp866Pattern)),
         utf8: anyOf(queries.map(utf8Pattern))
     };
+
+    return searchLines(files, limit, matches, bytes => {
+        const encoding = encodingOf(bytes);
+
+        return encoding === "utf16" ||
+            !!patterns[encoding]?.test(bytes.toString("latin1"));
+    });
+}
+
+/**
+ * Найти строки по регулярному выражению; undefined — в нём ошибка.
+ *
+ * Отсеять файл по байтам нельзя, поэтому декодируется каждый: на рабочем
+ * проекте это около двух секунд.
+ */
+export function searchRslPattern(
+    files: readonly string[],
+    pattern: string,
+    limit: number,
+    word = false
+): IRslTextSearchResult | undefined {
+    const source = withRslLetters(pattern);
+    let expression: RegExp;
+
+    try {
+        expression = new RegExp(word ? wholeWord(source) : source, "iu");
+    } catch (_error) {
+        return undefined;
+    }
+
+    return searchLines(files, limit, line => expression.test(line));
+}
+
+/**
+ * То же выражение, но буквы — и русские.
+ *
+ * Для JavaScript `\w` и `\b` знают только латиницу: `macro\s+\w+` молча
+ * пропускал бы `Macro Получить_Адрес`. Заодно снимаются лишние «\» (`\"`,
+ * `\=`): с флагом «u» они запрещены, а пишут их по привычке.
+ */
+function withRslLetters(pattern: string): string {
+    const letter = "[\\p{L}\\p{N}_]";
+    const replaced: Record<string, string> = {
+        w: letter,
+        W: "[^\\p{L}\\p{N}_]",
+        b: `(?:(?<=${letter})(?!${letter})|(?<!${letter})(?=${letter}))`,
+        B: `(?:(?<=${letter})(?=${letter})|(?<!${letter})(?!${letter}))`
+    };
+    let result = "";
+    let inSet = false;
+
+    for (let at = 0; at < pattern.length; at++) {
+        const char = pattern[at];
+        const next = pattern[at + 1];
+
+        if (char !== "\\" || next === undefined) {
+            inSet = char === "[" || inSet && char !== "]";
+            result += char;
+            continue;
+        }
+
+        at++;
+
+        if (inSet && next === "w") {
+            result += "\\p{L}\\p{N}_";
+        } else if (!inSet && replaced[next]) {
+            result += replaced[next];
+        } else if (/[\p{L}\p{N}^$\\.*+?()[\]{}|/]/u.test(next) ||
+            inSet && next === "-") {
+            result += char + next;
+        } else {
+            result += next;
+        }
+    }
+
+    return result;
+}
+
+function wholeWord(source: string): string {
+    return "(?<![\\p{L}\\p{N}_])(?:" + source + ")(?![\\p{L}\\p{N}_])";
+}
+
+function searchLines(
+    files: readonly string[],
+    limit: number,
+    matches: (line: string) => boolean,
+    /** Может ли в файле что-то найтись: решается без декодирования. */
+    mayContain: (bytes: Buffer) => boolean = () => true
+): IRslTextSearchResult {
     const result: IRslTextSearchResult = { hits: [], perFile: new Map(), total: 0 };
 
     for (const file of files) {
@@ -148,10 +232,7 @@ export function searchRslText(
             continue;
         }
 
-        const encoding = encodingOf(bytes);
-        const pattern = encoding === "utf16" ? undefined : patterns[encoding];
-
-        if (encoding !== "utf16" && (!pattern || !pattern.test(bytes.toString("latin1")))) {
+        if (!mayContain(bytes)) {
             continue;
         }
 

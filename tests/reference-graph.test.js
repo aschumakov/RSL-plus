@@ -228,11 +228,11 @@ test("забываются только файлы, где встречаетс�
     });
     const files = [];
 
-    for await (const { file, hashes, importNames } of buildRslReferenceGraph({
+    for await (const { file, names } of buildRslReferenceGraph({
         contextRoot: PROJECT, indexDirectory: process.env.RSL_PLUS_INDEX_DIR
     })) {
         files.push(file);
-        index.acceptScannedFacts(file.uri, file.fingerprint, hashes, importNames);
+        index.acceptScannedFacts(file.uri, file.fingerprint, names.hashes, names.importNames);
     }
 
     await narrowed.accept(files);

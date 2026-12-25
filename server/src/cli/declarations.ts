@@ -17,9 +17,11 @@ import {
     splitRslDottedName
 } from "../analysis/declarationPath";
 import { normalizeIdentifier } from "../parsing/lexer";
+import type { IRslCatalogRecord } from "../indexing/catalogStore";
 import type { RslCliCatalog } from "../indexing/projectCatalog";
 import { type IRslQueryArguments, resolveFile } from "./queryArguments";
 import type { IQueryLine } from "./queryOutput";
+import { searchRslText } from "./textSearch";
 
 /**
  * Объявления проекта: поиск по имени и запись строкой ответа.
@@ -33,6 +35,8 @@ export interface IFoundDeclaration {
     hidden?: boolean;
     /** Macro, внутри которого стоит объявление. */
     inside?: string;
+    /** Файл библиотеки; unused — проект до него через Import не доходит. */
+    library?: "used" | "unused";
 }
 
 /** Объявления файла, не видимые снаружи: см. IRslHiddenDeclaration. */
@@ -63,8 +67,11 @@ export function* hiddenDeclarations(
 }
 
 /** Сколько файлов просмотрено: довод, что ответ полон. */
-export function searched(catalog: RslCliCatalog): string {
-    return "проверено файлов: " + catalog.files.length;
+export function searched(catalog: RslCliCatalog, withLibraries = false): string {
+    const libraries = withLibraries ? catalog.libraryRecords().length : 0;
+
+    return "проверено файлов: " + catalog.files.length +
+        (libraries > 0 ? " и модулей библиотек " + libraries : "");
 }
 
 /**
@@ -93,20 +100,17 @@ export function* publicDeclarations(
  * Объявления по имени: сперва видимые через Import, затем скрытые.
  *
  * С --in порядок обратный: private самого файла заслоняет одноимённое из
- * Import, а чужие private из него не видны вовсе.
+ * Import, а чужие private из него не видны вовсе. Без него после проекта
+ * идут модули библиотек, которые проект подключает.
  */
 export function findDefinitions(
     args: IRslQueryArguments,
     catalog: RslCliCatalog,
     name: string
 ): IFoundDeclaration[] {
-    const wanted = splitRslDottedName(name);
     const own = args.inFile ? resolveFile(args.inFile, args, catalog) : undefined;
     const scope = own ? visibleFiles(catalog, own) : catalog.files;
-    const matches = (item: IFoundDeclaration): boolean =>
-        normalizeIdentifier(item.declaration.name) === wanted.name &&
-        isRslOwner(item.container?.name, wanted) &&
-        (!args.kind || item.declaration.kind === args.kind);
+    const matches = declarationFilter(args, name);
     const visible: IFoundDeclaration[] = [];
     const hidden: IFoundDeclaration[] = [];
     /* Приватные члены классов из Import: нужны, только если другого нет. */
@@ -142,12 +146,98 @@ export function findDefinitions(
     }
 
     if (!own) {
-        return [...visible, ...hidden];
+        const library = catalog.libraryRecords().flatMap(({ file, record }) =>
+            libraryDeclarations(file, record, matches, "used"));
+
+        return [...visible, ...hidden, ...library];
     }
 
     return hidden.length + visible.length > 0
         ? [...hidden, ...visible]
         : inherited;
+}
+
+/** Дольше ответа не ждут: библиотека бывает и на сетевом диске. */
+const LIBRARY_SCAN_MS = 5000;
+const LIBRARY_SCAN_PART = 250;
+
+export interface IUnusedLibraryAnswer {
+    found: IFoundDeclaration[];
+    /** Что просмотрено: продолжение строки searched. */
+    searched: string;
+}
+
+/**
+ * Объявления в библиотеках, которых проект не подключает.
+ *
+ * Спрашивают, когда больше нигде имени нет: «не найдено» о функции поставки
+ * заставляло агента искать её grep-ом. Просмотр 9457 файлов — около секунды;
+ * на сетевом диске он прерывается, и ответ говорит, что просмотрено не всё.
+ *
+ * Переменные и члены классов — только с названным владельцем: свойство Help
+ * чужого класса на вопрос о Help не отвечает, а похожие имена проекта — да.
+ */
+export function findUnusedLibraryDefinitions(
+    args: IRslQueryArguments,
+    catalog: RslCliCatalog,
+    name: string
+): IUnusedLibraryAnswer {
+    const wanted = splitRslDottedName(name);
+    const named = declarationFilter(args, name);
+    const matches = (item: IFoundDeclaration): boolean => named(item) &&
+        (!!wanted.owner ||
+            !item.container && item.declaration.kind !== "variable");
+    const files = catalog.libraryFiles();
+    const found: IFoundDeclaration[] = [];
+    const deadline = Date.now() + LIBRARY_SCAN_MS;
+    let read = 0;
+
+    while (read < files.length && Date.now() < deadline) {
+        const part = files.slice(read, read + LIBRARY_SCAN_PART);
+
+        read += part.length;
+
+        for (const file of searchRslText(part, wanted.name, 0, true).perFile.keys()) {
+            const record = catalog.record(file, true);
+
+            found.push(...record
+                ? libraryDeclarations(file, record, matches, "unused") : []);
+        }
+    }
+
+    return {
+        found,
+        searched: files.length === 0
+            ? ""
+            : read < files.length
+                ? "; библиотеки просмотрены не целиком, файлов " + read +
+                    " из " + files.length
+                : "; библиотеки просмотрены целиком, файлов " + read
+    };
+}
+
+function declarationFilter(
+    args: IRslQueryArguments,
+    name: string
+): (item: IFoundDeclaration) => boolean {
+    const wanted = splitRslDottedName(name);
+
+    return item =>
+        normalizeIdentifier(item.declaration.name) === wanted.name &&
+        isRslOwner(item.container?.name, wanted) &&
+        (!args.kind || item.declaration.kind === args.kind);
+}
+
+/** Приватное в чужой поставке не вызвать: его здесь нет. */
+function libraryDeclarations(
+    file: string,
+    record: IRslCatalogRecord,
+    matches: (item: IFoundDeclaration) => boolean,
+    library: "used" | "unused"
+): IFoundDeclaration[] {
+    return [...publicDeclarations(file, record.declarations)]
+        .filter(item => !item.hidden && matches(item))
+        .map(item => ({ ...item, library }));
 }
 
 /** Файл и всё, что он импортирует: где ищет имена код этого файла. */
@@ -171,6 +261,11 @@ export function visibleFiles(catalog: RslCliCatalog, file: string): string[] {
     return result;
 }
 
+const LIBRARY_TITLES = {
+    used: "  (библиотека)",
+    unused: "  (библиотека, проект этот файл не подключает)"
+};
+
 export function declarationLine(
     catalog: RslCliCatalog,
     item: IFoundDeclaration
@@ -191,8 +286,10 @@ export function declarationLine(
                     : declaration.kind,
         name: declaration.name,
         container: container?.name,
+        note: item.library && "library",
         text: signature(declaration, container) +
-            (item.inside ? "  (внутри macro " + item.inside + ")" : "")
+            (item.inside ? "  (внутри macro " + item.inside + ")" : "") +
+            (item.library ? LIBRARY_TITLES[item.library] : "")
     };
 }
 

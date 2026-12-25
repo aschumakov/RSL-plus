@@ -1,6 +1,7 @@
 import { RSL_READ_AHEAD } from "../core/readAhead";
 import { systemRslClock, type IRslClock } from "../core/clock";
 import type { WorkspaceIndex } from "../workspaceIndex";
+import type { IRslFileStamp } from "../core/fileStamp";
 import type { ICompactModuleResponse } from "./compactModuleProtocol";
 import type {
     IRslDeclarationDescriptor,
@@ -83,7 +84,9 @@ export interface IRslCatalogWarmupStore {
         declarations: readonly IRslDeclarationDescriptor[],
         imports: readonly string[],
         fileReferences: readonly string[],
-        details?: IRslFileDetails
+        details: IRslFileDetails | undefined,
+        /** От прочитанного текста; нет — файл менялся во время чтения. */
+        stamp: IRslFileStamp | undefined
     ): Promise<void>;
 }
 
@@ -392,7 +395,8 @@ export class RslCatalogWarmupService {
             response.declarations,
             response.imports,
             response.fileReferences,
-            response.details
+            response.details,
+            response.stamp
         );
 
         return true;

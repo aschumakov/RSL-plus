@@ -12,8 +12,8 @@ import * as path from "path";
 import type { Diagnostic } from "vscode-languageserver";
 
 import { canonicalPath } from "../core/identity/filePath";
+import { isInsideRslRoot } from "../core/rslFiles";
 import {
-    isInsideContext,
     RslProjectAnalysis,
     RslUnreadableFileError,
     type IRslAnalyzedFile
@@ -153,7 +153,7 @@ export function parseRslCheckArguments(
     for (const file of files) {
         const resolved = path.resolve(root, file);
 
-        if (!isInsideContext(root, resolved)) {
+        if (!isInsideRslRoot(root, resolved)) {
             return "файл вне контекста: " + file;
         }
     }
