@@ -372,6 +372,53 @@ test("подменённый файл той же длины и даты не о
     }
 });
 
+test("другие библиотеки — записи считаются заново", async () => {
+    const project = await createProject(1);
+    const directory = path.join(project.directory, "shards");
+    const uri = project.userUris[0];
+    const source = await fs.promises.readFile(project.userPaths[0], "utf8");
+    const reference = {
+        targetKey: "target",
+        startLine: 3,
+        startCharacter: 2,
+        endLine: 3,
+        endCharacter: 14,
+        isDeclaration: false
+    };
+    const open = libraries => {
+        const store = new RslReferenceShardStore({
+            log: () => undefined, buckets: 2, saveDebounceMs: 600_000
+        });
+
+        store.configurePersistence(directory);
+        store.graph = { libraries };
+        opened.push(store);
+
+        return store;
+    };
+    const first = path.join(project.directory, "first");
+    const second = path.join(project.directory, "second");
+    const store = open([first]);
+
+    await store.record(uri, "alpha", [reference], source);
+    await store.flush();
+    assert.strictEqual((await store.lookup(uri, "alpha"))?.length, 1);
+    assert.strictEqual(
+        (await open([path.join(first, ".")]).lookup(uri, "alpha"))?.length, 1,
+        "те же библиотеки — запись с диска годится"
+    );
+    assert.strictEqual(
+        await open([second]).lookup(uri, "alpha"), undefined, "запись с диска"
+    );
+
+    store.graph.libraries = [second];
+    assert.strictEqual(
+        await store.lookup(uri, "alpha"), undefined, "запись в памяти"
+    );
+    await settle();
+    await fs.promises.rm(project.directory, { recursive: true, force: true });
+});
+
 test("пересчёт одного имени не оставляет другое от старого текста", async () => {
     /*
      * Подмена той же длины с восстановленной датой, а пересчитано только одно

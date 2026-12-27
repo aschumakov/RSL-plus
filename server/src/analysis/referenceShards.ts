@@ -9,7 +9,7 @@ import {
 import { decodeRslSourceText } from "../core/textDecoding";
 import { contentFingerprint } from "./contentFingerprint";
 import type { RslReferenceGraph } from "./referenceGraph";
-import { uriKey, type UriKey } from "../core/identity/uriKey";
+import { pathListKey, uriKey, type UriKey } from "../core/identity/uriKey";
 import {
     RslRequestSourceCache,
     type IRslReadSource
@@ -99,6 +99,8 @@ interface IRslShardEntry {
 
 interface ISerializedShard {
     version: number;
+    /** С какими библиотеками посчитано: см. pathListKey. */
+    libraries: string;
     files: Array<{
         uri: string;
         mtimeMs: number;
@@ -134,8 +136,9 @@ export interface IRslReferenceShardStats {
  * 6: имена, которых файл сам не видит: targetKey — RSL_UNSEEN.
  * 8: члены после вызова и скобок, методы в R2M.
  * 10: ссылки на функции библиотек.
+ * 11: каталоги библиотек, с которыми ссылки посчитаны.
  */
-const SHARD_VERSION = 10;
+const SHARD_VERSION = 11;
 const DEFAULT_BUCKETS = 64;
 const SAVE_DEBOUNCE_MS = 3000;
 
@@ -153,6 +156,8 @@ export class RslReferenceShardStore extends RslBucketStore {
     private loaded = new Map<number, Map<UriKey, IRslShardEntry>>();
     private loading = new Map<number, Promise<void>>();
     private workspaceUris: Set<UriKey> | undefined;
+    private libraries: readonly string[] = [];
+    private librariesKey = "";
 
     constructor(private options: IRslReferenceShardOptions = {}) {
         super("refs-", "записей о ссылках", options, {
@@ -281,6 +286,7 @@ export class RslReferenceShardStore extends RslBucketStore {
         const key = uriKey(uri);
         const bucket = stableBucket(key, this.buckets);
 
+        this.followLibraries();
         await this.ensureBucket(bucket);
 
         const entries = this.loaded.get(bucket);
@@ -319,6 +325,31 @@ export class RslReferenceShardStore extends RslBucketStore {
     /** Файл изменился: всё, что о нём записано, устарело. */
     invalidate(uri: string): void {
         this.forgetEntry(uri);
+    }
+
+    /**
+     * Библиотеки другие — имена могут вести в другие файлы.
+     *
+     * Какие они сейчас, знает граф: второй раз их сюда не передают, чтобы
+     * записи и граф не разошлись.
+     */
+    private followLibraries(): void {
+        const current = this.graph?.libraries || [];
+
+        if (current === this.libraries) {
+            return;
+        }
+
+        const key = pathListKey(current);
+
+        this.libraries = current;
+
+        if (key !== this.librariesKey) {
+            this.librariesKey = key;
+            this.loaded.clear();
+            this.loading.clear();
+            this.dirty.clear();
+        }
     }
 
     /** Файлов проекта больше нет: их записи не нужны. */
@@ -378,6 +409,7 @@ export class RslReferenceShardStore extends RslBucketStore {
         const key = uriKey(uri);
         const bucket = stableBucket(key, this.buckets);
 
+        this.followLibraries();
         await this.ensureBucket(bucket);
 
         return this.loaded.get(bucket)?.get(key);
@@ -442,7 +474,10 @@ export class RslReferenceShardStore extends RslBucketStore {
             return;
         }
 
-        if (!parsed || parsed.version !== SHARD_VERSION) {
+        if (
+            !parsed || parsed.version !== SHARD_VERSION ||
+            parsed.libraries !== this.librariesKey
+        ) {
             return;
         }
 
@@ -488,6 +523,7 @@ export class RslReferenceShardStore extends RslBucketStore {
 
         const payload: ISerializedShard = {
             version: SHARD_VERSION,
+            libraries: this.librariesKey,
             files: [...entries.values()].map(entry => ({
                 uri: entry.uri,
                 mtimeMs: entry.stamp.mtimeMs,

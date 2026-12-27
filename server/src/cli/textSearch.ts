@@ -165,6 +165,9 @@ export function searchRslPattern(
     return searchLines(files, limit, line => expression.test(line));
 }
 
+/** Знаки имени в RSL: с русскими буквами. */
+const WORD_CHARS = "\\p{L}\\p{N}_";
+
 /**
  * То же выражение, но буквы — и русские.
  *
@@ -173,41 +176,69 @@ export function searchRslPattern(
  * `\=`): с флагом «u» они запрещены, а пишут их по привычке.
  */
 function withRslLetters(pattern: string): string {
-    const letter = "[\\p{L}\\p{N}_]";
+    const letter = "[" + WORD_CHARS + "]";
     const replaced: Record<string, string> = {
         w: letter,
-        W: "[^\\p{L}\\p{N}_]",
+        W: "[^" + WORD_CHARS + "]",
         b: `(?:(?<=${letter})(?!${letter})|(?<!${letter})(?=${letter}))`,
         B: `(?:(?<=${letter})(?=${letter})|(?<!${letter})(?!${letter}))`
     };
     let result = "";
-    let inSet = false;
+    /** Начатый набор `[…]`; undefined — вне набора. */
+    let set: { negated: boolean; chars: string; notWord: boolean } | undefined;
 
     for (let at = 0; at < pattern.length; at++) {
         const char = pattern[at];
         const next = pattern[at + 1];
 
-        if (char !== "\\" || next === undefined) {
-            inSet = char === "[" || inSet && char !== "]";
-            result += char;
-            continue;
-        }
+        if (char === "\\" && next !== undefined) {
+            at++;
 
-        at++;
+            const kept = /[\p{L}\p{N}^$\\.*+?()[\]{}|/]/u.test(next) ||
+                !!set && next === "-" ? char + next : next;
 
-        if (inSet && next === "w") {
-            result += "\\p{L}\\p{N}_";
-        } else if (!inSet && replaced[next]) {
-            result += replaced[next];
-        } else if (/[\p{L}\p{N}^$\\.*+?()[\]{}|/]/u.test(next) ||
-            inSet && next === "-") {
-            result += char + next;
+            if (!set) {
+                result += replaced[next] || kept;
+            } else if (next === "W") {
+                set.notWord = true;
+            } else {
+                set.chars += next === "w" ? WORD_CHARS : kept;
+            }
+        } else if (set && char === "]") {
+            result += closedSet(set);
+            set = undefined;
+        } else if (set) {
+            set.chars += char;
+        } else if (char === "[") {
+            const negated = next === "^";
+
+            set = { negated, chars: "", notWord: false };
+            at += negated ? 1 : 0;
         } else {
-            result += next;
+            result += char;
         }
     }
 
-    return result;
+    /* Незакрытый набор остаётся ошибкой: о ней скажет сам RegExp. */
+    return set ? result + "[" + set.chars : result;
+}
+
+/**
+ * Набор `[…]`. «Не буква» внутри него одним знаком не пишется, поэтому
+ * `[\W…]` — это выбор из двух наборов, а `[^\W…]` — буква не из остальных.
+ */
+function closedSet(
+    { negated, chars, notWord }: {
+        negated: boolean; chars: string; notWord: boolean;
+    }
+): string {
+    if (!notWord) {
+        return "[" + (negated ? "^" : "") + chars + "]";
+    }
+
+    return negated
+        ? "(?:(?![" + chars + "])[" + WORD_CHARS + "])"
+        : "(?:[^" + WORD_CHARS + "]|[" + chars + "])";
 }
 
 function wholeWord(source: string): string {

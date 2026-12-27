@@ -106,6 +106,11 @@ export function filePathKey(fullPath: string): string {
     return ignoresCase() ? normalized.toLowerCase() : normalized;
 }
 
+/** Ключ списка каталогов: порядок важен, написание пути — нет. */
+export function pathListKey(paths: readonly string[]): string {
+    return paths.map(item => filePathKey(path.resolve(item))).join("|");
+}
+
 /** Один ли это файл. Единственный допустимый способ сравнить два URI. */
 export function sameUri(left: string, right: string): boolean {
     return left === right || uriKey(left) === uriKey(right);

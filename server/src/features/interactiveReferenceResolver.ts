@@ -28,7 +28,7 @@ import {
     type IRslClassMember
 } from "../analysis/fastClassChain";
 import type { IRslInteractiveContext } from "./interactiveContext";
-import { isCallableKind } from "../symbols/rslSymbol";
+import { isCallableKind, takesArguments } from "../symbols/rslSymbol";
 
 /**
  * Что удалось узнать об имени под курсором до готовности полной модели.
@@ -194,7 +194,7 @@ function resolveMember(
                 typeName: member.typeName,
                 declarationStart: -1,
                 isCallable: member.signature !== undefined ||
-                    (!!member.symbol && isCallableKind(member.symbol.kind)),
+                    (!!member.symbol && takesArguments(member.symbol)),
                 member,
                 signature: member.signature
             }

@@ -36,7 +36,14 @@ export class ReferenceSession {
     constructor(
         private readonly catalog: RslCliCatalog,
         private readonly libraryPaths: readonly string[],
-        private readonly indexDirectory: string
+        private readonly indexDirectory: string,
+        /**
+         * Не брать граф, посчитанный с другими библиотеками.
+         *
+         * Обычно он годится: в rsl-plus.json и в редакторе пути бывают разные,
+         * а граф пишет редактор.
+         */
+        private readonly sameLibraries = false
     ) {
         this.referenceIndex.configurePersistence(
             path.join(indexDirectory, RSL_INDEX_FILES.referenceIndex)
@@ -158,7 +165,7 @@ export class ReferenceSession {
 
         if (!await graph.load(new Set(
             records.map(item => uriKey(item.record.uri))
-        ))) {
+        ), this.sameLibraries)) {
             return graph;
         }
 

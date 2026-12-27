@@ -37,6 +37,10 @@ const LIB_SOURCE = [
 const SOURCE = [
     "Import lib;",
     "Import RsbFormsInter;",
+    "Import rsd;",
+    "Macro Read(rs: RsdRecordset)",
+    "  rs.Value(\"ID\");",
+    "End;",
     "Macro Test()",
     "  Var Field7: TRsbEditField = TRsbEditField(7);",
     "  Field7.bindValue(",
@@ -161,6 +165,24 @@ test("подсказка параметров по методу каталога
         "подпись обязана быть о вызванном методе: " +
             answer.signatures[0].label
     );
+});
+
+test("свойство платформы с аргументами показывает их", async () => {
+    const platform = new PlatformModuleCatalog({ log: () => undefined });
+    await platform.ensureModules(["rsd"]);
+
+    for (const modelReady of [false, true]) {
+        const current = stand(platform, modelReady);
+        const help = await request(current, "signatureHelp", "  rs.Value(", {
+            context: { triggerKind: 2, triggerCharacter: "(" }
+        });
+
+        assert.match(help?.signatures[0].label || "", /^Value\(index\|name.*type/u);
+
+        const hover = await request(current, "hover", "  rs.Val");
+
+        assert.match(hover.contents.value, /Var Value\(index\|name/u);
+    }
 });
 
 test("подсказка параметров по процедуре модуля", async () => {

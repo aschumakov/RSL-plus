@@ -158,10 +158,14 @@ export async function answer(
             /*
              * Справка по платформе — только если в проекте имени нет:
              * объявленное в проекте заслоняет встроенное (свой Open).
-             * Найденное только в библиотеке справку не отменяет.
+             * Найденное только в библиотеке справку не отменяет, как и член
+             * класса: GetParm — встроенная функция, хотя у какого-то класса
+             * есть и свой getParm.
              */
-            const platform = found.lines.some(line => line.note !== "library")
-                ? [] : platformReference(name);
+            const shadowed = found.lines.some(line =>
+                line.note !== "library" &&
+                (!line.container || name.includes(".")));
+            const platform = shadowed ? [] : platformReference(name);
 
             if (
                 found.lines.length === 0 && platform.length === 0 &&

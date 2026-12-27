@@ -1,12 +1,11 @@
 import {
-    CompletionItemKind,
     MarkupKind,
     ParameterInformation,
     SignatureHelp,
     SignatureInformation
 } from "vscode-languageserver";
 
-import type { RslSymbol } from "../symbols/rslSymbol";
+import { type RslSymbol, takesArguments } from "../symbols/rslSymbol";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule } from "../workspaceIndex";
 
@@ -30,13 +29,7 @@ export function buildRslSignatureHelp(
         call.callee.start
     );
 
-    if (
-        !resolved ||
-        (
-            resolved.symbol.kind !== CompletionItemKind.Function &&
-            resolved.symbol.kind !== CompletionItemKind.Method
-        )
-    ) {
+    if (!resolved || !takesArguments(resolved.symbol)) {
         return null;
     }
 

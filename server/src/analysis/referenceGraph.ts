@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 
 import { isRslIndexWritable } from "../core/indexDirectory";
-import { uriKey, type UriKey } from "../core/identity/uriKey";
+import { pathListKey, uriKey, type UriKey } from "../core/identity/uriKey";
 import { hashReferenceIdentifier } from "./referenceSourceFacts";
 import {
     diffRslSurface,
@@ -646,8 +646,8 @@ export class RslReferenceGraph {
 
         if (
             manifest.version !== GRAPH_VERSION ||
-            sameLibraries && JSON.stringify(manifest.libraries || []) !==
-                JSON.stringify(this.libraries)
+            sameLibraries && pathListKey(manifest.libraries || []) !==
+                pathListKey(this.libraries)
         ) {
             return false;
         }

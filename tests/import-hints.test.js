@@ -318,11 +318,28 @@ const context = (stand, start = 0) => ({
             );
             assert.strictEqual(
                 ask("Import silent, two;\n").length, 0, "никто не вызывает");
-            assert.strictEqual(
-                ask("Import caller, two;\n" + macro("Shared")).length,
-                0,
-                "своё объявление сильнее"
+
+            /* Проверено на интерпретаторе: своя функция — тоже повтор. */
+            const own = ask("Import silent, two;\n" + macro("Shared"));
+
+            assert.deepStrictEqual(own.map(item => [
+                item.range.start.character, item.message.split(". ")[0]
+            ]).sort(), [
+                [15, "Функция Shared объявлена и в этом файле, и в two.mac"],
+                [7, "Функция Shared объявлена и в этом файле, " +
+                    "и в one.mac (через silent.mac)"]
+            ]);
+            assert.match(own[0].message, /остановится: «переопределение идентификатора».*Private$/u);
+            assert.deepStrictEqual(
+                ask("Import two;\nPrivate " + macro("Shared")), [],
+                "приватная никому не мешает: проверено на интерпретаторе"
             );
+            assert.match(
+                ask("Import caller, two;\nPrivate " + macro("Shared"))[0]?.message || "",
+                /two\.mac, и в one\.mac/u,
+                "но и чужой конфликт не снимает"
+            );
+            assert.deepStrictEqual(ask("Import two;\n" + macro("Other")), []);
             assert.strictEqual(
                 ask("Import both;\n").length,
                 0,

@@ -17,6 +17,7 @@ import {
 } from "../indexing/importClosure";
 import { lexRsl, normalizeIdentifier, type IRslToken } from "../parsing/lexer";
 import type { RslScopeResolver } from "../scopeResolver";
+import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import { createImportDiagnostic } from "./diagnosticFactory";
 import { findDoubledNames } from "../analysis/imports/doubledNames";
@@ -33,6 +34,11 @@ import { findDoubledNames } from "../analysis/imports/doubledNames";
  * «переопределение идентификатора». Оттранслированный модуль (.rsm) молча
  * уступает загруженному раньше, и вызывающий получает чужую функцию. Есть ли
  * рядом .rsm, проверка не смотрит: код обязан работать и без него.
+ *
+ * Второй случай — функция объявлена и в самом файле, и в его Import. Своя
+ * загружается последней, поэтому запуск из исходника останавливается всегда,
+ * даже когда подключённые модули оттранслированы. Приватная в общий список не
+ * попадает: каждый вызывает свою. И то и другое проверено.
  *
  * Вызов в самом файле сюда не относится: о нём говорит ambiguous-reference.
  *
@@ -73,12 +79,15 @@ export function buildConflictingImportDiagnostics(
     const doubled = findDoubledNames(visible, symbol =>
         symbol.kind === CompletionItemKind.Function);
 
-    /* Своё объявление сильнее любого из импортированных. */
-    module.symbolTree.children.forEach(symbol =>
-        doubled.delete(normalizeIdentifier(symbol.name)));
+    const result = ownConflictDiagnostics(module, index, visible, direct);
+
+    /* О своей функции уже сказано; приватная чужому конфликту не мешает. */
+    module.symbolTree.children
+        .filter(symbol => !symbol.isPrivate)
+        .forEach(symbol => doubled.delete(normalizeIdentifier(symbol.name)));
 
     if (doubled.size === 0) {
-        return [];
+        return result;
     }
 
     const closures = new Map<string, ReadonlySet<string>>();
@@ -144,14 +153,10 @@ export function buildConflictingImportDiagnostics(
     }
 
     if (conflicts.size === 0) {
-        return [];
+        return result;
     }
 
-    const references = new Map(
-        GetImportDefinitionTargetsFromTokens(module.lex.tokens)
-            .map(item => [moduleIdOf(item.moduleName) as string, item])
-    );
-    const result: Diagnostic[] = [];
+    const references = importReferences(module);
     const order = rslModuleLoadOrder(index, module.uri);
 
     for (const conflict of conflicts.values()) {
@@ -175,6 +180,100 @@ export function buildConflictingImportDiagnostics(
     }
 
     return result;
+}
+
+function importReferences(
+    module: IIndexedModule
+): Map<string, ReturnType<typeof GetImportDefinitionTargetsFromTokens>[number]> {
+    return new Map(
+        GetImportDefinitionTargetsFromTokens(module.lex.tokens)
+            .map(item => [moduleIdOf(item.moduleName) as string, item])
+    );
+}
+
+/** Функции самого файла, которые уже объявил кто-то из подключённых. */
+function ownConflictDiagnostics(
+    module: IIndexedModule,
+    index: WorkspaceIndex,
+    visible: readonly IIndexedModule[],
+    direct: readonly IRslDirectImport[]
+): Diagnostic[] {
+    const isPublicFunction = (symbol: RslSymbol): boolean =>
+        symbol.kind === CompletionItemKind.Function && !symbol.isPrivate;
+    const own = new Set(module.symbolTree.children
+        .filter(isPublicFunction)
+        .map(symbol => normalizeIdentifier(symbol.name)));
+
+    if (own.size === 0) {
+        return [];
+    }
+
+    const result: Diagnostic[] = [];
+    let references: ReturnType<typeof importReferences> | undefined;
+    let order: ReadonlyMap<string, string> | undefined;
+
+    for (const other of visible) {
+        const names = other.symbolTree.children
+            .filter(symbol => isPublicFunction(symbol) &&
+                own.has(normalizeIdentifier(symbol.name)))
+            .map(symbol => symbol.name);
+
+        if (names.length === 0) {
+            continue;
+        }
+
+        references ??= importReferences(module);
+        order ??= rslModuleLoadOrder(index, module.uri);
+
+        const item = direct.find(value => value.certainUris.has(other.uri));
+        const reference = item &&
+            references.get(moduleIdOf(item.name) as string);
+
+        if (reference) {
+            result.push(createImportDiagnostic(
+                module,
+                reference,
+                DiagnosticSeverity.Warning,
+                declaredIn(names, [
+                    "в этом файле", moduleTitle(other.uri, module.uri, order)
+                ]) + "Запущенный из исходника, макрос остановится: " +
+                    "«переопределение идентификатора». " +
+                    (names.length > 1
+                        ? "Если они нужны только здесь, объявите их Private"
+                        : "Если она нужна только здесь, объявите её Private"),
+                RSL_CONFLICTING_IMPORT_CODE
+            ));
+        }
+    }
+
+    return result;
+}
+
+/** «Функция X объявлена и …, и …. » */
+function declaredIn(
+    names: readonly string[],
+    places: readonly string[]
+): string {
+    const several = names.length > 1;
+    const listed = names.slice(0, MAX_LISTED_NAMES).join(", ") +
+        (names.length > MAX_LISTED_NAMES
+            ? ` и ещё ${names.length - MAX_LISTED_NAMES}`
+            : "");
+
+    return `${several ? "Функции" : "Функция"} ${listed} ` +
+        `${several ? "объявлены" : "объявлена"} и ${places.join(", и ")}. `;
+}
+
+/** «в lib.mac (через via.mac)»: кто его привёл, если не сам файл. */
+function moduleTitle(
+    uri: string,
+    main: string,
+    order: ReadonlyMap<string, string>
+): string {
+    const parent = order.get(uri);
+
+    return "в " + uriFileName(uri) + (parent && parent !== main
+        ? ` (через ${uriFileName(parent)})` : "");
 }
 
 /**
@@ -204,28 +303,17 @@ function conflictMessage(
     first: string | undefined
 ): string {
     const names = [...conflict.names];
-    const several = names.length > 1;
-    const listed = names.slice(0, MAX_LISTED_NAMES).join(", ") +
-        (names.length > MAX_LISTED_NAMES
-            ? ` и ещё ${names.length - MAX_LISTED_NAMES}`
-            : "");
     /* Первым — тот, кого приносит подчёркнутый Import: он и виноват. */
     const files = conflict.declaring.map(item => item.uri)
         .sort((left, right) => uriFileName(left).localeCompare(uriFileName(right)))
         .sort((left, right) =>
             Number(conflict.item.certainUris.has(right)) -
             Number(conflict.item.certainUris.has(left)))
-        .map(uri => {
-            const parent = order.get(uri);
+        .map(uri => moduleTitle(uri, main, order));
 
-            return uriFileName(uri) + (parent && parent !== main
-                ? ` (через ${uriFileName(parent)})` : "");
-        });
-
-    return `${several ? "Функции" : "Функция"} ${listed} ` +
-        `${several ? "объявлены" : "объявлена"} и в ${files.join(", и в ")}. ` +
+    return declaredIn(names, files) +
         "Из исходников макрос остановится: «переопределение идентификатора»; " +
-        "после трансляции " + outcome(conflict, first, several);
+        "после трансляции " + outcome(conflict, first, names.length > 1);
 }
 
 /** Что получат вызывающие; обманутые важнее тех, кому повезло с порядком. */

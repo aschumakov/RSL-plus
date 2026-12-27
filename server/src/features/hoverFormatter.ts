@@ -12,7 +12,7 @@ import {
     MarkupKind
 } from "vscode-languageserver/node";
 
-import type { RslSymbol } from "../symbols/rslSymbol";
+import { type RslSymbol, takesArguments } from "../symbols/rslSymbol";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 
 import { positionAtOffset } from "../core/documentPosition";
@@ -142,7 +142,9 @@ function buildDeclaration(
     }
 
     const keyword = "Var";
-    return `${visibility}${keyword} ${symbol.name}: ${objectType}`;
+    const signature = takesArguments(symbol) ? symbol.parameterText : "";
+
+    return `${visibility}${keyword} ${symbol.name}${signature}: ${objectType}`;
 }
 
 function extractSignature(symbol: RslSymbol): string {

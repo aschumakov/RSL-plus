@@ -409,14 +409,30 @@ export class RslCliCatalog {
         return [...result].map(([file, record]) => ({ file, record }));
     }
 
-    /** Все файлы библиотек, кроме тех, что лежат в самом проекте. */
+    /**
+     * Все файлы библиотек, кроме тех, что лежат в самом проекте.
+     *
+     * Каждый — один раз: в настройках бывают и каталог, и его подкаталог.
+     */
     libraryFiles(): string[] {
         const root = filePathKey(this.contextRoot);
+        const files = new Map<string, string>();
 
-        return [...new Set(this.libraryPaths.map(item => absolutePath(item)))]
-            .filter(item => filePathKey(item) !== root)
-            .flatMap(item => collectRslMacFiles(item))
-            .filter(file => !isInsideRslRoot(this.contextRoot, file));
+        for (const library of new Set(this.libraryPaths.map(item => absolutePath(item)))) {
+            if (filePathKey(library) === root) {
+                continue;
+            }
+
+            for (const file of collectRslMacFiles(library)) {
+                const key = filePathKey(file);
+
+                if (!files.has(key) && !isInsideRslRoot(this.contextRoot, file)) {
+                    files.set(key, file);
+                }
+            }
+        }
+
+        return [...files.values()];
     }
 
     /**

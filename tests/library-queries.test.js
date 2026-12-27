@@ -150,6 +150,44 @@ async function main() {
     assert.match(run("text", "macro(").stdout, /совпадений 2/u,
         "без ключа скобка — просто скобка");
     console.log("[OK] text: регулярное выражение и каталог поставки");
+
+    /* Каталог поставки и его же подкаталог; тем же сеансом Claude. */
+    write(ROOT, "rsl-plus.json", [JSON.stringify({
+        imports: { libraryPaths: [path.join(LIBRARY, "Core"), LIBRARY] }
+    })]);
+    assert.match(
+        await tools.call("rsl_find", {
+            text: pattern, regex: true, folder: LIBRARY
+        }),
+        /совпадений 1 /u, "файл из двух каталогов — один"
+    );
+
+    const moved = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-lib-moved-"));
+
+    write(moved, "total.mac", ["Macro OraCommand(sql, limit)", "End;"]);
+    write(ROOT, "rsl-plus.json", [
+        JSON.stringify({ imports: { libraryPaths: [moved] } })
+    ]);
+
+    const replaced = await tools.call("rsl_find", { name: "OraCommand" });
+
+    assert.match(replaced, /total\.mac:1 .*OraCommand\(sql, limit\)/u);
+    assert.doesNotMatch(replaced, /ora_lib/u, "прежняя поставка забыта");
+    assert.match(
+        await tools.call("rsl_usages", { name: "OraCommand" }),
+        /total\.mac:1 [^]*использований 2 /u
+    );
+    console.log("[OK] сеанс замечает смену каталогов библиотек");
+
+    /* «Очистить индекс»: каталог удалён, редактор создал его заново. */
+    const catalogOf = () => tools.session.openedCatalog();
+    const known = await catalogOf();
+
+    assert.strictEqual(await catalogOf(), known, "без причины не перечитывается");
+    fs.renameSync(tools.session.indexDirectory, tools.session.indexDirectory + "-old");
+    fs.mkdirSync(tools.session.indexDirectory);
+    assert.notStrictEqual(await catalogOf(), known);
+    console.log("[OK] сеанс замечает очищенный индекс");
 }
 
 main().catch(error => {

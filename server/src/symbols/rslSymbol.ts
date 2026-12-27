@@ -97,6 +97,16 @@ export function isCallableKind(kind: CompletionItemKind): boolean {
 }
 
 /**
+ * Пишут ли после имени аргументы. Кроме процедур и методов, это
+ * свойства платформы с параметрами: `rs.Value("ID", null, V_INTEGER)`.
+ */
+export function takesArguments(symbol: RslSymbol): boolean {
+    return isCallableKind(symbol.kind) ||
+        symbol.isBuiltin && symbol.kind === CompletionItemKind.Property &&
+            symbol.parameterText.length > "()".length;
+}
+
+/**
  * Семантический символ RSL.
  *
  * Класс не знает о parser-е, workspace и LSP transport. Он содержит только
@@ -229,7 +239,8 @@ export class RslSymbol {
                 (this.value ? ` = ${this.value}` : "") +
                 `,\nтип ${this.typeName}`;
         } else {
-            detail = `${kindName}: ${this.name}`;
+            detail = `${kindName}: ${this.name}` +
+                (takesArguments(this) ? this.parameterText : "");
             if (
                 this.kind === CompletionItemKind.Variable ||
                 this.kind === CompletionItemKind.Property ||

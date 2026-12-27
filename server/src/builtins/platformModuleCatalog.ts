@@ -916,6 +916,8 @@ function classDefinition(item: IPlatformModuleClass): IRslBuiltinDefinition {
                 name: member.name,
                 kind: CompletionItemKind.Property,
                 typeName: member.typeName || "Variant",
+                /* Свойство бывает и с аргументами: rs.Value(имя, , тип). */
+                signature: member.signature,
                 summary: member.description
             })
     };

@@ -26,6 +26,7 @@
         {
           "name": "Error",
           "isMethod": false,
+          "signature": "Error(index): RsdError",
           "typeName": "RsdError",
           "description": "Ошибка по индексу."
         },
@@ -164,6 +165,7 @@
         {
           "name": "Value",
           "isMethod": false,
+          "signature": "Value(index|name): Variant",
           "typeName": "Variant",
           "description": "Значение параметра по индексу или имени."
         },
@@ -254,14 +256,16 @@
         {
           "name": "Fld",
           "isMethod": false,
+          "signature": "Fld(index|name): RsdField",
           "typeName": "RsdField",
           "description": "Поле по номеру или имени."
         },
         {
           "name": "Value",
           "isMethod": false,
+          "signature": "Value(index|name [, nullflag] [, type]): Variant",
           "typeName": "Variant",
-          "description": "Значение поля по номеру или имени."
+          "description": "Значение поля по номеру или имени. nullflag — переменная, куда вернётся признак NULL; type — желаемый тип значения, константа V_…"
         },
         {
           "name": "RecCount",

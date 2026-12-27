@@ -2,6 +2,7 @@ import { spawn } from "child_process";
 import * as fs from "fs";
 
 import { canonicalPath } from "../core/identity/filePath";
+import { pathListKey } from "../core/identity/uriKey";
 import {
     readRslIndexManifest,
     resolveRslIndexDirectory
@@ -33,7 +34,11 @@ import { ReferenceSession } from "./referenceSession";
 export class RslQuerySession {
     readonly contextRoot: string;
     readonly indexDirectory: string;
-    readonly libraryPaths: string[];
+    libraryPaths: string[];
+    /** Какой каталог индекса открыт: у пересозданного номер другой. */
+    private indexId: bigint | undefined;
+    /** Каталоги библиотек сменили: граф на диске может быть ещё прежним. */
+    private librariesChanged = false;
     private catalog: RslCliCatalog | undefined;
     private references: ReferenceSession | undefined;
     private building = false;
@@ -109,6 +114,8 @@ export class RslQuerySession {
         name: string,
         options: Partial<IRslQueryArguments> = {}
     ): Promise<string[]> {
+        /* Раньше аргументов: здесь же узнаётся о смене библиотек. */
+        const catalog = await this.freshCatalog();
         const args: IRslQueryArguments = {
             command,
             positional: [name],
@@ -124,8 +131,6 @@ export class RslQuerySession {
             count: false,
             ...options
         };
-
-        const catalog = await this.freshCatalog();
 
         try {
             return renderText(args, await answer(args, catalog, this.references));
@@ -183,7 +188,37 @@ export class RslQuerySession {
         return this.catalog && await this.freshCatalog();
     }
 
+    /**
+     * Забыть всё загруженное, если оно посчитано по другим исходным данным:
+     * человек сменил каталоги библиотек или очистил индекс.
+     *
+     * Состав самой поставки не сверяется: она почти не меняется, а обход
+     * тысяч её файлов на каждый запрос дорог.
+     */
+    private forgetOutdated(): void {
+        const libraryPaths = projectLibraryPaths(this.contextRoot);
+        const indexId = directoryId(this.indexDirectory);
+        const librariesChanged =
+            pathListKey(libraryPaths) !== pathListKey(this.libraryPaths);
+        /* Каталога ещё нет: его как раз создаёт редактор. */
+        const recreated = this.indexId !== undefined &&
+            indexId !== undefined && indexId !== this.indexId;
+
+        this.librariesChanged ||= librariesChanged;
+        this.libraryPaths = libraryPaths;
+        this.indexId = indexId ?? this.indexId;
+
+        if (librariesChanged || recreated) {
+            this.catalog = undefined;
+            this.references = undefined;
+        }
+    }
+
     private async freshCatalog(): Promise<RslCliCatalog> {
+        if (!this.verified) {
+            this.forgetOutdated();
+        }
+
         if (this.catalog && this.references) {
             if (!this.verified) {
                 await this.references.invalidate(await this.catalog.refresh());
@@ -211,7 +246,8 @@ export class RslQuerySession {
         await catalog.verifyAll(Number.POSITIVE_INFINITY);
         this.catalog = catalog;
         this.references = new ReferenceSession(
-            catalog, this.libraryPaths, this.indexDirectory
+            catalog, this.libraryPaths, this.indexDirectory,
+            this.librariesChanged
         );
         this.verified = this.verified === false ? true : undefined;
 
@@ -225,4 +261,9 @@ export class RslQuerySession {
             libraryPaths: this.libraryPaths
         });
     }
+}
+
+/** Номер каталога на диске; undefined — его нет. */
+function directoryId(directory: string): bigint | undefined {
+    return fs.statSync(directory, { bigint: true, throwIfNoEntry: false })?.ino;
 }

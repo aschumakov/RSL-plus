@@ -47,6 +47,9 @@ function testModule() {
     assert.match(out, /^ {2}MoveNext\(\): Bool — /mu);
     assert.match(def("RsdRecordset.MoveNext"), /^ {2}MoveNext\(\): Bool — [^\n]*\n?$/mu);
     assert.match(def("RsdRecordset.NoSuchMember"), /члена NoSuchMember в справке нет/u);
+    assert.match(def("RsdRecordset.Value"),
+        /^ {2}Value\(index\|name \[, nullflag\] \[, type\]\): Variant — .*nullflag/mu,
+        "у свойства бывают аргументы");
     console.log("[OK] модуль поставки: класс с членами и Import");
 }
 
@@ -56,6 +59,16 @@ function testProjectFirst() {
     assert.match(out, /^# SubStrEx: объявлений 1;/mu);
     assert.doesNotMatch(out, /платформ/u);
     assert.match(def("nosuchname"), /^# nosuchname: не найдено;/mu);
+
+    /* Метод класса встроенную функцию не заслоняет: зовут его через точку. */
+    fs.writeFileSync(path.join(ROOT, "filter.mac"),
+        "Class CFilter()\r\n    Macro getParm(n)\r\n    End;\r\nEnd;\r\n");
+
+    const both = def("GetParm");
+
+    assert.match(both, /^filter\.mac:2 .*CFilter\.getParm\(n\)$/mu);
+    assert.match(both, /^GetParm \(num, var\) — /mu);
+    assert.doesNotMatch(def("CFilter.GetParm"), /встроенное/u);
     console.log("[OK] имя проекта — без справки, незнакомое — «не найдено»");
 }
 

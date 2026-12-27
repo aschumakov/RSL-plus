@@ -98,6 +98,11 @@ function testWordAndFolder() {
     assert.strictEqual(count("\\bимя\\b"), 0, "Имя — часть слова");
     assert.strictEqual(count("\\bполучитьимя\\b"), 1);
     assert.strictEqual(count("macro\\s+[\\w]+_[^\\W]*адрес"), 1);
+    assert.strictEqual(count("macro\\s+[\\w]+[\\W]"), 6, "[\\W] — не русская буква");
+    assert.strictEqual(count("получить[\\W]"), 0);
+    assert.strictEqual(count("получить[\\W_]"), 1);
+    assert.strictEqual(count("получить[^\\W_]"), 1);
+    assert.strictEqual(count("получить[^\\W]"), 2);
     assert.strictEqual(count("sql\\ \\=\\ \\\"select"), 1, "лишние \\ не мешают");
     assert.strictEqual(count("получить\\-?", "--word"), 0);
     console.log("[OK] --regex: русские буквы — буквы");
