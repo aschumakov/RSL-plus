@@ -16,6 +16,7 @@ import {
     createUnusedImportStage
 } from "./importChecks";
 import { createImportReferenceStage } from "./importReferenceStage";
+import { buildMissingMacroDiagnostics } from "./missingMacroDiagnostics";
 import { buildRslPlatformModuleDiagnostics } from "./platformModuleDiagnostics";
 import { buildRedundantImportDiagnostics } from "./redundantImportDiagnostics";
 import { buildSpecialVariableDiagnostics } from "./specialVariableDiagnostics";
@@ -89,6 +90,13 @@ export function planWorkspaceRslDiagnostics(
                     module,
                     resolver
                 ));
+            }
+        ],
+        [
+            "macroFileTargets",
+            true,
+            () => {
+                result.push(...buildMissingMacroDiagnostics(module, resolver));
             }
         ],
         /*

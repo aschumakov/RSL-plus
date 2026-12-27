@@ -3,6 +3,7 @@ import {
     buildRslConditionAssignmentDiagnostics
 } from "./conditionAssignmentDiagnostics";
 import { addDuplicateDeclarationDiagnostics } from "./declarationChecks";
+import { buildRslEncodingDiagnostics } from "./encodingDiagnostics";
 import { addBasicImportDiagnostics } from "./importChecks";
 import { createImportReferenceStage } from "./importReferenceStage";
 import type { IRslLocalPlanContext } from "./localPlanContext";
@@ -43,6 +44,13 @@ export function rslTextStages({
 
     return [
         ["parser", true, () => addSyntaxParserDiagnostics(module, result)],
+        [
+            "encoding",
+            true,
+            () => {
+                result.push(...buildRslEncodingDiagnostics(module));
+            }
+        ],
         /*
          * Строки в апострофах: RSL их не принимает.
          *

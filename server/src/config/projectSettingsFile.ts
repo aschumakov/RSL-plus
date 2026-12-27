@@ -21,7 +21,8 @@ import {
  *     {
  *       "diagnostics": { "rules": { "overwritten-value": "error" } },
  *       "imports": { "libraryPaths": ["../RS-Bank.macro/Mac"] },
- *       "quality": { "maxComplexity": 25 }
+ *       "quality": { "maxComplexity": 25 },
+ *       "answers": { "hideAccountNumbers": true }
  *     }
  *
  * Пути библиотек считаются от каталога, где лежит проект, а не от текущего
@@ -38,6 +39,8 @@ export interface IRslProjectSettings {
     libraryPaths?: string[];
     /** Пороги отчёта о качестве кода. */
     quality?: IRslQualitySettings;
+    /** answers.hideAccountNumbers: ответы команд без счетов, ИИН и БИН. */
+    hideAccountNumbers?: boolean;
     /**
      * Что в файле не так — по сообщению на ошибку.
      *
@@ -149,6 +152,24 @@ export function parseRslProjectSettings(
             isRecord(quality) ? quality : {},
             DEFAULT_QUALITY_SETTINGS
         );
+    }
+
+    const answers = parsed.answers;
+
+    if (answers !== undefined) {
+        /* Опечатка здесь — это номера в ответе: о ней говорится вслух. */
+        if (
+            !isRecord(answers) ||
+            Object.keys(answers).some(name => name !== "hideAccountNumbers") ||
+            typeof answers.hideAccountNumbers !== "boolean"
+        ) {
+            result.problems.push(
+                "Файл настроек " + file + ": answers — объект с " +
+                "hideAccountNumbers: true или false"
+            );
+        } else {
+            result.hideAccountNumbers = answers.hideAccountNumbers;
+        }
     }
 
     return result;

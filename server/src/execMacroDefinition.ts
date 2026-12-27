@@ -337,6 +337,33 @@ export function GetMacroFileReferencesFromTokens(
     return result;
 }
 
+/** ExecMacroFile с файлом и процедурой, названными целыми строками. */
+export interface IRslMacroFileCall {
+    file: string;
+    macro: IRslMacroFileReference;
+}
+
+export function GetMacroFileCallsFromTokens(
+    sourceTokens: IRslToken[]
+): IRslMacroFileCall[] {
+    const result: IRslMacroFileCall[] = [];
+
+    for (const call of findDynamicCalls(cachedSignificantTokens(sourceTokens))) {
+        const [file, macro] = call.arguments.map(argument =>
+            argument.tokens.length === 1 ? argument.stringToken : undefined);
+
+        if (call.name === "execmacrofile" && file?.value.trim() &&
+            macro?.value.trim()) {
+            result.push({
+                file: file.value.trim(),
+                macro: { value: macro.value.trim(), token: macro }
+            });
+        }
+    }
+
+    return result;
+}
+
 /**
  * Имена файлов, на которые файл ссылается строкой.
  *

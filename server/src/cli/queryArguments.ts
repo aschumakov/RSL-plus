@@ -22,8 +22,8 @@ export const RSL_QUERY_USAGE = [
     "  rsl-plus refs <имя> [--in <файл>] [--count] [--impact]",
     "  rsl-plus unused <файл.mac>",
     "  rsl-plus changes [<ревизия git>]",
-    "  rsl-plus text <текст> [--word] [--regex] [--folder <каталог>] [--limit N]",
-    "  rsl-plus table <таблица> [--folder <каталог>] [--limit N]",
+    "  rsl-plus text <текст> [--word] [--regex] [--folder <каталог>] [--limit N] [--page N]",
+    "  rsl-plus table <таблица> [--column <колонка>] [--folder <каталог>] [--limit N] [--page N]",
     "  rsl-plus quality <файл.mac> [ещё файлы] [--macro <Имя или Класс.Метод>] [--count] [--hide-strings]",
     "  rsl-plus index status|build|clean",
     "",
@@ -62,6 +62,10 @@ export interface IRslQueryArguments {
     listLimit?: number;
     /** Показать ссылки только из этого каталога. */
     folder?: string;
+    /** text, table: которая по счёту порция из limit мест, с единицы. */
+    page?: number;
+    /** table: только запросы, где есть это слово, — обычно колонка. */
+    column?: string;
     /** text: только целым словом. */
     word?: boolean;
     /** text: искать регулярным выражением. */
@@ -82,6 +86,20 @@ export class QueryError extends Error {
     constructor(message: string, readonly code: number = RSL_CHECK_EXIT.badArguments) {
         super(message);
     }
+}
+
+/** Сколько мест показано на прежних страницах. */
+export function skippedBefore(
+    { page = 1, limit }: IRslQueryArguments,
+    total?: number
+): number {
+    const skip = (page - 1) * limit;
+
+    if (skip > 0 && total !== undefined && skip >= total) {
+        throw new QueryError("страницы " + page + " нет: мест " + total);
+    }
+
+    return skip;
 }
 
 /** Связи процедур отвечает граф, а его нет: см. withRelations. */
@@ -173,6 +191,17 @@ export function parseArguments(
                 result.links = true;
                 break;
             }
+            case "--page": {
+                const page = Number(value());
+
+                if (!Number.isInteger(page) || page < 1) {
+                    throw new QueryError("--page: целое от 1");
+                }
+
+                result.page = page;
+                break;
+            }
+            case "--column": result.column = value(); break;
             case "--folder": result.folder = value(); break;
             case "--macro": result.macro = value(); break;
             case "--limit": {

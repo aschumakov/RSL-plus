@@ -176,6 +176,20 @@ export class RslLibraryModuleIndex {
         this.answers.clear();
     }
 
+    /**
+     * Взять имена файлов, которые другой указатель уже обошёл.
+     *
+     * Процесс, отвечающий агенту, на каждую проверку открывает новый
+     * анализ, и обход поставки (120 мс, по сети дольше) повторялся бы.
+     */
+    adoptScanned(other: RslLibraryModuleIndex): void {
+        for (const [key, root] of other.roots) {
+            if (root.byName && !this.roots.has(key)) {
+                this.roots.set(key, root);
+            }
+        }
+    }
+
     /** Сколько библиотек прочитано и сколько имён в них: см. тесты. */
     get counters(): {
         scans: number;

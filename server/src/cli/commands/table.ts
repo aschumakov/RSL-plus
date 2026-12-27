@@ -12,7 +12,7 @@ import type { RslCliCatalog } from "../../indexing/projectCatalog";
 import { lexRsl, syntaxTokens } from "../../parsing/lexer";
 import { searched } from "../declarations";
 import {
-    folderScope, type IRslQueryArguments, QueryError, scopeFiles
+    folderScope, type IRslQueryArguments, QueryError, scopeFiles, skippedBefore
 } from "../queryArguments";
 import type { IQueryAnswer, IQueryLine } from "../queryOutput";
 import { searchRslText } from "../textSearch";
@@ -48,6 +48,7 @@ export function tableUses(
         throw new QueryError("имя таблицы — не короче трёх знаков");
     }
 
+    const column = args.column ? columnPattern(args.column) : undefined;
     const inside = folderScope(args.folder, catalog);
     const files = scopeFiles(inside, catalog);
     const parsed: Parameters<typeof enclosingMacro>[0] = new Map();
@@ -64,11 +65,13 @@ export function tableUses(
 
         const lines = source.split(/\r\n|\r|\n/u);
 
-        for (const { action, line } of findRslTableUses(
+        for (const { action, line, sql } of findRslTableUses(
             /* SQL в `[ ... ]` — тоже запрос: значимые токены его отбрасывают. */
             syntaxTokens(lexRsl(source).tokens), names
         )) {
-            found.push({ file, action, line, code: lines[line].trim() });
+            if (!column || sql && column.test(sql)) {
+                found.push({ file, action, line, code: lines[line].trim() });
+            }
         }
     }
 
@@ -85,20 +88,25 @@ export function tableUses(
         left.file < right.file ? -1 : left.file > right.file ? 1 : 0;
 
     /* Кто меняет — показать всех; читают иную таблицу в тысяче мест. */
-    const shown = [
-        ...writes.sort(byFile),
-        ...[...reads.sort(byFile), ...rest.sort(byFile)].slice(0, args.limit)
+    const all = [
+        ...writes.sort(byFile), ...reads.sort(byFile), ...rest.sort(byFile)
     ];
+    const skip = skippedBefore(args, all.length);
+    const last = Math.min(all.length, skip +
+        (args.page ? args.limit : writes.length + args.limit));
+    const shown = all.slice(skip, last);
 
     return {
         summary: [
-            names.sql.join(" или ") + (inside ? " " + inside.title : "") +
+            names.sql.join(" или ") +
+            (args.column ? ", в запросе есть " + args.column : "") + (inside ? " " + inside.title : "") +
             ": меняют мест " + count(writes) + "; читают " + count(reads) +
             (rest.length > 0 ? "; просто названа " + count(rest) : "") + "; " +
             (inside ? "просмотрено файлов: " + files.length : searched(catalog)),
             "процедуры базы и имя таблицы, собранное на ходу, не видны",
             ...(shown.length < found.length
-                ? ["из читающих показано " + args.limit + ", по каталогам: " +
+                ? ["показаны " + (skip + 1) + "–" + last +
+                    ", сначала те, кто меняет; читающие по каталогам: " +
                     byFolder([...reads, ...rest]
                         .map(item => catalog.relative(item.file)))]
                 : [])
@@ -109,8 +117,16 @@ export function tableUses(
             text: (TITLES[action] || action) + "  " +
                 (code.length > 140 ? code.slice(0, 137) + "…" : code),
             caller: enclosingMacro(parsed, file, line)
-        }))
+        })),
+        next: args.page && last < all.length ? args.page + 1 : undefined
     };
+}
+
+/** Колонка целым словом: `t_name` без `t_nameaccount`. */
+function columnPattern(column: string): RegExp {
+    return new RegExp("(?<![\\p{L}\\p{N}_$#])" +
+        column.trim().replace(/[.*+?^${}()|[\]\\]/gu, "\\$&") +
+        "(?![\\p{L}\\p{N}_$#])", "iu");
 }
 
 /** Стоит ли разбирать файл: простое слово `party` есть почти везде. */

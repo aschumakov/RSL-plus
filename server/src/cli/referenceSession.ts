@@ -12,11 +12,9 @@ import {
     setRslIndexWritable
 } from "../core/indexDirectory";
 import { decodeRslSourceText } from "../core/textDecoding";
-import { signature } from "./declarations";
 import { lazy } from "./lazyModules";
 import type { RslCliCatalog } from "../indexing/projectCatalog";
 import { GraphMissingError, type IRslQueryArguments } from "./queryArguments";
-import type { IQueryAnswer } from "./queryOutput";
 
 /**
  * Поиск ссылок и граф вызовов для команд запросов.
@@ -58,7 +56,10 @@ export class ReferenceSession {
         if (!this.analysis) {
             this.analysis = new (lazy.analysis().RslProjectAnalysis)({
                 contextRoot: this.catalog.contextRoot,
-                libraryPaths: this.libraryPaths
+                libraryPaths: this.libraryPaths,
+                scannedLibraries: this.catalog.libraries,
+                /* Порядок тот же, что у собственного обхода. */
+                files: [...this.catalog.files].sort()
             });
             this.analysis.prepare();
             this.analysis.loadCatalog([
@@ -249,20 +250,17 @@ export function projectOf(
     )).project();
 }
 
-export function withRelations(
-    args: IRslQueryArguments,
+export function withRelations<T>(
+    args: Pick<IRslQueryArguments, "libraryPaths" | "indexDirectory">,
     catalog: RslCliCatalog,
     session: ReferenceSession | undefined,
-    action: (
-        relations: import("./relations").RslRelations
-    ) => Promise<IQueryAnswer>
-): Promise<IQueryAnswer> {
+    action: (relations: import("./relations").RslRelations) => Promise<T> | T
+): Promise<T> {
     return withReferences(args, catalog, session, async search => {
         return action(new (lazy.relations().RslRelations)({
             catalog,
             graph: await requireGraph(search),
-            project: search.project(),
-            signature
+            project: search.project()
         }));
     });
 }
@@ -283,12 +281,12 @@ export async function requireGraph(
     return graph;
 }
 
-export async function withReferences(
-    args: IRslQueryArguments,
+export async function withReferences<T>(
+    args: Pick<IRslQueryArguments, "libraryPaths" | "indexDirectory">,
     catalog: RslCliCatalog,
     session: ReferenceSession | undefined,
-    action: (search: ReferenceSession) => Promise<IQueryAnswer>
-): Promise<IQueryAnswer> {
+    action: (search: ReferenceSession) => Promise<T>
+): Promise<T> {
     const indexDirectory = resolveRslIndexDirectory(
         catalog.contextRoot,
         args.indexDirectory

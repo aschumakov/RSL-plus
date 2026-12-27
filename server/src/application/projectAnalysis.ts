@@ -6,6 +6,7 @@ import {
     pathToUri,
     uriToPath
 } from "../core/identity/filePath";
+import type { RslLibraryModuleIndex } from "../indexing/libraryModuleIndex";
 import type { IRslCatalogRecord } from "../indexing/catalogStore";
 import { findRslReferencesInWorkspace } from "../analysis/references";
 import type { ReferenceIndex } from "../analysis/referenceIndex";
@@ -99,6 +100,10 @@ export interface IRslProjectAnalysisOptions {
     isCancelled?(): boolean;
     /** Import файлов проекта: см. WorkspaceIndex.setImportSource. */
     importSource?(files: readonly string[]): ReturnType<RslImportSource>;
+    /** Указатель, уже обошедший эти библиотеки: второй обход не нужен. */
+    scannedLibraries?: RslLibraryModuleIndex;
+    /** Состав зависимости, если он уже в памяти; нет — файл читается. */
+    recordOf?(file: string): IRslCatalogRecord | undefined;
 }
 
 /** Не удалось прочитать явно запрошенный файл. */
@@ -146,7 +151,9 @@ export class RslProjectAnalysis {
             undefined,
             this.platformModules
         );
-        this.index.setLibraryPaths(options.libraryPaths || []);
+        this.index.setLibraryPaths(
+            options.libraryPaths || [], options.scannedLibraries
+        );
 
         if (options.importSource) {
             this.index.setImportSource(
@@ -298,17 +305,21 @@ export class RslProjectAnalysis {
             }
 
             this.loaded.add(record.uri);
-            this.index.updateExternalModuleFromDeclarations(
-                record.uri,
-                record.stamp.size,
-                {
-                    declarations: record.declarations,
-                    imports: record.imports,
-                    fileReferences: record.fileReferences
-                },
-                1
-            );
+            this.loadRecord(record.uri, record);
         }
+    }
+
+    private loadRecord(uri: string, record: IRslCatalogRecord): void {
+        this.index.updateExternalModuleFromDeclarations(
+            uri,
+            record.stamp.size,
+            {
+                declarations: record.declarations,
+                imports: record.imports,
+                fileReferences: record.fileReferences
+            },
+            1
+        );
     }
 
     /**
@@ -560,6 +571,14 @@ export class RslProjectAnalysis {
 
     /** Компактная сводка зависимости; false — прочитать не удалось. */
     private loadDependency(uri: string): boolean {
+        const record = this.options.recordOf?.(uriToPath(uri));
+
+        if (record) {
+            this.loadRecord(uri, record);
+
+            return true;
+        }
+
         let source: string;
 
         try {

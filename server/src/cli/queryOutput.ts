@@ -49,11 +49,13 @@ export interface IQueryLine {
 export interface IQueryAnswer {
     summary: string[];
     lines: IQueryLine[];
+    /** Номер следующей страницы, если показано не всё. */
+    next?: number;
 }
 
 export function renderText(
     args: IRslQueryArguments,
-    { summary, lines }: IQueryAnswer
+    { summary, lines, next }: IQueryAnswer
 ): string[] {
     const shown = args.count ? [] : lines;
 
@@ -61,7 +63,10 @@ export function renderText(
         ...summary.map(line => "# " + line),
         ...(args.command === "refs" && !args.impact ? groupedReferences(shown) : shown.flatMap(
             line => [format(line, "text"), ...(line.body || [])]
-        ))
+        )),
+        ...next && !args.count
+            ? ["… дальше — page: " + next + "; или сузьте folder"]
+            : []
     ];
 }
 

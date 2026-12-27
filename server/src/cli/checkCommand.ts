@@ -40,6 +40,7 @@ import { withoutStringValues } from "../quality/hiddenStrings";
 
 /** Код завершения: см. заголовок. */
 import { RSL_CHECK_EXIT, type IRslCheckOutput } from "./cliOutput";
+import { outputFor } from "./hiddenNumbers";
 import { importSourceOf, RslCliCatalog } from "../indexing/projectCatalog";
 
 export { RSL_CHECK_EXIT, type IRslCheckOutput };
@@ -273,6 +274,8 @@ export function runRslCheck(
         return RSL_CHECK_EXIT.badArguments;
     }
 
+    output = outputFor(args.contextRoot, output);
+
     const settings = loaded.settings;
     const hideStrings = args.hideStrings || loaded.hideStrings;
     const analyzed: ICheckedFile[] = [];
@@ -282,20 +285,28 @@ export function runRslCheck(
         ...(args.libraryPaths || [])
     ];
     let analysis: RslProjectAnalysis;
+    /* Один на совет про Import и состав зависимостей. */
+    const catalogOf = (files?: readonly string[]): RslCliCatalog =>
+        catalog ??= new RslCliCatalog({
+            contextRoot: args.contextRoot,
+            indexDirectory: resolveRslIndexDirectory(args.contextRoot),
+            files
+        });
+    const verified = catalog !== undefined;
 
     try {
         analysis = new RslProjectAnalysis({
             contextRoot: args.contextRoot,
             settings,
             libraryPaths,
+            scannedLibraries: catalog?.libraries,
             files: catalog?.files,
             log: message => output.stderr(message),
-            importSource: importSourceOf(files => catalog ||
-                new RslCliCatalog({
-                    contextRoot: args.contextRoot,
-                    indexDirectory: resolveRslIndexDirectory(args.contextRoot),
-                    files
-                }), message => output.stderr(message), catalog !== undefined)
+            importSource: importSourceOf(
+                catalogOf, message => output.stderr(message), verified
+            ),
+            /* Индекс ради зависимостей одного файла не открывают. */
+            recordOf: file => catalog?.loadedRecord(file)
         });
         analysis.prepare();
         output.stderr(

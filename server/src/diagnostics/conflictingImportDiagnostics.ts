@@ -171,7 +171,7 @@ export function buildConflictingImportDiagnostics(
                 DiagnosticSeverity.Warning,
                 conflictMessage(
                     conflict, module.uri, order,
-                    loadedFirst(conflict, order, uri =>
+                    loadedFirst(modulesOf(conflict), order, uri =>
                         certainClosure(index, uri, closures))
                 ),
                 RSL_CONFLICTING_IMPORT_CODE
@@ -181,6 +181,40 @@ export function buildConflictingImportDiagnostics(
 
     return result;
 }
+
+const modulesOf = ({ declaring }: IRslImportConflict): string[] =>
+    declaring.map(item => item.uri);
+
+/**
+ * То же о функции, которую файл зовёт сам: где объявлена и чья сработает.
+ *
+ * «a.mac, b.mac. Из исходников макрос остановится …; после трансляции
+ * сработает из a.mac».
+ */
+export function functionConflictText(
+    index: WorkspaceIndex,
+    main: string
+): (declaring: readonly string[]) => string {
+    /* Одни на файл: неоднозначных имён в нём бывают десятки. */
+    const closures = new Map<string, ReadonlySet<string>>();
+    let order: ReadonlyMap<string, string> | undefined;
+
+    return declaring => {
+        const first = loadedFirst(
+            declaring,
+            order ??= rslModuleLoadOrder(index, main),
+            uri => certainClosure(index, uri, closures)
+        );
+
+        return [...new Set(declaring.map(uriFileName))].sort().join(", ") +
+            ". " + STOPS + "после трансляции " + (first === undefined
+            ? "ответ зависит от порядка загрузки"
+            : "сработает из " + uriFileName(first));
+    };
+}
+
+const STOPS =
+    "Из исходников макрос остановится: «переопределение идентификатора»; ";
 
 function importReferences(
     module: IIndexedModule
@@ -282,12 +316,10 @@ function moduleTitle(
  * Если один из модулей подключает другой, порядок не проверялся.
  */
 function loadedFirst(
-    { declaring }: IRslImportConflict,
+    uris: readonly string[],
     order: ReadonlyMap<string, string>,
     closure: (uri: string) => ReadonlySet<string>
 ): string | undefined {
-    const uris = declaring.map(item => item.uri);
-
     if (uris.some(uri => !order.has(uri) ||
         uris.some(other => other !== uri && closure(uri).has(other)))) {
         return undefined;
@@ -304,7 +336,7 @@ function conflictMessage(
 ): string {
     const names = [...conflict.names];
     /* Первым — тот, кого приносит подчёркнутый Import: он и виноват. */
-    const files = conflict.declaring.map(item => item.uri)
+    const files = modulesOf(conflict)
         .sort((left, right) => uriFileName(left).localeCompare(uriFileName(right)))
         .sort((left, right) =>
             Number(conflict.item.certainUris.has(right)) -
@@ -312,8 +344,7 @@ function conflictMessage(
         .map(uri => moduleTitle(uri, main, order));
 
     return declaredIn(names, files) +
-        "Из исходников макрос остановится: «переопределение идентификатора»; " +
-        "после трансляции " + outcome(conflict, first, names.length > 1);
+        STOPS + "после трансляции " + outcome(conflict, first, names.length > 1);
 }
 
 /** Что получат вызывающие; обманутые важнее тех, кому повезло с порядком. */

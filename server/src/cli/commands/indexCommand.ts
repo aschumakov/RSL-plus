@@ -144,9 +144,29 @@ async function buildIndex(
     store.configurePersistence(
         path.join(indexDirectory, RSL_INDEX_FILES.catalogStore)
     );
-    store.useGitSnapshot(readRslGitSnapshot(args.contextRoot));
-    await store.load(uris);
-    await store.confirmByGit();
+
+    /*
+     * git отвечает из потока: под антивирусом запуск двух его процессов
+     * занимает секунды. Индекса ещё нет — сверять нечего, и файлы читаются,
+     * не дожидаясь ответа.
+     */
+    const git = readRslGitSnapshot(args.contextRoot, { inWorker: true });
+    /*
+     * Прочитанное до ответа git. Дольше держать нельзя: имена в записи —
+     * куски исходника и не отпускают его, а это сотни мегабайт.
+     */
+    const waiting: Array<() => unknown> = [];
+    const save = (): void => waiting.splice(0).forEach(record => record());
+    let answered = false;
+
+    store.useGitSnapshot(git);
+    void git.then(() => {
+        answered = true;
+    });
+
+    if (await store.load(uris) > 0) {
+        await store.confirmByGit();
+    }
 
     let read = 0;
 
@@ -165,17 +185,23 @@ async function buildIndex(
             const record = catalogRecordOf(uriToPath(uri), stamp, content);
 
             read++;
-            void store.record(
+            waiting.push(() => store.record(
                 uri,
                 record.declarations,
                 record.imports,
                 record.fileReferences,
                 record.details,
                 stamp
-            );
+            ));
+
+            if (answered) {
+                save();
+            }
         }
     }
 
+    await git;
+    save();
     store.retainWorkspaceFiles(uris);
     await store.flush();
 
@@ -187,6 +213,7 @@ async function buildIndex(
         gitHead: readRslGitHead(args.contextRoot),
         verifiedAt: new Date().toISOString()
     });
+
     output.stderr(
         "rsl-plus: индекс готов: файлов " + files.length + ", прочитано " +
         read + (withGraph ? ", ссылки посчитаны у " + linked : "") + ", за " + ((Date.now() - started) / 1000).toFixed(1) + " с; " +

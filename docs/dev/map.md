@@ -46,6 +46,7 @@
 - **fastCompletionIndex** — Лёгкий индекс объявлений текущего текста: подсказка не ждёт полной модели. Тесты: chain-features, class-member-diagnostics, fast-completion-index, fast-completion-mutations, fast-full-parity, import-extractors.
 - **importContextState** — Полнота Import-контекста документа.
 - **importedSymbolLookup** — Символы, видимые через Import ТЕКУЩЕГО текста.
+- **macroFileTargets** — ExecMacroFile("файл", "Процедура"): есть ли в файле такая процедура.
 - **memberSet** — Состав класса — один ответ на всех. Тесты: chain-features, class-hierarchy, class-member-diagnostics, platform-module-names, unknown-member-sources.
 - **ownClasses** — Сколько классов с таким именем объявлено в файле.
 - **parameterEffects** — Какие переданные переменные процедура меняет у вызывающего.
@@ -90,6 +91,7 @@
 - **sqlBinding** — Места параметров в тексте SQL и то, что в них попадёт. Тесты: sql-parameters.
 - **sqlCalls** — Запуски SQL в файле: какой текст и какие параметры дойдут до сервера.
 - **sqlLexer** — Облегчённый разбор текста SQL: где строки, комментарии и имена в кавычках. Тесты: sql-parameters.
+- **sqlMistakes** — Ошибки, которые видны по самому тексту запроса, без базы.
 - **sqlRewrite** — Тот же запрос с SqlParam вместо склейки.
 - **sqlSummary** — Вклеенные в SQL значения одними и теми же словами.
 - **sqlTables** — Что код делает с таблицей: меняет, читает или только называет. Тесты: cli-project-queries.
@@ -111,13 +113,16 @@
 ## server/src/cli
 
 - **changeProblems** — Новые проблемы в изменённых файлах: «проверь мои изменения».
-- **checkCommand** — Команда rsl-plus check: аргументы, проверка файлов, вывод. Тесты: cli-check.
+- **changedFiles** — Чем файлы проекта отличаются от ревизии git: для команды changes.
+- **checkCommand** — Команда rsl-plus check: аргументы, проверка файлов, вывод. Тесты: cli-check, release-checks.
 - **cliOutput** — Коды выхода и вывод командной строки: общие для всех команд.
 - **declarations** — Поиск и печать объявлений для команд запросов.
+- **editReview** — Что сообщить агенту после правки: новые проблемы и задетые вызовы.
+- **hiddenNumbers** — Номера счетов, ИИН и БИН в ответах команд: по настройке их не показывают.
 - **lazyModules** — Модули, которые грузятся, только когда нужны.
 - **main** — Команды грузятся по требованию: check тянет движок диагностики, запросы — свой набор. Тесты: cli-check, cli-query, import-advice, path-spelling, rule-severity-suppression.
 - **mcpServer** — `rsl-plus mcp` — сервер Model Context Protocol на stdin/stdout.
-- **mcpTools** — Инструменты MCP: четыре действия вместо команд со своими ключами. Тесты: cli-project-queries, library-queries.
+- **mcpTools** — Инструменты MCP: четыре действия вместо команд со своими ключами. Тесты: cli-answers, cli-project-queries, edit-review, library-queries.
 - **orphanCalls** — Вызовы, которые нельзя приписать объявлению: что о них ответить.
 - **platformModules** — Каталог модулей платформы: только перечень, без состава модулей.
 - **platformReference** — Справка по платформе для агента: стандартная библиотека RSL и 73 модуля поставки (rsd, BankInter, CommonInter…).
@@ -147,7 +152,7 @@
 
 - **projectConfig** — Необязательная настройка проекта: `.rslplus.json` в корне. Тесты: project-config.
 - **projectFiles** — Файлы .mac проекта: один состав для команд, MCP и построения индекса.
-- **projectSettingsFile** — Файл настроек проекта `rsl-plus.json`.
+- **projectSettingsFile** — Файл настроек проекта `rsl-plus.json`. Тесты: cli-answers.
 - **searchPolicy** — Где искать модули проекта — одно правило на всех. Тесты: search-policy.
 
 ## server/src/core
@@ -207,6 +212,7 @@
 - **diagnosticSettings** — Умолчания и приведение настроек проверок.
 - **diagnosticVisibility** — Для каких документов показывать Problems. Тесты: diagnostic-visibility.
 - **diagnosticsCoordinator** — Двухфазная публикация Problems: local считается по самому файлу, workspace обновляет результат вторым пакетом. Тесты: diagnostic-visibility, diagnostics-cache-lanes, performance-regressions, problems-lifecycle, request-races, server-services.
+- **encodingDiagnostics** — Файл в UTF-8 без BOM или с двумя BOM подряд.
 - **executionFlowDiagnostics** — Проверки по порядку выполнения: недостижимый код и незаданные переменные.
 - **importChecks** — Проверки Import. Тесты: import-chain-context, import-context-platform.
 - **importReferenceStage** — Ссылки на имена модулей — тем же порционным обходом, что и правила.
@@ -215,6 +221,7 @@
 - **localPlan** — План локальной фазы: проверки, которым хватает своего файла.
 - **localPlanContext** — Общее у проверок локальной фазы: файл, настройки, куда писать находки.
 - **localTextStages** — Проверки по тексту файла: разбор, скобки, Import, запросы.
+- **missingMacroDiagnostics** — ExecMacroFile зовёт процедуру, которой в названном файле нет.
 - **nameCheckScopes** — Общие факты об именах и областях для проверок имён.
 - **overrideChecks** — Метод класса-наследника не совпадает по сигнатуре с методом базового класса.
 - **passwordDiagnostics** — Пароль, записанный прямо в коде: поиск — в analysis/passwords.
@@ -343,6 +350,7 @@
 - **importGraph** — Кто подключает файл: обратные связи Import.
 - **indexTypes** — Общие типы индекса: модуль, символ, ответ на имя модуля.
 - **libraryModuleIndex** — Библиотеки модулей за пределами проекта. Тесты: library-paths.
+- **libraryStore** — Что известно о модулях библиотек между запусками командной строки.
 - **moduleInterface** — Внешний интерфейс модуля: всё, чем он способен повлиять на другие файлы. Тесты: module-identity, module-interface, return-type-inference, stable-reference-identity.
 - **moduleNames** — Имя модуля среди файлов проекта и выбор из нескольких. Тесты: text-decoding.
 - **moduleStore** — Модели открытых и загруженных файлов в памяти.

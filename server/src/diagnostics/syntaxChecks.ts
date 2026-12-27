@@ -2,6 +2,7 @@ import {
     GetImportDefinitionTargetsFromTokens
 } from "../execMacroDefinition";
 import {
+    countRequiredRslParameters,
     countRslParameters,
     referenceParameterIndexes,
     splitRslArguments,
@@ -392,6 +393,16 @@ export function addArgumentCountDiagnostics(
             callee.start
         );
 
+        if (resolved?.symbol.isBuiltin && STRICT_BUILTINS.has(
+            normalizeIdentifier(resolved.symbol.name)
+        )) {
+            addMissingArgumentDiagnostic(
+                callee, resolved.symbol,
+                givenArguments(tokens, index + 1).length, result
+            );
+            continue;
+        }
+
         /*
          * Только процедуры с исходным текстом: этого файла и подключённых.
          *
@@ -412,6 +423,38 @@ export function addArgumentCountDiagnostics(
 
         addExtraArgumentDiagnostic(callee, resolved, given.length, result);
         addArgumentTypeDiagnostics(resolved.symbol, given, result);
+    }
+}
+
+/**
+ * Встроенные функции, которым без обязательного аргумента делать нечего.
+ *
+ * Весь каталог сюда не годится: справка зовёт обязательными и те аргументы,
+ * которые можно опустить, — Date() и Time() так пишут тысячи раз. У этих же
+ * на сорок с лишним тысяч вызовов в рабочем проекте нехватка нашлась в
+ * полутора десятках, и каждый раз это забытая строка: Index("{VO").
+ */
+const STRICT_BUILTINS = new Set([
+    "strlen", "index", "substr", "strsubst", "strbrk", "strset", "trim",
+    "strupr", "strlwr", "strfor", "codefor"
+]);
+
+function addMissingArgumentDiagnostic(
+    callee: IRslToken,
+    symbol: RslSymbol,
+    given: number,
+    result: Diagnostic[]
+): void {
+    const required = countRequiredRslParameters(symbol.parameterText || "");
+
+    if (given < required) {
+        result.push(createTokenDiagnostic(
+            callee,
+            DiagnosticSeverity.Warning,
+            `${symbol.name} ждёт аргументов не меньше ${required}, ` +
+                `а передано ${given}`,
+            "argument-count"
+        ));
     }
 }
 

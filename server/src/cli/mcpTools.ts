@@ -15,7 +15,9 @@ import { isRslOwner, splitRslDottedName } from "../analysis/declarationPath";
 import { normalizeIdentifier } from "../parsing/lexer";
 import { runRslCheck } from "./checkCommand";
 import { flatten } from "./commands/definitions";
+import { RslEditReview } from "./editReview";
 import { readDeclarationsOf, readFullDeclarations } from "../indexing/projectCatalog";
+import { HIDDEN_NUMBER, hideNumbers, hidesNumbers } from "./hiddenNumbers";
 import { RslQuerySession } from "./querySession";
 
 /**
@@ -25,8 +27,10 @@ import { RslQuerySession } from "./querySession";
  * знать, сказано здесь, а лишнего нет: описания входят в каждый запрос.
  */
 
-/** Дальше ответ обрезается по строкам, с подсказкой, как получить остальное. */
+/** Длиннее ответ делится на страницы: page — следующая. */
 const ANSWER_LIMIT = 16_000;
+/** Столько найденных мест на странице: столько в неё и входит. */
+const SEARCH_PAGE = 40;
 /**
  * Больше стольких мест rsl_usages отвечает счётом по каталогам: список
  * всё равно не влезет в ANSWER_LIMIT, а собрать его — прочитать тысячи
@@ -36,6 +40,7 @@ const USAGES_LIST_LIMIT = 1000;
 /** Файл длиннее показывается составом, если не попросили конкретное место. */
 const WHOLE_FILE_LINES = 300;
 
+const PAGE = { type: "integer", minimum: 1 };
 const FILE = {
     type: "string",
     description: "Путь от корня или имя модуля (и из поставки)"
@@ -46,32 +51,34 @@ export const RSL_MCP_TOOLS = [
         name: "rsl_find",
         description:
             "Где объявлено имя RSL (макрос, класс, метод, переменная в " +
-            ".mac): файл, строка, параметры; в проекте, включая private, и в " +
+            ".mac): место, параметры; в проекте, включая private, и в " +
             "библиотеках; нет точного — похожие. Единственный макрос — сразу " +
             "с текстом, кого зовёт и кто зовёт его. Имена платформы " +
             "(SubStr, RsdRecordset) — с подписью, членами и Import. Ответ полон, " +
-            "grep не нужен. text вместо name — где есть текст (сообщение, SQL, " +
-            "комментарий) и в каком макросе. table — кто меняет и " +
-            "кто читает таблицу базы.",
+            "grep не нужен. text вместо name — где есть текст (сообщение, SQL) " +
+            "и в каком макросе. table — кто меняет и кто читает таблицу. " +
+            "page — следующая часть ответа.",
         inputSchema: {
             type: "object",
             properties: {
                 name: {
                     type: "string",
-                    description: "Имя или Класс.Член, регистр не важен"
+                    description: "Имя или Класс.Член"
                 },
-                text: { type: "string", description: "Текст, регистр не важен" },
-                table: { type: "string", description: "Таблица: dparty_dbt" },
-                word: { type: "boolean", description: "text: целым словом" },
+                text: {
+                    type: "string",
+                    description: "Текст; с table — колонка в её запросах"
+                },
+                table: { type: "string", description: "dparty_dbt" },
+                word: { type: "boolean", description: "Целым словом" },
                 regex: { type: "boolean", description: "text — выражение" },
                 folder: {
                     type: "string",
-                    description: "text, table: каталог или файл; " +
-                        "библиотека — полным путём"
+                    description: "Каталог, файл; библиотека — полным путём"
                 },
                 body: {
                     type: "boolean",
-                    description: "Текст и связи; false — только место"
+                    description: "false — только место"
                 },
                 visible_from: {
                     type: "string",
@@ -79,14 +86,15 @@ export const RSL_MCP_TOOLS = [
                 },
                 hierarchy: {
                     type: "boolean",
-                    description: "Предки и наследники класса"
+                    description: "Предки, наследники"
                 },
                 tree: {
                     type: "integer",
                     minimum: 1,
                     maximum: 5,
                     description: "Дерево вызовов на N уровней"
-                }
+                },
+                page: PAGE
             }
         },
         annotations: { title: "RSL: найти объявление", readOnlyHint: true }
@@ -95,7 +103,7 @@ export const RSL_MCP_TOOLS = [
         name: "rsl_usages",
         description:
             "Кто вызывает макрос или использует имя RSL (и через " +
-            "ExecMacroFile); для имени файла «X.mac» — кто его импортирует и запускает. " +
+            "ExecMacroFile); для файла «X.mac» — кто его импортирует и запускает. " +
             "Одноимённые не смешиваются, первые строки — полный счёт. " +
             "impact — что сломает правка. " +
             "changed_since вместо name — что изменено в git, кого задело и " +
@@ -106,18 +114,19 @@ export const RSL_MCP_TOOLS = [
                 name: { type: "string", description: "Имя или файл X.mac" },
                 declared_in: {
                     type: "string",
-                    description: "Файл объявления среди одноимённых"
+                    description: "Файл объявления"
                 },
                 folder: { type: "string", description: "Только этот каталог, файл" },
                 count_only: { type: "boolean", description: "Только счёт" },
                 impact: {
                     type: "boolean",
-                    description: "Прямые и косвенные вызовы, число аргументов"
+                    description: "Прямые и косвенные вызовы"
                 },
                 changed_since: {
                     type: "string",
-                    description: "Ревизия git: HEAD, origin/master"
-                }
+                    description: "HEAD, origin/master"
+                },
+                page: PAGE
             }
         },
         annotations: { title: "RSL: кто использует", readOnlyHint: true }
@@ -129,15 +138,15 @@ export const RSL_MCP_TOOLS = [
             "весь, одну процедуру (macro) или строки from–to. Длинный файл " +
             "вернёт свой состав. view: outline — состав, imports — прямые " +
             "Import, import_tree — всё дерево, check — сообщения " +
-            "проверок, quality — дефекты и что упростить, unused — какие " +
-            "процедуры никто не вызывает.",
+            "проверок, quality — дефекты и что упростить, unused — " +
+            "процедуры, которые никто не вызывает.",
         inputSchema: {
             type: "object",
             properties: {
                 file: FILE,
                 macro: {
                     type: "string",
-                    description: "Имя процедуры или Класс.Метод"
+                    description: "Имя, класс или Класс.Метод"
                 },
                 from: { type: "integer", minimum: 1 },
                 to: { type: "integer", minimum: 1 },
@@ -147,7 +156,8 @@ export const RSL_MCP_TOOLS = [
                         "text", "outline", "imports", "import_tree", "check",
                         "quality", "unused"
                     ]
-                }
+                },
+                page: PAGE
             },
             required: ["file"]
         },
@@ -156,11 +166,12 @@ export const RSL_MCP_TOOLS = [
     {
         name: "rsl_edit",
         description:
-            "Заменить текст в файле .mac, сохранив кодировку и концы строк " +
-            "(обычные инструменты правки портят CP866). old — точный текст " +
-            "без номеров строк, ровно одно место в файле; или macro вместо " +
-            "old — заменить процедуру целиком. Возвращает новые строки и " +
-            "ошибки анализатора. Без old и macro создаёт новый файл.",
+            "Заменить текст в .mac, сохранив кодировку и концы строк " +
+            "(обычные правки портят CP866). old — точный текст без номеров " +
+            "строк, ровно одно место; или macro вместо old — процедура " +
+            "целиком. В ответе новые строки, внесённые ошибки, вызовы со " +
+            "старыми параметрами: отдельно не проверяйте. " +
+            "Без old и macro создаёт файл.",
         inputSchema: {
             type: "object",
             properties: {
@@ -174,7 +185,7 @@ export const RSL_MCP_TOOLS = [
                 count: {
                     type: "integer",
                     minimum: 1,
-                    description: "Сколько мест заменить, если больше одного"
+                    description: "Сколько мест заменить"
                 }
             },
             required: ["file", "new"]
@@ -192,9 +203,11 @@ type ToolArguments = Record<string, unknown>;
 
 export class RslMcpTools {
     private readonly session: RslQuerySession;
+    private readonly review: RslEditReview;
 
     constructor(contextRoot: string) {
         this.session = new RslQuerySession(contextRoot);
+        this.review = new RslEditReview(this.session);
     }
 
     /** Прогрев: см. RslQuerySession.warm. */
@@ -203,47 +216,65 @@ export class RslMcpTools {
     }
 
     async call(name: string, args: ToolArguments): Promise<string> {
+        const answer = await this.answer(name, args);
+
+        return hidesNumbers(this.session.contextRoot)
+            ? hideNumbers(answer)
+            : answer;
+    }
+
+    private async answer(name: string, args: ToolArguments): Promise<string> {
+        const page = optionalNumber(args, "page") || 1;
+
         switch (name) {
-            case "rsl_find":
-                return limited(
-                    await this.session.reading(() => this.find(args)),
-                    "сузьте folder или возьмите word"
+            case "rsl_find": {
+                const found = this.session.reading(() =>
+                    this.search(args, page) || this.find(args));
+
+                return pageOf(
+                    await found, isSearch(args) ? 1 : page, "сузьте folder"
                 );
+            }
             case "rsl_usages":
-                return limited(
-                    await this.session.reading(() => this.usages(args)),
+                return pageOf(
+                    await this.session.reading(() => this.usages(args)), page,
                     "сузьте folder или возьмите count_only"
                 );
             case "rsl_file":
-                return this.session.reading(() => this.file(args));
+                return this.session.reading(() => this.file(args, page));
             case "rsl_edit":
-                return limited(await this.edit(args));
+                return pageOf(await this.edit(args), 1);
             default:
                 throw new Error("неизвестный инструмент: " + name);
         }
     }
 
-    private async find(args: ToolArguments): Promise<string[]> {
-        const search = optionalText(args, "text");
-
-        if (search !== undefined && args.name === undefined) {
-            return this.session.query("text", search, {
-                word: args.word === true,
-                regex: args.regex === true,
-                folder: optionalText(args, "folder"),
-                limit: 40
-            });
+    /**
+     * Поиск текста и таблицы: страницу набирает сама команда — собрать все
+     * места ради первых сорока значит разобрать сотни файлов.
+     */
+    private search(
+        args: ToolArguments,
+        page: number
+    ): Promise<string[]> | undefined {
+        if (!isSearch(args)) {
+            return undefined;
         }
 
+        const words = optionalText(args, "text");
         const table = optionalText(args, "table");
 
-        if (table !== undefined && args.name === undefined) {
-            return this.session.query("table", table, {
-                folder: optionalText(args, "folder"),
-                limit: 60
-            });
-        }
+        return this.session.query(table ? "table" : "text", table || words || "", {
+            word: args.word === true,
+            regex: args.regex === true,
+            folder: optionalText(args, "folder"),
+            column: table && words,
+            limit: SEARCH_PAGE,
+            page
+        });
+    }
 
+    private async find(args: ToolArguments): Promise<string[]> {
         const name = text(args, "name");
         const from = optionalText(args, "visible_from");
 
@@ -346,9 +377,11 @@ export class RslMcpTools {
         });
     }
 
-    private async file(args: ToolArguments): Promise<string> {
+    private async file(args: ToolArguments, page: number): Promise<string> {
         const file = await this.session.resolveFile(text(args, "file"));
         const view = optionalText(args, "view") || "text";
+        const limited = (lines: readonly string[], hint?: string): string =>
+            pageOf(lines, page, hint);
 
         switch (view) {
             case "outline":
@@ -371,13 +404,13 @@ export class RslMcpTools {
                     "один макрос — macro"
                 );
             case "text":
-                return this.read(file, args);
+                return pageOf(await this.read(file, args), page, "другое место — from/to");
             default:
                 throw new Error("неизвестный view: " + view);
         }
     }
 
-    private async read(file: string, args: ToolArguments): Promise<string> {
+    private async read(file: string, args: ToolArguments): Promise<string[]> {
         const loaded = loadRslMacFile(file);
         const lines = loaded.text.split(/\r?\n/u);
         const macro = optionalText(args, "macro");
@@ -387,12 +420,13 @@ export class RslMcpTools {
         if (macro) {
             const found = findMacro(
                 readFullDeclarations(file)?.declarations || [],
-                macro
+                macro,
+                true
             );
 
             if (!found) {
                 throw new Error(
-                    "в " + this.relative(file) + " нет процедуры " + macro
+                    "в " + this.relative(file) + " нет процедуры и класса " + macro
                 );
             }
 
@@ -408,10 +442,10 @@ export class RslMcpTools {
             ", " + describeEncoding(loaded);
 
         if (from === undefined && to === undefined && lines.length > WHOLE_FILE_LINES) {
-            return limited([
+            return [
                 title + ". Файл длинный, вот его состав; текст — macro или from/to",
                 ...await this.session.query("outline", file)
-            ]);
+            ];
         }
 
         const first = Math.max(1, from ?? 1);
@@ -420,10 +454,7 @@ export class RslMcpTools {
             throw new Error("в файле строк: " + lines.length);
         }
 
-        return limited(
-            [title, ...numbered(lines, first, to ?? lines.length)],
-            "продолжение — from/to"
-        );
+        return [title, ...numbered(lines, first, to ?? lines.length)];
     }
 
     private async edit(args: ToolArguments): Promise<string[]> {
@@ -433,6 +464,16 @@ export class RslMcpTools {
             ? ""
             : macro ? "" : text(args, "old", true);
         const next = text(args, "new", true);
+
+        /* Скрытый номер в правке стёр бы настоящий. */
+        if ((old + next).includes(HIDDEN_NUMBER)) {
+            throw new Error(
+                "в тексте правки «" + HIDDEN_NUMBER + "»: настоящий номер из " +
+                "файла не показан. Замените соседние строки без него. " +
+                "Файл не изменён"
+            );
+        }
+
         const target = canonicalPath(this.session.contextRoot, name);
 
         if (!old && !macro && !fs.existsSync(target)) {
@@ -443,7 +484,7 @@ export class RslMcpTools {
             return [
                 "# создан " + this.relative(target) + ", " +
                     describeEncoding(created),
-                ...await this.errorsOf(target)
+                ...await this.review.lines(target, created.text)
             ];
         }
 
@@ -473,15 +514,8 @@ export class RslMcpTools {
                 Math.max(1, result.line - 1),
                 result.line + Math.min(result.lines, 20)
             ),
-            ...await this.errorsOf(file)
+            ...await this.review.lines(file, result.file.text, result.before)
         ];
-    }
-
-    /** После правки важны только ошибки и итог. */
-    private async errorsOf(file: string): Promise<string[]> {
-        return (await this.check(file)).filter(line =>
-            /^ +\d+:\d+-\d+:\d+ E /u.test(line) || line.startsWith("Итого")
-        );
     }
 
     private async check(file: string): Promise<string[]> {
@@ -600,15 +634,17 @@ function macroPlace(
     };
 }
 
-/** Процедура по имени или «Класс.Метод», на любой глубине. */
+/** Процедура по имени или «Класс.Метод», на любой глубине; можно и класс. */
 function findMacro(
     declarations: readonly IRslDeclarationDescriptor[],
-    name: string
+    name: string,
+    orClass = false
 ): IRslDeclarationDescriptor | undefined {
     const wanted = splitRslDottedName(name);
 
     return flatten(declarations).find(({ declaration, path: full }) =>
-        declaration.kind === "macro" &&
+        (declaration.kind === "macro" ||
+            orClass && declaration.kind === "class") &&
         normalizeIdentifier(declaration.name) === wanted.name &&
         isRslOwner(full.slice(0, -declaration.name.length - 1), wanted)
     )?.declaration;
@@ -624,24 +660,66 @@ function numbered(lines: readonly string[], from: number, to: number): string[] 
     return result;
 }
 
-/** Обрезка по строкам: начало ответа с итогом видно всегда. */
-function limited(lines: readonly string[], hint = "уточните запрос"): string {
+/** Одна страница ответа: остальные получают тем же запросом с page. */
+function pageOf(
+    lines: readonly string[],
+    page: number,
+    hint?: string
+): string {
+    const pages = splitPages(lines);
+
+    if (page > pages.length) {
+        throw new Error("страниц в ответе: " + pages.length);
+    }
+
+    return [
+        ...pages[page - 1],
+        ...page < pages.length
+            ? ["… страница " + page + " из " + pages.length +
+                ", дальше — page: " + (page + 1) + (hint ? "; или " + hint : "")]
+            : []
+    ].join("\n");
+}
+
+/** По строкам; строка длиннее страницы — список мест — делится по запятым. */
+function splitPages(lines: readonly string[]): string[][] {
+    const pages: string[][] = [[]];
     let size = 0;
 
-    for (let at = 0; at < lines.length; at++) {
-        size += lines[at].length + 1;
+    for (const line of lines) {
+        for (const part of splitLine(line)) {
+            if (size + part.length + 1 > ANSWER_LIMIT) {
+                pages.push([]);
+                size = 0;
+            }
 
-        if (size > ANSWER_LIMIT) {
-            return [
-                ...lines.slice(0, at),
-                /* Одна строка длиннее предела: список мест одного вызова. */
-                lines[at].slice(0, ANSWER_LIMIT - size + lines[at].length + 1) + "…",
-                "… показано строк " + (at + 1) + " из " + lines.length + ": " + hint
-            ].join("\n");
+            pages[pages.length - 1].push(part);
+            size += part.length + 1;
         }
     }
 
-    return lines.join("\n");
+    return pages;
+}
+
+function splitLine(line: string): string[] {
+    const parts: string[] = [];
+    let rest = line;
+
+    while (rest.length >= ANSWER_LIMIT) {
+        const comma = rest.lastIndexOf(", ", ANSWER_LIMIT - 4);
+        const end = comma > 0 ? comma + 2 : ANSWER_LIMIT - 2;
+
+        parts.push(rest.slice(0, end));
+        rest = rest.slice(end);
+    }
+
+    return [...parts, rest];
+}
+
+/** Ищут текст или таблицу, а не объявление. */
+function isSearch(args: ToolArguments): boolean {
+    return args.name === undefined &&
+        (optionalText(args, "table") ?? optionalText(args, "text")) !== undefined;
 }
 
 function text(args: ToolArguments, name: string, allowEmpty = false): string {

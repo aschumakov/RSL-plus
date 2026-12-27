@@ -18,7 +18,12 @@ const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-read-race-"));
 const INDEX = path.join(ROOT, "index");
 
 process.env.RSL_PLUS_INDEX_DIR = INDEX;
-process.on("exit", () => fs.rmSync(ROOT, { recursive: true, force: true }));
+/* Удалённый файл ещё держит антивирус: папка пустеет не сразу. */
+const remove = directory => fs.rmSync(directory, {
+    recursive: true, force: true, maxRetries: 20, retryDelay: 50
+});
+
+process.on("exit", () => remove(ROOT));
 
 const { runRslQuery } = require("../server/out/cli/queryCommands");
 const { RslCatalogStore } = require("../server/out/indexing/catalogStore");
@@ -40,7 +45,7 @@ function project(files) {
     const directory = path.join(ROOT, "project" + ++projects);
 
     fs.mkdirSync(directory);
-    fs.rmSync(INDEX, { recursive: true, force: true });
+    remove(INDEX);
 
     for (const [name, text] of Object.entries(files)) {
         fs.writeFileSync(path.join(directory, name), text);
@@ -141,7 +146,7 @@ test("граф: правка между каталогом и подсчётом
         ? ["one.mac", "two.mac"] : ["two.mac", "one.mac"];
 
     assert.strictEqual(await usesOf(other), 0, "вызов ведёт к одному из двух");
-    fs.rmSync(INDEX, { recursive: true, force: true });
+    remove(INDEX);
 
     /* Первое чтение — каталог, второе — граф: правка прямо перед ним. */
     const file = path.join(directory, winner);

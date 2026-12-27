@@ -1,0 +1,244 @@
+"use strict";
+
+/**
+ * Проверки того, что ломается только при запуске.
+ *
+ * Файл без BOM, запрос с ошибкой, процедура, названная строкой, забытый
+ * аргумент встроенной функции: редактор это пропускал, а в банке такое чинили
+ * после выкладки. Рядом — случаи, где проверки обязаны молчать: каждый взят
+ * из рабочего проекта.
+ */
+
+const assert = require("assert");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+
+const { runRslCheck } = require("../server/out/cli/checkCommand");
+const { test } = require("./helpers/suite");
+
+process.env.RSL_PLUS_INDEX_DIR =
+    fs.mkdtempSync(path.join(os.tmpdir(), "rsl-release-index-"));
+
+const STRICT = JSON.stringify({ diagnostics: { unknownVariables: "strict" } });
+
+/** Сообщения первого файла: «код:строка», по порядку. */
+function check(files, wanted) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-release-"));
+
+    fs.writeFileSync(path.join(root, "rsl-plus.json"), STRICT);
+
+    for (const [name, content] of Object.entries(files)) {
+        fs.writeFileSync(path.join(root, name), Array.isArray(content)
+            ? content.join("\r\n") + "\r\n" : content);
+    }
+
+    const lines = [];
+    const code = runRslCheck(
+        ["--context", root, "--format", "jsonl", Object.keys(files)[0]], root,
+        { stdout: line => lines.push(line), stderr: () => undefined }
+    );
+
+    assert.strictEqual(code, 0);
+
+    return lines.map(line => JSON.parse(line))
+        .filter(item => item.record === "diagnostic" && wanted.includes(item.code))
+        .map(item => ({
+            place: item.code + ":" + item.start.line,
+            message: item.message,
+            severity: item.severity
+        }));
+}
+
+const places = (files, ...wanted) =>
+    check(files, wanted).map(({ place }) => place);
+const macro = (...lines) => ({
+    "main.mac": ["Macro T(id, x)", ...lines, "End;", "T(1, 2);"]
+});
+
+test("файл в UTF-8 без BOM и с двойным BOM", () => {
+    const BOM = Buffer.from([0xEF, 0xBB, 0xBF]);
+    const text = Buffer.from("Macro T()\r\n  MsgBox(\"Документ не найден\");\r\nEnd;\r\n");
+    const comment = Buffer.from("// Документ не найден\r\nMacro T()\r\nEnd;\r\n");
+    const found = content => check({ "main.mac": content },
+        ["missing-byte-order-mark", "extra-byte-order-mark"])
+        .map(({ place, severity }) => place + " " + severity);
+
+    assert.deepStrictEqual(found(text), ["missing-byte-order-mark:2 warning"]);
+    /* В комментарии портится только он сам. */
+    assert.deepStrictEqual(found(comment),
+        ["missing-byte-order-mark:1 information"]);
+    assert.deepStrictEqual(found(Buffer.concat([BOM, text])), []);
+    assert.deepStrictEqual(found(Buffer.concat([BOM, BOM, text])),
+        ["extra-byte-order-mark:1 warning"]);
+    /* CP866: «Привет» и псевдографика — не UTF-8. */
+    assert.deepStrictEqual(found(Buffer.concat([
+        Buffer.from("// "), Buffer.from([0x8F, 0xE0, 0xA8, 0xA2, 0xA5, 0xE2, 0xC4, 0xC4]),
+        Buffer.from("\r\nMacro T()\r\nEnd;\r\n")
+    ])), []);
+});
+
+test("SQL: лишняя запятая, два AND, колонки и значения INSERT", () => {
+    const sql = (...lines) => places(macro(...lines), "sql-syntax");
+
+    assert.deepStrictEqual(sql(
+        '  ExecSql("update dpay_dbt set a = 1, b = 2, where c = 3");',
+        '  ExecSqlSelect("select a, b, from dpay_dbt");',
+        '  ExecSqlSelect("select a from dpay_dbt where a = 1 and and b = 2");',
+        '  ExecSql("insert into dpay_dbt (a, b) values (1, 2, 3)");'
+    ), ["sql-syntax:2", "sql-syntax:3", "sql-syntax:4", "sql-syntax:5"]);
+    assert.deepStrictEqual(sql(
+        '  ExecSql("update dpay_dbt set a = \', where\' where c = 3");',
+        '  ExecSqlSelect("select a /* , from */ from dpay_dbt");',
+        /* Запятые внутри функции и подзапроса — не граница значения. */
+        '  ExecSql("insert into dpay_dbt (a, b) values (nvl(1, 2), (select max(c) from t))");',
+        '  ExecSql("insert into dpay_dbt (a, b) select 1, 2, 3 from dual");',
+        /* Кусок неизвестен: он мог принести что угодно. */
+        '  ExecSql("insert into dpay_dbt (a, b) values (1, " + x + ")");'
+    ), []);
+});
+
+test("SQL: слова слиплись на стыке строк", () => {
+    const glued = (...lines) => places(macro(...lines), "sql-glued-words");
+
+    assert.deepStrictEqual(glued(
+        '  ExecSqlSelect("select t_name" +',
+        '    "from dparty_dbt");'
+    ), ["sql-glued-words:3"]);
+    assert.deepStrictEqual(glued(
+        '  ExecSqlSelect("select t_name " +',
+        '    "from dparty_dbt where t_id = 1" +',
+        /* После числа Oracle запрос разбирает. */
+        '    "and t_kind = 2");'
+    ), []);
+});
+
+test("SQL: значение параметра затёрто следующим", () => {
+    const lost = (...lines) => places(macro(...lines), "overwritten-value");
+
+    assert.deepStrictEqual(lost(
+        "  var p = TArray();",
+        '  p[0] = SqlParam("a", id);',
+        '  p[0] = SqlParam("b", x);',
+        '  ExecSql("update t set a = :a, b = :b where c = 1", p);'
+    ), ["overwritten-value:4"]);
+    /* Значение по умолчанию заменяют в условии. */
+    assert.deepStrictEqual(lost(
+        "  var p = TArray();",
+        '  p[0] = SqlParam("a", id);',
+        '  if (x) p[0] = SqlParam("b", x); end;',
+        '  ExecSql("update t set a = :a where c = 1", p);'
+    ), []);
+});
+
+test("ExecMacroFile: процедуры в файле нет", () => {
+    const files = {
+        "main.mac": [
+            "Macro T(x)",
+            '  ExecMacroFile("target", "Own");',
+            '  ExecMacroFile("target.mac", "Hidden");',
+            '  ExecMacroFile("target.mac", "Deep");',
+            '  ExecMacroFile("target.mac", "Lost");',
+            '  ExecMacroFile("absent.mac", "Lost");',
+            '  ExecMacroFile("target.mac", "Calc_" + x);',
+            '  ExecMacroFile("target.mac", "Own(x)");',
+            '  ExecMacroFile("blind.mac", "Lost");',
+            "End;",
+            "T(1);"
+        ],
+        "target.mac": [
+            "import middle, BankInter;", "Macro Own()", "End;",
+            "Private Macro Hidden()", "End;"
+        ],
+        "middle.mac": ["Macro Deep()", "End;"],
+        /* Чего нет в проекте, то могло и объявить процедуру. */
+        "blind.mac": ["import unknown_module;", "Macro Other()", "End;"]
+    };
+
+    assert.deepStrictEqual(places(files, "missing-macro"), ["missing-macro:5"]);
+    assert.match(check(files, ["missing-macro"])[0].message,
+        /В файле target\.mac нет процедуры Lost/u);
+});
+
+test("встроенной функции не хватает аргумента", () => {
+    const found = (...lines) => places(macro(...lines), "argument-count");
+
+    assert.deepStrictEqual(found(
+        '  x = SubStr(id, Index("{VO") + 4);',
+        "  x = StrSubst(id, \" \");",
+        "  x = Date();",
+        "  x = SubStr(id, 2);",
+        "  x = Index(id, \"a\");"
+    ), ["argument-count:2", "argument-count:3"]);
+    /* Своя Index — другая функция. */
+    assert.deepStrictEqual(places({
+        "main.mac": ["Macro Index(a)", "End;", "Index(1);"]
+    }, "argument-count"), []);
+});
+
+test("имя, которое дают все подключившие файл", () => {
+    const files = {
+        "part.mac": ["Macro Part()", "  Shared(1);", "End;"],
+        "one.mac": ["import common, part;", "Part();"],
+        "two.mac": ["import common, part;", "Part();"],
+        "common.mac": ["Macro Shared(a)", "End;"]
+    };
+
+    assert.deepStrictEqual(places(files, "unknown-variable"), []);
+    /* Через этот файл макрос не заработает. */
+    assert.deepStrictEqual(places({
+        ...files, "three.mac": ["import part;", "Part();"]
+    }, "unknown-variable"), ["unknown-variable:2"]);
+    /* Никто не подключает — брать имя неоткуда. */
+    assert.deepStrictEqual(places({
+        "part.mac": files["part.mac"], "common.mac": files["common.mac"]
+    }, "unknown-variable"), ["unknown-variable:2"]);
+});
+
+test("неоднозначная ссылка — тот же ответ, что у conflicting-import", () => {
+    const [found] = check({
+        "main.mac": ["import first, second;", "Who();"],
+        "first.mac": ["Macro Who()", "End;"],
+        "second.mac": ["Macro Who()", "End;"]
+    }, ["ambiguous-reference"]);
+
+    assert.strictEqual(found.severity, "warning");
+    assert.match(found.message, /после трансляции сработает из first\.mac/u);
+});
+
+test("транзакцию закрывает другой метод того же класса", () => {
+    const lock = failure => ({
+        "main.mac": [
+            "Class Box",
+            "  Macro Lock()",
+            "    BeginTrans();",
+            ...failure,
+            "    return true;",
+            "  OnError",
+            "    RollbackTrans();",
+            "    return false;",
+            "  End;",
+            "  Macro UnLock()",
+            "    CommitTrans();",
+            "  End;",
+            "End;",
+            "Box();"
+        ]
+    });
+
+    assert.deepStrictEqual(places(lock([]), "transaction-not-closed"), []);
+    /* Сам закрывает на одном пути — забыл на другом. */
+    assert.deepStrictEqual(places(lock([
+        "    if (x) RollbackTrans(); return false; end;"
+    ]), "transaction-not-closed"), ["transaction-not-closed:5"]);
+});
+
+test("намеренное присваивание в условии", () => {
+    assert.deepStrictEqual(places(macro(
+        "  if (x = (id == 1)) end;",
+        "  if (x = (not id)) end;",
+        '  if (id.(x = "sum") + 1 != 2) end;',
+        "  if (x = (id + 1)) end;",
+        "  if (x = id) end;"
+    ), "condition-assignment"), ["condition-assignment:5", "condition-assignment:6"]);
+});

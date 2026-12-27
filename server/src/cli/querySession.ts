@@ -17,8 +17,9 @@ import {
     QueryError
 } from "./queryArguments";
 import { answer, runRslQuery } from "./queryCommands";
+import { lazy } from "./lazyModules";
 import { renderText } from "./queryOutput";
-import { ReferenceSession } from "./referenceSession";
+import { ReferenceSession, withRelations } from "./referenceSession";
 
 /**
  * Запросы одного процесса: каталог и ссылки держатся между ними.
@@ -156,6 +157,37 @@ export class RslQuerySession {
     }
 
     /**
+     * Кого задела правка параметров или удаление процедуры.
+     *
+     * Правка тела чужих вызовов не ломает: граф ради неё не открывается.
+     */
+    async changedSignatures(file: string, before: string): Promise<string[]> {
+        if (!lazy.relations().hasChangedSignatures(file, before)) {
+            return [];
+        }
+
+        const catalog = await this.freshCatalog();
+
+        try {
+            return await withRelations(
+                this,
+                catalog,
+                this.references,
+                relations => relations.changedSignatures(file, before)
+            );
+        } catch (error) {
+            if (!(error instanceof GraphMissingError)) {
+                throw error;
+            }
+
+            this.buildGraph();
+
+            return ["параметры изменились, а граф ссылок ещё строится: " +
+                "кто зовёт — rsl_usages через минуту"];
+        }
+    }
+
+    /**
      * Построить граф ссылок отдельным процессом.
      *
      * Минуту агент ждать не станет, а без графа нет ответа «кто зовёт».
@@ -214,7 +246,8 @@ export class RslQuerySession {
         }
     }
 
-    private async freshCatalog(): Promise<RslCliCatalog> {
+    /** Каталог, сверенный с диском; внутри reading — один раз. */
+    async freshCatalog(): Promise<RslCliCatalog> {
         if (!this.verified) {
             this.forgetOutdated();
         }

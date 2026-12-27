@@ -23,7 +23,9 @@ import { references } from "./commands/references";
 import { tableUses } from "./commands/table";
 import { textMatches } from "./commands/text";
 import { unused } from "./commands/unused";
+import { changedFiles } from "./changedFiles";
 import { findUnusedLibraryDefinitions } from "./declarations";
+import { outputFor } from "./hiddenNumbers";
 import { platformReference } from "./platformReference";
 import { RslCliCatalog, SILENT_UNINDEXED } from "../indexing/projectCatalog";
 import {
@@ -59,6 +61,8 @@ export async function runRslQuery(
 
         return RSL_CHECK_EXIT.badArguments;
     }
+
+    output = outputFor(args.contextRoot, output);
 
     const indexDirectory = resolveRslIndexDirectory(
         args.contextRoot,
@@ -173,7 +177,7 @@ export async function answer(
             ) {
                 found = definitions(
                     args, catalog, name,
-                    findUnusedLibraryDefinitions(args, catalog, name)
+                    await findUnusedLibraryDefinitions(args, catalog, name)
                 );
             }
 
@@ -211,14 +215,25 @@ export async function answer(
             return tableUses(args, catalog, requireName(args, "имя таблицы"));
         case "unused":
             return unused(args, catalog, requireFile(args, catalog), session);
-        case "changes":
+        case "changes": {
+            const revision = args.positional[0] || "HEAD";
+            const changed = await changedFiles(catalog, revision);
+
+            /* Графа ради пустого ответа не загружают: это три секунды. */
+            if (changed.length === 0) {
+                return {
+                    summary: ["относительно " + revision +
+                        " изменено файлов .mac: 0"],
+                    lines: []
+                };
+            }
+
             return withRelations(args, catalog, session, async relations => {
-                const { summary, lines } = await relations.changes(
-                    args.positional[0] || "HEAD"
-                );
+                const { summary, lines } = relations.changes(revision, changed);
 
                 return { summary, lines: lines.map(textLine) };
             });
+        }
         default:
             throw new QueryError("неизвестная команда");
     }

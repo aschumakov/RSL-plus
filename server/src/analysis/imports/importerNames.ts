@@ -117,6 +117,24 @@ export class RslImporterNames {
             exporters.filter(owner => order.has(owner)).length > 1;
     }
 
+    /**
+     * Получает ли файл это имя от каждого, кто его подключает.
+     *
+     * Такая часть панели рассчитана на своих подключивших, и необъявленным
+     * имя в ней не назвать. Хватит одного, у кого имени нет, — и сказать о
+     * нём стоит: через него файл не заработает.
+     */
+    comesFromEveryImporter(uri: string, name: string): boolean {
+        if (this.exportersOf(normalizeIdentifier(name)).length === 0) {
+            return false;
+        }
+
+        const importers = this.links.importersOf(uri);
+
+        return importers.length > 0 && importers.every(importer =>
+            this.leadsFrom(importer, name).length > 0);
+    }
+
     /** Подключён ли файл — самим этим или через другие. */
     sees(from: string, uri: string): boolean {
         return this.links.searchOrder(from).has(uri);

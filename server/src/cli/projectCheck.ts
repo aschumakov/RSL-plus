@@ -32,25 +32,40 @@ export function openProjectCheck(
      * Состав проекта: из него берутся список файлов и их Import.
      * Открыт или сверен в этом же запросе.
      */
-    catalog: RslCliCatalog
-): { analysis: RslProjectAnalysis; settings?: IRslProjectSettings } {
+    catalog: RslCliCatalog,
+    /**
+     * Искать и неизвестные имена, если проект сам не решил, искать ли их:
+     * вызывающий отберёт из них новые. Вышло ли так — в namesForced.
+     */
+    withNames = false
+): {
+    analysis: RslProjectAnalysis;
+    settings?: IRslProjectSettings;
+    namesForced: boolean;
+} {
     const settings = readRslProjectSettings(
         path.join(contextRoot, RSL_PROJECT_SETTINGS_FILE),
         contextRoot
     );
+    const chosen = withoutLimit(settings?.problems.length === 0
+        ? settings.diagnostics
+        : undefined);
+    const namesForced = withNames && !chosen?.unknownVariables;
     const analysis = new RslProjectAnalysis({
         contextRoot,
-        settings: withoutLimit(settings?.problems.length === 0
-            ? settings.diagnostics
-            : undefined),
+        settings: namesForced
+            ? { ...chosen, unknownVariables: "strict" }
+            : chosen,
         libraryPaths,
+        scannedLibraries: catalog.libraries,
         /* Порядок тот же, что у собственного обхода. */
         files: [...catalog.files].sort(),
         importSource: importSourceOf(() => catalog, undefined, true),
+        recordOf: file => catalog.loadedRecord(file),
         log: () => undefined
     });
 
     analysis.prepare();
 
-    return { analysis, settings };
+    return { analysis, settings, namesForced };
 }

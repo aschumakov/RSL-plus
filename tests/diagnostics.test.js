@@ -456,7 +456,7 @@ test("Использованный импорт не помечается", () =
     assert.ok(!codes(items).includes("unused-import"));
 });
 
-test("Неоднозначная ссылка из двух Import является ошибкой", () => {
+test("Неоднозначная ссылка из двух Import — предупреждение", () => {
     const items = diagnosticsFor(
         [
             "Import first, second;",
@@ -471,7 +471,8 @@ test("Неоднозначная ссылка из двух Import являет�
     );
     const item = items.find(value => value.code === "ambiguous-reference");
     assert.ok(item);
-    assert.strictEqual(item.severity, 1);
+    /* После трансляции макрос работает: уровень тот же, что у conflicting-import. */
+    assert.strictEqual(item.severity, 2);
     assert.ok(item.message.includes("first.mac"));
     assert.ok(item.message.includes("second.mac"));
 });

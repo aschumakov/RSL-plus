@@ -143,6 +143,15 @@ export function countRslParameters(text: string): number {
     return splitRslParameters(text).filter(item => item.length > 0).length;
 }
 
+/** Сколько из них обязательны: стоят до первого `[` в подписи из справки. */
+export function countRequiredRslParameters(text: string): number {
+    const optional = text.indexOf("[");
+
+    return countRslParameters(
+        optional < 0 ? text : text.slice(0, optional) + ")"
+    );
+}
+
 /** Строки узнаются тоже: `//` внутри них комментария не начинает. */
 const COMMENT_OR_STRING =
     /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/gu;

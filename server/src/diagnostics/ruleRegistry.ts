@@ -110,6 +110,17 @@ export const RSL_DIAGNOSTIC_RULES: readonly IRslDiagnosticRule[] = [
         produces: true
     },
     {
+        /* Кодировка файла: UTF-8 без BOM или с двумя. Только текст. */
+        id: "encoding",
+        phase: "local",
+        settings: [],
+        requires: [],
+        depends: TEXT_ONLY,
+        cache: "none",
+        resumable: false,
+        produces: true
+    },
+    {
         /*
          * Строки в апострофах: RSL их не принимает.
          *
@@ -556,6 +567,17 @@ export const RSL_DIAGNOSTIC_RULES: readonly IRslDiagnosticRule[] = [
         settings: ["redundantImports"],
         requires: [],
         depends: WITH_IMPORTS,
+        cache: "file",
+        resumable: false,
+        produces: true
+    },
+    {
+        /* ExecMacroFile с процедурой, которой в файле нет. */
+        id: "macroFileTargets",
+        phase: "workspace",
+        settings: [],
+        requires: [],
+        depends: WITH_CATALOG,
         cache: "file",
         resumable: false,
         produces: true

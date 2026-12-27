@@ -30,6 +30,8 @@ export interface IRslTableUse {
     action: RslTableAction;
     /** С нуля. */
     line: number;
+    /** Весь текст запроса, сколько его собрано; у файла RSL его нет. */
+    sql?: string;
 }
 
 export interface IRslTableNames {
@@ -130,7 +132,15 @@ export function findRslTableUses(
         }
 
         const parsed = rslSqlCode(sql);
+        const found: IRslTableUse[] = [];
         let literal = 0;
+
+        /* Дописанный кусок принадлежит и тем запросам, что начаты раньше. */
+        const started = continued ? texts.started(target) : [];
+
+        started.forEach(use => {
+            use.sql += " " + sql.slice(before.length);
+        });
 
         for (const start of find(parsed, before.length)) {
             while (literals[literal + 1]?.from <= start) {
@@ -139,7 +149,8 @@ export function findRslTableUses(
 
             const { from, token } = literals[literal];
 
-            uses.push({
+            found.push({
+                sql,
                 action: actionOf(parsed.code.slice(0, start)),
                 /* По написанному: `\n` в литерале строку файла не меняет. */
                 line: token.line + (token.raw
@@ -148,8 +159,10 @@ export function findRslTableUses(
             });
         }
 
+        uses.push(...found);
+
         if (target) {
-            texts.set(target, parsed.rest.slice(-NEAR));
+            texts.set(target, parsed.rest.slice(-NEAR), [...started, ...found]);
         }
     });
 
@@ -201,8 +214,12 @@ const PLAIN_NAME = new RegExp(
 /** Чем кончается текст, который собирают в переменных. */
 class CollectedTexts {
     /** У каждой процедуры свои переменные: `sql` в B — не `sql` из A. */
-    private readonly units: { texts: Map<string, string>; depth: number }[] =
-        [{ texts: new Map(), depth: 0 }];
+    private readonly units: {
+        texts: Map<string, string>;
+        /** Запросы, текст которых ещё дописывают. */
+        uses: Map<string, IRslTableUse[]>;
+        depth: number;
+    }[] = [{ texts: new Map(), uses: new Map(), depth: 0 }];
     /** Открытые блоки: каждый закрывает свой End. */
     private depth = 0;
     /** Переменная, которой сейчас присваивают, и её прежний текст. */
@@ -213,8 +230,15 @@ class CollectedTexts {
         return this.assigned?.name === name ? this.assigned.text : this.of(name);
     }
 
-    set(name: string, text: string): void {
-        this.units[this.units.length - 1].texts.set(name, text);
+    set(name: string, text: string, uses: IRslTableUse[] = []): void {
+        const unit = this.units[this.units.length - 1];
+
+        unit.texts.set(name, text);
+        unit.uses.set(name, uses);
+    }
+
+    started(name: string): IRslTableUse[] {
+        return this.units[this.units.length - 1].uses.get(name) || [];
     }
 
     pass(tokens: readonly IRslToken[], at: number): void {
@@ -235,7 +259,9 @@ class CollectedTexts {
             this.depth++;
 
             if (STARTS_UNIT.has(word)) {
-                this.units.push({ texts: new Map(), depth: this.depth });
+                this.units.push({
+                    texts: new Map(), uses: new Map(), depth: this.depth
+                });
             }
         } else if (word === "end") {
             const { depth } = this.units[this.units.length - 1];
@@ -262,10 +288,12 @@ class CollectedTexts {
 
         const text = this.of(name);
 
+        const continues = wordOf(tokens[at + 1]) === name &&
+            isSymbolToken(tokens[at + 2], "+");
+
         this.assigned = { name, text };
-        this.set(name, wordOf(tokens[at + 1]) === name &&
-            isSymbolToken(tokens[at + 2], "+")
-            ? text + UNKNOWN_SQL : UNKNOWN_SQL);
+        this.set(name, continues ? text + UNKNOWN_SQL : UNKNOWN_SQL,
+            continues ? this.started(name) : []);
     }
 
     private of(name: string): string {

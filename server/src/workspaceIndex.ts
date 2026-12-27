@@ -627,7 +627,11 @@ export class WorkspaceIndex {
      * каталог и в индекс ссылок не попадает, и читается из них
      * только то, что кто-то попросил по имени.
      */
-    setLibraryPaths(paths: readonly string[]): void {
+    setLibraryPaths(
+        paths: readonly string[],
+        /** Указатель, который эти каталоги уже обошёл. */
+        scanned?: RslLibraryModuleIndex
+    ): void {
         const next = paths.filter(item => item.trim().length > 0);
 
         if (
@@ -639,6 +643,10 @@ export class WorkspaceIndex {
 
         this.libraryPathList = next;
         this.libraries.invalidate();
+
+        if (scanned) {
+            this.libraries.adoptScanned(scanned);
+        }
     }
 
     /**

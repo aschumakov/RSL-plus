@@ -190,6 +190,8 @@ function suspiciousAssignments(
                 intended: before !== undefined && (
                     (before.kind === "identifier" &&
                         !isRslKeyword(normalizeIdentifier(before.value))) ||
+                    /* `this.(fld = "sum")` — запомнить имя поля. */
+                    before.raw === "." ||
                     isComparison(before)
                 ),
                 found: []
@@ -202,7 +204,10 @@ function suspiciousAssignments(
             if (!closed.intended && !isComparison(code[at + 1])) {
                 current.found.push(...closed.found);
             }
-        } else if (token.raw === "=" && !assignsCallResult(code, at)) {
+        } else if (
+            token.raw === "=" && !assignsCallResult(code, at) &&
+            !assignsAnswer(code, at)
+        ) {
             current.found.push(token);
         }
     });
@@ -241,6 +246,36 @@ function assignsCallResult(code: readonly IRslToken[], at: number): boolean {
 
     return code[next]?.kind === "identifier" && code[next + 1]?.raw === "(" &&
         !isRslKeyword(name) && !CONVERSIONS.has(name);
+}
+
+/**
+ * `if (inRec = (cmd == DLG_INREC))` — запомнить ответ на вопрос.
+ *
+ * Скобка начинает само значение и в ней сравнение или NOT: описка вместо
+ * `==` так не выглядит.
+ */
+function assignsAnswer(code: readonly IRslToken[], at: number): boolean {
+    if (code[at + 1]?.raw !== "(") {
+        return false;
+    }
+
+    let depth = 0;
+    let answers = false;
+
+    for (let next = at + 1; next < code.length; next++) {
+        const token = code[next];
+
+        if (token.raw === "(") {
+            depth++;
+        } else if (token.raw === ")" && --depth === 0) {
+            break;
+        } else if (depth === 1) {
+            answers ||= isComparison(token) ||
+                normalizeIdentifier(token.value) === "not";
+        }
+    }
+
+    return answers;
 }
 
 function isComparison(token: IRslToken | undefined): boolean {

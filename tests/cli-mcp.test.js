@@ -159,7 +159,7 @@ test("поиск: объявление с текстом, похожие име�
     /* Текст в CP866: grep его не находит, rsl_find с text — находит. */
     assert.match(
         (await server.call("rsl_find", { text: "привет" })).text,
-        /совпадений 1 в файлах: 1;[^]*lib\/base\.mac:2 {2}\/\/ Привет {2}\/\/ в Helper/u
+        /совпадений 1 в файлах: 1;[^]*lib\/base\.mac:2 {2}комментарий {2}\/\/ Привет {2}\/\/ в Helper/u
     );
 
     const usages = await server.call("rsl_usages", { name: "Helper" });
@@ -213,7 +213,7 @@ test("правка сохраняет кодировку и видна след�
     });
 
     assert.strictEqual(edited.failed, false, edited.text);
-    assert.match(edited.text, /CP866 CRLF сохранена[^]*E:0/u);
+    assert.match(edited.text, /CP866 CRLF сохранена[^]*новых ошибок 0, предупреждений 0/u);
 
     const back = await server.call("rsl_edit", {
         file: "lib/base.mac", old: "Пока: Ёлка №1", new: "Привет"
@@ -270,7 +270,7 @@ test("замена процедуры целиком по имени", async () 
     );
 
     assert.strictEqual(edited.failed, false, edited.text);
-    assert.match(edited.text, /CP866 CRLF сохранена[^]*Macro Helper\(a, b, c\)[^]*E:0/u);
+    assert.match(edited.text, /CP866 CRLF сохранена[^]*Macro Helper\(a, b, c\)[^]*новых ошибок 0/u);
     assert.match(
         fs.readFileSync(at("lib/base.mac")).toString("latin1"),
         /^Macro Helper\(a, b, c\)\r\n {2}MsgBox\("[^"]+"\);\r\nEnd;\r\n/u

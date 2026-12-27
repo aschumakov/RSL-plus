@@ -11,6 +11,11 @@ import {
     type ISqlCall,
     type ISqlCallScan
 } from "../analysis/sql/sqlCalls";
+import {
+    findGluedSql,
+    findSqlMistake,
+    type SqlMistake
+} from "../analysis/sql/sqlMistakes";
 import type { IIndexedModule } from "../workspaceIndex";
 import { createTokenDiagnostic } from "./diagnosticFactory";
 import type { IRslDiagnosticStage } from "./stages";
@@ -31,6 +36,11 @@ export const RSL_SQL_WITHOUT_WHERE_CODE = "sql-without-where";
 /** Ошибку запроса никто не увидит: throw = false, результат отброшен. */
 export const RSL_SQL_ERROR_IGNORED_CODE = "sql-error-ignored";
 
+/** Текст, который Oracle не примет: лишняя запятая, лишнее значение. */
+export const RSL_SQL_SYNTAX_CODE = "sql-syntax";
+/** Между строками запроса потерян пробел. */
+export const RSL_SQL_GLUED_CODE = "sql-glued-words";
+
 export function createSqlParameterStage(
     module: IIndexedModule,
     result: Diagnostic[],
@@ -40,11 +50,20 @@ export function createSqlParameterStage(
     let scan: ISqlCallScan | undefined;
     let started = false;
     let checked = 0;
+    const mistaken = new Set<string>();
 
     return (_isCancelled, shouldYield) => {
         if (!started) {
             started = true;
             scan = createSqlCallScan(module.syntax.tokens);
+            result.push(...findGluedSql(module.syntax.tokens).map(item =>
+                createTokenDiagnostic(
+                    item.token,
+                    DiagnosticSeverity.Warning,
+                    "Между строками запроса нет пробела, получится «" +
+                        item.word + "»",
+                    RSL_SQL_GLUED_CODE
+                )));
         }
 
         while (scan) {
@@ -61,6 +80,20 @@ export function createSqlParameterStage(
 
                 if (problem) {
                     result.push(describe(call, problem));
+                }
+
+                const mistake = mistakeOf(call);
+                const text = call.texts[0];
+
+                /* Один запрос запускают в нескольких местах: ошибка одна. */
+                if (mistake && !mistaken.has(text)) {
+                    mistaken.add(text);
+                    result.push(createTokenDiagnostic(
+                        call.token,
+                        DiagnosticSeverity.Warning,
+                        "Запрос завершится ошибкой: " + mistakeMessage(mistake),
+                        RSL_SQL_SYNTAX_CODE
+                    ));
                 }
 
                 if (table) {
@@ -84,12 +117,49 @@ export function createSqlParameterStage(
             }
 
             if (!more) {
+                result.push(...scan.overwritten.map(({ token, index }) =>
+                    createTokenDiagnostic(
+                        token,
+                        DiagnosticSeverity.Warning,
+                        `Параметр SQL с номером ${index} уже задан выше: ` +
+                            "прежнее значение в запрос не попадёт",
+                        "overwritten-value"
+                    )));
                 break;
             }
         }
 
         return false;
     };
+}
+
+/** Ошибка, только если она есть в любом из возможных текстов. */
+function mistakeOf(call: ISqlCall): SqlMistake | undefined {
+    let first: SqlMistake | undefined;
+
+    for (const text of call.texts) {
+        const mistake = findSqlMistake(text);
+
+        if (!mistake || first && mistake.kind !== first.kind) {
+            return undefined;
+        }
+
+        first ??= mistake;
+    }
+
+    return first;
+}
+
+function mistakeMessage(mistake: SqlMistake): string {
+    switch (mistake.kind) {
+        case "comma":
+            return "лишняя запятая перед " + mistake.before;
+        case "condition":
+            return "нет условия в «" + mistake.words + "»";
+        case "insert":
+            return `в INSERT колонок ${mistake.columns}, а значений ` +
+                mistake.values;
+    }
 }
 
 /**

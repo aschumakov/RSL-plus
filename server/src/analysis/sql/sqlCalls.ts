@@ -114,6 +114,14 @@ export interface ISqlCallScan {
     /** Сделать часть работы; false — файл закончился. */
     step(): boolean;
     readonly calls: readonly ISqlCall[];
+    /** Элементы массива параметров, заданные заново до отправки запроса. */
+    readonly overwritten: readonly IOverwrittenParameter[];
+}
+
+export interface IOverwrittenParameter {
+    /** Имя массива в повторном присваивании. */
+    token: IRslToken;
+    index: number;
 }
 
 /** undefined — в файле нет ни одного запуска SQL. */
@@ -147,6 +155,9 @@ function isRunnerStart(code: number): boolean {
 
 class SqlFlow implements ISqlCallScan {
     readonly calls: ISqlCall[] = [];
+    readonly overwritten: IOverwrittenParameter[] = [];
+    /** Где задан параметр, ещё не ушедший в запрос. */
+    private readonly pending = new Map<ISqlParameter, number>();
     private readonly walk = this.file();
     /** Сколько операторов пройдено. */
     private passedBy = 0;
@@ -539,6 +550,15 @@ class SqlFlow implements ISqlCallScan {
             return undefined;
         }
 
+        if (!flow.dead && lists.length > 0 && lists.every(({ value }) =>
+            this.isLost(value[Number(index)], parameter, from))) {
+            this.overwritten.push({
+                token: this.tokens[from], index: Number(index)
+            });
+        }
+
+        this.pending.set(parameter, from);
+
         return lists.map(({ value, arms }) => {
             const next = [...value];
 
@@ -549,6 +569,35 @@ class SqlFlow implements ISqlCallScan {
             next[Number(index)] = parameter;
             return { value: next, arms };
         });
+    }
+
+    /**
+     * Прежний параметр задан тут же и никуда не ушёл.
+     *
+     * Только в сплошном коде: в ветке заменяют значение по умолчанию.
+     */
+    private isLost(
+        old: ISqlParameter | undefined,
+        next: ISqlParameter,
+        at: number
+    ): boolean {
+        const from = old && this.pending.get(old);
+
+        /* То же имя — это уже параметр следующего запроса. */
+        if (from === undefined || !next.name || !old?.name ||
+            old.name === next.name) {
+            return false;
+        }
+
+        for (let place = from; place < at; place++) {
+            const word = this.keyword(place);
+
+            if (isBlockEnd(word) || OPENERS.has(word) || BRANCHES.has(word)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** Все вызовы внутри выражения: запуски SQL и то, что меняет значения. */
@@ -679,6 +728,10 @@ class SqlFlow implements ISqlCallScan {
     ): void {
         if (flow.dead) {
             return;
+        }
+
+        for (const { value } of lists || []) {
+            value.forEach(parameter => this.pending.delete(parameter));
         }
 
         this.calls.push({

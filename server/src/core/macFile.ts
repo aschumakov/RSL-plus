@@ -34,6 +34,8 @@ export interface IRslMacEdit {
 
 export interface IRslMacEditResult {
     file: IRslMacFile;
+    /** Текст до правки. */
+    before: string;
     /** Строка первой замены, с 1. */
     line: number;
     /** Сколько строк занял новый текст. */
@@ -182,6 +184,7 @@ export function editRslMacFile(
 
     return {
         file: { ...file, text },
+        before: file.text,
         line: parts[0].split("\n").length,
         lines: newText.split("\n").length,
         replaced

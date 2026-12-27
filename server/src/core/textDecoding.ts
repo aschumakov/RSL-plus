@@ -176,6 +176,46 @@ export function decodeRslSourceText(buffer: Buffer): string {
     return decodeRslSource(buffer).text;
 }
 
+/** Русская буква UTF-8, прочитанная как CP866: «Р» и «С» становятся рамкой. */
+const UTF8_READ_AS_CP866 = /[\u2568\u2564][^\u0000-\u007F]/gu;
+
+/**
+ * Где в тексте буквы UTF-8, прочитанные как CP866; undefined — их нет.
+ *
+ * Решает весь файл, а не одна пара знаков: рамки в отчётах рисуют теми же
+ * символами. Если каждый знак вне ASCII складывается в верный UTF-8, это не
+ * совпадение: в тексте CP866 ломает его уже первая русская буква.
+ */
+export function utf8ReadAsCp866(text: string): number[] | undefined {
+    const places = [...text.matchAll(UTF8_READ_AS_CP866)].map(match => match.index);
+
+    if (places.length < 2) {
+        return undefined;
+    }
+
+    let left = 0;
+
+    for (let at = 0; at < text.length; at++) {
+        const code = text.charCodeAt(at);
+
+        if (code < 0x80 && left === 0) {
+            continue;
+        }
+
+        const byte = cp866ByteOf(code);
+
+        if (byte === undefined || (byte & 0xC0) === 0x80 !== left > 0) {
+            return undefined;
+        }
+
+        left = left > 0
+            ? left - 1
+            : byte >= 0xF0 ? 3 : byte >= 0xE0 ? 2 : byte >= 0xC2 ? 1 : 0;
+    }
+
+    return left === 0 ? places : undefined;
+}
+
 /**
  * Похож ли текст на двоичные данные, а не на исходник макроса.
  *

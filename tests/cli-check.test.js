@@ -1048,12 +1048,12 @@ test("в исходниках командной строки нет обращ�
          * index и каталог) git знают: корень проекта по умолчанию — корень git,
          * а индекс сверяется через общий indexing/gitSnapshot, без которого
          * они просто читают файлы. Инструменты MCP называют git в описании.
-         * Процессы запускают двое: relations читает прежние версии файлов
+         * Процессы запускают двое: changedFiles читает прежние версии файлов
          * для changes, querySession строит граф ссылок отдельным процессом.
          */
         const knowsGit =
-            /^(queryArguments|commands.indexCommand|projectCatalog|mcpTools|relations)\.ts$/u;
-        const startsProcesses = /^(querySession|relations)\.ts$/u;
+            /^(queryArguments|commands.indexCommand|projectCatalog|mcpTools|changedFiles)\.ts$/u;
+        const startsProcesses = /^(querySession|changedFiles)\.ts$/u;
         const forbiddenWords = [
             ...(knowsGit.test(name) ? [] : ["git"]),
             ...(startsProcesses.test(name) ? [] : ["child_process", "spawn"]),

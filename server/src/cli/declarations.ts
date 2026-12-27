@@ -21,7 +21,6 @@ import type { IRslCatalogRecord } from "../indexing/catalogStore";
 import type { RslCliCatalog } from "../indexing/projectCatalog";
 import { type IRslQueryArguments, resolveFile } from "./queryArguments";
 import type { IQueryLine } from "./queryOutput";
-import { searchRslText } from "./textSearch";
 
 /**
  * Объявления проекта: поиск по имени и запись строкой ответа.
@@ -159,7 +158,6 @@ export function findDefinitions(
 
 /** Дольше ответа не ждут: библиотека бывает и на сетевом диске. */
 const LIBRARY_SCAN_MS = 5000;
-const LIBRARY_SCAN_PART = 250;
 
 export interface IUnusedLibraryAnswer {
     found: IFoundDeclaration[];
@@ -171,39 +169,33 @@ export interface IUnusedLibraryAnswer {
  * Объявления в библиотеках, которых проект не подключает.
  *
  * Спрашивают, когда больше нигде имени нет: «не найдено» о функции поставки
- * заставляло агента искать её grep-ом. Просмотр 9457 файлов — около секунды;
- * на сетевом диске он прерывается, и ответ говорит, что просмотрено не всё.
+ * заставляло агента искать её grep-ом. Имена поставки лежат в индексе; пока
+ * он не полон, файлы дочитываются здесь, и ответ говорит, что просмотрено не
+ * всё.
  *
  * Переменные и члены классов — только с названным владельцем: свойство Help
  * чужого класса на вопрос о Help не отвечает, а похожие имена проекта — да.
  */
-export function findUnusedLibraryDefinitions(
+export async function findUnusedLibraryDefinitions(
     args: IRslQueryArguments,
     catalog: RslCliCatalog,
     name: string
-): IUnusedLibraryAnswer {
+): Promise<IUnusedLibraryAnswer> {
     const wanted = splitRslDottedName(name);
     const named = declarationFilter(args, name);
     const matches = (item: IFoundDeclaration): boolean => named(item) &&
         (!!wanted.owner ||
             !item.container && item.declaration.kind !== "variable");
     const files = catalog.libraryFiles();
-    const found: IFoundDeclaration[] = [];
-    const deadline = Date.now() + LIBRARY_SCAN_MS;
-    let read = 0;
+    const { files: candidates, known: read } = files.length === 0
+        ? { files: [], known: 0 }
+        : await catalog.findLibraryName(files, wanted, LIBRARY_SCAN_MS);
+    const found = candidates.flatMap(file => {
+        const record = catalog.record(file, true);
 
-    while (read < files.length && Date.now() < deadline) {
-        const part = files.slice(read, read + LIBRARY_SCAN_PART);
-
-        read += part.length;
-
-        for (const file of searchRslText(part, wanted.name, 0, true).perFile.keys()) {
-            const record = catalog.record(file, true);
-
-            found.push(...record
-                ? libraryDeclarations(file, record, matches, "unused") : []);
-        }
-    }
+        return record
+            ? libraryDeclarations(file, record, matches, "unused") : [];
+    });
 
     return {
         found,

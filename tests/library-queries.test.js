@@ -110,6 +110,28 @@ async function main() {
 
     assert.strictEqual(run("index", "build").status, 0);
 
+    const names = path.join(
+        new RslMcpTools(ROOT).session.indexDirectory, "library-names-v1.json"
+    );
+
+    /* Первый вопрос читает файлы, второй берёт имена из индекса. */
+    for (let round = 0; round < 2; round++) {
+        assert.match(run("def", "LonelyMacro").stdout,
+            /lonely\.mac:1 .*проект этот файл не подключает/u);
+        assert.match(run("def", "NoSuchMacro").stdout,
+            /не найдено.*библиотеки просмотрены целиком, файлов 3/u);
+        assert.ok(fs.existsSync(names), "имена поставки лежат в индексе");
+    }
+
+    /* Поставку обновили после построения индекса. */
+    write(LIBRARY, "Other/lonely.mac", [
+        "Macro LonelyMacro(a, b)", "End;", "Macro LatelyAdded()", "End;"
+    ]);
+    write(LIBRARY, "Other/fresh.mac", ["Macro FreshMacro()", "End;"]);
+    assert.match(run("def", "LatelyAdded").stdout, /lonely\.mac:3 /u);
+    assert.match(run("def", "FreshMacro").stdout, /fresh\.mac:1 /u);
+    console.log("[OK] имена поставки из индекса сверяются с диском");
+
     const linked = run("def", "SharedMacro", "--links").stdout;
 
     assert.match(linked, /зовут: мест 1/u);

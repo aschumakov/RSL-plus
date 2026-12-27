@@ -23,6 +23,13 @@ import {
 } from "./catalogStore";
 import { lexRsl, normalizeIdentifier } from "../parsing/lexer";
 import { RslLibraryModuleIndex } from "./libraryModuleIndex";
+import {
+    type ILibraryNameAnswer,
+    readLibraryRecords,
+    RslLibraryNames,
+    saveLibraryRecords
+} from "./libraryStore";
+import type { IRslDottedName } from "../analysis/declarationPath";
 
 /**
  * Состав проекта для команд запросов: из индекса сервера, со сверкой.
@@ -76,7 +83,10 @@ export class RslCliCatalog {
      * Модуль поставки лежит не в корне (`Mac\Cb\likepy.mac`), и поиск
      * одного `<библиотека>\<имя>.mac` его не находил.
      */
-    private readonly libraries: RslLibraryModuleIndex;
+    readonly libraries: RslLibraryModuleIndex;
+    private readonly libraryNames: RslLibraryNames;
+    /** Записи о библиотеках с диска: их uri; undefined — ещё не читали. */
+    private savedLibraries: Set<string> | undefined;
 
     constructor(private readonly options: IRslCatalogOpenOptions) {
         this.collectFiles();
@@ -86,6 +96,9 @@ export class RslCliCatalog {
             /* Библиотека, совпавшая с проектом, второй раз не обходится. */
             workspaceRoots: () => [options.contextRoot]
         });
+        this.libraryNames = new RslLibraryNames(
+            options.indexDirectory, catalogRecordOf
+        );
     }
 
     get libraryPaths(): readonly string[] {
@@ -245,6 +258,18 @@ export class RslCliCatalog {
     }
 
     /**
+     * Состав, если он уже в памяти, — сверенный с диском.
+     *
+     * Для зависимостей проверяемого файла: ради них индекс не открывают, а
+     * прочитать их самих без индекса дешевле, чем со строками и private.
+     */
+    loadedRecord(file: string): IRslCatalogRecord | undefined {
+        return this.records.has(pathToUri(absolutePath(file)))
+            ? this.record(file, true)
+            : undefined;
+    }
+
+    /**
      * Сверить с диском дату и размер всех файлов, устаревшие перечитать.
      *
      * Без этого ответ «не найдено» и число найденного недоказуемы: имя могло
@@ -384,6 +409,7 @@ export class RslCliCatalog {
 
         const names = new Set<string>();
         const result = new Map<string, IRslCatalogRecord>();
+        const saved = this.savedLibraryRecords();
 
         for (const { record } of this.allRecords()) {
             record.imports.forEach(name => names.add(name));
@@ -406,7 +432,47 @@ export class RslCliCatalog {
             }
         }
 
+        const records = [...result.values()];
+
+        if (
+            records.length !== saved.size ||
+            records.some(record => saved.get(record.uri) !== record)
+        ) {
+            saveLibraryRecords(this.options.indexDirectory, records);
+            this.savedLibraries = new Set(records.map(record => record.uri));
+        }
+
         return [...result].map(([file, record]) => ({ file, record }));
+    }
+
+    /** Записи о библиотеках, сохранённые прошлым запуском; сверит их record. */
+    private savedLibraryRecords(): Map<string, IRslCatalogRecord> {
+        if (!this.savedLibraries) {
+            const saved = readLibraryRecords(this.options.indexDirectory);
+
+            this.savedLibraries = new Set(saved.map(record => record.uri));
+
+            for (const record of saved) {
+                if (!this.records.has(record.uri)) {
+                    this.records.set(record.uri, record);
+                }
+            }
+        }
+
+        return new Map([...this.savedLibraries].flatMap(uri => {
+            const record = this.records.get(uri);
+
+            return record ? [[uri, record] as const] : [];
+        }));
+    }
+
+    /** Где в библиотеках объявлено имя: см. RslLibraryNames. */
+    findLibraryName(
+        files: readonly string[],
+        wanted: IRslDottedName,
+        budgetMs: number
+    ): Promise<ILibraryNameAnswer> {
+        return this.libraryNames.find(files, wanted, budgetMs);
     }
 
     /**

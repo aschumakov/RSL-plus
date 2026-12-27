@@ -68,6 +68,7 @@ import {
 } from "./stages";
 
 import { uriFileName } from "../core/uriFileName";
+import { functionConflictText } from "./conflictingImportDiagnostics";
 /*
  * Объявления и их использование.
  *
@@ -986,6 +987,8 @@ export function addAmbiguousReferenceDiagnostics(
         )
     );
     const memberNameStarts = collectMemberNameStarts(code);
+    const placesByName = new Map<string, string>();
+    const conflictText = functionConflictText(index, module.uri);
 
     for (let tokenIndex = 0; tokenIndex < code.length; tokenIndex++) {
         const token = code[tokenIndex];
@@ -1018,16 +1021,22 @@ export function addAmbiguousReferenceDiagnostics(
             continue;
         }
 
-        const moduleNames = candidates
-            .map(candidate => uriFileName(candidate.uri))
-            .filter((value, position, all) => all.indexOf(value) === position)
-            .sort();
+        let places = placesByName.get(name);
+
+        if (places === undefined) {
+            places = candidates.every(({ symbol }) =>
+                symbol.kind === CompletionItemKind.Function)
+                ? conflictText(candidates.map(({ uri }) => uri))
+                : [...new Set(candidates.map(({ uri }) => uriFileName(uri)))]
+                    .sort().join(", ");
+            placesByName.set(name, places);
+        }
 
         result.push(createTokenDiagnostic(
             token,
-            DiagnosticSeverity.Error,
-            `Ссылка ${token.value} неоднозначна: ` +
-                `символ объявлен в ${moduleNames.join(", ")}`,
+            /* Как у conflicting-import: оттранслированный макрос работает. */
+            DiagnosticSeverity.Warning,
+            `Ссылка ${token.value} неоднозначна: символ объявлен в ${places}`,
             "ambiguous-reference",
             false,
             {

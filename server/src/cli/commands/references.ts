@@ -1,7 +1,14 @@
 
 import * as path from "path";
 
+import { isWrittenAt } from "../../analysis/flow/wordUse";
 import { pathToUri, uriToPath } from "../../core/identity/filePath";
+import {
+    lexRsl,
+    lowerBoundTokenIndex,
+    syntaxTokens,
+    type IRslToken
+} from "../../parsing/lexer";
 import {
     declarationLine,
     findDefinitions,
@@ -50,7 +57,7 @@ export async function references(
     let looked = "";
 
     if (found.length === 0 && !args.inFile) {
-        const unused = findUnusedLibraryDefinitions(args, catalog, name);
+        const unused = await findUnusedLibraryDefinitions(args, catalog, name);
 
         found.push(...unused.found);
         looked = unused.searched;
@@ -173,7 +180,11 @@ function referenceAnswer(
         lines: string[];
         starts: number[];
         callers: INestedDeclaration[];
+        /** Только у переменной: по ним видно, где в неё пишут. */
+        tokens: readonly IRslToken[];
     }>();
+    const variable = target.declaration.kind === "variable";
+    let written = 0;
     const seen = new Set<string>();
     const counted = new Set<string>();
     const lines: IQueryLine[] = [];
@@ -219,13 +230,19 @@ function referenceAnswer(
                 lines: text.split(/\r?\n/u),
                 starts,
                 callers: flatten(full?.declarations || [])
-                    .filter(item => item.declaration.kind === "macro")
+                    .filter(item => item.declaration.kind === "macro"),
+                tokens: variable ? syntaxTokens(lexRsl(text).tokens) : []
             };
             files.set(file, facts);
         }
 
         const offset = (facts.starts[line] || 0) + character;
         const text = (facts.lines[line] || "").trim().replace(/\s+/gu, " ");
+        const writes = variable && isWrittenAt(
+            facts.tokens, lowerBoundTokenIndex(facts.tokens, offset)
+        );
+
+        written += Number(writes);
 
         lines.push({
             file: catalog.relative(file),
@@ -236,7 +253,8 @@ function referenceAnswer(
             caller: facts.callers.filter(({ declaration }) =>
                 declaration.start <= offset && offset < declaration.end
             ).pop()?.path,
-            text: text.length > CODE_WIDTH ? text.slice(0, CODE_WIDTH) + "…" : text
+            text: (writes ? "запись  " : "") +
+                (text.length > CODE_WIDTH ? text.slice(0, CODE_WIDTH) + "…" : text)
         });
     }
 
@@ -262,6 +280,13 @@ function referenceAnswer(
         "; объявление, комментарии и строки не считаются, вызовы через " +
         "ExecMacroFile считаются; " + searched(catalog)
     ];
+
+    if (variable && !countOnly) {
+        summary.push(
+            "пишут в неё мест: " + written + ", они помечены «запись»; " +
+            "изменить её может и вызов, куда она передана"
+        );
+    }
 
     if (tooMany) {
         summary.push(

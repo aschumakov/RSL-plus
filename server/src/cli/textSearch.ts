@@ -19,6 +19,8 @@ export interface IRslTextHit {
     /** С единицы. */
     line: number;
     text: string;
+    /** Где в строке файла начинаются совпадения, с нуля. */
+    places: number[];
 }
 
 export interface IRslTextSearchResult {
@@ -117,23 +119,25 @@ export function searchRslText(
     files: readonly string[],
     query: string | readonly string[],
     limit: number,
-    word = false
+    word = false,
+    /** Сколько первых строк пропустить: они были на прежних страницах. */
+    skip = 0
 ): IRslTextSearchResult {
     const queries = typeof query === "string" ? [query] : query;
     const needles = queries.map(item => item.toLowerCase());
     const whole = word
         ? new RegExp(wholeWord(queries.map(item =>
-            item.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("|")), "iu")
+            item.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("|")), "giu")
         : undefined;
-    const matches = (line: string): boolean => whole
-        ? whole.test(line)
-        : needles.some(needle => line.toLowerCase().includes(needle));
+    const matches = (line: string): number[] => whole
+        ? placesOf(whole, line)
+        : needles.flatMap(needle => placesOfText(needle, line.toLowerCase()));
     const patterns = {
         cp866: anyOf(queries.map(cp866Pattern)),
         utf8: anyOf(queries.map(utf8Pattern))
     };
 
-    return searchLines(files, limit, matches, bytes => {
+    return searchLines(files, limit, skip, matches, bytes => {
         const encoding = encodingOf(bytes);
 
         return encoding === "utf16" ||
@@ -144,29 +148,109 @@ export function searchRslText(
 /**
  * Найти строки по регулярному выражению; undefined — в нём ошибка.
  *
- * Отсеять файл по байтам нельзя, поэтому декодируется каждый: на рабочем
- * проекте это около двух секунд.
+ * Отсеять файл по байтам нельзя, поэтому декодируется каждый. Строки сперва
+ * проходят выражение попроще: точное с `\b` на русских буквах шло по
+ * рабочему проекту 8,5 с, а вместе с отсевом — 0,3 с.
  */
 export function searchRslPattern(
     files: readonly string[],
-    pattern: string,
+    query: string,
     limit: number,
-    word = false
+    word = false,
+    skip = 0
 ): IRslTextSearchResult | undefined {
-    const source = withRslLetters(pattern);
+    /* Привычка из grep -P: регистр и так не различается. */
+    const pattern = query.replace(/^\(\?i\)/u, "");
+    const source = withRslLetters(pattern, RSL_LETTERS);
     let expression: RegExp;
 
     try {
-        expression = new RegExp(word ? wholeWord(source) : source, "iu");
+        expression = new RegExp(word ? wholeWord(source) : source, "giu");
     } catch (_error) {
         return undefined;
     }
 
-    return searchLines(files, limit, line => expression.test(line));
+    const loose = looseExpression(pattern);
+
+    return searchLines(files, limit, skip, line =>
+        !loose || loose.test(line) ? placesOf(expression, line) : []);
+}
+
+/** Начала совпадений; у выражения — флаг «g». */
+function placesOf(expression: RegExp, line: string): number[] {
+    /* Обычно совпадений нет: test дешевле перебора. */
+    expression.lastIndex = 0;
+
+    if (!expression.test(line)) {
+        return [];
+    }
+
+    expression.lastIndex = 0;
+
+    return [...line.matchAll(expression)].map(({ index }) => index);
+}
+
+function placesOfText(needle: string, line: string): number[] {
+    const result: number[] = [];
+
+    for (
+        let at = line.indexOf(needle);
+        at >= 0;
+        at = line.indexOf(needle, at + needle.length)
+    ) {
+        result.push(at);
+    }
+
+    return result;
+}
+
+/**
+ * Быстрое выражение, которое пропускает всё, что пропустит точное.
+ *
+ * Границы слов убраны, а «буква» — любой знак вне ASCII. Внутри проверки
+ * вперёд или назад послабление могло бы обернуться запретом, поэтому с ними
+ * отсева нет.
+ */
+function looseExpression(pattern: string): RegExp | undefined {
+    if (/\(\?<?[=!]/u.test(pattern) || !/\\[wWbB]/u.test(pattern)) {
+        return undefined;
+    }
+
+    try {
+        return new RegExp(withRslLetters(pattern, LOOSE_LETTERS), "iu");
+    } catch (_error) {
+        return undefined;
+    }
+}
+
+/** Чем заменить `\w`, `\W`, `\b` и `\B`. */
+interface ILetters {
+    word: string;
+    /** То же внутри `[^…]`: послабление там — набор поменьше. */
+    wordInNegated: string;
+    notWord: string;
+    boundary: string;
+    notBoundary: string;
 }
 
 /** Знаки имени в RSL: с русскими буквами. */
 const WORD_CHARS = "\\p{L}\\p{N}_";
+const LETTER = "[" + WORD_CHARS + "]";
+const RSL_LETTERS: ILetters = {
+    word: WORD_CHARS,
+    wordInNegated: WORD_CHARS,
+    notWord: "^" + WORD_CHARS,
+    boundary: `(?:(?<=${LETTER})(?!${LETTER})|(?<!${LETTER})(?=${LETTER}))`,
+    notBoundary: `(?:(?<=${LETTER})(?=${LETTER})|(?<!${LETTER})(?!${LETTER}))`
+};
+/** См. looseExpression. */
+const LOOSE_LETTERS: ILetters = {
+    word: "A-Za-z0-9_\\u0080-\\u{10FFFF}",
+    wordInNegated: "A-Za-z0-9_",
+    notWord: "^A-Za-z0-9_",
+    boundary: "(?:)",
+    notBoundary: "(?:)"
+};
 
 /**
  * То же выражение, но буквы — и русские.
@@ -175,13 +259,12 @@ const WORD_CHARS = "\\p{L}\\p{N}_";
  * пропускал бы `Macro Получить_Адрес`. Заодно снимаются лишние «\» (`\"`,
  * `\=`): с флагом «u» они запрещены, а пишут их по привычке.
  */
-function withRslLetters(pattern: string): string {
-    const letter = "[" + WORD_CHARS + "]";
+function withRslLetters(pattern: string, letters: ILetters): string {
     const replaced: Record<string, string> = {
-        w: letter,
-        W: "[^" + WORD_CHARS + "]",
-        b: `(?:(?<=${letter})(?!${letter})|(?<!${letter})(?=${letter}))`,
-        B: `(?:(?<=${letter})(?=${letter})|(?<!${letter})(?!${letter}))`
+        w: "[" + letters.word + "]",
+        W: "[" + letters.notWord + "]",
+        b: letters.boundary,
+        B: letters.notBoundary
     };
     let result = "";
     /** Начатый набор `[…]`; undefined — вне набора. */
@@ -202,10 +285,12 @@ function withRslLetters(pattern: string): string {
             } else if (next === "W") {
                 set.notWord = true;
             } else {
-                set.chars += next === "w" ? WORD_CHARS : kept;
+                set.chars += next !== "w"
+                    ? kept
+                    : set.negated ? letters.wordInNegated : letters.word;
             }
         } else if (set && char === "]") {
-            result += closedSet(set);
+            result += closedSet(set, letters);
             set = undefined;
         } else if (set) {
             set.chars += char;
@@ -230,15 +315,16 @@ function withRslLetters(pattern: string): string {
 function closedSet(
     { negated, chars, notWord }: {
         negated: boolean; chars: string; notWord: boolean;
-    }
+    },
+    letters: ILetters
 ): string {
     if (!notWord) {
         return "[" + (negated ? "^" : "") + chars + "]";
     }
 
     return negated
-        ? "(?:(?![" + chars + "])[" + WORD_CHARS + "])"
-        : "(?:[^" + WORD_CHARS + "]|[" + chars + "])";
+        ? "(?:(?![" + chars + "])[" + letters.word + "])"
+        : "(?:[" + letters.notWord + "]|[" + chars + "])";
 }
 
 function wholeWord(source: string): string {
@@ -248,7 +334,8 @@ function wholeWord(source: string): string {
 function searchLines(
     files: readonly string[],
     limit: number,
-    matches: (line: string) => boolean,
+    skip: number,
+    matches: (line: string) => number[],
     /** Может ли в файле что-то найтись: решается без декодирования. */
     mayContain: (bytes: Buffer) => boolean = () => true
 ): IRslTextSearchResult {
@@ -271,14 +358,18 @@ function searchLines(
         let count = 0;
 
         for (let at = 0; at < lines.length; at++) {
-            if (!matches(lines[at])) {
+            const places = matches(lines[at]);
+
+            if (places.length === 0) {
                 continue;
             }
 
             count++;
 
-            if (result.hits.length < limit) {
-                result.hits.push({ file, line: at + 1, text: lines[at].trim() });
+            if (result.total + count > skip && result.hits.length < limit) {
+                result.hits.push({
+                    file, line: at + 1, text: lines[at].trim(), places
+                });
             }
         }
 

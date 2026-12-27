@@ -95,16 +95,39 @@ export function findTransactionLeaks(
     const fields = fieldNamesOf(module);
     const finishing = finishingMacros(units, fields);
 
+    const begins = ({ tokens: own }: ICodeUnit): boolean =>
+        own.some((token, at) => wordOf(token) === BEGIN && isCallAt(own, at));
+    const finishes = ({ tokens: own }: ICodeUnit): boolean =>
+        own.some((token, at) => FINISH.has(wordOf(token)) && isCallAt(own, at));
+    /*
+     * Lock открыл транзакцию и вернулся, закроет её UnLock того же класса:
+     * кто кого позовёт, решает вызывающий. У такого Lock своё закрытие —
+     * только на случай ошибки.
+     */
+    const opensOnly = ({ tokens: own }: ICodeUnit): boolean => {
+        const failure = own.findIndex(token => wordOf(token) === "onerror");
+
+        return failure >= 0 && !own.some((token, at) => at < failure &&
+            FINISH.has(wordOf(token)) && isCallAt(own, at));
+    };
+    const paired = new Set(units
+        .filter(unit => finishes(unit) && !begins(unit))
+        .map(classOf));
+
+    paired.delete("");
+
     return units
-        .filter(({ tokens: own }) =>
-            own.some((token, at) =>
-                wordOf(token) === BEGIN && isCallAt(own, at)) &&
-            own.some((token, at) =>
-                FINISH.has(wordOf(token)) && isCallAt(own, at)))
+        .filter(unit => begins(unit) && finishes(unit) &&
+            !(paired.has(classOf(unit)) && opensOnly(unit)))
         .flatMap(unit => new TransactionFlow(
             module, unit, withoutVariables(finishing, unit), fields,
             undefined, undefined, index
         ).leaks());
+}
+
+/** `Класс` у метода `Класс.Метод`; у обычного макроса пусто. */
+function classOf({ name }: ICodeUnit): string {
+    return name.slice(0, Math.max(0, name.lastIndexOf(".")));
 }
 
 /** Ожидание внутри открытой транзакции. */

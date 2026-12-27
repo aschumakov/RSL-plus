@@ -66,6 +66,32 @@ export function variableUseAt(
         : "change";
 }
 
+/**
+ * Записывают ли в переменную прямо здесь: `u = …`, `u[1] = …` или `@u`.
+ *
+ * Уже, чем `change`: аргумент вызова мог измениться, но на вопрос «кто это
+ * меняет» отвечают места, где запись видна.
+ */
+export function isWrittenAt(
+    tokens: readonly IRslToken[],
+    at: number
+): boolean {
+    let next = at + 1;
+
+    while (isSymbolToken(tokens[next], "[")) {
+        let depth = 0;
+
+        do {
+            depth += isSymbolToken(tokens[next], "[") ? 1
+                : isSymbolToken(tokens[next], "]") ? -1 : 0;
+            next++;
+        } while (depth > 0 && next < tokens.length);
+    }
+
+    return isSymbolToken(tokens[next], "=") ||
+        isSymbolToken(tokens[at - 1], "@");
+}
+
 function isValueSign(token: IRslToken | undefined): boolean {
     return token !== undefined && (token.kind === "symbol"
         ? VALUE_SIGNS.has(token.raw)

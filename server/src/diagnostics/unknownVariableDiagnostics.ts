@@ -11,6 +11,7 @@ import {
     DiagnosticSeverity
 } from "vscode-languageserver";
 
+import { RslImporterNames } from "../analysis/imports/importerNames";
 import {
     isFullyKnownImportContext,
     type RslImportContextCompleteness
@@ -274,6 +275,25 @@ function* unknownVariableSteps(
      */
     let importIndex = 0;
     let fileIndex = 0;
+    /* Имена от подключивших: состав проекта читается по первому вопросу. */
+    let importerNames: RslImporterNames | undefined;
+    const fromImporters = new Map<string, boolean>();
+    const comesFromImporters = (name: string): boolean => {
+        const index = resolver.workspaceIndex;
+        const key = normalizeIdentifier(name);
+        let found = fromImporters.get(key);
+
+        if (found === undefined) {
+            importerNames ||= new RslImporterNames(
+                index, resolver.platformModuleCatalog
+            );
+            found = index.ensureImportersKnown() &&
+                importerNames.comesFromEveryImporter(module.uri, name);
+            fromImporters.set(key, found);
+        }
+
+        return found;
+    };
     /* Все ли базы класса видны: спрашивается на каждую находку в нём. */
     const knownAncestry = new Map<RslSymbol, boolean>();
 
@@ -374,6 +394,10 @@ function* unknownVariableSteps(
         }
 
         if (resolver.resolveAt(module.uri, module.symbolTree, token.start)) {
+            continue;
+        }
+
+        if (comesFromImporters(token.value)) {
             continue;
         }
 

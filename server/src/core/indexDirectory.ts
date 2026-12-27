@@ -35,6 +35,8 @@ export const RSL_INDEX_FILES = {
     referenceGraph: "reference-graph-v1",
     catalogStore: "catalog-store-v1",
     compactModules: "compact-modules-v1.json",
+    libraryRecords: "library-records-v1.json",
+    libraryNames: "library-names-v1.json",
     manifest: "manifest.json",
     writerLock: "writer.lock"
 } as const;
