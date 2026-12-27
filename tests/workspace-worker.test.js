@@ -1302,9 +1302,10 @@ function writeModule(directory, name, source) {
              * строки Import и скрытые объявления. Версия 5 — признак «макрос
              * читает аргументы через GetParm» и отпечаток от текста. Версия 7 —
              * приватные члены классов: их видит наследник из другого файла.
-             * Версия 8 — private строкой выше объявления.
+             * Версия 8 — private строкой выше объявления, 9 — длинные значения
+             * не обрываются посреди номера счёта.
              */
-            assert.strictEqual(parsed.version, 8);
+            assert.strictEqual(parsed.version, 9);
             assert.deepStrictEqual(
                 Object.keys(parsed.entries[0]).sort(),
                 [

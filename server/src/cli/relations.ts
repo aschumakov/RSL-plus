@@ -11,6 +11,11 @@ import type { RslProjectAnalysis } from "../application/projectAnalysis";
 import type { RslReferenceGraph } from "../analysis/referenceGraph";
 import type { IChangedFile } from "./changedFiles";
 import { signature } from "./declarations";
+import {
+    looseMemberCalls,
+    macroFileCalls,
+    type ICallPlace
+} from "./lostCalls";
 import { memberMentions, orphanCalls } from "./orphanCalls";
 import type { IRslFolderScope } from "./queryArguments";
 import { newProblems } from "./changeProblems";
@@ -49,7 +54,8 @@ interface ILost {
     file: string;
     name: string;
     was: string;
-    isMethod: boolean;
+    /** Класс, если это метод. */
+    container: string;
     /** И раньше была видна только своему файлу. */
     isPrivate: boolean;
     /** Осталась в файле, но закрыта от других. */
@@ -59,13 +65,11 @@ interface ILost {
 /** Чьё объявление досталось вызовам вместо прежнего. */
 interface IRedirected {
     owner: string;
-    calls: ICall[];
+    calls: ICallPlace[];
 }
 
-interface ICall {
-    uri: string;
+interface ICall extends ICallPlace {
     from: string;
-    line: number;
     args: number;
 }
 
@@ -500,12 +504,48 @@ export class RslRelations {
         const clean = new Map<string, string[]>();
 
         for (const item of lost) {
-            /* Кто зовёт метод, видно по типу объекта, а не по имени. */
-            const left = item.isMethod ? [] : this.unresolved(item);
-            const moved = item.isMethod ? [] : this.redirected(item);
             const name = catalog.relative(item.file);
 
-            if (left.length + moved.length === 0) {
+            if (item.container) {
+                /* Нет и самого класса — о вызовах скажет он. */
+                const loose = lost.some(({ container, file, name: other }) =>
+                    !container && file === item.file &&
+                    normalizeIdentifier(other) ===
+                        normalizeIdentifier(item.container))
+                    ? []
+                    : this.looseCalls(item);
+
+                if (loose?.length) {
+                    lines.push(
+                        name + (item.isHidden
+                            ? "  // закрыт метод: "
+                            : "  // удалён метод: ") + item.was,
+                        "  остались обращения ." + item.name + ", чей класс по " +
+                        "коду не виден или метода в нём нет: " + loose.length +
+                        ": " + this.placesOf(loose)
+                    );
+                } else if (!item.isHidden) {
+                    clean.set(name, [
+                        ...(clean.get(name) || []),
+                        item.was.replace(/\(.*/u, "") + (loose ? ""
+                            : " (метод: имя слишком частое, вызовы не проверены)")
+                    ]);
+                }
+
+                continue;
+            }
+
+            const named = item.isHidden
+                /* ExecMacroFile запускает и закрытую. */
+                ? { missing: [], others: [] }
+                : macroFileCalls(
+                    this.context, pathToUri(item.file),
+                    normalizeIdentifier(item.name)
+                );
+            const left = byPlace([...this.unresolved(item), ...named.missing]);
+            const moved = this.redirected(item);
+
+            if (left.length + moved.length + named.others.length === 0) {
                 /* Закрытая уже названа строкой «было». */
                 if (item.isHidden) {
                     continue;
@@ -513,8 +553,7 @@ export class RslRelations {
 
                 clean.set(name, [
                     ...(clean.get(name) || []),
-                    item.was.replace(/\(.*/u, "") +
-                        (item.isMethod ? " (метод: вызовы не проверены)" : "")
+                    item.was.replace(/\(.*/u, "")
                 ]);
                 continue;
             }
@@ -529,7 +568,12 @@ export class RslRelations {
                     : [],
                 ...moved.map(({ owner, calls }) =>
                     "  теперь зовут одноимённую из " + this.relative(owner) +
-                    ": " + calls.length + ": " + this.placesOf(calls))
+                    ": " + calls.length + ": " + this.placesOf(calls)),
+                ...named.others.length > 0
+                    ? ["  ExecMacroFile возьмёт одноимённую из Import этого " +
+                        "файла: " + named.others.length + ": " +
+                        this.placesOf(named.others)]
+                    : []
             );
         }
 
@@ -574,6 +618,16 @@ export class RslRelations {
             .filter(({ calls }) => calls.length > 0);
     }
 
+    /** Обращения к утраченному методу; undefined — проверить не вышло. */
+    private looseCalls(item: ILost): ICallPlace[] | undefined {
+        const found = looseMemberCalls(
+            this.context, pathToUri(item.file),
+            normalizeIdentifier(item.name), this.reachOf(item)
+        );
+
+        return found && byPlace(found);
+    }
+
     /** Из каких файлов утраченную процедуру было видно. */
     private reachOf(item: ILost): (call: { uri: string }) => boolean {
         const uri = pathToUri(item.file);
@@ -604,7 +658,7 @@ export class RslRelations {
             .map(({ uri }) => this.relative(uri));
     }
 
-    private placesOf(calls: readonly { uri: string; line: number }[]): string {
+    private placesOf(calls: readonly ICallPlace[]): string {
         return calls.slice(0, CALLERS_SHOWN)
             .map(call => this.relative(call.uri) + ":" + (call.line + 1))
             .join(", ") + (calls.length > CALLERS_SHOWN ? ", …" : "");
@@ -816,7 +870,7 @@ const isHidden = ({ declaration }: IProcedure): boolean =>
 const lostOf = (file: string, item: IProcedure, hidden: boolean): ILost => ({
     file,
     name: item.declaration.name,
-    isMethod: !!item.container,
+    container: item.container?.name || "",
     /* Приватный метод зовут и наследники. */
     isPrivate: !item.container && isHidden(item),
     isHidden: hidden,

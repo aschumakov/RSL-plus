@@ -38,8 +38,6 @@ export class RslQuerySession {
     libraryPaths: string[];
     /** Какой каталог индекса открыт: у пересозданного номер другой. */
     private indexId: bigint | undefined;
-    /** Каталоги библиотек сменили: граф на диске может быть ещё прежним. */
-    private librariesChanged = false;
     private catalog: RslCliCatalog | undefined;
     private references: ReferenceSession | undefined;
     private building = false;
@@ -236,7 +234,6 @@ export class RslQuerySession {
         const recreated = this.indexId !== undefined &&
             indexId !== undefined && indexId !== this.indexId;
 
-        this.librariesChanged ||= librariesChanged;
         this.libraryPaths = libraryPaths;
         this.indexId = indexId ?? this.indexId;
 
@@ -279,8 +276,7 @@ export class RslQuerySession {
         await catalog.verifyAll(Number.POSITIVE_INFINITY);
         this.catalog = catalog;
         this.references = new ReferenceSession(
-            catalog, this.libraryPaths, this.indexDirectory,
-            this.librariesChanged
+            catalog, this.libraryPaths, this.indexDirectory
         );
         this.verified = this.verified === false ? true : undefined;
 

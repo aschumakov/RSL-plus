@@ -4,7 +4,7 @@ import * as path from "path";
 import { pathToUri, uriToPath } from "../core/identity/filePath";
 import { contentFingerprint } from "../analysis/contentFingerprint";
 import type { RslReferenceGraph } from "../analysis/referenceGraph";
-import { pathListKey, uriKey } from "../core/identity/uriKey";
+import { uriKey } from "../core/identity/uriKey";
 import {
     resolveRslIndexDirectory,
     RSL_INDEX_FILES,
@@ -40,14 +40,7 @@ export class ReferenceSession {
     constructor(
         private readonly catalog: RslCliCatalog,
         private readonly libraryPaths: readonly string[],
-        private readonly indexDirectory: string,
-        /**
-         * Привести к этим библиотекам граф, посчитанный с другими.
-         *
-         * Обычно он годится и так: в rsl-plus.json и в редакторе пути бывают
-         * разные, а граф пишет редактор.
-         */
-        private readonly sameLibraries = false
+        private readonly indexDirectory: string
     ) {
         this.referenceIndex.configurePersistence(
             path.join(indexDirectory, RSL_INDEX_FILES.referenceIndex)
@@ -123,19 +116,11 @@ export class ReferenceSession {
         }
     }
 
-    /** Забыть в графе ссылки, которые задело обновление поставки. */
+    /**
+     * Забыть в графе ссылки, которые задело обновление поставки или другой
+     * список каталогов: порядок в нём решает, чей из одноимённых модулей взят.
+     */
     private async followLibrary(graph: RslReferenceGraph): Promise<void> {
-        const { libraryPaths } = this;
-
-        if (graph.size > 0 && !this.sameLibraries && pathListKey(
-            graph.savedLibraries) !== pathListKey(libraryPaths)) {
-            graph.libraries = graph.savedLibraries;
-
-            return;
-        }
-
-        graph.libraries = libraryPaths;
-
         if (graph.size === 0) {
             this.shards.forgetAll();
         }
@@ -143,11 +128,17 @@ export class ReferenceSession {
         const library = lazy.graphBuilder()
             .describeRslGraphLibraries(this.catalog);
 
-        if (library) {
-            /* По нему граф решает, чьи ссылки задело изменение. */
-            await this.referenceIndex.whenLoaded();
-            graph.useLibraryFiles(library);
+        if (!library) {
+            /* Каталог недоступен: граф остаётся с тем, что знал. */
+            graph.libraries = graph.savedLibraries;
+
+            return;
         }
+
+        graph.libraries = this.libraryPaths;
+        /* По нему граф решает, чьи ссылки задело изменение. */
+        await this.referenceIndex.whenLoaded();
+        graph.useLibraryFiles(library);
     }
 
     /**

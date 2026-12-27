@@ -7,6 +7,7 @@
  * трижды — сеансу MCP, который работал всё это время, команде с прежним
  * индексом и команде с индексом, построенным с нуля. Последний ответ и есть
  * верный, поэтому ошибка актуализации видна, какой бы ни была её причина.
+ * У команды своя копия индекса: общий успел бы обновить сеанс.
  */
 
 const assert = require("assert");
@@ -150,12 +151,15 @@ function scenario(title, change) {
 
             await answers(byCommand(index), mode.questions);
             await answers(bySession, mode.questions);
+            fs.cpSync(index, place.at("copy"), { recursive: true });
             await change(place);
             /* Имена файлов поставки сеанс перечитывает не чаще раза в минуту. */
             later += 3_600_000;
 
             const live = await answers(bySession, mode.questions);
-            const again = await answers(byCommand(index), mode.questions);
+            const again = await answers(
+                byCommand(place.at("copy")), mode.questions
+            );
 
             await command(project, index, ["index", mode.build]);
 
@@ -191,6 +195,10 @@ scenario("модуль поставки переименован", place =>
     place.rename("first/two.mac", "first/late.mac"));
 scenario("каталоги поставки в другом порядке", place =>
     place.libraries("second", "first"));
+scenario("одноимённый модуль подключает другую реализацию", place => {
+    place.write("second/Cb/gateway.mac", "Import two, both;\r\n" + macro("Gate"));
+    place.libraries("second", "first");
+});
 scenario("каталог и его подкаталог", place =>
     place.libraries("first", "first/Cb", "second"));
 scenario("такой же модуль появился в проекте", place =>

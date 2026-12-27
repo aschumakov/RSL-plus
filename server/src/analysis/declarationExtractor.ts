@@ -6,6 +6,7 @@
  * версии кэшей compactModuleCache и catalogStore.
  */
 
+import { cutBefore } from "../core/accountNumbers";
 import {
     isRslImportWord,
     startsRslImportDirective
@@ -1459,9 +1460,7 @@ function scanInitializerValue(
     const value = source.substring(valueStart, valueEnd)
         .replace(/\s+/g, " ")
         .trim();
-    return value.length > 120
-        ? value.substring(0, 117) + "..."
-        : value || undefined;
+    return shortValue(value) || undefined;
 }
 
 /**
@@ -2193,6 +2192,11 @@ function initializerText(
     const value = source.substring(node.valueStart, node.valueEnd)
         .replace(/\s+/g, " ")
         .trim();
-    if (!value) return undefined;
-    return value.length > 120 ? value.substring(0, 117) + "..." : value;
+    return shortValue(value) || undefined;
+}
+
+function shortValue(value: string): string {
+    return value.length > 120
+        ? value.substring(0, cutBefore(value, 117)) + "..."
+        : value;
 }

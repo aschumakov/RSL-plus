@@ -95,8 +95,9 @@ export interface IRslCatalogStoreStats {
  * 5: сводка return и возвращаемый приватный класс у Macro.
  * 6: приватные члены класса лежат в самом классе, а не среди скрытых.
  * 7: private строкой выше объявления; значения печатной формы — не параметры.
+ * 8: длинное значение не обрывается посреди номера счёта.
  */
-const STORE_VERSION = 7;
+const STORE_VERSION = 8;
 /** Версия корзин: командная строка читает их сама, см. indexing/projectCatalog. */
 export const RSL_CATALOG_STORE_VERSION = STORE_VERSION;
 const DEFAULT_BUCKETS = 32;

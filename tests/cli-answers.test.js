@@ -168,7 +168,29 @@ test("номера счетов, ИИН и БИН скрываются по на
 
         assert.match(cut, /edge\.mac:2/u);
         assert.ok(isClean(cut), cut);
+
+        /* Похожие строки в отказе на правку; значение переменной в outline. */
+        await assert.rejects(
+            tools.call("rsl_edit", {
+                file: "edge.mac", old: "// edge  none", new: "x"
+            }),
+            error => /Похожие строки/u.test(error.message) &&
+                isClean(error.message)
+        );
+        write("value.mac", [
+            'const LONG = "' + "x ".repeat((gap - 50) / 2) +
+                (gap % 2 ? "y " : "") + IIN + " " + "z ".repeat(30) + '";'
+        ]);
+
+        const outline = await tools.call("rsl_file", {
+            file: "value.mac", view: "outline"
+        });
+
+        assert.match(outline, /LONG/u);
+        assert.ok(isClean(outline), outline);
     }
+
+    fs.rmSync(path.join(ROOT, "value.mac"));
 
     fs.rmSync(path.join(ROOT, "edge.mac"));
     await assert.rejects(

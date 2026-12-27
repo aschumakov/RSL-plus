@@ -120,6 +120,7 @@
 - **editReview** — Что сообщить агенту после правки: новые проблемы и задетые вызовы.
 - **hiddenNumbers** — Номера счетов, ИИН и БИН в ответах команд: по настройке их не показывают.
 - **lazyModules** — Модули, которые грузятся, только когда нужны.
+- **lostCalls** — Вызовы удалённой процедуры, которых граф ссылок не покажет.
 - **main** — Команды грузятся по требованию: check тянет движок диагностики, запросы — свой набор. Тесты: cli-check, cli-query, import-advice, path-spelling, rule-severity-suppression.
 - **mcpServer** — `rsl-plus mcp` — сервер Model Context Protocol на stdin/stdout.
 - **mcpTools** — Инструменты MCP: четыре действия вместо команд со своими ключами. Тесты: cli-answers, cli-project-queries, edit-review, library-queries.

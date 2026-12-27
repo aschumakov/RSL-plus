@@ -1,5 +1,6 @@
 import * as fs from "fs";
 
+import { clip } from "./accountNumbers";
 import {
     cp866ByteOf,
     decodeRslSource,
@@ -137,7 +138,7 @@ function similarLines(text: string, old: string): string {
     }
 
     return "\nПохожие строки:" + best.slice(0, 3).map(at =>
-        "\n" + (at + 1) + "\t" + lines[at].trimEnd().slice(0, 160)
+        "\n" + (at + 1) + "\t" + clip(lines[at].trimEnd(), 160)
     ).join("");
 }
 

@@ -107,6 +107,9 @@ const STARTS = /^(?:from|where|and|order|group|union|having|values|inner|left)(?
 const ENDS = /^(?:select|from|where|and|by|values|join)$/iu;
 const FROM_BEFORE = /(?:^|[^\p{L}\p{N}_$#])from$/iu;
 const FROM_AFTER = /^from(?:[^\p{L}\p{N}_$#]|$)/iu;
+const LEVELS = new RegExp(
+    "[()]|" + sqlWord("select") + "|" + sqlWord("from"), "giu"
+);
 const SQL_WORDS = /(?:^|\s)(?:select|from|where|update|insert|delete|merge)\s/iu;
 
 /**
@@ -127,8 +130,9 @@ export function gluedWord(left: string, right: string): string | undefined {
 /**
  * Испортила ли склейка в этом месте готовый текст, который уходит в базу.
  *
- * В строке SQL и в комментарии слово — просто текст. А когда FROM хватает
- * всем SELECT, на стыке разорвано имя: `"select from" + "age from dual"`.
+ * В строке SQL и в комментарии слово — просто текст. А когда у SELECT есть и
+ * другой FROM, на стыке разорвано имя: `"select from" + "age from dual"`.
+ * Считаются они в своих скобках: `extract(year from d)` запросу не замена.
  * Текст разбирается один раз, сколько бы стыков в нём ни было.
  */
 export function gluedPlaces(sql: string): (at: number) => boolean {
@@ -137,12 +141,44 @@ export function gluedPlaces(sql: string): (at: number) => boolean {
     }
 
     const { code } = rslSqlCode(sql);
-    const count = (word: string): number =>
-        [...code.matchAll(new RegExp(sqlWord(word), "giu"))].length;
-    const lacksFrom = count("select") > count("from");
+    const root = { missing: 0 };
+    const open = [root];
+    /** С какого места какие скобки действуют. */
+    const levels = [{ from: 0, level: root }];
+
+    for (const { 0: word, index } of code.matchAll(LEVELS)) {
+        if (word === "(") {
+            open.push({ missing: 0 });
+        } else if (word === ")") {
+            /* Лишняя закрывающая: начало запроса неизвестно. */
+            open.length > 1 ? open.pop() : open.splice(0, 1, { missing: 0 });
+        } else {
+            open[open.length - 1].missing += /^s/iu.test(word) ? 1 : -1;
+            continue;
+        }
+
+        levels.push({ from: index + 1, level: open[open.length - 1] });
+    }
+
+    const lacksFrom = (at: number): boolean => {
+        let low = 0;
+        let high = levels.length - 1;
+
+        while (low < high) {
+            const middle = (low + high + 1) >> 1;
+
+            if (levels[middle].from <= at) {
+                low = middle;
+            } else {
+                high = middle - 1;
+            }
+        }
+
+        return levels[low].level.missing > 0;
+    };
 
     return at => code[at - 1] === sql[at - 1] && code[at] === sql[at] &&
-        (lacksFrom || !FROM_BEFORE.test(sql.slice(Math.max(0, at - 5), at)) &&
+        (lacksFrom(at) || !FROM_BEFORE.test(sql.slice(Math.max(0, at - 5), at)) &&
             !FROM_AFTER.test(sql.slice(at, at + 5)));
 }
 

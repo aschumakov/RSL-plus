@@ -65,8 +65,10 @@ import { errorSummary } from "../core/errorText";
  *
  * Версия 8: private строкой выше объявления и печатная форма вместо
  * параметров у Macro без скобок.
+ *
+ * Версия 9: длинное значение не обрывается посреди номера счёта.
  */
-const CACHE_VERSION = 8;
+const CACHE_VERSION = 9;
 const SAVE_DEBOUNCE_MS = 3000;
 
 /**

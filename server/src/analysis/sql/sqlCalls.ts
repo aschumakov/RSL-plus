@@ -43,7 +43,22 @@ type Arms = ReadonlyMap<number, number>;
 interface IVariant<T> {
     value: T;
     arms: Arms;
+    /** У текста — где слова могли слипнуться; см. Seams. */
+    seams?: Seams;
+    /** У текста — последний кусок: следующий может к нему прилипнуть. */
+    tail?: string;
 }
+
+/**
+ * Подозрительные стыки внутри значения строки.
+ *
+ * Стык принадлежит тексту, который из него получился, а не файлу: такая же
+ * пара слов бывает и в другом запросе. Дерево, а не список: склейка из тысячи
+ * кусков не копирует его тысячу раз.
+ */
+type Seams =
+    | (IGluedSql & { at: number })
+    | { left?: Seams; right?: Seams; shift: number };
 
 type Texts = readonly IVariant<string>[];
 type Lists = readonly IVariant<SqlParameterList>[];
@@ -128,14 +143,6 @@ export interface IGluedSql {
     word: string;
 }
 
-/** Подозрительный стык: ошибка это или нет, решит готовый текст запроса. */
-interface ISeam extends IGluedSql {
-    /** Обе строки вместе: по ним место находят в тексте. */
-    text: string;
-    /** Длина первой. */
-    at: number;
-}
-
 export interface IOverwrittenParameter {
     /** Имя массива в повторном присваивании. */
     token: IRslToken;
@@ -181,22 +188,14 @@ export function createSqlCallScan(
     return starts.length > 0 ? new SqlFlow(tokens, starts) : undefined;
 }
 
-/** Слипшееся слово на стыке этой строки со следующей. */
-function seamAt(tokens: readonly IRslToken[], at: number): ISeam | undefined {
+/** Могло ли слово слипнуться на стыке этой строки со следующей. */
+function seamAt(tokens: readonly IRslToken[], at: number): boolean {
     const plus = tokens[at + 1];
     const next = plus?.kind === "symbol" && plus.raw === "+"
         ? tokens[at + 2] : plus;
-    const word = next?.kind === "string"
-        ? gluedWord(tokens[at].value, next.value) : undefined;
 
-    return word && next
-        ? {
-            token: next,
-            word,
-            text: tokens[at].value + next.value,
-            at: tokens[at].value.length
-        }
-        : undefined;
+    return next?.kind === "string" &&
+        gluedWord(tokens[at].value, next.value) !== undefined;
 }
 
 /** Быстрый отсев по первой букве: цикл идёт по всем словам файла. */
@@ -208,8 +207,7 @@ class SqlFlow implements ISqlCallScan {
     readonly calls: ISqlCall[] = [];
     readonly overwritten: IOverwrittenParameter[] = [];
     readonly glued: IGluedSql[] = [];
-    private readonly seams = new Map<IRslToken, ISeam>();
-    /** О них уже сказано: одно выражение читается и дважды. */
+    /** О них уже сказано: один кусок попадает и в несколько запросов. */
     private readonly reported = new Set<IRslToken>();
     /** Где задан параметр, ещё не ушедший в запрос. */
     private readonly pending = new Map<ISqlParameter, number>();
@@ -693,6 +691,9 @@ class SqlFlow implements ISqlCallScan {
                             this.word(fails[0]) === "false"
                     );
                 }
+            } else if (SQL_COMMANDS.has(name)) {
+                /* `RsdRecordset(RsdCommand(…))`: в переменную команда не попадёт. */
+                this.value(at, close + 1, flow);
             } else if (!READERS.has(name)) {
                 this.passed(at + 2, close, flow);
             }
@@ -763,6 +764,7 @@ class SqlFlow implements ISqlCallScan {
     /** Массив и команду чужая процедура может изменить, строку — через `@`. */
     private passed(from: number, to: number, flow: IFlow): void {
         for (const [first, last] of this.split(from, to)) {
+            /* Запрос собран прямо в аргументе чужой процедуры. */
             if (this.tokens[first].kind === "string" && last > first + 1) {
                 this.findGluedQueries(this.text(first, last, flow));
             }
@@ -807,19 +809,22 @@ class SqlFlow implements ISqlCallScan {
     }
 
     /** Какие из подозрительных стыков попали в текст запроса. */
-    private findGlued(texts: Texts): void {
-        if (this.seams.size === 0) {
-            return;
-        }
+    private findGlued(
+        texts: Texts,
+        isQuery: (text: string) => boolean = () => true
+    ): void {
+        for (const { value, seams } of texts) {
+            const places = placesOf(seams)
+                .filter(({ token }) => !this.reported.has(token));
 
-        for (const { value } of texts) {
+            if (places.length === 0 || !isQuery(value)) {
+                continue;
+            }
+
             const isGlued = gluedPlaces(value);
 
-            for (const [token, { text, at, word }] of this.seams) {
-                const found = value.indexOf(text);
-
-                if (found >= 0 && isGlued(found + at)) {
-                    this.seams.delete(token);
+            for (const { token, word, at } of places) {
+                if (isGlued(at)) {
                     this.reported.add(token);
                     this.glued.push({ token, word });
                 }
@@ -829,9 +834,7 @@ class SqlFlow implements ISqlCallScan {
 
     /** То же, когда текст ушёл не в известный запуск SQL: см. QUERY. */
     private findGluedQueries(texts: Texts): void {
-        if (this.seams.size > 0) {
-            this.findGlued(texts.filter(({ value }) => QUERY.test(value)));
-        }
+        this.findGlued(texts, text => QUERY.test(text));
     }
 
     private value(from: number, to: number, flow: IFlow): Value | undefined {
@@ -942,32 +945,20 @@ class SqlFlow implements ISqlCallScan {
     /** Возможные значения строкового выражения. */
     private text(from: number, to: number, flow: IFlow): Texts {
         const parts: Texts[] = [];
+        const firsts: IRslToken[] = [];
         let start = from;
-
-        this.findSeams(from, to);
 
         for (;;) {
             const plus = this.find("+", start, to);
 
             parts.push(this.operand(start, plus < 0 ? to : plus, flow));
+            firsts.push(this.tokens[start]);
 
             if (plus < 0) {
-                return joined(parts);
+                return joined(parts, firsts);
             }
 
             start = plus + 1;
-        }
-    }
-
-    /** Стыки соседних строк: RSL склеивает их и без знака «+». */
-    private findSeams(from: number, to: number): void {
-        for (let at = from; at < to - 1; at++) {
-            const seam = this.tokens[at].kind === "string"
-                ? seamAt(this.tokens, at) : undefined;
-
-            if (seam && !this.reported.has(seam.token)) {
-                this.seams.set(seam.token, seam);
-            }
         }
     }
 
@@ -983,7 +974,7 @@ class SqlFlow implements ISqlCallScan {
             const parts = this.tokens.slice(from, to);
 
             return parts.every(part => part.kind === "string")
-                ? always(parts.map(part => part.value).join(""))
+                ? joined(parts.map(part => always(part.value)), parts)
                 : UNKNOWN;
         }
 
@@ -1123,19 +1114,72 @@ function withParameter(lists: Lists, parameter: ISqlParameter): Lists {
         ({ value: [...value, parameter], arms }));
 }
 
+/** Подозрительные стыки по порядку, с местами в готовом тексте. */
+function placesOf(seams: Seams | undefined): (IGluedSql & { at: number })[] {
+    const result: (IGluedSql & { at: number })[] = [];
+    const queue = seams ? [{ seams, shift: 0 }] : [];
+
+    for (let next = queue.pop(); next; next = queue.pop()) {
+        const { seams: item, shift } = next;
+
+        if ("token" in item) {
+            result.push({ ...item, at: item.at + shift });
+            continue;
+        }
+
+        if (item.right) {
+            queue.push({ seams: item.right, shift: shift + item.shift });
+        }
+
+        if (item.left) {
+            queue.push({ seams: item.left, shift });
+        }
+    }
+
+    return result;
+}
+
+/** Склеить два текста; token — если второй написан строкой прямо здесь. */
+function glue(
+    left: IVariant<string>,
+    right: IVariant<string>,
+    token: IRslToken | undefined
+): Omit<IVariant<string>, "arms"> {
+    const at = left.value.length;
+    const word = token?.kind === "string"
+        ? gluedWord(left.tail ?? left.value, right.value) : undefined;
+    const before = left.seams;
+    const after = right.seams;
+    let seams = after ? { left: before, right: after, shift: at } : before;
+
+    if (word) {
+        seams = { left: seams, right: { token: token!, word, at }, shift: 0 };
+    }
+
+    return {
+        value: left.value + right.value,
+        seams,
+        tail: right.tail ?? right.value
+    };
+}
+
 /** Все сочетания частей; слишком много — текст неизвестен. */
-function joined(parts: readonly Texts[]): Texts {
+function joined(
+    parts: readonly Texts[],
+    /** Первые токены частей: по ним показывают место склейки. */
+    firsts: readonly IRslToken[] = []
+): Texts {
     if (parts.length === 1) {
         return parts[0];
     }
 
     let result: Texts = always("");
 
-    for (const part of parts) {
+    for (const [at, part] of parts.entries()) {
         const next = variants(result.flatMap(left => part
             .filter(right => together(left.arms, right.arms))
             .map(right => ({
-                value: left.value + right.value,
+                ...glue(left, right, firsts[at]),
                 arms: right.arms.size === 0
                     ? left.arms
                     : new Map([...left.arms, ...right.arms])
@@ -1197,8 +1241,8 @@ function mergeValues(
     let listsKnown = true;
 
     for (const [value, arm] of values) {
-        const mark = <T>({ value: item, arms }: IVariant<T>): IVariant<T> => ({
-            value: item,
+        const mark = <T>({ arms, ...item }: IVariant<T>): IVariant<T> => ({
+            ...item,
             arms: branch === undefined
                 ? arms
                 : new Map([...arms, [branch, arm]])
@@ -1261,12 +1305,12 @@ function variants<T>(
 
     const unique = new Map<string, IVariant<T>>();
 
-    for (const [at, { value, arms }] of items.entries()) {
+    for (const [at, { arms, ...item }] of items.entries()) {
         const key = keys[at];
         const known = unique.get(key);
 
         unique.set(key, {
-            value,
+            ...item,
             arms: known
                 ? new Map([...arms].filter(([branch, arm]) =>
                     known.arms.get(branch) === arm))
@@ -1287,8 +1331,8 @@ function withoutArmsAfter(
 ): Map<string, Value> {
     const inside = (variant: IVariant<unknown>): boolean =>
         [...variant.arms.keys()].some(branch => branch > from);
-    const strip = <T>({ value, arms }: IVariant<T>): IVariant<T> => ({
-        value,
+    const strip = <T>({ arms, ...item }: IVariant<T>): IVariant<T> => ({
+        ...item,
         arms: new Map([...arms].filter(([branch]) => branch <= from))
     });
     const result = new Map<string, Value>();

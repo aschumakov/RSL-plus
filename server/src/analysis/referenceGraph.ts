@@ -432,6 +432,10 @@ export class RslReferenceGraph {
             }
         }
 
+        /* Файлы те же, но списком каталогов граф подписан другим. */
+        this.libraryDirty ||= pathListKey(this.libraries) !==
+            pathListKey(this.savedLibraries);
+
         const collect = (): void => changes.forEach((change, uri) =>
             this.dependentsOn(uri, change).forEach(key => affected.add(key)));
 
@@ -552,6 +556,12 @@ export class RslReferenceGraph {
     /** Знает ли граф все ссылки из этого файла. */
     answersFor(uri: string): boolean {
         return this.nodes.get(uriKey(uri))?.links !== undefined;
+    }
+
+    /** Файлы, где этот назван строкой: `ExecMacroFile("lib.mac", …)`. */
+    filesNaming(uri: string): string[] {
+        return [...this.mentioners.get(rslGraphModuleName(uriKey(uri))) || []]
+            .map(key => this.nodes.get(key)!.uri).sort();
     }
 
     /** Другие файлы, где встречается имя: в вызове, строке или комментарии. */
@@ -858,6 +868,7 @@ export class RslReferenceGraph {
 
         const manifestPath = path.join(this.directory, MANIFEST);
         const files = this.nodes.size;
+        const { libraries } = this;
         const library = this.libraryDirty ? [...this.library.values()] : undefined;
 
         this.dirty.clear();
@@ -885,7 +896,7 @@ export class RslReferenceGraph {
             await fs.promises.writeFile(
                 manifestPath,
                 JSON.stringify({
-                    version: GRAPH_VERSION, files, libraries: this.libraries
+                    version: GRAPH_VERSION, files, libraries
                 }),
                 "utf8"
             );
@@ -898,6 +909,8 @@ export class RslReferenceGraph {
 
             throw error;
         }
+
+        this.savedLibraries = libraries;
     }
 
     private export(node: IGraphNode): IRslGraphFile {

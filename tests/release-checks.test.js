@@ -132,12 +132,37 @@ test("SQL: слова слиплись на стыке строк", () => {
         '  ExecSqlSelect("select from" + "age from dual");',
         '  ExecSqlSelect("select \'a" + "from b\' from dual");'
     ), []);
+    /* Такие же слова в другом макросе и в другом месте запроса — не стык. */
+    assert.deepStrictEqual(glued(
+        '  MsgBox("t_" + "order ");', '  ExecSqlSelect("select t_order from dual");',
+        '  ExecSqlSelect("select t_a, t_order from dual where t_c = \'t_" + "order \'");'
+    ), []);
+    /* FROM внутри EXTRACT и подзапроса запросу не замена. */
+    assert.deepStrictEqual(glued(
+        '  ExecSqlSelect("select t_name" +',
+        '    "from dparty_dbt where extract(year from t_date) = 2026");',
+        '  ExecSqlSelect("select t_name, (select max(t_id) from dual) t_id" +',
+        '    "from dparty_dbt");',
+        '  ExecSqlSelect("select t_a from t where t_b in (select t_from" +',
+        '    "from dual)");'
+    ), ["sql-glued-words:3", "sql-glued-words:5", "sql-glued-words:7"]);
+    /* Запрос дописан следующим оператором; команда внутри вызова. */
+    assert.deepStrictEqual(glued(
+        '  var sql = "select t_name from dparty_dbt";',
+        '  if (x) sql = sql + "where t_id = 1"; end;',
+        "  ExecSqlSelect(sql);",
+        '  return RsdRecordset(RsdCommand("select t_id" + "from dpay_dbt"));'
+    ), ["sql-glued-words:3", "sql-glued-words:5"]);
 });
 
 test("SQL: длинный запрос проверяется за линейное время", () => {
     const time = count => {
-        const tokens = syntaxTokens(lexRsl("ExecSqlSelect(\"select a\"" +
-            " + \"b, t_a and\"".repeat(count) + ");").tokens);
+        /* Куски разные: одинаковый нашёлся бы сразу в начале текста. */
+        const parts = Array.from({ length: count },
+            (_, at) => ` + "b${at}, t_${at} and"`);
+        const tokens = syntaxTokens(lexRsl(
+            'ExecSqlSelect("select a"' + parts.join("") + ");"
+        ).tokens);
         let best = Infinity;
 
         for (let run = 0; run < 5; run++) {

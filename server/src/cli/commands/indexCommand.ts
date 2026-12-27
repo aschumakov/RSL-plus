@@ -257,7 +257,7 @@ async function buildGraph(
     await catalog.verifyAll(Number.POSITIVE_INFINITY);
 
     const session = new ReferenceSession(
-        catalog, args.libraryPaths, indexDirectory, true
+        catalog, args.libraryPaths, indexDirectory
     );
     const uris = [...catalog.allRecords()].map(item => item.record.uri);
     const graph = await session.openGraph();

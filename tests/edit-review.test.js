@@ -196,6 +196,58 @@ test("закрытую процедуру, которую звали, видно
     );
 });
 
+test("вызов через ExecMacroFile удалённой процедуры виден", async () => {
+    write("lib.mac", ["Macro Fee(a)", "    return a;", "End;"]);
+    write("spare.mac", ["Macro Fee(a)", "    return a;", "End;"]);
+    write("starter.mac", [
+        "Macro Start()", '    ExecMacroFile("lib.mac", "Fee", 1);', "End;"
+    ]);
+
+    /* Закрытую ExecMacroFile запускает и дальше. */
+    assert.doesNotMatch(
+        await edit("lib.mac", "Macro Fee(a)", "Private Macro Fee(a)"), /starter/u
+    );
+    await edit("lib.mac", "Private Macro Fee(a)", "Macro Fee(a)");
+
+    assert.match(
+        await edit("lib.mac", "Macro Fee(a)", "Macro Other2(a)"),
+        /удалена: macro Fee\(a\)\n {2}остались вызовы без объявления: 1: starter\.mac:2/u
+    );
+
+    /* Файл по-прежнему видит Fee, но уже чужую. */
+    await edit("lib.mac", "Macro Other2(a)", "Import spare;\nMacro Fee(a)");
+    assert.match(
+        await edit("lib.mac", "Macro Fee(a)", "Macro Other2(a)"),
+        /возьмёт одноимённую из Import этого файла: 1: starter\.mac:2/u
+    );
+});
+
+test("удалённый и закрытый метод: названы обращения, оставшиеся ничьими", async () => {
+    write("box.mac", [
+        "Class TBox()", "    Macro Weigh()", "        return 1;", "    End;",
+        "End;", "Class TBag()", "    Macro Weigh()", "        return 2;",
+        "    End;", "End;"
+    ]);
+    write("boxes.mac", [
+        "Import box;", "Macro Use(any)", "    var box = TBox(), bag = TBag();",
+        "    box.Weigh();", "    bag.Weigh();", "    any.Weigh();", "End;"
+    ]);
+
+    const rename = (from, to) => tools.call("rsl_edit", {
+        file: "box.mac",
+        old: "Class TBox()\n    " + from, new: "Class TBox()\n    " + to
+    });
+
+    assert.match(
+        await rename("Macro Weigh()", "Private Macro Weigh()"),
+        /закрыт метод: [^\n]*Weigh\(\)\n[^\n]*\.Weigh[^\n]*: 2: boxes\.mac:4, boxes\.mac:6/iu
+    );
+    assert.match(
+        await rename("Private Macro Weigh()", "Macro Mass()"),
+        /удалён метод: [^\n]*Weigh\(\)\n[^\n]*: 2: boxes\.mac:4, boxes\.mac:6/iu
+    );
+});
+
 test("длинный ответ на правку не предлагает повторить её", async () => {
     write("long.mac", [
         "Macro Wide()", "    return \"" + "x".repeat(20000) + "\";", "End;"
