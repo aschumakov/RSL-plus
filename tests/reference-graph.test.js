@@ -376,6 +376,79 @@ test("сервер считает граф в своём потоке и сле�
     await service.dispose();
 });
 
+test("поставку обновили между запусками редактора", async () => {
+    reset();
+
+    const library = path.join(ROOT, "delivery");
+    const supply = (name, ...lines) =>
+        fs.writeFileSync(path.join(library, name), lines.join("\r\n") + "\r\n");
+
+    fs.mkdirSync(library, { recursive: true });
+    write("client.mac", "Import gate;", "Macro Client()", "  Target();", "End;");
+    supply("gate.mac", "Import one;", "Macro Gate()", "End;");
+    supply("one.mac", "Macro Target()", "End;");
+    supply("two.mac", "Macro Target()", "End;");
+
+    const session = new RslQuerySession(PROJECT);
+
+    await session.freshCatalog();
+
+    const uris = fs.readdirSync(PROJECT)
+        .filter(name => name.endsWith(".mac")).map(uriOf);
+    const launch = async () => {
+        const logs = [];
+        const service = new RslReferenceGraphService({
+            referenceIndex,
+            catalogStore: new RslCatalogStore({ saveDebounceMs: 3_600_000 }),
+            isOpen: () => false, log: message => logs.push(message)
+        });
+
+        service.configure(path.join(session.indexDirectory, "graph-delivery"), {
+            contextRoot: session.contextRoot,
+            indexDirectory: session.indexDirectory, libraryPaths: [library]
+        });
+        await service.start(uris);
+        service.settle();
+
+        /* Подсчёты идут один за другим: последний ничего не оставил. */
+        for (let quiet = 0, at = 0; quiet < 5 && at < 1000; at++) {
+            await new Promise(resolve => setTimeout(resolve, 20));
+            quiet = !service.held && !service.libraryUnchecked &&
+                service.graph.missing(uris).length === 0 ? quiet + 1 : 0;
+        }
+
+        const target = service.graph.linksFrom(uriOf("client.mac"));
+        const links = name => service.graph.linksTo(
+            pathToFileURL(path.join(library, name)).toString(), "module/3:target"
+        ).length;
+        const answer = [links("one.mac"), links("two.mac")];
+
+        assert.ok(target);
+        await service.dispose();
+
+        return { answer, logs: logs.join("\n") };
+    };
+    const referenceIndex = new ReferenceIndex();
+
+    assert.deepStrictEqual((await launch()).answer, [1, 0]);
+
+    const same = await launch();
+
+    assert.deepStrictEqual(same.answer, [1, 0]);
+    assert.match(same.logs, /сверен с библиотеками/u, "пересчитывать нечего");
+
+    supply("gate.mac", "Import two;", "Macro Gate()", "End;");
+
+    const updated = await launch();
+
+    assert.deepStrictEqual(updated.answer, [0, 1]);
+    assert.match(updated.logs, /Библиотеки изменились, задето файлов: 1\./u);
+
+    /* Диск с поставкой отключили: она не исчезла. */
+    fs.renameSync(library, library + "-off");
+    assert.deepStrictEqual((await launch()).answer, [0, 1]);
+});
+
 (async () => {
     let failed = 0;
 

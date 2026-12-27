@@ -1,5 +1,6 @@
 import type { Range } from "vscode-languageserver";
 
+import { clip } from "../core/accountNumbers";
 import type { IIndexedModule } from "../workspaceIndex";
 import { publicLines } from "./hiddenStrings";
 import type {
@@ -155,7 +156,7 @@ export function codeOfFinding(
 
     return !code || /^\/[/*]/u.test(code)
         ? undefined
-        : code.length > MAX_CODE ? code.slice(0, MAX_CODE) + "…" : code;
+        : clip(code, MAX_CODE);
 }
 
 /** Сообщение и совет одной строкой. */

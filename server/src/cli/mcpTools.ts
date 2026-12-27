@@ -1,6 +1,8 @@
 import * as fs from "fs";
 import * as path from "path";
 
+import { cutBefore, HIDDEN_NUMBER, hideNumbers } from "../core/accountNumbers";
+import { errorMessage } from "../core/errorText";
 import { canonicalPath } from "../core/identity/filePath";
 import { relativeRslPath } from "../core/rslFiles";
 import { decodeRslSourceText } from "../core/textDecoding";
@@ -17,7 +19,7 @@ import { runRslCheck } from "./checkCommand";
 import { flatten } from "./commands/definitions";
 import { RslEditReview } from "./editReview";
 import { readDeclarationsOf, readFullDeclarations } from "../indexing/projectCatalog";
-import { HIDDEN_NUMBER, hideNumbers, hidesNumbers } from "./hiddenNumbers";
+import { hidesNumbers } from "./hiddenNumbers";
 import { RslQuerySession } from "./querySession";
 
 /**
@@ -201,6 +203,14 @@ export const RSL_MCP_TOOLS = [
 
 type ToolArguments = Record<string, unknown>;
 
+/** Весь ответ и какую его страницу показать. */
+interface IToolAnswer {
+    lines: string[];
+    page: number;
+    /** Чем ещё сократить ответ, кроме page. */
+    hint?: string;
+}
+
 export class RslMcpTools {
     private readonly session: RslQuerySession;
     private readonly review: RslEditReview;
@@ -216,14 +226,26 @@ export class RslMcpTools {
     }
 
     async call(name: string, args: ToolArguments): Promise<string> {
-        const answer = await this.answer(name, args);
+        /*
+         * Номера скрываются до деления на страницы, и в отказе тоже: он
+         * повторяет имя или текст из запроса.
+         */
+        const shown = hidesNumbers(this.session.contextRoot)
+            ? hideNumbers
+            : (text: string): string => text;
 
-        return hidesNumbers(this.session.contextRoot)
-            ? hideNumbers(answer)
-            : answer;
+        try {
+            const { lines, page, hint } = await this.answer(name, args);
+
+            return name === "rsl_edit"
+                ? firstPage(lines.map(shown))
+                : pageOf(lines.map(shown), page, hint);
+        } catch (error) {
+            throw new Error(shown(errorMessage(error)));
+        }
     }
 
-    private async answer(name: string, args: ToolArguments): Promise<string> {
+    private async answer(name: string, args: ToolArguments): Promise<IToolAnswer> {
         const page = optionalNumber(args, "page") || 1;
 
         switch (name) {
@@ -231,19 +253,30 @@ export class RslMcpTools {
                 const found = this.session.reading(() =>
                     this.search(args, page) || this.find(args));
 
-                return pageOf(
-                    await found, isSearch(args) ? 1 : page, "сузьте folder"
-                );
+                return {
+                    lines: await found,
+                    page: isSearch(args) ? 1 : page,
+                    hint: "сузьте folder"
+                };
             }
             case "rsl_usages":
-                return pageOf(
-                    await this.session.reading(() => this.usages(args)), page,
-                    "сузьте folder или возьмите count_only"
-                );
+                return {
+                    lines: await this.session.reading(() => this.usages(args)),
+                    page,
+                    hint: "сузьте folder или возьмите count_only"
+                };
             case "rsl_file":
                 return this.session.reading(() => this.file(args, page));
             case "rsl_edit":
-                return pageOf(await this.edit(args), 1);
+                /* Повтор вызова ради страницы сделал бы правку второй раз. */
+                if (page > 1) {
+                    throw new Error(
+                        "у rsl_edit нет page: повтор снова изменил бы файл. " +
+                        "Файл не изменён"
+                    );
+                }
+
+                return { lines: await this.edit(args), page };
             default:
                 throw new Error("неизвестный инструмент: " + name);
         }
@@ -377,11 +410,11 @@ export class RslMcpTools {
         });
     }
 
-    private async file(args: ToolArguments, page: number): Promise<string> {
+    private async file(args: ToolArguments, page: number): Promise<IToolAnswer> {
         const file = await this.session.resolveFile(text(args, "file"));
         const view = optionalText(args, "view") || "text";
-        const limited = (lines: readonly string[], hint?: string): string =>
-            pageOf(lines, page, hint);
+        const limited = (lines: string[], hint?: string): IToolAnswer =>
+            ({ lines, page, hint });
 
         switch (view) {
             case "outline":
@@ -404,7 +437,7 @@ export class RslMcpTools {
                     "один макрос — macro"
                 );
             case "text":
-                return pageOf(await this.read(file, args), page, "другое место — from/to");
+                return limited(await this.read(file, args), "другое место — from/to");
             default:
                 throw new Error("неизвестный view: " + view);
         }
@@ -681,6 +714,20 @@ function pageOf(
     ].join("\n");
 }
 
+/** Ответ на правку: по страницам его не спросишь, повтор — новая правка. */
+function firstPage(lines: readonly string[]): string {
+    const [first, ...rest] = splitPages(lines);
+
+    return [
+        ...first,
+        ...rest.length > 0
+            ? ["… ответ обрезан, а правка сделана — не повторяйте её; " +
+                "остальное: rsl_file с view: \"check\", " +
+                "rsl_usages с changed_since: \"HEAD\""]
+            : []
+    ].join("\n");
+}
+
 /** По строкам; строка длиннее страницы — список мест — делится по запятым. */
 function splitPages(lines: readonly string[]): string[][] {
     const pages: string[][] = [[]];
@@ -707,7 +754,7 @@ function splitLine(line: string): string[] {
 
     while (rest.length >= ANSWER_LIMIT) {
         const comma = rest.lastIndexOf(", ", ANSWER_LIMIT - 4);
-        const end = comma > 0 ? comma + 2 : ANSWER_LIMIT - 2;
+        const end = comma > 0 ? comma + 2 : cutBefore(rest, ANSWER_LIMIT - 2);
 
         parts.push(rest.slice(0, end));
         rest = rest.slice(end);

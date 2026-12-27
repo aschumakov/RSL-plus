@@ -3,7 +3,8 @@ import type { Diagnostic } from "vscode-languageserver";
 
 import { canonicalPath } from "../core/identity/filePath";
 import { decodeRslSourceText } from "../core/textDecoding";
-import type { RslCliCatalog } from "../indexing/projectCatalog";
+import { rslOwnedDeclarations } from "../analysis/declarationPath";
+import { readDeclarationsOf, type RslCliCatalog } from "../indexing/projectCatalog";
 import { normalizeIdentifier } from "../parsing/lexer";
 import { openProjectCheck } from "./projectCheck";
 
@@ -13,8 +14,9 @@ import { openProjectCheck } from "./projectCheck";
  * Проверка файла целиком тут не помогает: в рабочем модуле бывает под две
  * сотни давних предупреждений, и среди них не видно своего. Поэтому файл
  * проверяется дважды — в нынешнем виде и в виде ревизии, — и печатается
- * разница. Сообщение считается тем же, если совпали важность, текст и
- * строка кода, на которой оно стоит: номера строк после правки сдвигаются.
+ * разница. Сообщение считается тем же, если совпали проверка, важность,
+ * текст, строка кода и процедура, в которой оно стоит: номера строк после
+ * правки сдвигаются, а такая же строка бывает и в соседней процедуре.
  */
 
 export interface IRslChangedSource {
@@ -30,15 +32,126 @@ const NAMES_SHOWN = 15;
 const UNKNOWN_NAME = "unknown-variable";
 const SEVERITY = ["", "E", "W"];
 
-function key(diagnostic: Diagnostic, lines: readonly string[]): string {
-    return diagnostic.severity + "|" + diagnostic.message + "|" +
-        /*
-         * Имя уже в сообщении, а строка с ним — заголовок процедуры: новый
-         * параметр не делает прежние «не используется» новыми.
-         */
-        (diagnostic.code === "unused-declaration"
-            ? ""
-            : (lines[diagnostic.range.start.line] || "").trim());
+/** Одно сообщение проверки и где оно стоит. */
+interface IPlacedProblem {
+    diagnostic: Diagnostic;
+    /** Процедура или класс: `склад.добавить`; пусто — код модуля. */
+    owner: string;
+    key: string;
+}
+
+/** Сообщения файла вместе с процедурами, в которых они стоят. */
+function placed(
+    found: readonly Diagnostic[],
+    source: string
+): { problems: IPlacedProblem[]; owners: ReadonlySet<string> } {
+    const lines = source.split(/\r\n|\r|\n/u);
+    const units = found.length === 0
+        ? []
+        : [...rslOwnedDeclarations(
+            readDeclarationsOf(source)?.declarations || []
+        )].filter(({ declaration }) => declaration.kind !== "variable")
+            .map(({ declaration, container }) => ({
+                name: normalizeIdentifier(
+                    (container && container + ".") + declaration.name
+                ),
+                start: declaration.start,
+                end: declaration.end
+            }));
+    const starts = lineStarts(source);
+
+    return {
+        owners: new Set(units.map(unit => unit.name)),
+        problems: found.map(diagnostic => {
+            const { start } = diagnostic.range;
+            const offset = starts[start.line] + start.character;
+
+            return {
+                diagnostic,
+                /* Вложенные идут после объемлющих: последняя — самая узкая. */
+                owner: units.filter(unit =>
+                    unit.start <= offset && offset < unit.end).pop()?.name ?? "",
+                key: [
+                    diagnostic.code,
+                    diagnostic.severity,
+                    diagnostic.message,
+                    /*
+                     * Имя уже в сообщении, а строка с ним — заголовок
+                     * процедуры: новый параметр не делает прежние «не
+                     * используется» новыми.
+                     */
+                    diagnostic.code === "unused-declaration"
+                        ? ""
+                        : (lines[start.line] || "").trim()
+                ].join("|")
+            };
+        })
+    };
+}
+
+function lineStarts(source: string): number[] {
+    return [0, ...[...source.matchAll(/\r\n|\r|\n/gu)]
+        .map(match => match.index + match[0].length)];
+}
+
+/**
+ * Каких сообщений раньше не было и сколько прежних исчезло.
+ *
+ * Сначала сходятся сообщения одной и той же процедуры. Процедуру могли и
+ * переименовать, и разделить, а незакрытый IF прячет в неё соседние, поэтому
+ * оставшееся сходится и без неё — если прежней больше нет или нынешней не
+ * было.
+ */
+function compare(
+    was: ReturnType<typeof placed>,
+    now: ReturnType<typeof placed>
+): { fresh: Diagnostic[]; fixed: number } {
+    const left = new Set(was.problems);
+    const match = (
+        problems: readonly IPlacedProblem[],
+        keyOf: (problem: IPlacedProblem) => string,
+        isSame: (old: IPlacedProblem, problem: IPlacedProblem) => boolean
+    ): IPlacedProblem[] => {
+        const known = new Map<string, IPlacedProblem[]>();
+
+        for (const old of left) {
+            const items = known.get(keyOf(old));
+
+            if (items) {
+                items.push(old);
+            } else {
+                known.set(keyOf(old), [old]);
+            }
+        }
+
+        return problems.filter(problem => {
+            const items = known.get(keyOf(problem)) || [];
+            const at = items.findIndex(old => isSame(old, problem));
+
+            if (at < 0) {
+                return true;
+            }
+
+            left.delete(items[at]);
+            items.splice(at, 1);
+
+            return false;
+        });
+    };
+    const rest = match(
+        now.problems, item => item.owner + "|" + item.key, () => true
+    );
+    const fresh = left.size === 0 ? rest : match(
+        rest,
+        item => item.key,
+        (old, problem) => !now.owners.has(old.owner) ||
+            !was.owners.has(problem.owner)
+    );
+
+    return {
+        fresh: fresh.map(({ diagnostic }) => diagnostic),
+        fixed: left.size
+    };
 }
 
 /** Неизвестные имена и первые их места. */
@@ -118,29 +231,18 @@ export function newProblems(
 
     for (const result of now) {
         const file = canonicalPath(contextRoot, result.file);
-        const current = decodeRslSourceText(fs.readFileSync(file)).split(/\r\n|\r|\n/u);
-        const previous = (before.get(file) ?? "").split(/\r\n|\r|\n/u);
         const past = was.get(result.uri)?.diagnostics || [];
         /* Неизвестные имена, о которых проект не просил, — отдельной строкой. */
         const counted = (diagnostic: Diagnostic): boolean =>
             (diagnostic.severity ?? 1) <= 2 &&
             !(namesForced && diagnostic.code === UNKNOWN_NAME);
-        const left = new Map<string, number>();
-
-        for (const diagnostic of past.filter(counted)) {
-            const name = key(diagnostic, previous);
-
-            left.set(name, (left.get(name) || 0) + 1);
-        }
-
-        const fresh = result.diagnostics.filter(counted).filter(diagnostic => {
-            const name = key(diagnostic, current);
-            const count = left.get(name) || 0;
-
-            left.set(name, count - 1);
-
-            return count <= 0;
-        });
+        const { fresh, fixed: gone } = compare(
+            placed(past.filter(counted), before.get(file) ?? ""),
+            placed(
+                result.diagnostics.filter(counted),
+                decodeRslSourceText(fs.readFileSync(file))
+            )
+        );
         const broken = fresh.some(diagnostic => diagnostic.severity !== 2 &&
             /* Ошибка в запросе разбору остального файла не мешает. */
             !String(diagnostic.code).startsWith("sql-"));
@@ -182,9 +284,7 @@ export function newProblems(
             lines.push(...newNames(relative(file), result.diagnostics, past));
         }
 
-        for (const count of left.values()) {
-            fixed += Math.max(0, count);
-        }
+        fixed += gone;
     }
 
     const listed = lines.filter(line => / {2}[EW] /u.test(line)).length;

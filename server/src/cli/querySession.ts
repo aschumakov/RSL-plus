@@ -157,16 +157,16 @@ export class RslQuerySession {
     }
 
     /**
-     * Кого задела правка параметров или удаление процедуры.
+     * Кого задела правка: другие параметры, удалённое, закрытое или новое имя.
      *
      * Правка тела чужих вызовов не ломает: граф ради неё не открывается.
      */
     async changedSignatures(file: string, before: string): Promise<string[]> {
-        if (!lazy.relations().hasChangedSignatures(file, before)) {
+        const catalog = await this.freshCatalog();
+
+        if (!lazy.relations().hasChangedSignatures(file, before, catalog)) {
             return [];
         }
-
-        const catalog = await this.freshCatalog();
 
         try {
             return await withRelations(
@@ -224,8 +224,8 @@ export class RslQuerySession {
      * Забыть всё загруженное, если оно посчитано по другим исходным данным:
      * человек сменил каталоги библиотек или очистил индекс.
      *
-     * Состав самой поставки не сверяется: она почти не меняется, а обход
-     * тысяч её файлов на каждый запрос дорог.
+     * Нужные проекту файлы поставки сверяет каталог, а новые в ней замечает
+     * через минуту: см. RslLibraryModuleIndex.refresh.
      */
     private forgetOutdated(): void {
         const libraryPaths = projectLibraryPaths(this.contextRoot);

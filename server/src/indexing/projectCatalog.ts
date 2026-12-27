@@ -132,6 +132,7 @@ export class RslCliCatalog {
         const before = new Set(this.files);
 
         this.collectFiles();
+        this.libraries.refresh();
         this.verified.clear();
         this.reachable = undefined;
 

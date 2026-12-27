@@ -78,6 +78,27 @@ export interface IRslGraphFile {
     links?: IRslGraphLinks;
 }
 
+/**
+ * Модуль библиотеки, по которому разрешались имена проекта.
+ *
+ * Своих ссылок у него нет, а чужие от него зависят: поставку обновили — и
+ * `Target()` ведёт в другой файл, хотя в проекте не изменилось ничего.
+ */
+export interface IRslGraphLibraryFile {
+    uri: string;
+    mtimeMs: number;
+    size: number;
+    imports: string[];
+    surface: number[];
+}
+
+/** Модуль библиотеки сейчас; состав считают, только если он изменился. */
+export interface IRslCurrentLibraryFile {
+    uri: string;
+    stamp: { mtimeMs: number; size: number };
+    describe(): Pick<IRslGraphLibraryFile, "imports" | "surface">;
+}
+
 interface IGraphNode extends Omit<IRslGraphFile, "links"> {
     key: UriKey;
     links?: Int32Array;
@@ -125,8 +146,9 @@ const LINK_FIELDS = 6;
  * 5: имена, которых файл сам не видит: см. RSL_UNSEEN.
  * 7: члены после вызова и скобок, методы в R2M.
  * 9: ссылки на функции библиотек.
+ * 10: сами модули библиотек — чтобы заметить обновление поставки.
  */
-const GRAPH_VERSION = 9;
+const GRAPH_VERSION = 10;
 /**
  * Цель имени, которого нет ни в файле, ни в его Import.
  *
@@ -136,9 +158,13 @@ const GRAPH_VERSION = 9;
 export const RSL_UNSEEN = "unseen:";
 const DEFAULT_BUCKETS = 64;
 const MANIFEST = "graph.json";
+const LIBRARY = "library.json";
 const LENGTH_LIMIT = 255;
 /** Сколько файлов принимается за раз: дольше занимать поток нельзя. */
 const ACCEPT_SLICE = 32;
+
+/** Модуля не было или больше нет: что он заслонял, по именам не сказать. */
+const EVERYTHING: IRslSurfaceChange = { everything: true, names: [] };
 
 /** Столбец и длина имени одним числом: ссылок сотни тысяч. */
 export function packRslGraphPlace(character: number, length: number): number {
@@ -168,6 +194,11 @@ export class RslReferenceGraph {
     private readonly unreadable = new Set<UriKey>();
     /** Каталоги библиотек: часть имён ведёт в них. */
     libraries: readonly string[] = [];
+    /** Модули из них: см. IRslGraphLibraryFile. */
+    private readonly library = new Map<UriKey, IRslGraphLibraryFile>();
+    private libraryDirty = false;
+    /** Каталоги библиотек у прочитанного с диска. */
+    savedLibraries: readonly string[] = [];
     /** Идёт замена ссылок многих файлов: ответить пока нечем. */
     busy = false;
     private readonly importers = new Map<string, Set<UriKey>>();
@@ -301,10 +332,7 @@ export class RslReferenceGraph {
     shown(uri: string, surface: readonly number[] = []): number {
         const affected = this.affectedBy(uri, surface);
 
-        for (const key of affected) {
-            this.forgetLinks(key);
-            this.options.onAffected?.(this.nodes.get(key)!.uri);
-        }
+        this.forget(affected);
 
         return affected.size;
     }
@@ -361,10 +389,89 @@ export class RslReferenceGraph {
      */
     affectedBy(uri: string, surface: readonly number[]): Set<UriKey> {
         const known = this.nodes.get(uriKey(uri));
-        const change: IRslSurfaceChange = known
-            ? diffRslSurface(known.surface, surface)
-            : { everything: true, names: [] };
 
+        return this.dependentsOn(uri, known
+            ? diffRslSurface(known.surface, surface)
+            : EVERYTHING);
+    }
+
+    /**
+     * Модули библиотек сейчас такие: забыть ссылки тех, кого это касается.
+     *
+     * Видящих ищут и по прежним связям, и по новым: модуль, который поставка
+     * подключала раньше, и модуль, который подключает теперь, — разные.
+     * Возвращает, сколько файлов потеряли ссылки.
+     */
+    useLibraryFiles(current: readonly IRslCurrentLibraryFile[]): number {
+        const affected = new Set<UriKey>();
+        const changes = new Map<string, IRslSurfaceChange>();
+        const next = new Map<UriKey, IRslGraphLibraryFile>();
+
+        for (const { uri, stamp, describe } of current) {
+            const key = uriKey(uri);
+            const known = this.library.get(key);
+
+            if (known && known.mtimeMs === stamp.mtimeMs &&
+                known.size === stamp.size) {
+                next.set(key, known);
+                continue;
+            }
+
+            const file = { uri, ...stamp, ...describe() };
+
+            next.set(key, file);
+            /* Import входит в surface: другой список меняет всё. */
+            changes.set(uri, known
+                ? diffRslSurface(known.surface, file.surface)
+                : EVERYTHING);
+        }
+
+        for (const [key, { uri }] of this.library) {
+            if (!next.has(key)) {
+                changes.set(uri, EVERYTHING);
+            }
+        }
+
+        const collect = (): void => changes.forEach((change, uri) =>
+            this.dependentsOn(uri, change).forEach(key => affected.add(key)));
+
+        if (changes.size === 0) {
+            return 0;
+        }
+
+        collect();
+        this.setLibrary([...next.values()]);
+        collect();
+        this.libraryDirty = true;
+        this.forget(affected);
+
+        return affected.size;
+    }
+
+    private setLibrary(files: readonly IRslGraphLibraryFile[]): void {
+        for (const [key, { imports }] of this.library) {
+            imports.forEach(name => this.importers.get(name)?.delete(key));
+        }
+
+        this.library.clear();
+
+        for (const file of files) {
+            const key = uriKey(file.uri);
+
+            this.library.set(key, file);
+            file.imports.forEach(name => addTo(this.importers, name, key));
+        }
+    }
+
+    private forget(files: ReadonlySet<UriKey>): void {
+        for (const key of files) {
+            this.forgetLinks(key);
+            this.options.onAffected?.(this.nodes.get(key)!.uri);
+        }
+    }
+
+    /** Чьи ссылки задевает такая перемена в модуле. */
+    private dependentsOn(uri: string, change: IRslSurfaceChange): Set<UriKey> {
         if (!change.everything && change.names.length === 0) {
             return new Set();
         }
@@ -388,7 +495,10 @@ export class RslReferenceGraph {
         return result;
     }
 
-    /** Кто видит модуль: через Import, в том числе чужой, или назвав строкой. */
+    /**
+     * Какие файлы проекта видят модуль: через Import, в том числе чужой и
+     * библиотечный, или назвав строкой.
+     */
     dependentsOf(uri: string): Set<UriKey> {
         const start = uriKey(uri);
         const result = new Set<UriKey>(
@@ -404,7 +514,10 @@ export class RslReferenceGraph {
                 if (!seen.has(key)) {
                     seen.add(key);
                     queue.push(key);
-                    result.add(key);
+
+                    if (this.nodes.has(key)) {
+                        result.add(key);
+                    }
                 }
             }
         }
@@ -682,7 +795,17 @@ export class RslReferenceGraph {
             }
         }
 
+        try {
+            this.setLibrary(JSON.parse(await fs.promises.readFile(
+                path.join(this.directory, LIBRARY), "utf8"
+            )) as IRslGraphLibraryFile[]);
+        } catch (_error) {
+            /* Библиотек не было: появившиеся сочтутся новыми. */
+        }
+
+        this.savedLibraries = manifest.libraries || [];
         this.dirty.clear();
+        this.libraryDirty = false;
         /* Файл исчез между запусками: его имена больше никуда не ведут. */
         removed.forEach(uri => this.remove(uri));
 
@@ -696,7 +819,9 @@ export class RslReferenceGraph {
         this.importers.clear();
         this.mentioners.clear();
         this.referrers.clear();
+        this.library.clear();
         this.dirty.clear();
+        this.libraryDirty = false;
     }
 
     flush(): Promise<void> {
@@ -709,7 +834,9 @@ export class RslReferenceGraph {
 
     private async save(): Promise<void> {
         if (
-            !this.directory || this.dirty.size === 0 || !isRslIndexWritable()
+            !this.directory || !isRslIndexWritable() ||
+            this.dirty.size === 0 &&
+                !(this.libraryDirty && this.nodes.size > 0)
         ) {
             return;
         }
@@ -731,8 +858,10 @@ export class RslReferenceGraph {
 
         const manifestPath = path.join(this.directory, MANIFEST);
         const files = this.nodes.size;
+        const library = this.libraryDirty ? [...this.library.values()] : undefined;
 
         this.dirty.clear();
+        this.libraryDirty = false;
 
         try {
             await fs.promises.mkdir(this.directory, { recursive: true });
@@ -743,6 +872,13 @@ export class RslReferenceGraph {
                     this.bucketPath(bucket),
                     JSON.stringify(nodes.map(node => this.export(node))),
                     "utf8"
+                );
+            }
+
+            if (library) {
+                await fs.promises.writeFile(
+                    path.join(this.directory, LIBRARY),
+                    JSON.stringify(library), "utf8"
                 );
             }
 
@@ -757,6 +893,8 @@ export class RslReferenceGraph {
             for (const bucket of buckets.keys()) {
                 this.dirty.add(bucket);
             }
+
+            this.libraryDirty ||= library !== undefined;
 
             throw error;
         }

@@ -7,6 +7,7 @@ import {
     type IRslTableNames,
     type RslTableAction
 } from "../../analysis/sql/sqlTables";
+import { clip } from "../../core/accountNumbers";
 import { decodeRslSourceText } from "../../core/textDecoding";
 import type { RslCliCatalog } from "../../indexing/projectCatalog";
 import { lexRsl, syntaxTokens } from "../../parsing/lexer";
@@ -115,7 +116,7 @@ export function tableUses(
             file: catalog.relative(file),
             line: line + 1,
             text: (TITLES[action] || action) + "  " +
-                (code.length > 140 ? code.slice(0, 137) + "…" : code),
+                clip(code, 140),
             caller: enclosingMacro(parsed, file, line)
         })),
         next: args.page && last < all.length ? args.page + 1 : undefined

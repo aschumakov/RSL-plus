@@ -65,6 +65,9 @@ interface IRslLibraryRoot {
     files: number;
 }
 
+/** Чаще имена файлов библиотеки не перечитываются. */
+const OLDEST_NAMES_MS = 60_000;
+
 function sameItems(
     left: readonly string[],
     right: readonly string[]
@@ -77,6 +80,9 @@ export class RslLibraryModuleIndex {
     private roots = new Map<string, IRslLibraryRoot>();
     private answers = new Map<string, string | undefined>();
     private stats = { scans: 0, files: 0, hits: 0, misses: 0, yields: 0 };
+    /** Когда прочитаны имена и сколько это заняло: см. refresh. */
+    private scannedAt = 0;
+    private scanMs = 0;
     /** Файлы, пришедшие из библиотек: см. remember. */
     private fromLibrary = new Set<UriKey>();
 
@@ -174,6 +180,25 @@ export class RslLibraryModuleIndex {
     invalidate(): void {
         this.roots.clear();
         this.answers.clear();
+    }
+
+    /**
+     * Обойти каталоги заново, если имена прочитаны давно.
+     *
+     * Для процесса, который отвечает агенту всю сессию: наблюдателя за
+     * файлами у него нет, а модуль в поставку могли добавить. Обход стоит
+     * 0,1 с, по сети — секунды, поэтому на него уходит не больше сотой
+     * доли времени.
+     */
+    refresh(): void {
+        const age = Date.now() - this.scannedAt;
+
+        if (this.scannedAt > 0 &&
+            age > Math.max(OLDEST_NAMES_MS, this.scanMs * 100)) {
+            this.invalidate();
+            this.scannedAt = 0;
+            this.scanMs = 0;
+        }
     }
 
     /**
@@ -470,6 +495,8 @@ export class RslLibraryModuleIndex {
             .reduce((total, item) => total + item.length, 0);
         this.stats.scans++;
         this.stats.files += root.files;
+        this.scannedAt = Date.now();
+        this.scanMs += this.scannedAt - started;
 
         this.options.log?.(
             "Библиотека " + directory + ": имён " + root.files + ", " +

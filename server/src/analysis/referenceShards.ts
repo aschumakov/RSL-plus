@@ -158,6 +158,8 @@ export class RslReferenceShardStore extends RslBucketStore {
     private workspaceUris: Set<UriKey> | undefined;
     private libraries: readonly string[] = [];
     private librariesKey = "";
+    /** Устаревшие записи корзин, которые ещё не прочитаны с диска. */
+    private readonly forgotten = new Set<UriKey>();
 
     constructor(private options: IRslReferenceShardOptions = {}) {
         super("refs-", "записей о ссылках", options, {
@@ -168,6 +170,7 @@ export class RslReferenceShardStore extends RslBucketStore {
 
     configurePersistence(directory: string | undefined): void {
         super.configurePersistence(directory);
+        this.forgotten.clear();
         this.loaded.clear();
         this.loading.clear();
     }
@@ -322,9 +325,35 @@ export class RslReferenceShardStore extends RslBucketStore {
         this.scheduleSave();
     }
 
-    /** Файл изменился: всё, что о нём записано, устарело. */
+    /**
+     * Файл изменился: всё, что о нём записано, устарело.
+     *
+     * Кого ещё задело изменение, знает граф, и он назовёт их сам. Пока он
+     * пуст, спросить некого, поэтому забываются все.
+     */
     invalidate(uri: string): void {
-        this.forgetEntry(uri);
+        if (this.isBlind) {
+            this.forgetAll();
+        } else {
+            this.forgetEntry(uri);
+        }
+    }
+
+    /** Граф ведут, но он ещё не построен: см. invalidate. */
+    private get isBlind(): boolean {
+        return this.graph?.size === 0;
+    }
+
+    /** Куда ведут имена, больше не известно ни об одном файле. */
+    forgetAll(): void {
+        this.loading.clear();
+
+        for (let bucket = 0; bucket < this.buckets; bucket++) {
+            this.loaded.set(bucket, new Map());
+            this.dirty.add(bucket);
+        }
+
+        this.forgotten.clear();
     }
 
     /**
@@ -400,7 +429,10 @@ export class RslReferenceShardStore extends RslBucketStore {
         const bucket = stableBucket(key, this.buckets);
         const entries = this.loaded.get(bucket);
 
-        if (entries?.delete(key)) {
+        if (!entries || this.loading.has(bucket)) {
+            this.forgotten.add(key);
+            this.dirty.add(bucket);
+        } else if (entries.delete(key)) {
             this.dirty.add(bucket);
         }
     }
@@ -422,18 +454,21 @@ export class RslReferenceShardStore extends RslBucketStore {
      * имени, а корзина — одной шестьдесят четвёртой файлов.
      */
     private ensureBucket(bucket: number): Promise<void> {
-        if (this.loaded.has(bucket)) {
-            return Promise.resolve();
-        }
-
+        /* Сначала чтение: корзина на месте, но ещё пуста. */
         const running = this.loading.get(bucket);
 
         if (running) {
             return running;
         }
 
+        if (this.loaded.has(bucket)) {
+            return Promise.resolve();
+        }
+
         const promise = this.loadBucket(bucket).finally(() => {
-            this.loading.delete(bucket);
+            if (this.loading.get(bucket) === promise) {
+                this.loading.delete(bucket);
+            }
         });
 
         this.loading.set(bucket, promise);
@@ -446,7 +481,11 @@ export class RslReferenceShardStore extends RslBucketStore {
 
         this.loaded.set(bucket, entries);
 
-        if (!this.directory) {
+        /*
+         * Без графа записи прошлого запуска не проверить: сам файл мог
+         * остаться прежним, а модуль, в который ведёт имя, — нет.
+         */
+        if (!this.directory || this.isBlind) {
             return;
         }
 
@@ -484,7 +523,8 @@ export class RslReferenceShardStore extends RslBucketStore {
         for (const file of parsed.files || []) {
             const key = uriKey(file.uri);
 
-            if (this.workspaceUris && !this.workspaceUris.has(key)) {
+            if (this.workspaceUris && !this.workspaceUris.has(key) ||
+                this.forgotten.delete(key)) {
                 continue;
             }
 
@@ -513,6 +553,9 @@ export class RslReferenceShardStore extends RslBucketStore {
             /* Каталог занят другим процессом: см. RslIndexWriterLock. */
             return true;
         }
+
+        /* Забытое в непрочитанной корзине надо убрать и с диска. */
+        await this.ensureBucket(bucket);
 
         const entries = this.loaded.get(bucket);
 

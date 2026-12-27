@@ -11,7 +11,6 @@ import * as fs from "fs";
 import { uriToPath } from "../core/identity/filePath";
 import { decodeRslSourceText } from "../core/textDecoding";
 import {
-    GetImportedMacroFilesFromTokens,
     GetMacroFileCallsFromTokens,
     type IRslMacroFileCall
 } from "../execMacroDefinition";
@@ -19,6 +18,10 @@ import { moduleReferenceKey } from "../language/moduleName";
 import { lexRsl, normalizeIdentifier, type IRslToken } from "../parsing/lexer";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule } from "../workspaceIndex";
+import {
+    extractCompactDeclarations,
+    type IRslDeclarationDescriptor
+} from "./declarationExtractor";
 import { RslImportLinks } from "./imports/importLinks";
 
 export interface IMissingMacroTarget extends IRslMacroFileCall {
@@ -61,7 +64,7 @@ export function findMissingMacroTargets(
 
     /** Видит ли файл имя: своё, в том числе private, или через Import. */
     const knows = (target: string, name: string): boolean => {
-        const owners = index.projectExports.who(name);
+        const owners = index.projectExports.callable(name);
 
         if (owners.has(target) || !!platform?.modulesDeclaring(name).length ||
             read(target)?.names.has(name) !== false) {
@@ -100,9 +103,15 @@ export function findMissingMacroTargets(
         return false;
     };
 
+    /** Своя процедура с этим именем: что она делает со строками, неизвестно. */
+    const isOwn = (name: IRslToken): boolean =>
+        resolver.resolveName(
+            module.uri, module.symbolTree, name.value, name.start
+        )?.uri.startsWith("file:") === true;
+
     return calls.flatMap(call => {
         /* `"GetDealID(i)"` — не имя: что с ним сделает вызов, неизвестно. */
-        if (!PLAIN_NAME.test(call.macro.value)) {
+        if (!PLAIN_NAME.test(call.macro.value) || isOwn(call.name)) {
             return [];
         }
 
@@ -138,17 +147,26 @@ function readMacros(
         return undefined;
     }
 
-    const names = new Set<string>();
-
-    tokens.forEach((token, at) => {
-        /* Скобка — `Class (База) Имя`; лишнее имя здесь безвредно. */
-        if (
-            token.kind === "identifier" &&
-            /^(?:macro|class|\))$/iu.test(tokens[at - 1]?.raw || "")
-        ) {
-            names.add(normalizeIdentifier(token.value));
-        }
+    const { declarations, imports } = extractCompactDeclarations("", {
+        tokens,
+        includePrivate: true,
+        includeNestedCallables: true,
+        skipReturnHints: true
     });
+    const names = new Set<string>();
+    /* Метод класса и переменную ExecMacroFile не запустит. */
+    const add = (items: readonly IRslDeclarationDescriptor[]): void =>
+        items.forEach(item => {
+            if (item.kind !== "variable") {
+                names.add(normalizeIdentifier(item.name));
+            }
 
-    return { names, imports: GetImportedMacroFilesFromTokens(tokens) };
+            if (item.kind === "macro") {
+                add(item.children);
+            }
+        });
+
+    add(declarations);
+
+    return { names, imports };
 }

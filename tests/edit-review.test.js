@@ -121,6 +121,99 @@ test("смена параметров и удаление называют чу�
     assert.match(removed, /удалена: macro Rest\(a\)\n {2}остались вызовы без объявления: 1: main\.mac:5/u);
 });
 
+test("такое же предупреждение в другой процедуре — новое", async () => {
+    write("twins.mac", [
+        "Macro First()", "    var spare;", "    return 1;", "End;",
+        "Macro Second()", "    return 2;", "End;"
+    ]);
+
+    const moved = await tools.call("rsl_edit", {
+        file: "twins.mac",
+        old: "    var spare;\n    return 1;\nEnd;\nMacro Second()\n",
+        new: "    return 1;\nEnd;\nMacro Second()\n    var spare;\n"
+    });
+
+    assert.match(moved, /предупреждений 1; исчезло прежних: 1;[^]*twins\.mac:5 {2}W unused-declaration/u);
+
+    /* Переименованная процедура приносит свои предупреждения с собой. */
+    write("renamed.mac", ["Macro Old()", "    var spare;", "    return 1;", "End;"]);
+    assert.match(
+        await edit("renamed.mac", "Macro Old()", "Macro Renamed()"),
+        /предупреждений 0;/u
+    );
+});
+
+test("вызовы, молча доставшиеся одноимённой процедуре, названы", async () => {
+    write("near.mac", ["Macro Rate(a)", "    return a;", "End;"]);
+    write("far.mac", ["Macro Rate(a)", "    return a * 2;", "End;"]);
+    write("bank.mac", [
+        "Import far, near;", "Macro Pay()", "    return Rate(1);", "End;"
+    ]);
+
+    const names = ["near.mac", "far.mac"];
+    const nearest = (await Promise.all(names.map(file =>
+        tools.call("rsl_usages", { name: "Rate", declared_in: file }))))
+        .findIndex(answer => /bank\.mac/u.test(answer));
+    const [used, other] = nearest === 0 ? names : names.reverse();
+    const moved = "  теперь зовут одноимённую из " + other + ": 1: bank.mac:3";
+
+    const hidden = await edit(used, "Macro Rate(a)", "Private Macro Rate(a)");
+
+    assert.ok(hidden.includes(
+        used + "  // закрыта от других файлов: macro Rate(a)\n" + moved
+    ), hidden);
+
+    /* Вернули: вызов снова здесь, и об одноимённой сказано. */
+    const opened = await edit(used, "Private Macro Rate(a)", "Macro Rate(a)");
+
+    assert.match(opened, /зовут: мест 1/u);
+    assert.ok(opened.includes("одноимённые есть и в " + other), opened);
+
+    const removed = await tools.call("rsl_edit", {
+        file: used, macro: "Rate", new: "Macro Other(a)\n    return a;\nEnd;"
+    });
+
+    assert.ok(removed.includes(
+        used + "  // удалена: macro Rate(a)\n" + moved
+    ), removed);
+
+    /* И то же с новой процедурой: она забирает вызов себе. */
+    assert.match(
+        await edit(used, "Macro Other(a)", "Macro Rate(a)"),
+        /macro Rate\(a\) {2}\/\/ новая\n {2}одноимённые есть и в [^]*bank\.mac:3/u
+    );
+});
+
+test("закрытую процедуру, которую звали, видно: вызовы без объявления", async () => {
+    write("shop.mac", ["Macro Sell(a)", "    return a;", "End;"]);
+    write("shopper.mac", [
+        "Import shop;", "Macro Go()", "    return Sell(1);", "End;"
+    ]);
+
+    assert.match(
+        await edit("shop.mac", "Macro Sell(a)", "Private Macro Sell(a)"),
+        /закрыта от других файлов: macro Sell\(a\)\n {2}остались вызовы без объявления: 1: shopper\.mac:3/u
+    );
+});
+
+test("длинный ответ на правку не предлагает повторить её", async () => {
+    write("long.mac", [
+        "Macro Wide()", "    return \"" + "x".repeat(20000) + "\";", "End;"
+    ]);
+
+    const answer = await edit("long.mac", "Macro Wide()", "Macro Wide2()");
+
+    assert.match(answer, /правка сделана — не повторяйте её/u);
+    assert.doesNotMatch(answer, /page/u);
+    await assert.rejects(
+        tools.call("rsl_edit", {
+            file: "long.mac", old: "Macro Wide2()", new: "Macro Wide3()", page: 2
+        }),
+        /нет page[^]*Файл не изменён/u
+    );
+    assert.match(fs.readFileSync(at("long.mac"), "latin1"), /Wide2/u);
+});
+
 test("давнее «не используется» в изменённом заголовке — не новое", async () => {
     write("head.mac", ["Macro F(oldParam)", "    return 1;", "End;"]);
 

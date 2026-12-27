@@ -89,7 +89,7 @@
 ## server/src/analysis/sql
 
 - **sqlBinding** — Места параметров в тексте SQL и то, что в них попадёт. Тесты: sql-parameters.
-- **sqlCalls** — Запуски SQL в файле: какой текст и какие параметры дойдут до сервера.
+- **sqlCalls** — Запуски SQL в файле: какой текст и какие параметры дойдут до сервера. Тесты: release-checks.
 - **sqlLexer** — Облегчённый разбор текста SQL: где строки, комментарии и имена в кавычках. Тесты: sql-parameters.
 - **sqlMistakes** — Ошибки, которые видны по самому тексту запроса, без базы.
 - **sqlRewrite** — Тот же запрос с SqlParam вместо склейки.
@@ -129,9 +129,9 @@
 - **projectCheck** — Проверка файлов с настройками проекта для команд запросов.
 - **queryArguments** — Аргументы команд запросов: разбор, корень проекта, библиотеки, файлы. Тесты: library-editor-settings, path-spelling.
 - **queryCommandList** — Команды запросов к проекту.
-- **queryCommands** — Запуск команд запросов: выбор команды, индекс, общий ответ. Тесты: cli-project-queries, index-read-race, library-editor-settings.
+- **queryCommands** — Запуск команд запросов: выбор команды, индекс, общий ответ. Тесты: cli-project-queries, index-read-race, library-editor-settings, library-lifecycle.
 - **queryOutput** — Ответ команды: строки и их печать.
-- **querySession** — Запросы одного процесса: каталог и ссылки держатся между ними.
+- **querySession** — Запросы одного процесса: каталог и ссылки держатся между ними. Тесты: library-lifecycle.
 - **referenceSession** — Поиск ссылок и граф вызовов для команд запросов.
 - **relations** — Связи процедур: кого зовёт, кто зовёт, что заденет правка.
 - **textSearch** — Поиск текста по проекту в кодировке каждого файла.
@@ -157,6 +157,7 @@
 
 ## server/src/core
 
+- **accountNumbers** — Номера счетов, ИИН и БИН в тексте: как их узнать, скрыть и не разрезать.
 - **clock** — Часы и таймеры служб — за интерфейсом. Тесты: catalog-warmup, diagnostics-cache-lanes, editing-session, incremental-model-service, parse-scheduling, problems-lifecycle.
 - **completionItems** — Дедупликация по имени.
 - **diagnosticRules** — Имена правил диагностики и их уровней — без самих диагностик. Тесты: condition-assignment, rule-severity-suppression.
@@ -380,7 +381,7 @@
 - **declarationParser** — Объявления: Import, Var, Array, File и Record, параметры процедур.
 - **expressionParser** — Дешёвые проверки выражения по его токенам.
 - **expressionReader** — Выражение внутри предложения: где оно кончается и что в нём не так.
-- **lexer** — Общий лексер RSL. Тесты: call-site-facts, catalog-warmup, chain-features, class-member-diagnostics, cli-project-queries, declaration-selection-range и ещё 22.
+- **lexer** — Общий лексер RSL. Тесты: call-site-facts, catalog-warmup, chain-features, class-member-diagnostics, cli-project-queries, declaration-selection-range и ещё 23.
 - **outputFormParser** — Печатные формы в квадратных скобках: поля и форматы. Тесты: language-features, syntax-conformance.
 - **parserWords** — Наборы слов, по которым парсер узнаёт предложения и блоки.
 - **statementParser** — Слова, на которых выражение обязано закончиться.

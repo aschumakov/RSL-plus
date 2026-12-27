@@ -19,7 +19,8 @@ async function run(): Promise<void> {
     let batch: IRslBuiltGraphFile[] = [];
 
     for await (const item of buildRslReferenceGraph(
-        workerData as IRslGraphBuildOptions
+        workerData as IRslGraphBuildOptions,
+        library => parentPort?.postMessage({ library })
     )) {
         batch.push(item);
 

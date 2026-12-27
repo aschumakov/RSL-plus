@@ -362,8 +362,9 @@ export class RslProjectAnalysis {
         return new RslProjectLinks(graph, this.index, this.importerNames());
     }
 
-    importerNames(): RslImporterNames {
-        return new RslImporterNames(this.index, this.platformModules);
+    /** added — будто в файле объявлено и это имя: см. RslImporterNames. */
+    importerNames(added?: { uri: string; name: string }): RslImporterNames {
+        return new RslImporterNames(this.index, this.platformModules, added);
     }
 
     /**

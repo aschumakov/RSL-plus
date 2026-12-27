@@ -6,7 +6,6 @@
  * всегда, а узнают об этом при запуске.
  */
 
-import type { IRslToken } from "../../parsing/lexer";
 import { UNKNOWN_SQL } from "./sqlBinding";
 import { rslSqlCode, SQL_TABLE_NAME, sqlWord } from "./sqlLexer";
 
@@ -100,53 +99,51 @@ function listAt(
     return undefined;
 }
 
-export interface IGluedSql {
-    /** Строка, перед которой потерян пробел. */
-    token: IRslToken;
-    /** Что получилось: `t_legalformfrom`. */
-    word: string;
-}
-
 const LETTER = /[\p{L}\p{N}_$#]/u;
 const FIRST_WORD = /^[\p{L}\p{N}_$#]+/u;
 /** Слова, с которых начинают следующую строку запроса. */
 const STARTS = /^(?:from|where|and|order|group|union|having|values|inner|left)(?=[\s(]|$)/iu;
 /** Слова, после которых строку обрывают. */
 const ENDS = /^(?:select|from|where|and|by|values|join)$/iu;
+const FROM_BEFORE = /(?:^|[^\p{L}\p{N}_$#])from$/iu;
+const FROM_AFTER = /^from(?:[^\p{L}\p{N}_$#]|$)/iu;
 const SQL_WORDS = /(?:^|\s)(?:select|from|where|update|insert|delete|merge)\s/iu;
 
 /**
- * Слово запроса слиплось с соседней строкой: `"… p.t_id" + "from …"`.
+ * Какое слово получится на стыке двух строк; undefined — стык обычный.
  *
- * После числа молчит: `= 1and` Oracle разбирает верно.
+ * Запрос ли это, по двум строкам не узнать: см. gluedPlaces. После числа
+ * молчит: `= 1and` Oracle разбирает верно.
  */
-export function findGluedSql(tokens: readonly IRslToken[]): IGluedSql[] {
-    const result: IGluedSql[] = [];
+export function gluedWord(left: string, right: string): string | undefined {
+    const end = lastWord(left);
+    const start = end && FIRST_WORD.exec(right)?.[0];
 
-    for (let at = 0; at < tokens.length - 1; at++) {
-        if (tokens[at].kind !== "string") {
-            continue;
-        }
+    return start && (STARTS.test(right) || ENDS.test(end))
+        ? end + start
+        : undefined;
+}
 
-        const next = isSymbol(tokens[at + 1], "+") ? at + 2 : at + 1;
-
-        if (tokens[next]?.kind !== "string") {
-            continue;
-        }
-
-        const left = lastWord(tokens[at].value);
-        const right = left && FIRST_WORD.exec(tokens[next].value)?.[0];
-
-        if (
-            left && right &&
-            (STARTS.test(tokens[next].value) || ENDS.test(left)) &&
-            isSqlCode(tokens, at, next)
-        ) {
-            result.push({ token: tokens[next], word: left + right });
-        }
+/**
+ * Испортила ли склейка в этом месте готовый текст, который уходит в базу.
+ *
+ * В строке SQL и в комментарии слово — просто текст. А когда FROM хватает
+ * всем SELECT, на стыке разорвано имя: `"select from" + "age from dual"`.
+ * Текст разбирается один раз, сколько бы стыков в нём ни было.
+ */
+export function gluedPlaces(sql: string): (at: number) => boolean {
+    if (!SQL_WORDS.test(sql)) {
+        return () => false;
     }
 
-    return result;
+    const { code } = rslSqlCode(sql);
+    const count = (word: string): number =>
+        [...code.matchAll(new RegExp(sqlWord(word), "giu"))].length;
+    const lacksFrom = count("select") > count("from");
+
+    return at => code[at - 1] === sql[at - 1] && code[at] === sql[at] &&
+        (lacksFrom || !FROM_BEFORE.test(sql.slice(Math.max(0, at - 5), at)) &&
+            !FROM_AFTER.test(sql.slice(at, at + 5)));
 }
 
 /** Слово, которым кончается строка; число — не слово. */
@@ -159,41 +156,4 @@ function lastWord(text: string): string {
     }
 
     return /^\p{N}/u.test(text.slice(from, from + 1)) ? "" : text.slice(from);
-}
-
-const isSymbol = (token: IRslToken | undefined, raw: string): boolean =>
-    token?.kind === "symbol" && token.raw === raw;
-
-/** Стык стоит в запросе, а не в обычном тексте и не в строке SQL. */
-function isSqlCode(
-    tokens: readonly IRslToken[],
-    left: number,
-    right: number
-): boolean {
-    let before = "";
-    let first = left;
-
-    for (let depth = 0; first >= 0; first--) {
-        const token = tokens[first];
-
-        if (isSymbol(token, ")")) {
-            depth++;
-        } else if (isSymbol(token, "(")) {
-            depth--;
-        }
-
-        if (depth < 0 || depth === 0 && token.kind === "symbol" &&
-            /^[;,=]$/u.test(token.raw)) {
-            break;
-        }
-
-        if (depth === 0) {
-            before = (token.kind === "string"
-                ? token.value
-                : isSymbol(token, "+") ? "" : UNKNOWN_SQL) + before;
-        }
-    }
-
-    return SQL_WORDS.test(before + tokens[right].value + " ") &&
-        !rslSqlCode(before).open;
 }

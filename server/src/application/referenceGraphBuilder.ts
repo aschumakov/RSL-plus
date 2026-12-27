@@ -1,3 +1,5 @@
+import * as fs from "fs";
+
 import { pathToUri } from "../core/identity/filePath";
 import { RslCliCatalog } from "../indexing/projectCatalog";
 import { isSameFileStamp, readStampedFile } from "../core/fileStamp";
@@ -7,7 +9,12 @@ import { decodeRslSourceText } from "../core/textDecoding";
 import type { IRslCatalogRecord } from "../indexing/catalogStore";
 import { contentFingerprint } from "../analysis/contentFingerprint";
 import { RslProjectAnalysis } from "./projectAnalysis";
-import { rslGraphModuleName, type IRslGraphFile } from "../analysis/referenceGraph";
+import {
+    rslGraphModuleName,
+    type IRslCurrentLibraryFile,
+    type IRslGraphFile,
+    type IRslGraphLibraryFile
+} from "../analysis/referenceGraph";
 import { collectIdentifierHashes } from "../analysis/referenceSourceFacts";
 import { rslSurfaceOf } from "../analysis/referenceSurface";
 
@@ -46,7 +53,9 @@ export interface IRslBuiltGraphFile {
 }
 
 export async function* buildRslReferenceGraph(
-    options: IRslGraphBuildOptions
+    options: IRslGraphBuildOptions,
+    /** Модули библиотек, по которым считается; не зовётся, если они недоступны. */
+    onLibrary: (files: IRslGraphLibraryFile[]) => void = () => undefined
 ): AsyncGenerator<IRslBuiltGraphFile> {
     const catalog = options.catalog || new RslCliCatalog({
         contextRoot: options.contextRoot,
@@ -75,6 +84,19 @@ export async function* buildRslReferenceGraph(
     }
 
     records.push(...catalog.libraryRecords().map(item => item.record));
+
+    const library = describeRslGraphLibraries(catalog);
+
+    if (library) {
+        onLibrary(library.map(({ uri, stamp, describe }) =>
+            ({ uri, ...stamp, ...describe() })));
+    }
+
+    /* Спросили только о библиотеках. */
+    if (queue.length === 0) {
+        return;
+    }
+
     analysis.prepare();
     analysis.loadCatalog(records);
 
@@ -138,4 +160,25 @@ export function describeRslGraphFile(
         mentions: [...new Set(record.fileReferences.map(rslGraphModuleName))],
         surface: rslSurfaceOf(record.declarations, record.imports)
     };
+}
+
+/**
+ * Модули библиотек, до которых доходит проект: для useLibraryFiles.
+ *
+ * undefined — какой-то каталог недоступен. Это не значит, что он пуст:
+ * сетевой диск отключили, а поставка прежняя, и пересчитывать из-за этого
+ * весь проект нельзя.
+ */
+export function describeRslGraphLibraries(
+    catalog: Pick<RslCliCatalog, "libraryRecords" | "libraryPaths">
+): IRslCurrentLibraryFile[] | undefined {
+    if (!catalog.libraryPaths.every(item => fs.existsSync(item))) {
+        return undefined;
+    }
+
+    return catalog.libraryRecords().map(({ record }) => ({
+        uri: record.uri,
+        stamp: record.stamp,
+        describe: () => describeRslGraphFile(record.uri, record)
+    }));
 }

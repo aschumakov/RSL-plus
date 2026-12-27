@@ -2,6 +2,7 @@
 import * as path from "path";
 
 import { isWrittenAt } from "../../analysis/flow/wordUse";
+import { clip } from "../../core/accountNumbers";
 import { pathToUri, uriToPath } from "../../core/identity/filePath";
 import {
     lexRsl,
@@ -254,7 +255,7 @@ function referenceAnswer(
                 declaration.start <= offset && offset < declaration.end
             ).pop()?.path,
             text: (writes ? "запись  " : "") +
-                (text.length > CODE_WIDTH ? text.slice(0, CODE_WIDTH) + "…" : text)
+                clip(text, CODE_WIDTH)
         });
     }
 

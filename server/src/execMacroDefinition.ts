@@ -14,6 +14,7 @@ import { rslModuleItemName } from "./language/moduleName";
 import {
     cachedSignificantTokens,
     IRslToken,
+    isAfterDot,
     lexRsl
 } from "./parsing/lexer";
 import {
@@ -73,6 +74,7 @@ interface ICallArgument {
 
 interface IParsedCall {
     name: string;
+    nameToken: IRslToken;
     arguments: ICallArgument[];
     openIndex: number;
     closeIndex: number;
@@ -339,6 +341,8 @@ export function GetMacroFileReferencesFromTokens(
 
 /** ExecMacroFile с файлом и процедурой, названными целыми строками. */
 export interface IRslMacroFileCall {
+    /** Само слово ExecMacroFile. */
+    name: IRslToken;
     file: string;
     macro: IRslMacroFileReference;
 }
@@ -355,6 +359,7 @@ export function GetMacroFileCallsFromTokens(
         if (call.name === "execmacrofile" && file?.value.trim() &&
             macro?.value.trim()) {
             result.push({
+                name: call.nameToken,
                 file: file.value.trim(),
                 macro: { value: macro.value.trim(), token: macro }
             });
@@ -602,12 +607,16 @@ function addImportReference(
 }
 
 function findDynamicCalls(tokens: IRslToken[]): IParsedCall[] {
-    return findCalls(tokens, name => !!DYNAMIC_CALLS[name]);
+    return findCalls(
+        tokens,
+        /* `obj.ExecMacroFile(…)` — метод объекта, а не запуск файла. */
+        (name, at) => !!DYNAMIC_CALLS[name] && !isAfterDot(tokens, at)
+    );
 }
 
 function findCalls(
     tokens: IRslToken[],
-    accepts: (name: string) => boolean
+    accepts: (name: string, at: number) => boolean
 ): IParsedCall[] {
     const result: IParsedCall[] = [];
 
@@ -625,7 +634,7 @@ function findCalls(
 
         const name = nameToken.value.toLowerCase();
 
-        if (!accepts(name)) {
+        if (!accepts(name, index)) {
             continue;
         }
 
@@ -637,6 +646,7 @@ function findCalls(
 
         result.push({
             name,
+            nameToken,
             arguments: parsed.arguments,
             openIndex: openToken.start,
             closeIndex: tokens[parsed.closeIndex].end

@@ -4,6 +4,7 @@ import {
     UNKNOWN_SQL,
     type ISqlParameter
 } from "./sqlBinding";
+import { gluedPlaces, gluedWord } from "./sqlMistakes";
 
 /**
  * Запуски SQL в файле: какой текст и какие параметры дойдут до сервера.
@@ -116,6 +117,23 @@ export interface ISqlCallScan {
     readonly calls: readonly ISqlCall[];
     /** Элементы массива параметров, заданные заново до отправки запроса. */
     readonly overwritten: readonly IOverwrittenParameter[];
+    /** Стыки строк, на которых слово запроса слиплось с соседним. */
+    readonly glued: readonly IGluedSql[];
+}
+
+export interface IGluedSql {
+    /** Строка, перед которой потерян пробел. */
+    token: IRslToken;
+    /** Что получилось: `t_legalformfrom`. */
+    word: string;
+}
+
+/** Подозрительный стык: ошибка это или нет, решит готовый текст запроса. */
+interface ISeam extends IGluedSql {
+    /** Обе строки вместе: по ним место находят в тексте. */
+    text: string;
+    /** Длина первой. */
+    at: number;
 }
 
 export interface IOverwrittenParameter {
@@ -124,7 +142,14 @@ export interface IOverwrittenParameter {
     index: number;
 }
 
-/** undefined — в файле нет ни одного запуска SQL. */
+/**
+ * Запрос по самому тексту, куда бы его ни передали: проект запускает SQL и
+ * через свои обёртки. Команда в начале и таблица RS-Bank в обычном сообщении
+ * вместе не встречаются.
+ */
+const QUERY = /^\s*(?:select|insert|update|delete|merge)\s[^]*_dbt/iu;
+
+/** undefined — в файле нет ни запусков SQL, ни подозрительных стыков. */
 export function createSqlCallScan(
     tokens: readonly IRslToken[]
 ): ISqlCallScan | undefined {
@@ -132,6 +157,14 @@ export function createSqlCallScan(
 
     for (let at = 0; at < tokens.length; at++) {
         const token = tokens[at];
+
+        if (token.kind === "string") {
+            if (seamAt(tokens, at)) {
+                starts.push(at);
+            }
+
+            continue;
+        }
 
         if (
             token.kind === "identifier" && token.raw.length > 6 &&
@@ -148,6 +181,24 @@ export function createSqlCallScan(
     return starts.length > 0 ? new SqlFlow(tokens, starts) : undefined;
 }
 
+/** Слипшееся слово на стыке этой строки со следующей. */
+function seamAt(tokens: readonly IRslToken[], at: number): ISeam | undefined {
+    const plus = tokens[at + 1];
+    const next = plus?.kind === "symbol" && plus.raw === "+"
+        ? tokens[at + 2] : plus;
+    const word = next?.kind === "string"
+        ? gluedWord(tokens[at].value, next.value) : undefined;
+
+    return word && next
+        ? {
+            token: next,
+            word,
+            text: tokens[at].value + next.value,
+            at: tokens[at].value.length
+        }
+        : undefined;
+}
+
 /** Быстрый отсев по первой букве: цикл идёт по всем словам файла. */
 function isRunnerStart(code: number): boolean {
     return RUNNER_STARTS.has(code | 0x20);
@@ -156,6 +207,10 @@ function isRunnerStart(code: number): boolean {
 class SqlFlow implements ISqlCallScan {
     readonly calls: ISqlCall[] = [];
     readonly overwritten: IOverwrittenParameter[] = [];
+    readonly glued: IGluedSql[] = [];
+    private readonly seams = new Map<IRslToken, ISeam>();
+    /** О них уже сказано: одно выражение читается и дважды. */
+    private readonly reported = new Set<IRslToken>();
     /** Где задан параметр, ещё не ушедший в запрос. */
     private readonly pending = new Map<ISqlParameter, number>();
     private readonly walk = this.file();
@@ -401,6 +456,7 @@ class SqlFlow implements ISqlCallScan {
         this.expression(from, end, flow);
 
         if (LEAVES.has(word)) {
+            this.findGluedQueries(this.text(from + 1, end, flow));
             flow.dead = true;
             this.broken ||= word === "break" || word === "continue";
         } else if (DECLARATIONS.has(word)) {
@@ -707,6 +763,10 @@ class SqlFlow implements ISqlCallScan {
     /** Массив и команду чужая процедура может изменить, строку — через `@`. */
     private passed(from: number, to: number, flow: IFlow): void {
         for (const [first, last] of this.split(from, to)) {
+            if (this.tokens[first].kind === "string" && last > first + 1) {
+                this.findGluedQueries(this.text(first, last, flow));
+            }
+
             const reference = this.symbol(first, "@");
             const name = last - first <= 2
                 ? this.word(reference ? first + 1 : first)
@@ -734,6 +794,8 @@ class SqlFlow implements ISqlCallScan {
             value.forEach(parameter => this.pending.delete(parameter));
         }
 
+        this.findGlued(texts);
+
         this.calls.push({
             token: this.tokens[at],
             texts: texts.map(text => text.value),
@@ -744,16 +806,50 @@ class SqlFlow implements ISqlCallScan {
         });
     }
 
+    /** Какие из подозрительных стыков попали в текст запроса. */
+    private findGlued(texts: Texts): void {
+        if (this.seams.size === 0) {
+            return;
+        }
+
+        for (const { value } of texts) {
+            const isGlued = gluedPlaces(value);
+
+            for (const [token, { text, at, word }] of this.seams) {
+                const found = value.indexOf(text);
+
+                if (found >= 0 && isGlued(found + at)) {
+                    this.seams.delete(token);
+                    this.reported.add(token);
+                    this.glued.push({ token, word });
+                }
+            }
+        }
+    }
+
+    /** То же, когда текст ушёл не в известный запуск SQL: см. QUERY. */
+    private findGluedQueries(texts: Texts): void {
+        if (this.seams.size > 0) {
+            this.findGlued(texts.filter(({ value }) => QUERY.test(value)));
+        }
+    }
+
     private value(from: number, to: number, flow: IFlow): Value | undefined {
         const name = this.word(from);
 
         if (SQL_COMMANDS.has(name) && this.isCall(from, to)) {
             /* `RsdCommand(текст)` или `RsdCommand(соединение, текст)`. */
             const text = this.split(from + 2, to - 1).pop();
+            const texts = text
+                ? this.text(text[0], text[1], flow)
+                : always("");
+
+            /* Команду отдают и RsdRecordset: там её запуска не видно. */
+            this.findGlued(texts);
 
             return {
                 kind: "command",
-                texts: text ? this.text(text[0], text[1], flow) : always(""),
+                texts,
                 lists: NO_PARAMETERS
             };
         }
@@ -765,6 +861,8 @@ class SqlFlow implements ISqlCallScan {
         }
 
         const texts = this.text(from, to, flow);
+
+        this.findGluedQueries(texts);
 
         return texts.every(text => text.value === UNKNOWN_SQL)
             ? undefined
@@ -846,6 +944,8 @@ class SqlFlow implements ISqlCallScan {
         const parts: Texts[] = [];
         let start = from;
 
+        this.findSeams(from, to);
+
         for (;;) {
             const plus = this.find("+", start, to);
 
@@ -856,6 +956,18 @@ class SqlFlow implements ISqlCallScan {
             }
 
             start = plus + 1;
+        }
+    }
+
+    /** Стыки соседних строк: RSL склеивает их и без знака «+». */
+    private findSeams(from: number, to: number): void {
+        for (let at = from; at < to - 1; at++) {
+            const seam = this.tokens[at].kind === "string"
+                ? seamAt(this.tokens, at) : undefined;
+
+            if (seam && !this.reported.has(seam.token)) {
+                this.seams.set(seam.token, seam);
+            }
         }
     }
 

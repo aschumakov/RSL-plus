@@ -1,5 +1,6 @@
 import * as fs from "fs";
 
+import { clip } from "../../core/accountNumbers";
 import { decodeRslSourceText } from "../../core/textDecoding";
 import {
     lexRsl,
@@ -58,7 +59,7 @@ export function textMatches(
         file: catalog.relative(hit.file),
         line: hit.line,
         text: placeKind(tokens, hit) +
-            (hit.text.length > 160 ? hit.text.slice(0, 157) + "…" : hit.text),
+            clip(hit.text, 160),
         caller: enclosingMacro(parsed, hit.file, hit.line - 1)
     }));
     const where = (inside ? " " + inside.title : "") +

@@ -14,18 +14,8 @@ import {
     readRslProjectSettings,
     RSL_PROJECT_SETTINGS_FILE
 } from "../config/projectSettingsFile";
+import { hideNumbers } from "../core/accountNumbers";
 import type { IRslCheckOutput } from "./cliOutput";
-
-export const HIDDEN_NUMBER = "[номер скрыт]";
-
-/** Счёт IBAN Казахстана, в том числе с пробелами, и 12 цифр ИИН или БИН. */
-const NUMBERS = new RegExp(
-    "(?<![\\p{L}\\p{N}_])(?:KZ\\d{2}(?: ?[0-9A-Z]{4}){4}|\\d{12})(?![\\p{L}\\p{N}_])",
-    "giu"
-);
-
-export const hideNumbers = (text: string): string =>
-    text.replace(NUMBERS, HIDDEN_NUMBER);
 
 /** Просил ли проект скрывать номера. */
 export function hidesNumbers(contextRoot: string): boolean {

@@ -153,6 +153,29 @@ test("номера счетов, ИИН и БИН скрываются по на
     assert.match(printed, /\[номер скрыт\]/u);
     assert.ok(!printed.includes(IIN));
 
+    /* Номер на краю укороченной строки и в отказе: ни целиком, ни частью. */
+    const parts = [IIN.slice(0, 6), IBAN.replace(/ /gu, "").slice(0, 9)];
+    const isClean = text => parts.every(part =>
+        !text.replace(/ /gu, "").includes(part));
+
+    for (let gap = 130; gap < 162; gap++) {
+        write("edge.mac", [
+            "// edge " + "x ".repeat(gap / 2) + (gap % 2 ? "y " : "") + IBAN,
+            "// edge " + "x ".repeat(gap / 2) + (gap % 2 ? "y " : "") + IIN
+        ]);
+
+        const cut = await tools.call("rsl_find", { text: "edge" });
+
+        assert.match(cut, /edge\.mac:2/u);
+        assert.ok(isClean(cut), cut);
+    }
+
+    fs.rmSync(path.join(ROOT, "edge.mac"));
+    await assert.rejects(
+        tools.call("rsl_file", { file: IIN + ".mac" }),
+        error => isClean(error.message) && /номер скрыт/u.test(error.message)
+    );
+
     /* Увиденный текст назад в файл не годится: он стёр бы номер. */
     const before = fs.readFileSync(path.join(ROOT, "numbers.mac"));
 

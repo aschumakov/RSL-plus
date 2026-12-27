@@ -6,7 +6,10 @@ import { uriKey, type UriKey } from "../core/identity/uriKey";
 import type { RslCatalogStore } from "../indexing/catalogStore";
 import type { ICompactModuleResponse } from "../indexing/compactModuleProtocol";
 import { resolveServerOutFile } from "../paths";
-import { RslReferenceGraph } from "../analysis/referenceGraph";
+import {
+    RslReferenceGraph,
+    type IRslGraphLibraryFile
+} from "../analysis/referenceGraph";
 import {
     describeRslGraphFile,
     type IRslBuiltGraphFile,
@@ -33,7 +36,10 @@ export interface IRslReferenceGraphServiceOptions {
     /** Ссылки проекта посчитаны или изменились: обновить показанное. */
     onChanged?(): void;
     /** Подменяется в тестах. */
-    build?(options: IRslGraphBuildOptions): Promise<IRslBuiltGraphFile[]>;
+    build?(
+        options: IRslGraphBuildOptions,
+        onLibrary: (files: IRslGraphLibraryFile[]) => void
+    ): Promise<IRslBuiltGraphFile[]>;
     /** С какого числа непосчитанных файлов считать сразу. */
     batch?: number;
     /** Меньшую пачку — после стольких мс тишины: правки идут подряд. */
@@ -66,6 +72,11 @@ export class RslReferenceGraphService {
      */
     private held: Array<() => void> | undefined = [];
     private touched = new Set<UriKey>();
+    /**
+     * Прочитанный граф не сверен с библиотеками: поставку могли обновить
+     * между запусками. Сверяет их поток, один раз за сеанс.
+     */
+    private libraryUnchecked = false;
     /** Прочитанные обходом: их дату и хэш git спрашивают при записи. */
     private readonly unidentified = new Set<string>();
     private worker: Worker | undefined;
@@ -136,6 +147,7 @@ export class RslReferenceGraphService {
                     "Граф ссылок прочитан: файлов " + files +
                     ", ссылок " + links
                 );
+                this.libraryUnchecked = this.graph.libraries.length > 0;
                 this.graph.forgetUnnamed();
                 await this.confirmByStamp();
             }
@@ -254,13 +266,14 @@ export class RslReferenceGraphService {
 
         if (
             this.disposed || !this.project || this.uris.length === 0 ||
-            !unsettled.some(closed) && waiting === 0
+            !unsettled.some(closed) && waiting === 0 && !this.libraryUnchecked
         ) {
             return;
         }
 
         if (
-            !paused && !unsettled.some(closed) && waiting < Math.min(
+            !paused && !this.libraryUnchecked &&
+            !unsettled.some(closed) && waiting < Math.min(
                 this.options.batch ?? DEFAULT_BATCH, this.uris.length
             )
         ) {
@@ -329,7 +342,13 @@ export class RslReferenceGraphService {
 
     private async build(uris: string[]): Promise<void> {
         const started = Date.now();
+        let library: IRslGraphLibraryFile[] | undefined;
+        let forgotten = 0;
+        const onLibrary = (files: IRslGraphLibraryFile[]): void => {
+            library = files;
+        };
 
+        this.libraryUnchecked = false;
         this.held = [];
         this.touched.clear();
 
@@ -343,11 +362,20 @@ export class RslReferenceGraphService {
                 files: this.uris.map(uri => uriToPath(uri))
             };
             const built = await (this.options.build
-                ? this.options.build(request)
-                : this.runWorker(request));
+                ? this.options.build(request, onLibrary)
+                : this.runWorker(request, onLibrary));
 
             if (this.disposed) {
                 return;
+            }
+
+            if (library) {
+                /* До новых ссылок: они уже посчитаны по этим модулям. */
+                forgotten = this.graph.useLibraryFiles(library.map(file => ({
+                    uri: file.uri,
+                    stamp: { mtimeMs: file.mtimeMs, size: file.size },
+                    describe: () => file
+                })));
             }
 
             await this.graph.accept(
@@ -375,8 +403,13 @@ export class RslReferenceGraphService {
                 .forEach(uri => this.graph.unreadableFile(uri));
 
             this.options.log(
-                "Граф ссылок посчитан: файлов " + built.length + " за " +
-                ((Date.now() - started) / 1000).toFixed(1) + " с"
+                (forgotten > 0
+                    ? "Библиотеки изменились, задето файлов: " + forgotten + ". "
+                    : "") +
+                (uris.length > 0
+                    ? "Граф ссылок посчитан: файлов " + built.length
+                    : "Граф ссылок сверен с библиотеками") +
+                " за " + ((Date.now() - started) / 1000).toFixed(1) + " с"
             );
             /* Изменённое за время подсчёта досчитывается следом. */
             this.buildWanted = true;
@@ -386,12 +419,16 @@ export class RslReferenceGraphService {
             this.release();
         }
 
-        this.options.onChanged?.();
+        if (uris.length > 0 || forgotten > 0) {
+            this.options.onChanged?.();
+        }
+
         this.scheduleSave();
     }
 
     private runWorker(
-        options: IRslGraphBuildOptions
+        options: IRslGraphBuildOptions,
+        onLibrary: (files: IRslGraphLibraryFile[]) => void
     ): Promise<IRslBuiltGraphFile[]> {
         return new Promise((resolve, reject) => {
             const worker = new Worker(
@@ -410,10 +447,15 @@ export class RslReferenceGraphService {
             this.worker = worker;
             worker.on("message", (message: {
                 batch?: IRslBuiltGraphFile[];
+                library?: IRslGraphLibraryFile[];
                 done?: boolean;
                 error?: string;
             }) => {
                 built.push(...message.batch || []);
+
+                if (message.library) {
+                    onLibrary(message.library);
+                }
 
                 if (message.error) {
                     finish(() => reject(new Error(message.error)));

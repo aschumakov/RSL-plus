@@ -18,6 +18,7 @@ import { uriKey } from "../core/identity/uriKey";
 import { decodeRslSourceText } from "../core/textDecoding";
 import { normalizeIdentifier } from "../parsing/lexer";
 
+import type { IRslCatalogSymbol } from "../indexing/workspaceCatalog";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import {
     readDeclarationsOf,
@@ -43,12 +44,22 @@ interface IPlace {
     parameters?: number;
 }
 
-interface IRemoved {
+/** Процедура, которой другие файлы больше не видят: удалена или закрыта. */
+interface ILost {
     file: string;
     name: string;
     was: string;
     isMethod: boolean;
+    /** И раньше была видна только своему файлу. */
     isPrivate: boolean;
+    /** Осталась в файле, но закрыта от других. */
+    isHidden: boolean;
+}
+
+/** Чьё объявление досталось вызовам вместо прежнего. */
+interface IRedirected {
+    owner: string;
+    calls: ICall[];
 }
 
 interface ICall {
@@ -379,19 +390,19 @@ export class RslRelations {
         };
     }
 
-    /** Процедуры с другими параметрами и удалённые: кого это задело. */
+    /** Другие параметры, закрытые, удалённые и новые: кого это задело. */
     changedSignatures(file: string, before: string): string[] {
         return this.changedProcedures([{ file, before }], true).lines;
     }
 
     private changedProcedures(
         changed: readonly IChangedFile[],
-        /** Тело и новые процедуры чужих вызовов не ломают. */
+        /** Тело чужих вызовов не ломает. */
         onlySignatures: boolean
     ): { count: number; lines: string[] } {
         const { catalog } = this.context;
         const lines: string[] = [];
-        const removed: IRemoved[] = [];
+        const lost: ILost[] = [];
         let count = 0;
 
         for (const { file, before } of changed) {
@@ -422,19 +433,33 @@ export class RslRelations {
                     was.declaration, was.container
                 );
 
-                if (onlySignatures && (!was || before === title)) {
+                if (onlySignatures && was && before === title) {
                     continue;
+                }
+
+                if (was && isHidden(item) && !isHidden(was)) {
+                    lost.push(lostOf(file, was, true));
                 }
 
                 const place = this.placeAt(file, item.declaration.selectionStart);
                 const calls = place ? this.callsOf([place]) : [];
                 const line = item.declaration.startLine + 1;
+                const foreign = calls.filter(call =>
+                    uriKey(call.uri) !== uriKey(pathToUri(file)));
 
                 /* Новую зовут лишь из своего же файла: задеть ей некого. */
-                if (!was && calls.every(call =>
-                    uriKey(call.uri) === uriKey(pathToUri(file))
-                )) {
+                if (!was && foreign.length === 0) {
                     added.push(line + " " + item.declaration.name);
+                    continue;
+                }
+
+                /* Открытое имя могло забрать вызовы у одноимённого. */
+                const rivals = item.container || isHidden(item) ||
+                    was && !isHidden(was) || foreign.length === 0
+                    ? []
+                    : this.rivalsOf(item.declaration.name, file);
+
+                if (!was && onlySignatures && rivals.length === 0) {
                     continue;
                 }
 
@@ -445,12 +470,16 @@ export class RslRelations {
                     ...was && before !== title && calls.length > 0
                         ? ["  передают параметров: " + countArguments(calls)]
                         : [],
+                    ...rivals.length > 0
+                        ? ["  одноимённые есть и в " + rivals.join(", ") +
+                            ": вызовы могли идти туда"]
+                        : [],
                     ...this.callers(calls, CHANGED_CALLERS_SHOWN).map(text =>
                         "  " + text.replace("; " + NOT_VISIBLE, ""))
                 );
             }
 
-            if (added.length > 0) {
+            if (added.length > 0 && !onlySignatures) {
                 lines.push(name + "  // новые, из других файлов не зовут: " +
                     added.join(", "));
             }
@@ -458,19 +487,7 @@ export class RslRelations {
             for (const [key, item] of old) {
                 if (!current.has(key)) {
                     count++;
-                    removed.push({
-                        file,
-                        name: item.declaration.name,
-                        isMethod: !!item.container,
-                        /* Приватный метод зовут и наследники. */
-                        isPrivate: !item.container &&
-                            ["private", "local"].includes(
-                                item.declaration.visibility || ""
-                            ),
-                        was: signature(
-                            item.declaration, item.container
-                        )
-                    });
+                    lost.push(lostOf(file, item, false));
                 }
             }
 
@@ -482,12 +499,18 @@ export class RslRelations {
 
         const clean = new Map<string, string[]>();
 
-        for (const item of removed) {
+        for (const item of lost) {
             /* Кто зовёт метод, видно по типу объекта, а не по имени. */
             const left = item.isMethod ? [] : this.unresolved(item);
+            const moved = item.isMethod ? [] : this.redirected(item);
             const name = catalog.relative(item.file);
 
-            if (left.length === 0) {
+            if (left.length + moved.length === 0) {
+                /* Закрытая уже названа строкой «было». */
+                if (item.isHidden) {
+                    continue;
+                }
+
                 clean.set(name, [
                     ...(clean.get(name) || []),
                     item.was.replace(/\(.*/u, "") +
@@ -497,10 +520,16 @@ export class RslRelations {
             }
 
             lines.push(
-                name + "  // удалена: " + item.was,
-                "  остались вызовы без объявления: " + left.length + ": " +
-                    left.slice(0, CALLERS_SHOWN).join(", ") +
-                    (left.length > CALLERS_SHOWN ? ", …" : "")
+                name + (item.isHidden
+                    ? "  // закрыта от других файлов: "
+                    : "  // удалена: ") + item.was,
+                ...left.length > 0
+                    ? ["  остались вызовы без объявления: " + left.length +
+                        ": " + this.placesOf(left)]
+                    : [],
+                ...moved.map(({ owner, calls }) =>
+                    "  теперь зовут одноимённую из " + this.relative(owner) +
+                    ": " + calls.length + ": " + this.placesOf(calls))
             );
         }
 
@@ -512,22 +541,73 @@ export class RslRelations {
         return { count, lines };
     }
 
-    /** Вызовы удалённой процедуры, которые теперь никуда не ведут. */
-    private unresolved(item: IRemoved): string[] {
-        const { graph } = this.context;
-        const uri = pathToUri(item.file);
-        const visible = new Set<string>(
-            item.isPrivate ? [] : graph.dependentsOf(uri)
-        );
+    /** Вызовы утраченной процедуры, которые теперь никуда не ведут. */
+    private unresolved(item: ILost): ICall[] {
         const name = normalizeIdentifier(item.name);
 
-        visible.add(uriKey(uri));
+        return byPlace(this.context.graph.unseenLinks(name)
+            .filter(this.reachOf(item))
+            .filter(link => this.names.ownersOf(link.uri, name).length === 0));
+    }
 
-        return byPlace(graph.unseenLinks(name))
-            .filter(link => visible.has(uriKey(link.uri)) ||
-                !item.isPrivate && this.names.isBeside(link.uri, visible))
-            .filter(link => this.names.ownersOf(link.uri, name).length === 0)
-            .map(link => this.relative(link.uri) + ":" + (link.line + 1));
+    /**
+     * Вызовы утраченной процедуры, которые молча достались одноимённой.
+     *
+     * Прежний ответ считают те же правила Import, будто имя в файле ещё
+     * объявлено: кому оно досталось бы тогда, у того вызов и отобрали.
+     */
+    private redirected(item: ILost): IRedirected[] {
+        const { project } = this.context;
+        const uri = pathToUri(item.file);
+        const name = normalizeIdentifier(item.name);
+        const reached = this.reachOf(item);
+        const before = project.importerNames({ uri, name });
+
+        return this.namesakesOf(name, item.file)
+            .map(({ uri: owner, symbolId }) => ({
+                owner,
+                calls: byPlace(this.links.to(owner, symbolId)
+                    .filter(reached)
+                    .filter(call => before.leadsFrom(call.uri, name)
+                        .some(target => uriKey(target) === uriKey(uri))))
+            }))
+            .filter(({ calls }) => calls.length > 0);
+    }
+
+    /** Из каких файлов утраченную процедуру было видно. */
+    private reachOf(item: ILost): (call: { uri: string }) => boolean {
+        const uri = pathToUri(item.file);
+        const visible = new Set<string>(
+            item.isPrivate ? [] : this.context.graph.dependentsOf(uri)
+        );
+
+        if (!item.isHidden) {
+            visible.add(uriKey(uri));
+        }
+
+        return call => visible.has(uriKey(call.uri)) ||
+            !item.isPrivate && uriKey(call.uri) !== uriKey(uri) &&
+            this.names.isBeside(call.uri, visible);
+    }
+
+    /** Открытые одноимённые процедуры и классы других файлов. */
+    private namesakesOf(name: string, file: string): IRslCatalogSymbol[] {
+        const own = uriKey(pathToUri(file));
+
+        return this.context.project.index.catalog.findByName(name)
+            .filter(item => !item.container && !item.isPrivate &&
+                isCallable(item.symbolId) && uriKey(item.uri) !== own);
+    }
+
+    private rivalsOf(name: string, file: string): string[] {
+        return this.namesakesOf(name, file).slice(0, CHANGED_CALLERS_SHOWN)
+            .map(({ uri }) => this.relative(uri));
+    }
+
+    private placesOf(calls: readonly { uri: string; line: number }[]): string {
+        return calls.slice(0, CALLERS_SHOWN)
+            .map(call => this.relative(call.uri) + ":" + (call.line + 1))
+            .join(", ") + (calls.length > CALLERS_SHOWN ? ", …" : "");
     }
 
     private callsOf(places: readonly IPlace[]): ICall[] {
@@ -687,20 +767,61 @@ function countArguments(calls: readonly ICall[]): string {
 }
 
 /**
- * Сменились ли параметры процедур файла, исчезла ли какая-нибудь.
+ * Могла ли правка файла задеть чужие вызовы.
  *
- * Отвечает по одним объявлениям: граф ссылок нужен, только если сменились.
+ * Отвечает по одним объявлениям: граф ссылок нужен, только если могла.
  */
-export function hasChangedSignatures(file: string, before: string): boolean {
+export function hasChangedSignatures(
+    file: string,
+    before: string,
+    catalog: RslCliCatalog
+): boolean {
     const now = procedures(readFullDeclarations(file));
+    const old = procedures(readDeclarationsOf(before));
 
-    return [...procedures(readDeclarationsOf(before))].some(([key, was]) => {
+    return [...old].some(([key, was]) => {
         const item = now.get(key);
 
         return !item || signature(item.declaration, item.container) !==
             signature(was.declaration, was.container);
-    });
+    }) || [...now].some(([key, item]) =>
+        /* Новая забирает вызовы, только если такое имя уже где-то есть. */
+        !old.has(key) && !item.container && !isHidden(item) &&
+            isDeclaredElsewhere(catalog, item.declaration.name, file));
 }
+
+/** Есть ли у процедуры одноимённая в другом файле; модель не нужна. */
+function isDeclaredElsewhere(
+    catalog: RslCliCatalog,
+    name: string,
+    file: string
+): boolean {
+    const wanted = normalizeIdentifier(name);
+    const own = uriKey(pathToUri(file));
+
+    for (const found of [...catalog.allRecords(), ...catalog.libraryRecords()]) {
+        if (uriKey(found.record.uri) !== own && found.record.declarations.some(item =>
+            (item.kind === "macro" || item.kind === "class") &&
+            normalizeIdentifier(item.name) === wanted)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+const isHidden = ({ declaration }: IProcedure): boolean =>
+    ["private", "local"].includes(declaration.visibility || "");
+
+const lostOf = (file: string, item: IProcedure, hidden: boolean): ILost => ({
+    file,
+    name: item.declaration.name,
+    isMethod: !!item.container,
+    /* Приватный метод зовут и наследники. */
+    isPrivate: !item.container && isHidden(item),
+    isHidden: hidden,
+    was: signature(item.declaration, item.container)
+});
 
 interface IProcedure {
     declaration: IRslDeclarationDescriptor;
@@ -708,7 +829,7 @@ interface IProcedure {
     text: string;
 }
 
-/** Процедуры файла по имени, с текстом: по нему видно, изменилась ли. */
+/** Процедуры и классы файла по имени; по тексту видно, изменились ли. */
 function procedures(
     full: ReturnType<typeof readDeclarationsOf>
 ): Map<string, IProcedure> {
@@ -727,14 +848,20 @@ function procedures(
         result.set(key, {
             declaration,
             container: container ? { name: container } : undefined,
-            text: full!.source.slice(declaration.start, declaration.end)
-                .replace(/\r\n/gu, "\n")
+            /*
+             * Private стоит до начала объявления, поэтому заголовок — тоже.
+             * Методы класса сравниваются сами.
+             */
+            text: signature(declaration) + (declaration.kind === "class"
+                ? ""
+                : full!.source.slice(declaration.start, declaration.end)
+                    .replace(/\r\n/gu, "\n"))
         });
     };
 
     for (const { declaration, container } of
         rslOwnedDeclarations(full?.declarations || [])) {
-        if (declaration.kind === "macro") {
+        if (declaration.kind !== "variable") {
             add(declaration, container);
         }
     }
@@ -750,7 +877,8 @@ function outside(
     let result = "";
     let at = 0;
 
-    for (const { declaration } of [...items.values()].sort((left, right) =>
+    for (const { declaration } of [...items.values()].filter(item =>
+        item.declaration.kind === "macro").sort((left, right) =>
         left.declaration.start - right.declaration.start)) {
         result += source.slice(at, Math.max(at, declaration.start));
         at = Math.max(at, declaration.end);

@@ -12,7 +12,6 @@ import {
     type ISqlCallScan
 } from "../analysis/sql/sqlCalls";
 import {
-    findGluedSql,
     findSqlMistake,
     type SqlMistake
 } from "../analysis/sql/sqlMistakes";
@@ -56,14 +55,6 @@ export function createSqlParameterStage(
         if (!started) {
             started = true;
             scan = createSqlCallScan(module.syntax.tokens);
-            result.push(...findGluedSql(module.syntax.tokens).map(item =>
-                createTokenDiagnostic(
-                    item.token,
-                    DiagnosticSeverity.Warning,
-                    "Между строками запроса нет пробела, получится «" +
-                        item.word + "»",
-                    RSL_SQL_GLUED_CODE
-                )));
         }
 
         while (scan) {
@@ -117,6 +108,14 @@ export function createSqlParameterStage(
             }
 
             if (!more) {
+                result.push(...scan.glued.map(({ token, word }) =>
+                    createTokenDiagnostic(
+                        token,
+                        DiagnosticSeverity.Warning,
+                        "Между строками запроса нет пробела, получится «" +
+                            word + "»",
+                        RSL_SQL_GLUED_CODE
+                    )));
                 result.push(...scan.overwritten.map(({ token, index }) =>
                     createTokenDiagnostic(
                         token,

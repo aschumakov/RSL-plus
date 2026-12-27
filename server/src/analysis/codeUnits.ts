@@ -5,6 +5,7 @@ import {
     normalizeIdentifier,
     type IRslToken
 } from "../parsing/lexer";
+import { clip } from "../core/accountNumbers";
 import type { IRslSyntaxNode } from "../parsing/syntaxParser";
 import type { IIndexedModule } from "../workspaceIndex";
 
@@ -285,10 +286,11 @@ export function excerpt(
     end: number,
     limit = 70
 ): string {
-    const text = source.slice(start, Math.min(end, start + limit * 8))
-        .replace(/\s+/gu, " ").trim();
-
-    return text.length > limit ? text.slice(0, limit - 1) + "…" : text;
+    return clip(
+        source.slice(start, Math.min(end, start + limit * 8))
+            .replace(/\s+/gu, " ").trim(),
+        limit
+    );
 }
 
 /**

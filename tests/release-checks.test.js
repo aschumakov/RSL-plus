@@ -14,7 +14,9 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
+const { createSqlCallScan } = require("../server/out/analysis/sql/sqlCalls");
 const { runRslCheck } = require("../server/out/cli/checkCommand");
+const { lexRsl, syntaxTokens } = require("../server/out/parsing/lexer");
 const { test } = require("./helpers/suite");
 
 process.env.RSL_PLUS_INDEX_DIR =
@@ -111,6 +113,49 @@ test("SQL: слова слиплись на стыке строк", () => {
         /* После числа Oracle запрос разбирает. */
         '    "and t_kind = 2");'
     ), []);
+    /* Запрос собрали раньше, а запускает его команда. */
+    assert.deepStrictEqual(glued(
+        '  var sql = "select t_name from dparty_dbt where t_id = x" +',
+        '    "and t_kind = 2";',
+        "  var cmd = RsdCommand(sql);",
+        "  return RsdRecordset(cmd);"
+    ), ["sql-glued-words:3"]);
+    /* Проект запускает SQL и своими обёртками. */
+    assert.deepStrictEqual(glued(
+        '  var sql = "select t_name" +', '    "from dparty_dbt";',
+        '  Own(sql, "delete from dpay_dbt" + "where t_id = 1");',
+        '  return "select t_id" + "from dpay_dbt";'
+    ), ["sql-glued-words:3", "sql-glued-words:4", "sql-glued-words:5"]);
+    /* Не запрос; разорванное имя; строка внутри запроса. */
+    assert.deepStrictEqual(glued(
+        '  MsgBox("select record" + "from list");',
+        '  ExecSqlSelect("select from" + "age from dual");',
+        '  ExecSqlSelect("select \'a" + "from b\' from dual");'
+    ), []);
+});
+
+test("SQL: длинный запрос проверяется за линейное время", () => {
+    const time = count => {
+        const tokens = syntaxTokens(lexRsl("ExecSqlSelect(\"select a\"" +
+            " + \"b, t_a and\"".repeat(count) + ");").tokens);
+        let best = Infinity;
+
+        for (let run = 0; run < 5; run++) {
+            const start = process.hrtime.bigint();
+            const scan = createSqlCallScan(tokens);
+
+            while (scan.step());
+
+            best = Math.min(best, Number(process.hrtime.bigint() - start));
+            assert.strictEqual(scan.glued.length, count - 1);
+        }
+
+        return best;
+    };
+
+    time(4000);
+    /* Вчетверо длиннее — не в шестнадцать раз дольше. */
+    assert.ok(time(16000) < time(4000) * 9);
 });
 
 test("SQL: значение параметра затёрто следующим", () => {
@@ -143,19 +188,37 @@ test("ExecMacroFile: процедуры в файле нет", () => {
             '  ExecMacroFile("target.mac", "Calc_" + x);',
             '  ExecMacroFile("target.mac", "Own(x)");',
             '  ExecMacroFile("blind.mac", "Lost");',
+            /* Переменная и метод класса — не процедуры файла. */
+            '  ExecMacroFile("target.mac", "total");',
+            '  ExecMacroFile("target.mac", "Method");',
+            '  ExecMacroFile("target.mac", "after");',
+            /* Это метод объекта, а не запуск файла. */
+            '  x.ExecMacroFile("target.mac", "Lost");',
             "End;",
             "T(1);"
         ],
         "target.mac": [
             "import middle, BankInter;", "Macro Own()", "End;",
-            "Private Macro Hidden()", "End;"
+            "Private Macro Hidden()", "End;",
+            "Var total = 1;",
+            "Class Box()", "  Macro Method()", "  End;", "End;",
+            "If (total) after = 1; End;"
         ],
         "middle.mac": ["Macro Deep()", "End;"],
         /* Чего нет в проекте, то могло и объявить процедуру. */
         "blind.mac": ["import unknown_module;", "Macro Other()", "End;"]
     };
 
-    assert.deepStrictEqual(places(files, "missing-macro"), ["missing-macro:5"]);
+    assert.deepStrictEqual(places(files, "missing-macro"), [
+        "missing-macro:5", "missing-macro:10", "missing-macro:11",
+        "missing-macro:12"
+    ]);
+    /* Своя процедура с тем же именем делает со строками что угодно. */
+    assert.deepStrictEqual(places({
+        ...files,
+        "main.mac": ["import own_run;", ...files["main.mac"]],
+        "own_run.mac": ["Macro ExecMacroFile(a, b)", "End;"]
+    }, "missing-macro"), []);
     assert.match(check(files, ["missing-macro"])[0].message,
         /В файле target\.mac нет процедуры Lost/u);
 });

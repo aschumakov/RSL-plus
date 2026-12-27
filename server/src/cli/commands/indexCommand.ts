@@ -257,7 +257,7 @@ async function buildGraph(
     await catalog.verifyAll(Number.POSITIVE_INFINITY);
 
     const session = new ReferenceSession(
-        catalog, args.libraryPaths, indexDirectory
+        catalog, args.libraryPaths, indexDirectory, true
     );
     const uris = [...catalog.allRecords()].map(item => item.record.uri);
     const graph = await session.openGraph();
@@ -289,8 +289,12 @@ async function buildGraph(
         }
 
         await graph.accept(built);
-        await Promise.all([graph.flush(), session.referenceIndex.flush()]);
     }
+
+    /* Поставку могли обновить, не задев ни одного файла проекта. */
+    await Promise.all([
+        graph.flush(), session.referenceIndex.flush(), session.shards.flush()
+    ]);
 
     return missing.length;
 }

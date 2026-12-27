@@ -4,7 +4,7 @@ import * as path from "path";
 import { pathToUri, uriToPath } from "../core/identity/filePath";
 import { contentFingerprint } from "../analysis/contentFingerprint";
 import type { RslReferenceGraph } from "../analysis/referenceGraph";
-import { uriKey } from "../core/identity/uriKey";
+import { pathListKey, uriKey } from "../core/identity/uriKey";
 import {
     resolveRslIndexDirectory,
     RSL_INDEX_FILES,
@@ -13,6 +13,7 @@ import {
 } from "../core/indexDirectory";
 import { decodeRslSourceText } from "../core/textDecoding";
 import { lazy } from "./lazyModules";
+import type { IRslCatalogRecord } from "../indexing/catalogStore";
 import type { RslCliCatalog } from "../indexing/projectCatalog";
 import { GraphMissingError, type IRslQueryArguments } from "./queryArguments";
 
@@ -30,16 +31,21 @@ export class ReferenceSession {
     private analysis: import("../application/projectAnalysis").RslProjectAnalysis |
         undefined;
     private graph: Promise<RslReferenceGraph> | undefined;
+    /** Модули библиотек, по которым собраны модель и граф. */
+    private library: readonly IRslCatalogRecord[] | undefined;
+    /** Каталог с тех пор сверили с диском: модули могли смениться. */
+    private libraryUnchecked = true;
+    private graphOutdated = false;
 
     constructor(
         private readonly catalog: RslCliCatalog,
         private readonly libraryPaths: readonly string[],
         private readonly indexDirectory: string,
         /**
-         * Не брать граф, посчитанный с другими библиотеками.
+         * Привести к этим библиотекам граф, посчитанный с другими.
          *
-         * Обычно он годится: в rsl-plus.json и в редакторе пути бывают разные,
-         * а граф пишет редактор.
+         * Обычно он годится и так: в rsl-plus.json и в редакторе пути бывают
+         * разные, а граф пишет редактор.
          */
         private readonly sameLibraries = false
     ) {
@@ -53,6 +59,8 @@ export class ReferenceSession {
 
     /** Модель проекта: после правки файлов собирается заново из каталога. */
     project(): import("../application/projectAnalysis").RslProjectAnalysis {
+        this.checkLibrary();
+
         if (!this.analysis) {
             this.analysis = new (lazy.analysis().RslProjectAnalysis)({
                 contextRoot: this.catalog.contextRoot,
@@ -76,10 +84,70 @@ export class ReferenceSession {
      * Изменённые файлы граф узнаёт из каталога: их ссылки и ссылки тех, на
      * кого они повлияли, поиск разберёт сам.
      */
-    openGraph(): Promise<RslReferenceGraph> {
+    async openGraph(): Promise<RslReferenceGraph> {
         this.graph ??= this.loadGraph();
 
-        return this.graph;
+        const graph = await this.graph;
+
+        this.checkLibrary();
+
+        if (this.graphOutdated) {
+            this.graphOutdated = false;
+            await this.followLibrary(graph);
+        }
+
+        return graph;
+    }
+
+    /** Сменились ли модули библиотек с прошлого вопроса. */
+    private checkLibrary(): void {
+        if (!this.libraryUnchecked) {
+            return;
+        }
+
+        this.libraryUnchecked = false;
+
+        const current = this.catalog.libraryRecords().map(item => item.record);
+        const known = this.library;
+
+        if (known?.length === current.length &&
+            current.every((record, at) => record === known[at])) {
+            return;
+        }
+
+        this.library = current;
+        this.graphOutdated = true;
+
+        if (known) {
+            this.analysis = undefined;
+        }
+    }
+
+    /** Забыть в графе ссылки, которые задело обновление поставки. */
+    private async followLibrary(graph: RslReferenceGraph): Promise<void> {
+        const { libraryPaths } = this;
+
+        if (graph.size > 0 && !this.sameLibraries && pathListKey(
+            graph.savedLibraries) !== pathListKey(libraryPaths)) {
+            graph.libraries = graph.savedLibraries;
+
+            return;
+        }
+
+        graph.libraries = libraryPaths;
+
+        if (graph.size === 0) {
+            this.shards.forgetAll();
+        }
+
+        const library = lazy.graphBuilder()
+            .describeRslGraphLibraries(this.catalog);
+
+        if (library) {
+            /* По нему граф решает, чьи ссылки задело изменение. */
+            await this.referenceIndex.whenLoaded();
+            graph.useLibraryFiles(library);
+        }
     }
 
     /**
@@ -160,13 +228,13 @@ export class ReferenceSession {
         graph.configurePersistence(
             path.join(this.indexDirectory, RSL_INDEX_FILES.referenceGraph)
         );
-        graph.libraries = this.libraryPaths;
-
         this.shards.graph = graph;
+
+        this.graphOutdated = true;
 
         if (!await graph.load(new Set(
             records.map(item => uriKey(item.record.uri))
-        ), this.sameLibraries)) {
+        ))) {
             return graph;
         }
 
@@ -216,6 +284,8 @@ export class ReferenceSession {
     }
 
     async invalidate(files: readonly string[]): Promise<void> {
+        this.libraryUnchecked = true;
+
         if (files.length === 0) {
             return;
         }
