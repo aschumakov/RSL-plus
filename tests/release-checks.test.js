@@ -178,6 +178,32 @@ test("SQL: длинный запрос проверяется за линейн�
         return best;
     };
 
+    /* То же, когда запрос дописывают операторами. */
+    const append = count => {
+        const tokens = syntaxTokens(lexRsl(
+            'macro A(x)\nvar sql = "select a from t_dbt where a ";\n' +
+            Array.from({ length: count }, (_, at) =>
+                `sql = sql + "and id${at} = x";`).join("\n") +
+            "\nExecSql(sql);\nend;"
+        ).tokens);
+        let best = Infinity;
+
+        for (let run = 0; run < 5; run++) {
+            const start = process.hrtime.bigint();
+            const scan = createSqlCallScan(tokens);
+
+            while (scan.step());
+
+            best = Math.min(best, Number(process.hrtime.bigint() - start));
+            assert.strictEqual(scan.glued.length, count - 1);
+        }
+
+        return best;
+    };
+
+    append(1000);
+    assert.ok(append(4000) < append(1000) * 9);
+
     time(4000);
     /* Вчетверо длиннее — не в шестнадцать раз дольше. */
     assert.ok(time(16000) < time(4000) * 9);

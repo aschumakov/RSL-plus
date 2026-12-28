@@ -309,6 +309,36 @@ export class RslProjectAnalysis {
         }
     }
 
+    /**
+     * Ответ модели, в которой у этих файлов другой текст: прежний, до правки.
+     *
+     * После ответа файлы возвращаются к составу из каталога. Второй такой же
+     * модели для этого не нужно: на рабочем проекте она собирается секунду.
+     */
+    withSources<T>(
+        sources: ReadonlyMap<string, string>,
+        recordOf: (uri: string) => IRslCatalogRecord | undefined,
+        action: () => T
+    ): T {
+        try {
+            for (const [uri, source] of sources) {
+                this.openRequested(uriToPath(uri), source);
+            }
+
+            return action();
+        } finally {
+            for (const uri of sources.keys()) {
+                const record = recordOf(uri);
+
+                this.release(uriToPath(uri));
+
+                if (record) {
+                    this.loadRecord(uri, record);
+                }
+            }
+        }
+    }
+
     private loadRecord(uri: string, record: IRslCatalogRecord): void {
         this.index.updateExternalModuleFromDeclarations(
             uri,

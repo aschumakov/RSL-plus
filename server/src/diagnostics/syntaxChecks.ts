@@ -364,9 +364,10 @@ export function addReferenceArgumentDiagnostics(
  * 31 314 просмотренных объявлений не нашлось, то есть правил необязательности
  * подтвердить нечем — а раз нечем, недостаток и не проверяется.
  *
- * Избыток же доказуем: лишний аргумент никуда не попадёт. В проверенном
- * проекте таких вызовов 2,6% — например `MACRO AddCol(ar, ind, fld, head,
- * width, rdonly)`, который зовут с седьмым аргументом `null`.
+ * Избыток же доказуем: лишний аргумент никуда не попадёт. Но когда лишний
+ * только `null`, терять нечего, и правило молчит: `MACRO AddCol(ar, ind, fld,
+ * head, width, rdonly)` с седьмым аргументом `null` давал на рабочем проекте
+ * четыре находки из десяти, и ни одна не была ошибкой.
  *
  * Правило молчит, если сигнатура не разрешилась однозначно, если у символа нет
  * списка параметров или если в списке есть многоточие: вариативную сигнатуру
@@ -421,7 +422,7 @@ export function addArgumentCountDiagnostics(
 
         const given = givenArguments(tokens, index + 1);
 
-        addExtraArgumentDiagnostic(callee, resolved, given.length, result);
+        addExtraArgumentDiagnostic(callee, resolved, given, result);
         addArgumentTypeDiagnostics(resolved.symbol, given, result);
     }
 }
@@ -510,7 +511,7 @@ function addArgumentTypeDiagnostics(
 function addExtraArgumentDiagnostic(
     callee: IRslToken,
     resolved: IResolvedSymbol | undefined,
-    given: number,
+    given: readonly IRslArgument[],
     result: Diagnostic[]
 ): void {
     const symbol = resolved?.symbol;
@@ -539,17 +540,27 @@ function addExtraArgumentDiagnostic(
      * так выглядят точки входа и конструкции, которых модель не знает.
      * Доказать тут нечего, поэтому правило молчит.
      */
-    if (declared <= 0 || given <= declared) {
+    if (
+        declared <= 0 || given.length <= declared ||
+        given.slice(declared).every(isNothing)
+    ) {
         return;
     }
 
     result.push(createTokenDiagnostic(
         callee,
         DiagnosticSeverity.Warning,
-        "Аргументов больше, чем параметров: передано " + given +
+        "Аргументов больше, чем параметров: передано " + given.length +
             ", объявлено " + declared,
         "argument-count"
     ));
+}
+
+/** Аргумент пуст или `null`: значения в нём нет. */
+function isNothing({ tokens }: IRslArgument): boolean {
+    return tokens.length === 0 ||
+        tokens.length === 1 && normalizeIdentifier(tokens[0].value) === "null" &&
+        tokens[0].kind !== "string";
 }
 
 /**

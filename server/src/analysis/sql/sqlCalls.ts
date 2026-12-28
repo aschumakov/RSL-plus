@@ -155,6 +155,7 @@ export interface IOverwrittenParameter {
  * вместе не встречаются.
  */
 const QUERY = /^\s*(?:select|insert|update|delete|merge)\s[^]*_dbt/iu;
+const isQuery = (text: string): boolean => QUERY.test(text);
 
 /** undefined — в файле нет ни запусков SQL, ни подозрительных стыков. */
 export function createSqlCallScan(
@@ -209,6 +210,9 @@ class SqlFlow implements ISqlCallScan {
     readonly glued: IGluedSql[] = [];
     /** О них уже сказано: один кусок попадает и в несколько запросов. */
     private readonly reported = new Set<IRslToken>();
+    /** Собранные тексты с подозрительными стыками: см. keepSeams. */
+    private readonly assembled = new Map<Seams, string>();
+    private readonly keptSeams = new WeakSet<Seams>();
     /** Где задан параметр, ещё не ушедший в запрос. */
     private readonly pending = new Map<ISqlParameter, number>();
     private readonly walk = this.file();
@@ -265,6 +269,11 @@ class SqlFlow implements ISqlCallScan {
             ({ at, flow } = yield* this.block(at, flow));
             /* Лишний END на верхнем уровне. */
             at++;
+        }
+
+        for (const [seams, value] of this.assembled) {
+            this.findGlued([{ value, seams, arms: NO_ARMS }], isQuery);
+            yield;
         }
     }
 
@@ -454,7 +463,7 @@ class SqlFlow implements ISqlCallScan {
         this.expression(from, end, flow);
 
         if (LEAVES.has(word)) {
-            this.findGluedQueries(this.text(from + 1, end, flow));
+            this.keepSeams(this.text(from + 1, end, flow));
             flow.dead = true;
             this.broken ||= word === "break" || word === "continue";
         } else if (DECLARATIONS.has(word)) {
@@ -766,7 +775,7 @@ class SqlFlow implements ISqlCallScan {
         for (const [first, last] of this.split(from, to)) {
             /* Запрос собран прямо в аргументе чужой процедуры. */
             if (this.tokens[first].kind === "string" && last > first + 1) {
-                this.findGluedQueries(this.text(first, last, flow));
+                this.keepSeams(this.text(first, last, flow));
             }
 
             const reference = this.symbol(first, "@");
@@ -811,13 +820,13 @@ class SqlFlow implements ISqlCallScan {
     /** Какие из подозрительных стыков попали в текст запроса. */
     private findGlued(
         texts: Texts,
-        isQuery: (text: string) => boolean = () => true
+        accepts: (text: string) => boolean = () => true
     ): void {
         for (const { value, seams } of texts) {
             const places = placesOf(seams)
                 .filter(({ token }) => !this.reported.has(token));
 
-            if (places.length === 0 || !isQuery(value)) {
+            if (places.length === 0 || !accepts(value)) {
                 continue;
             }
 
@@ -832,9 +841,32 @@ class SqlFlow implements ISqlCallScan {
         }
     }
 
-    /** То же, когда текст ушёл не в известный запуск SQL: см. QUERY. */
-    private findGluedQueries(texts: Texts): void {
-        this.findGlued(texts, text => QUERY.test(text));
+    /**
+     * Запомнить текст до конца файла: он может уйти не в известный запуск.
+     *
+     * Запрос дописывают десятками операторов, и проверять его после каждого
+     * значило бы всякий раз читать его сначала. Поэтому дописанный текст
+     * заменяет тот, с которого начинается, и проверяется один, готовый.
+     */
+    private keepSeams(texts: Texts): void {
+        for (const { value, seams } of texts) {
+            if (!seams) {
+                continue;
+            }
+
+            let start: Seams | undefined = seams;
+
+            while (start && !this.keptSeams.has(start)) {
+                start = "token" in start ? undefined : start.left;
+            }
+
+            if (start) {
+                this.assembled.delete(start);
+            }
+
+            this.keptSeams.add(seams);
+            this.assembled.set(seams, value);
+        }
     }
 
     private value(from: number, to: number, flow: IFlow): Value | undefined {
@@ -865,7 +897,7 @@ class SqlFlow implements ISqlCallScan {
 
         const texts = this.text(from, to, flow);
 
-        this.findGluedQueries(texts);
+        this.keepSeams(texts);
 
         return texts.every(text => text.value === UNKNOWN_SQL)
             ? undefined
@@ -1150,7 +1182,9 @@ function glue(
         ? gluedWord(left.tail ?? left.value, right.value) : undefined;
     const before = left.seams;
     const after = right.seams;
-    let seams = after ? { left: before, right: after, shift: at } : before;
+    /* Текст, который продолжают, узнаётся по своим стыкам: см. keepSeams. */
+    let seams = after && at > 0
+        ? { left: before, right: after, shift: at } : after || before;
 
     if (word) {
         seams = { left: seams, right: { token: token!, word, at }, shift: 0 };

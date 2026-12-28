@@ -171,6 +171,29 @@ export function packRslGraphPlace(character: number, length: number): number {
     return character * (LENGTH_LIMIT + 1) + Math.min(length, LENGTH_LIMIT);
 }
 
+const characterOf = (place: number): number =>
+    Math.floor(place / (LENGTH_LIMIT + 1));
+
+/** Ссылки файла, ещё не положенные в граф. */
+export function unpackRslGraphLinks(
+    { uris, ids, data }: IRslGraphLinks
+): IRslGraphTarget[] {
+    const result: IRslGraphTarget[] = [];
+
+    for (let at = 0; at < data.length; at += LINK_FIELDS) {
+        result.push({
+            uri: uris[data[at]],
+            symbolId: ids[data[at + 1]],
+            from: ids[data[at + 2]],
+            line: data[at + 3],
+            character: characterOf(data[at + 4]),
+            args: data[at + 5]
+        });
+    }
+
+    return result;
+}
+
 /** Базовое имя модуля: по нему связываются Import, строки и файлы. */
 export function rslGraphModuleName(value: string): string {
     const slashed = value.replace(/\\/gu, "/");
@@ -690,9 +713,7 @@ export class RslReferenceGraph {
                         uri: node.uri,
                         from: this.ids.value(data[at + 2]),
                         line: data[at + 3],
-                        character: Math.floor(
-                            data[at + 4] / (LENGTH_LIMIT + 1)
-                        ),
+                        character: characterOf(data[at + 4]),
                         length: data[at + 4] % (LENGTH_LIMIT + 1),
                         args: data[at + 5]
                     });
@@ -703,8 +724,13 @@ export class RslReferenceGraph {
         return result;
     }
 
-    /** Куда ссылается файл; у невидимого ему имени uri — RSL_UNSEEN. */
-    linksFrom(uri: string): IRslGraphTarget[] {
+    /**
+     * Куда ссылается файл; у невидимого ему имени uri — RSL_UNSEEN.
+     *
+     * Объявления библиотек — только по просьбе: файлов их в графе нет, и
+     * вместо uri там ключ.
+     */
+    linksFrom(uri: string, withLibraries = false): IRslGraphTarget[] {
         const data = this.nodes.get(uriKey(uri))?.links;
         const result: IRslGraphTarget[] = [];
 
@@ -712,7 +738,8 @@ export class RslReferenceGraph {
             const key = this.uris.value(data[at]);
             const target = key === RSL_UNSEEN
                 ? key
-                : this.nodes.get(key as UriKey)?.uri;
+                : this.nodes.get(key as UriKey)?.uri ??
+                    (withLibraries ? key : undefined);
 
             if (target) {
                 result.push({
@@ -720,7 +747,7 @@ export class RslReferenceGraph {
                     symbolId: this.ids.value(data[at + 1]),
                     from: this.ids.value(data[at + 2]),
                     line: data[at + 3],
-                    character: Math.floor(data[at + 4] / (LENGTH_LIMIT + 1)),
+                    character: characterOf(data[at + 4]),
                     args: data[at + 5]
                 });
             }

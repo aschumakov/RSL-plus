@@ -103,15 +103,9 @@ export function findMissingMacroTargets(
         return false;
     };
 
-    /** Своя процедура с этим именем: что она делает со строками, неизвестно. */
-    const isOwn = (name: IRslToken): boolean =>
-        resolver.resolveName(
-            module.uri, module.symbolTree, name.value, name.start
-        )?.uri.startsWith("file:") === true;
-
     return calls.flatMap(call => {
         /* `"GetDealID(i)"` — не имя: что с ним сделает вызов, неизвестно. */
-        if (!PLAIN_NAME.test(call.macro.value) || isOwn(call.name)) {
+        if (!PLAIN_NAME.test(call.macro.value) || isOwnMacroFileCall(module, resolver, call.name)) {
             return [];
         }
 
@@ -122,6 +116,20 @@ export function findMissingMacroTargets(
             ? [{ ...call, uri: target.value }]
             : [];
     });
+}
+
+/**
+ * Зовут ли здесь свою процедуру с именем ExecMacroFile: что она делает со
+ * строками, неизвестно.
+ */
+export function isOwnMacroFileCall(
+    module: IIndexedModule,
+    resolver: RslScopeResolver,
+    name: IRslToken
+): boolean {
+    return resolver.resolveName(
+        module.uri, module.symbolTree, name.value, name.start
+    )?.uri.startsWith("file:") === true;
 }
 
 interface IFileMacros {

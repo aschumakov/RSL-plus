@@ -87,6 +87,20 @@ test("верный и неполный вызов молчат", () => {
     );
 });
 
+test("лишний null ничего не теряет, лишнее значение — теряет", () => {
+    for (const extra of ["null", "NULL", "null, null", ", null"]) {
+        assert.deepStrictEqual(
+            findings(body([`  Target(1, 2, 3, ${extra});`])), [], extra
+        );
+    }
+
+    for (const extra of ["0", "null, 5", "\"null\"", "first.null"]) {
+        assert.strictEqual(
+            findings(body([`  Target(1, 2, 3, ${extra});`])).length, 1, extra
+        );
+    }
+});
+
 test("запятая индекса и комментария аргументов не прибавляет", () => {
     assert.deepStrictEqual(
         findings(body(["  Target(data[1, 2], 2, 3);"])),

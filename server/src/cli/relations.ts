@@ -12,14 +12,16 @@ import type { RslReferenceGraph } from "../analysis/referenceGraph";
 import type { IChangedFile } from "./changedFiles";
 import { signature } from "./declarations";
 import {
-    looseMemberCalls,
-    macroFileCalls,
-    type ICallPlace
+    lostMacroFileCalls,
+    lostMemberCalls,
+    type ICallPlace,
+    type ILostCalls,
+    type ILostName
 } from "./lostCalls";
 import { memberMentions, orphanCalls } from "./orphanCalls";
 import type { IRslFolderScope } from "./queryArguments";
 import { newProblems } from "./changeProblems";
-import { uriKey } from "../core/identity/uriKey";
+import { uriKey, type UriKey } from "../core/identity/uriKey";
 import { decodeRslSourceText } from "../core/textDecoding";
 import { normalizeIdentifier } from "../parsing/lexer";
 
@@ -56,6 +58,8 @@ interface ILost {
     was: string;
     /** Класс, если это метод. */
     container: string;
+    /** Базовые классы его класса: прежний и нынешний. */
+    bases: string[];
     /** И раньше была видна только своему файлу. */
     isPrivate: boolean;
     /** Осталась в файле, но закрыта от других. */
@@ -90,6 +94,8 @@ export class RslRelations {
 
     private readonly names: RslImporterNames;
     private readonly links: RslProjectLinks;
+    /** Ответы reachOf: у процедур одного файла они общие. */
+    private readonly reaches = new Map<string, (from: string) => boolean>();
 
     constructor(private readonly context: IRslRelationContext) {
         this.names = context.project.importerNames();
@@ -442,7 +448,7 @@ export class RslRelations {
                 }
 
                 if (was && isHidden(item) && !isHidden(was)) {
-                    lost.push(lostOf(file, was, true));
+                    lost.push(lostOf(file, was, true, old, current));
                 }
 
                 const place = this.placeAt(file, item.declaration.selectionStart);
@@ -491,7 +497,7 @@ export class RslRelations {
             for (const [key, item] of old) {
                 if (!current.has(key)) {
                     count++;
-                    lost.push(lostOf(file, item, false));
+                    lost.push(lostOf(file, item, false, old, current));
                 }
             }
 
@@ -501,80 +507,75 @@ export class RslRelations {
             }
         }
 
+        return { count, lines: [...lines, ...this.lostCalls(lost, changed)] };
+    }
+
+    /** Что стало с вызовами удалённого и закрытого. */
+    private lostCalls(
+        lost: readonly ILost[],
+        changed: readonly IChangedFile[]
+    ): string[] {
+        const lines: string[] = [];
         const clean = new Map<string, string[]>();
+        const isClassLost = new Set(lost.filter(item => !item.container)
+            .map(item => item.file + "\n" + normalizeIdentifier(item.name)));
+        /* Нет и самого класса — о вызовах скажет он. */
+        const methods = lost.filter(item => item.container && !isClassLost
+            .has(item.file + "\n" + normalizeIdentifier(item.container)));
+        /* ExecMacroFile запускает и закрытую. */
+        const removed = lost.filter(item => !item.container && !item.isHidden);
+        const names = new Map([...methods, ...removed]
+            .map(item => [item, this.lostName(item)]));
+        const calls = new Map([
+            ...lostMacroFileCalls(
+                this.context, removed.map(item => names.get(item)!)
+            ),
+            ...methods.length === 0 ? [] : lostMemberCalls(
+                this.context, methods.map(item => names.get(item)!),
+                new Map<UriKey, string | undefined>(
+                    changed.map(({ file, before }) =>
+                        [uriKey(pathToUri(file)), before])
+                )
+            )
+        ]);
 
         for (const item of lost) {
-            const name = catalog.relative(item.file);
+            const name = this.context.catalog.relative(item.file);
+            const known = names.get(item);
+            const found = known && calls.get(known);
+            const left = byPlace([
+                ...item.container ? [] : this.unresolved(item),
+                ...found?.missing || []
+            ]);
+            const details = [
+                ...left.length > 0
+                    ? ["остались вызовы без объявления: " + this.countOf(left)]
+                    : [],
+                ...item.container ? [] : this.redirected(item)
+                    .map(({ owner, calls }) => "теперь зовут одноимённую из " +
+                        this.relative(owner) + ": " + this.countOf(calls)),
+                ...found ? this.otherCalls(item, found) : []
+            ];
 
-            if (item.container) {
-                /* Нет и самого класса — о вызовах скажет он. */
-                const loose = lost.some(({ container, file, name: other }) =>
-                    !container && file === item.file &&
-                    normalizeIdentifier(other) ===
-                        normalizeIdentifier(item.container))
-                    ? []
-                    : this.looseCalls(item);
-
-                if (loose?.length) {
-                    lines.push(
-                        name + (item.isHidden
-                            ? "  // закрыт метод: "
-                            : "  // удалён метод: ") + item.was,
-                        "  остались обращения ." + item.name + ", чей класс по " +
-                        "коду не виден или метода в нём нет: " + loose.length +
-                        ": " + this.placesOf(loose)
-                    );
-                } else if (!item.isHidden) {
-                    clean.set(name, [
-                        ...(clean.get(name) || []),
-                        item.was.replace(/\(.*/u, "") + (loose ? ""
-                            : " (метод: имя слишком частое, вызовы не проверены)")
-                    ]);
-                }
-
-                continue;
-            }
-
-            const named = item.isHidden
-                /* ExecMacroFile запускает и закрытую. */
-                ? { missing: [], others: [] }
-                : macroFileCalls(
-                    this.context, pathToUri(item.file),
-                    normalizeIdentifier(item.name)
+            if (details.length > 0) {
+                lines.push(
+                    name + (item.container
+                        ? item.isHidden
+                            ? "  // закрыт метод: " : "  // удалён метод: "
+                        : item.isHidden
+                            ? "  // закрыта от других файлов: "
+                            : "  // удалена: ") + item.was,
+                    ...details.map(line => "  " + line)
                 );
-            const left = byPlace([...this.unresolved(item), ...named.missing]);
-            const moved = this.redirected(item);
-
-            if (left.length + moved.length + named.others.length === 0) {
+            } else if (!item.isHidden) {
                 /* Закрытая уже названа строкой «было». */
-                if (item.isHidden) {
-                    continue;
-                }
-
                 clean.set(name, [
                     ...(clean.get(name) || []),
-                    item.was.replace(/\(.*/u, "")
+                    item.was.replace(/\(.*/u, "") + (known && !found
+                        ? " (метод: имя слишком частое, вызовы не проверены)"
+                        : "")
                 ]);
-                continue;
             }
-
-            lines.push(
-                name + (item.isHidden
-                    ? "  // закрыта от других файлов: "
-                    : "  // удалена: ") + item.was,
-                ...left.length > 0
-                    ? ["  остались вызовы без объявления: " + left.length +
-                        ": " + this.placesOf(left)]
-                    : [],
-                ...moved.map(({ owner, calls }) =>
-                    "  теперь зовут одноимённую из " + this.relative(owner) +
-                    ": " + calls.length + ": " + this.placesOf(calls)),
-                ...named.others.length > 0
-                    ? ["  ExecMacroFile возьмёт одноимённую из Import этого " +
-                        "файла: " + named.others.length + ": " +
-                        this.placesOf(named.others)]
-                    : []
-            );
         }
 
         for (const [name, items] of clean) {
@@ -582,15 +583,58 @@ export class RslRelations {
                 items.join(", "));
         }
 
-        return { count, lines };
+        return lines;
+    }
+
+    /** Вызовы, которые достались другому или ведут неизвестно куда. */
+    private otherCalls(item: ILost, { moved, unknown }: ILostCalls): string[] {
+        const lines = moved.map(({ uri, symbolId, calls }) => (symbolId
+            ? "теперь зовут " + this.nameOf({ uri, id: symbolId }) + " из "
+            : "ExecMacroFile возьмёт одноимённую из ") + this.relative(uri) +
+            ": " + this.countOf(byPlace(calls)));
+
+        if (unknown.length > 0) {
+            lines.push((item.container
+                ? "остались обращения ." + item.name + ", чей класс по коду " +
+                    "не виден или метода в нём нет: "
+                : "куда теперь попадёт ExecMacroFile, по коду не видно: ") +
+                this.countOf(byPlace(unknown)));
+        }
+
+        return lines;
+    }
+
+    private lostName(item: ILost): ILostName {
+        const { catalog } = this.context.project.index;
+        const bases = new Set(item.bases);
+
+        for (const base of bases) {
+            for (const { baseClassName } of catalog.findByName(base)) {
+                if (baseClassName) {
+                    bases.add(normalizeIdentifier(baseClassName));
+                }
+            }
+        }
+
+        return {
+            uri: pathToUri(item.file),
+            name: normalizeIdentifier(item.name),
+            container: normalizeIdentifier(item.container),
+            bases,
+            isFileGone: !fs.existsSync(item.file),
+            /* Закрытый метод виден и наследнику из другого файла. */
+            sees: this.reachOf(item.container
+                ? { ...item, isPrivate: false } : item)
+        };
     }
 
     /** Вызовы утраченной процедуры, которые теперь никуда не ведут. */
     private unresolved(item: ILost): ICall[] {
         const name = normalizeIdentifier(item.name);
+        const reached = this.reachOf(item);
 
         return byPlace(this.context.graph.unseenLinks(name)
-            .filter(this.reachOf(item))
+            .filter(link => reached(link.uri))
             .filter(link => this.names.ownersOf(link.uri, name).length === 0));
     }
 
@@ -604,44 +648,48 @@ export class RslRelations {
         const { project } = this.context;
         const uri = pathToUri(item.file);
         const name = normalizeIdentifier(item.name);
+        const namesakes = this.namesakesOf(name, item.file);
+
+        if (namesakes.length === 0) {
+            return [];
+        }
+
         const reached = this.reachOf(item);
         const before = project.importerNames({ uri, name });
 
-        return this.namesakesOf(name, item.file)
+        return namesakes
             .map(({ uri: owner, symbolId }) => ({
                 owner,
                 calls: byPlace(this.links.to(owner, symbolId)
-                    .filter(reached)
+                    .filter(call => reached(call.uri))
                     .filter(call => before.leadsFrom(call.uri, name)
                         .some(target => uriKey(target) === uriKey(uri))))
             }))
             .filter(({ calls }) => calls.length > 0);
     }
 
-    /** Обращения к утраченному методу; undefined — проверить не вышло. */
-    private looseCalls(item: ILost): ICallPlace[] | undefined {
-        const found = looseMemberCalls(
-            this.context, pathToUri(item.file),
-            normalizeIdentifier(item.name), this.reachOf(item)
-        );
-
-        return found && byPlace(found);
-    }
-
     /** Из каких файлов утраченную процедуру было видно. */
-    private reachOf(item: ILost): (call: { uri: string }) => boolean {
+    private reachOf(item: ILost): (from: string) => boolean {
         const uri = pathToUri(item.file);
-        const visible = new Set<string>(
-            item.isPrivate ? [] : this.context.graph.dependentsOf(uri)
-        );
+        const key = [item.isPrivate, item.isHidden, uri].join(" ");
+        let reach = this.reaches.get(key);
 
-        if (!item.isHidden) {
-            visible.add(uriKey(uri));
+        if (!reach) {
+            const visible = new Set<string>(
+                item.isPrivate ? [] : this.context.graph.dependentsOf(uri)
+            );
+
+            if (!item.isHidden) {
+                visible.add(uriKey(uri));
+            }
+
+            reach = from => visible.has(uriKey(from)) ||
+                !item.isPrivate && uriKey(from) !== uriKey(uri) &&
+                this.names.isBeside(from, visible);
+            this.reaches.set(key, reach);
         }
 
-        return call => visible.has(uriKey(call.uri)) ||
-            !item.isPrivate && uriKey(call.uri) !== uriKey(uri) &&
-            this.names.isBeside(call.uri, visible);
+        return reach;
     }
 
     /** Открытые одноимённые процедуры и классы других файлов. */
@@ -658,8 +706,8 @@ export class RslRelations {
             .map(({ uri }) => this.relative(uri));
     }
 
-    private placesOf(calls: readonly ICallPlace[]): string {
-        return calls.slice(0, CALLERS_SHOWN)
+    private countOf(calls: readonly ICallPlace[]): string {
+        return calls.length + ": " + calls.slice(0, CALLERS_SHOWN)
             .map(call => this.relative(call.uri) + ":" + (call.line + 1))
             .join(", ") + (calls.length > CALLERS_SHOWN ? ", …" : "");
     }
@@ -867,10 +915,18 @@ function isDeclaredElsewhere(
 const isHidden = ({ declaration }: IProcedure): boolean =>
     ["private", "local"].includes(declaration.visibility || "");
 
-const lostOf = (file: string, item: IProcedure, hidden: boolean): ILost => ({
+const lostOf = (
+    file: string,
+    item: IProcedure,
+    hidden: boolean,
+    ...texts: ReadonlyArray<ReadonlyMap<string, IProcedure>>
+): ILost => ({
     file,
     name: item.declaration.name,
     container: item.container?.name || "",
+    bases: texts.flatMap(procedures => normalizeIdentifier(procedures.get(
+        (item.container?.name || "").toLowerCase()
+    )?.declaration.baseClassName || "") || []),
     /* Приватный метод зовут и наследники. */
     isPrivate: !item.container && isHidden(item),
     isHidden: hidden,

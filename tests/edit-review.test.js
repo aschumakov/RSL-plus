@@ -218,8 +218,121 @@ test("вызов через ExecMacroFile удалённой процедуры 
     await edit("lib.mac", "Macro Other2(a)", "Import spare;\nMacro Fee(a)");
     assert.match(
         await edit("lib.mac", "Macro Fee(a)", "Macro Other2(a)"),
-        /возьмёт одноимённую из Import этого файла: 1: starter\.mac:2/u
+        /возьмёт одноимённую из spare\.mac: 1: starter\.mac:2/u
     );
+});
+
+test("куда попадёт ExecMacroFile, по коду не видно — так и сказано", async () => {
+    write("dim.mac", ["Import DoesNotExist;", "Macro Toll(a)", "    return a;", "End;"]);
+    write("dimmer.mac", [
+        "Macro Start()", '    ExecMacroFile("dim.mac", "Toll", 1);', "End;"
+    ]);
+    /* Что делает со строками своя процедура, неизвестно. */
+    write("own.mac", [
+        "Macro ExecMacroFile(a, b)", "    return a + b;", "End;",
+        "Macro Start()", '    ExecMacroFile("dim.mac", "Toll");', "End;"
+    ]);
+
+    const answer = await edit("dim.mac", "Macro Toll(a)", "Macro Toll2(a)");
+
+    assert.match(answer,
+        /удалена: macro Toll\(a\)\n {2}куда теперь попадёт ExecMacroFile, по коду не видно: 2: dimmer\.mac:2, own\.mac:5/u);
+    assert.doesNotMatch(answer, /возьмёт одноимённую/u);
+});
+
+test("массовое переименование: зовущий файл читается один раз", async () => {
+    const names = Array.from({ length: 30 }, (_, at) => "Many" + at);
+    const macros = suffix => names
+        .map(name => `Macro ${name}${suffix}(a)\n    return a;\nEnd;`).join("\n");
+
+    write("many.mac", macros("").split("\n"));
+    write("caller.mac", [
+        "Macro Start()",
+        ...names.map(name => `    ExecMacroFile("many.mac", "${name}", 1);`), "End;"
+    ]);
+    await tools.call("rsl_find", { name: "Many0" });
+
+    const { readFileSync } = fs;
+    let reads = 0;
+
+    fs.readFileSync = (file, ...rest) => {
+        reads += /caller\.mac$/u.test(String(file)) ? 1 : 0;
+
+        return readFileSync(file, ...rest);
+    };
+
+    try {
+        const answer = await tools.call("rsl_edit", {
+            file: "many.mac", old: macros(""), new: macros("New")
+        });
+
+        assert.match(answer, /удалена: macro Many29\(a\)\n {2}остались вызовы без объявления: 1: caller\.mac:31/u);
+    } finally {
+        fs.readFileSync = readFileSync;
+    }
+
+    assert.ok(reads <= 3, "чтений зовущего файла: " + reads);
+});
+
+test("вызовы метода, молча доставшиеся базовому классу, названы", async () => {
+    const heir = (header, inside) => [
+        "Class (TRoot) THeir()", "    " + header, "        return 0;", "    End;",
+        "    Macro Own()", "        return " + inside + ";", "    End;", "End;"
+    ];
+
+    write("root.mac", ["Class TRoot()", "    Macro Worth(a)", "        return a;",
+        "    End;", "End;"]);
+
+    for (const [at, [call, inside]] of [
+        ["h.Worth(1)", "1"], ["(h).Worth(1)", "1"], ['R2M(h, "Worth")', "1"],
+        ["1", "Worth(1)"], ["1", 'R2M(this, "Worth")']
+    ].entries()) {
+        const [file, caller] = ["heir" + at + ".mac", "worth" + at + ".mac"];
+
+        write(file, ["Import root;", ...heir("Macro Worth(a)", inside)]);
+        write(caller, [
+            "Import root, heir" + at + ";", "Macro Use()",
+            "    Var h:THeir = THeir(), r:TRoot = TRoot();",
+            "    r.Worth(1);", "    return " + call + ";", "End;"
+        ]);
+
+        const place = inside === "1" ? caller + ":5" : file + ":8";
+        /* Своя строка — уже после сдвига. */
+        const moved = "\n  теперь зовут TRoot.Worth из root.mac: 1: " + place;
+        /* Правка сдвигает строки: место всё равно узнаётся. */
+        const removed = await edit(
+            file, "    Macro Worth(a)", "    // раньше Worth\n    Macro Price(a)"
+        );
+
+        assert.ok(removed.includes(
+            "// удалён метод: macro THeir.Worth(a)" + moved
+        ), removed);
+
+        if (inside === "1") {
+            await edit(file, "Macro Price(a)", "Macro Worth(a)");
+
+            const hidden = await edit(file, "Macro Worth(a)", "Private Macro Worth(a)");
+
+            assert.ok(hidden.includes(
+                "// закрыт метод: macro THeir.Worth(a)" + moved
+            ), hidden);
+        }
+
+        fs.rmSync(path.join(ROOT, file));
+        fs.rmSync(path.join(ROOT, caller));
+    }
+});
+
+test("без базового класса потерянный метод виден и внутри класса, и в R2M", async () => {
+    write("lone.mac", [
+        "Class TLone()", "    Macro Heft()", "        return 1;", "    End;",
+        "    Macro Own()", "        Heft();", '        R2M(this, "Heft");',
+        "    End;", "End;"
+    ]);
+
+    const answer = await edit("lone.mac", "Macro Heft()", "Macro Mass()");
+
+    assert.match(answer, /удалён метод: macro TLone\.Heft\(\)\n {2}остались вызовы без объявления: 1: lone\.mac:6\n {2}остались обращения \.Heft[^\n]*: 1: lone\.mac:7/u);
 });
 
 test("удалённый и закрытый метод: названы обращения, оставшиеся ничьими", async () => {

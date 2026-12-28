@@ -78,6 +78,46 @@ function testUnchanged() {
     console.log("[OK] без изменений проверки нет");
 }
 
+function testDeletedFile() {
+    write("lib.mac", ["Macro Rate(a)", "    return a;", "End;"]);
+    write("caller.mac", [
+        "Macro Go()", '    ExecMacroFile("lib.mac", "Rate", 1);', "End;"
+    ]);
+    git("add", "-A");
+    git("commit", "-qm", "2");
+    fs.rmSync(path.join(ROOT, "lib.mac"));
+
+    assert.match(changes(),
+        /lib\.mac {2}\/\/ удалена: macro Rate\(a\)\r?\n {2}остались вызовы без объявления: 1: caller\.mac:2/u);
+    git("checkout", "--", "lib.mac");
+    console.log("[OK] удалён весь файл: вызовы через ExecMacroFile названы");
+}
+
+function testChangedCaller() {
+    const heir = name => [
+        "Class TBase()", "    Macro Cost(a)", "        return a;", "    End;", "End;",
+        "Class (TBase) TChild()", "    Macro " + name + "(a)", "        return 0;",
+        "    End;", "End;"
+    ];
+    const caller = top => [
+        "Import kin;", ...top, "Macro Use()", "    Var d:TChild = TChild();",
+        "    return d.Cost(1);", "End;"
+    ];
+
+    write("kin.mac", heir("Cost"));
+    write("user.mac", caller([]));
+    git("add", "-A");
+    git("commit", "-qm", "3");
+    write("kin.mac", heir("Other"));
+    write("user.mac", caller(["// зовущий файл", "// тоже изменён"]));
+
+    assert.match(changes(),
+        /удалён метод: macro TChild\.Cost\(a\)\r?\n {2}теперь зовут TBase\.Cost из kin\.mac: 1: user\.mac:6/u);
+    console.log("[OK] зовущий файл тоже изменён: прежнее место вызова узнано");
+}
+
 testOnlyNew();
 testFixed();
 testUnchanged();
+testDeletedFile();
+testChangedCaller();
