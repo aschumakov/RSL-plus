@@ -826,6 +826,60 @@ end;`;
                 .includes("Проверка файла ещё идёт"));
         });
 
+    await test("своей процедуре ExecSql массив параметров не предлагают",
+        async () => {
+            const uri = "file:///d%3A/project/main.mac";
+            const lib = "file:///d%3A/project/lib.mac";
+            const call = "ExecSql(\"delete from t where b = '\" + name + \"'\");";
+            const macro = (signature, ...body) =>
+                `Macro ExecSql(${signature})\n${body.join("\n")}\nEnd;\n`;
+            const cases = [
+                /* Второй параметр — заголовок окна, а не массив. */
+                [macro("text, caption", "MsgBox(text, caption);"), 0, 0],
+                [macro("text", "cmd = RsdCommand(text);"), 0, 1],
+                [macro("text, caption", "cmd = RsdCommand(text);",
+                    "MsgBox(caption);"), 0, 1],
+                [macro("text, list", "cmd = RsdCommand(text);",
+                    "addParams(cmd, list);"), 1, 1],
+                [macro("text, p:TArray", "q = \"/**/\" + text;",
+                    "cmd.CmdText = q;"), 1, 1],
+                [macro("text, p", "Var q:String = text;",
+                    "cmd = RsdCommand(q);", "addParams(cmd, p);"), 1, 1],
+                /* В базу ушла соседняя переменная, а не текст. */
+                [macro("text", "Var c = \"x\", q = text;",
+                    "cmd = RsdCommand(c);"), 0, 0]
+            ];
+
+            for (const [body, fixes, runs] of cases) {
+                for (const isOwn of [true, false]) {
+                    const index = new WorkspaceIndex();
+
+                    index.registerWorkspaceFiles([uri, lib]);
+                    index.updateOpenModule(lib, isOwn ? "" : body, 1);
+                    index.updateOpenModule(
+                        uri, "Import lib;\n" + (isOwn ? body : "") + call, 1
+                    );
+
+                    const report = await buildRslQualityReport(
+                        index.getModule(uri), {
+                            settings: DEFAULT_QUALITY_SETTINGS, index
+                        }
+                    );
+                    const where = body + (isOwn ? "свой файл" : "другой файл");
+
+                    assert.strictEqual(
+                        of(report, "sql-value").filter(item => item.fix).length,
+                        fixes, where
+                    );
+                    /* Само объявление — не запуск. */
+                    assert.strictEqual(
+                        report.units.find(unit => unit.kind === "body").sqlCalls,
+                        runs, where
+                    );
+                }
+            }
+        });
+
     await test("возможные ошибки — отдельно от мелочей и debugbreak",
         async () => {
             const problem = (line, code, severity) => ({
@@ -847,6 +901,15 @@ end;`;
                 }
             );
             const text = formatRslQualityText(report);
+
+            /* Ошибка среди важных второй раз не считается. */
+            assert.deepStrictEqual(report.totals,
+                { defects: 2, high: 1, medium: 1, low: 1 });
+            assert.deepStrictEqual(measureQuality(report).slice(-3), [
+                ["Ошибки и возможные ошибки", 2], ["Важные замечания", 1],
+                ["Всего замечаний", 5]
+            ]);
+
             const html = renderQualityHtml(report, {
                 nonce: "a", fileLink: false
             });

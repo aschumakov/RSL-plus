@@ -94,7 +94,8 @@
 - **sqlLexer** — Облегчённый разбор текста SQL: где строки, комментарии и имена в кавычках. Тесты: sql-parameters.
 - **sqlMistakes** — Ошибки, которые видны по самому тексту запроса, без базы.
 - **sqlRewrite** — Тот же запрос с SqlParam вместо склейки.
-- **sqlRunner** — Запускает ли SQL процедура с именем `ExecSql` и ему подобным.
+- **sqlRunner** — Запускает ли SQL вызов `ExecSql` и ему подобных: ответ для всех проверок.
+- **sqlRunnerBody** — Что делает со своим текстом процедура по имени `ExecSql` и ему подобным.
 - **sqlSummary** — Вклеенные в SQL значения одними и теми же словами.
 - **sqlTables** — Что код делает с таблицей: меняет, читает или только называет. Тесты: cli-project-queries.
 - **sqlText** — Значения, вклеенные в текст SQL: `"... = '" + name + "'"`.
@@ -232,7 +233,7 @@
 - **passwordDiagnostics** — Пароль, записанный прямо в коде: поиск — в analysis/passwords.
 - **platformModuleDiagnostics** — Имя описано в прикладном модуле, который файл не подключает. Тесты: platform-module-names.
 - **redundantImportDiagnostics** — Import, который уже приходит через другой Import.
-- **ruleRegistry** — Реестр проверок: что за проверка, когда её результат устаревает и что нужно посчитать до неё. Тесты: condition-assignment, diagnostic-rules, diagnostic-visibility, diagnostics-cache-lanes.
+- **ruleRegistry** — Реестр проверок: что за проверка, когда её результат устаревает и что нужно посчитать до неё. Тесты: condition-assignment, diagnostic-rules, diagnostic-visibility, diagnostics-cache-lanes, diagnostics.
 - **ruleSeverity** — Уровень каждого правила задаётся настройкой.
 - **scalarMemberDiagnostics** — Обращение через точку к строке, числу или дате.
 - **setParmChecks** — Контракты SetParm.

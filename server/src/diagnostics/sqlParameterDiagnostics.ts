@@ -15,7 +15,7 @@ import {
     findSqlMistake,
     type SqlMistake
 } from "../analysis/sql/sqlMistakes";
-import { isSqlRunner } from "../analysis/sql/sqlRunner";
+import { sqlRunnerAt } from "../analysis/sql/sqlRunner";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import { createTokenDiagnostic } from "./diagnosticFactory";
 import type { IRslDiagnosticStage } from "./stages";
@@ -58,7 +58,7 @@ export function createSqlParameterStage(
             started = true;
             scan = createSqlCallScan(
                 module.syntax.tokens,
-                name => isSqlRunner(module, name, index)
+                name => sqlRunnerAt(module, name, index)
             );
         }
 

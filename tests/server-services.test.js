@@ -269,9 +269,11 @@ async function testProblemsDoNotWaitForConfigurationRequest() {
 
     coordinator.setActiveDocument(uri);
     coordinator.scheduleLocal(uri, 0);
-    await new Promise(resolve => setTimeout(resolve, 20));
+    /* Первой уходит пустая публикация: прежние сообщения снимаются сразу. */
+    await waitFor(
+        () => publications.at(-1)?.diagnostics.length > 0, 5000
+    );
 
-    assert.ok(publications.length > 0);
     assert.strictEqual(
         publications.at(-1).diagnostics[0].message,
         "ready"

@@ -110,6 +110,12 @@ const FROM_AFTER = /^from(?:[^\p{L}\p{N}_$#]|$)/iu;
 const LEVELS = new RegExp(
     "[()]|" + sqlWord("select") + "|" + sqlWord("from"), "giu"
 );
+/** Дальше таблица или ещё слово: слипшееся уже не псевдоним перед FROM. */
+const HAS_TABLE = new RegExp(
+    "^\\s*[\\w.$#]+(?:_dbt\\b|\\s+(?!(?:from|into|bulk)\\b)[\\w$#])", "iu"
+);
+/** Столько хватает, чтобы это увидеть. */
+const TAIL = 200;
 const SQL_WORDS = /(?:^|\s)(?:select|from|where|update|insert|delete|merge)\s/iu;
 
 /**
@@ -183,7 +189,7 @@ export function gluedPlaces(
         return levels[low].level.missing > 0;
     };
 
-    /* `t_from` — законное имя, а FROM могли подставить дальше. */
+    /* FROM могли подставить дальше: `"1 as valid" + "from " + suffix`. */
     const isKnown = !sql.includes(UNKNOWN_SQL);
     const isName = (at: number): boolean =>
         sql[at - 1] === "_" || sql[at] === "_";
@@ -193,11 +199,14 @@ export function gluedPlaces(
             return undefined;
         }
 
-        if (FROM_BEFORE.test(sql.slice(Math.max(0, at - 5), at)) ||
-            FROM_AFTER.test(sql.slice(at, at + 5))) {
+        const isAfter = FROM_AFTER.test(sql.slice(at, at + 5));
+
+        if (isAfter || FROM_BEFORE.test(sql.slice(Math.max(0, at - 5), at))) {
+            const tail = sql.slice(isAfter ? at + 4 : at, at + TAIL);
+
             return !lacksFrom(at)
                 ? undefined
-                : isKnown || !isName(at) ? "broken" : "possible";
+                : isKnown || HAS_TABLE.test(tail) ? "broken" : "possible";
         }
 
         return isName(at) ? undefined : "possible";

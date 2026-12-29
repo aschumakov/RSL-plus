@@ -125,14 +125,11 @@ async function qualityOfFile(
         throw new QueryError("в " + relative + " нет макроса или класса " + args.macro);
     }
 
-    const { units, findings } = report;
+    const { units, findings, totals } = report;
     const {
         codeOfFinding, describeRslQuality, describeRslQualityUnit,
         reportSource, ruleOf, sentence
     } = lazy.qualityText();
-    const count = (level: string): number =>
-        findings.filter(item => !item.defect && item.level === level).length;
-    const defects = findings.filter(item => item.defect).length;
     const [only] = units;
     const source = reportSource(module, report);
     const fingerprints = args.format === "text"
@@ -151,10 +148,11 @@ async function qualityOfFile(
                 ? describeRslQualityUnit(only)
                 : "макросов " + units.filter(unit => unit.kind === "macro").length) +
             "; замечаний " + findings.length + (findings.length > 0
-                ? ": " + (defects > 0
-                    ? "ошибок и возможных ошибок " + defects + ", " : "") +
-                    "важных " + count("high") + ", стоит поправить " +
-                    count("medium") + ", на заметку " + count("low")
+                ? ": " + (totals.defects > 0
+                    ? "ошибок и возможных ошибок " + totals.defects + ", "
+                    : "") +
+                    "важных " + totals.high + ", стоит поправить " +
+                    totals.medium + ", на заметку " + totals.low
                 : "")
         ],
         lines: args.format === "text"

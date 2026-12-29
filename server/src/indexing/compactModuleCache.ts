@@ -67,8 +67,10 @@ import { errorSummary } from "../core/errorText";
  * параметров у Macro без скобок.
  *
  * Версия 9: длинное значение не обрывается посреди номера счёта.
+ *
+ * Версия 10: как запускает SQL процедура с именем ExecSql.
  */
-const CACHE_VERSION = 9;
+const CACHE_VERSION = 10;
 const SAVE_DEBOUNCE_MS = 3000;
 
 /**

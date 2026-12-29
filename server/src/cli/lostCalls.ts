@@ -409,7 +409,9 @@ function previousLinks(
         const same = groups.get(groupOf(place.name, within, place.receiver));
 
         if (same) {
-            return [...same.values()];
+            /* В другой процедуре так назван, может быть, и другой объект. */
+            return within === undefined
+                ? [...same.values(), undefined] : [...same.values()];
         }
 
         const others = groups.get(groupOf(place.name, within));

@@ -360,7 +360,9 @@ export function lexRsl(
     };
 }
 
-export function significantTokens(tokens: IRslToken[]): IRslToken[] {
+export function significantTokens(
+    tokens: readonly IRslToken[]
+): IRslToken[] {
     return tokens.filter(isSignificantToken);
 }
 
@@ -380,7 +382,9 @@ const significantTokensCache = new WeakMap<readonly IRslToken[], IRslToken[]>();
  * весь файл: на 300КБ/156k токенов это около 2.4 мс на запрос — линейная
  * работа перед бинарными поисками, ради которых её и делали.
  */
-export function cachedSignificantTokens(tokens: IRslToken[]): IRslToken[] {
+export function cachedSignificantTokens(
+    tokens: readonly IRslToken[]
+): IRslToken[] {
     const cached = significantTokensCache.get(tokens);
 
     if (cached) {

@@ -6,8 +6,8 @@ import {
 } from "../../parsing/lexer";
 import type { IRslSyntaxNode } from "../../parsing/syntaxParser";
 import type { IIndexedModule, WorkspaceIndex } from "../../workspaceIndex";
-import { SQL_COMMANDS } from "./sqlCalls";
-import { isSqlRunner } from "./sqlRunner";
+import { sqlRunnerAt } from "./sqlRunner";
+import { SQL_COMMANDS } from "./sqlRunnerBody";
 import {
     isUnitNode,
     openBracketBefore,
@@ -472,8 +472,8 @@ export function sqlRuns(
                 commands.add(wordOf(tokens[at - 2]));
             }
         } else if (
-            (!isAfterDot(tokens, at) &&
-                isSqlRunner(module, tokens[at], index)) ||
+            (!isAfterDot(tokens, at) && wordOf(tokens[at - 1]) !== "macro" &&
+                sqlRunnerAt(module, tokens[at], index) !== undefined) ||
             (word === "execute" && isAfterDot(tokens, at) &&
                 commands.has(wordOf(tokens[at - 2])))
         ) {

@@ -93,7 +93,26 @@ function testDeletedFile() {
     console.log("[OK] удалён весь файл: вызовы через ExecMacroFile названы");
 }
 
-function testChangedCaller() {
+/**
+ * Сценарии на разных файлах: один коммит и одна проверка на всех.
+ *
+ * Каждый запуск git стоит на Windows секунды. Сценарий пишет файлы «до»,
+ * отдаёт управление, пишет «после» и получает общий ответ.
+ */
+function testTogether(scenarios) {
+    const running = scenarios.map(scenario => scenario());
+
+    running.forEach(item => item.next());
+    git("add", "-A");
+    git("commit", "-qm", "together");
+    running.forEach(item => item.next());
+
+    const answer = changes();
+
+    running.forEach(item => assert.ok(item.next(answer).done));
+}
+
+function* testChangedCaller() {
     const heir = name => [
         "Class TBase()", "    Macro Cost(a)", "        return a;", "    End;", "End;",
         "Class (TBase) TChild()", "    Macro " + name + "(a)", "        return 0;",
@@ -106,17 +125,16 @@ function testChangedCaller() {
 
     write("kin.mac", heir("Cost"));
     write("user.mac", caller([]));
-    git("add", "-A");
-    git("commit", "-qm", "3");
+    yield;
     write("kin.mac", heir("Other"));
     write("user.mac", caller(["// зовущий файл", "// тоже изменён"]));
 
-    assert.match(changes(),
+    assert.match((yield),
         /удалён метод: macro TChild\.Cost\(a\)\r?\n {2}теперь зовут TBase\.Cost из kin\.mac: 1: user\.mac:6/u);
     console.log("[OK] зовущий файл тоже изменён: прежнее место вызова узнано");
 }
 
-function testEditedCallLines() {
+function* testEditedCallLines() {
     const kin = name => [
         "Class TOld()", "    Macro Cost(a)", "        return a;", "    End;", "End;",
         "Class (TOld) TNew()", "    Macro " + name + "(a)", "        return 0;",
@@ -137,8 +155,7 @@ function testEditedCallLines() {
 
     write("kin2.mac", kin("Cost"));
     write("user2.mac", user(edited.map(() => "    return d.Cost(1);")));
-    git("add", "-A");
-    git("commit", "-qm", "5");
+    yield;
     write("kin2.mac", kin("Other"));
 
     /* Вызов базового метода правили тоже, но он вёл и ведёт туда же. */
@@ -147,7 +164,7 @@ function testEditedCallLines() {
 
     write("user2.mac", now);
 
-    const answer = changes().replace(/\r/gu, "");
+    const answer = (yield).replace(/\r/gu, "");
     const places = edited.map(text => "user2.mac:" + line(text.split("\n").pop()));
 
     assert.ok(answer.includes(
@@ -161,7 +178,7 @@ function testEditedCallLines() {
     console.log("[OK] строку вызова правили тоже: вызов узнан");
 }
 
-function testRenamedNamesakes() {
+function* testRenamedNamesakes() {
     const kin = (first, second) => [
         "Class TRoot()", "    Macro Rate(a)", "        return a;", "    End;",
         "End;",
@@ -178,12 +195,11 @@ function testRenamedNamesakes() {
 
     write("kin3.mac", kin("Rate", "Rate"));
     write("user3.mac", user("a", "b"));
-    git("add", "-A");
-    git("commit", "-qm", "6");
+    yield;
     write("kin3.mac", kin("RateA", "RateB"));
     write("user3.mac", user("a2", "b2"));
 
-    const answer = changes().replace(/\r/gu, "");
+    const answer = (yield).replace(/\r/gu, "");
 
     /* Чей вызов был чьим, не узнать: сомнение названо у обоих. */
     for (const type of ["TA", "TB"]) {
@@ -197,7 +213,32 @@ function testRenamedNamesakes() {
     console.log("[OK] одноимённые методы двух классов: вызовы не потеряны");
 }
 
-function testNamesakeFolders() {
+function* testOtherProcedure() {
+    const kin = name => [
+        "Class TOne()", "    Macro Fee(a)", "        return a;", "    End;", "End;",
+        "Class (TOne) TTwo()", `    Macro ${name}(a)`, "        return 0;",
+        "    End;", "End;"
+    ];
+
+    write("kin4.mac", kin("Fee"));
+    write("user4.mac", [
+        "Import kin4;", "Macro DoIt()", "    Var a:TTwo = TTwo();",
+        "    a.Fee(1);", "End;"
+    ]);
+    yield;
+    write("kin4.mac", kin("Other"));
+    write("user4.mac", [
+        "Import kin4;", "Macro OtherProc()", "    Var a:TOne = TOne();",
+        "    a.Fee(7);", "End;"
+    ]);
+
+    /* Имя переменной то же, а процедура и объект другие. */
+    assert.match((yield).replace(/\r/gu, ""),
+        /теперь зовут TOne\.Fee из kin4\.mac: 1: user4\.mac:4 \(звали ли раньше удалённое, точно не видно\)/u);
+    console.log("[OK] вызов из другой процедуры назван предположением");
+}
+
+function* testNamesakeFolders() {
     fs.mkdirSync(path.join(ROOT, "a"));
     fs.mkdirSync(path.join(ROOT, "b"));
     write("a/part.mac", ["Macro Same(a)", "    return a;", "End;"]);
@@ -207,16 +248,14 @@ function testNamesakeFolders() {
         '    ExecMacroFile("b/part.mac", "Same", 1);',
         '    ExecMacroFile("part.mac", "Same", 1);', "End;"
     ]);
-    git("add", "-A");
-    git("commit", "-qm", "4");
+    yield;
     fs.rmSync(path.join(ROOT, "a/part.mac"));
 
-    const answer = changes().replace(/\r/gu, "");
+    const answer = (yield).replace(/\r/gu, "");
 
     /* Второй вызов как вёл в b, так и ведёт. */
     assert.match(answer, /удалена: macro Same\(a\)\n {2}остались вызовы без объявления: 1: runs\.mac:2\n {2}ExecMacroFile возьмёт одноимённую из b\/part\.mac: 1: runs\.mac:4 \(звали ли раньше удалённое, точно не видно\)/u);
     assert.doesNotMatch(answer, /runs\.mac:3/u);
-    git("checkout", "--", "a/part.mac");
     console.log("[OK] одноимённые файлы в разных каталогах не смешаны");
 }
 
@@ -224,7 +263,10 @@ testOnlyNew();
 testFixed();
 testUnchanged();
 testDeletedFile();
-testChangedCaller();
-testEditedCallLines();
-testRenamedNamesakes();
-testNamesakeFolders();
+testTogether([
+    testChangedCaller,
+    testEditedCallLines,
+    testRenamedNamesakes,
+    testOtherProcedure,
+    testNamesakeFolders
+]);

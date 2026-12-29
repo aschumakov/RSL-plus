@@ -30,6 +30,7 @@ import {
     moduleReferenceKey
 } from "../language/moduleName";
 import {
+    cachedSignificantTokens,
     lexRsl,
     lowerBoundTokenIndex,
     matchingParenIndex,
@@ -42,6 +43,11 @@ import {
     type IRslParseResult,
     type IRslSyntaxNode
 } from "../parsing/syntaxParser";
+import {
+    SQL_RUNNERS,
+    sqlRunnerOf,
+    type RslSqlRunner
+} from "./sql/sqlRunnerBody";
 import {
     createSymbolId,
     moduleSymbolId,
@@ -71,6 +77,8 @@ export interface IRslDeclarationDescriptor {
      * аргументов он ждёт.
      */
     readsArguments?: boolean;
+    /** Как запускает SQL процедура с именем `ExecSql` и ему подобным. */
+    sqlRunner?: RslSqlRunner;
     parameterText?: string;
     returnType?: string;
     /**
@@ -606,6 +614,7 @@ export function extractCompactDeclarations(
     }
 
     markArgumentReaders(rootSymbols, tokens);
+    markSqlRunners(rootSymbols, tokens);
 
     if (options.skipReturnHints !== true) {
         markReturnHints(rootSymbols, collectRslReturnFacts(sourceTokens));
@@ -641,6 +650,39 @@ function isArgumentReader(token: IRslToken): boolean {
     return token.kind === "identifier" &&
         token.value.length >= 7 && token.value.length <= 9 &&
         ARGUMENT_READERS.has(normalizeIdentifier(token.value));
+}
+
+function markSqlRunners(
+    descriptors: readonly IRslDeclarationDescriptor[],
+    tokens: readonly IRslToken[]
+): void {
+    for (const item of descriptors) {
+        if (item.kind === "macro") {
+            const runner = sqlRunnerIn(tokens, item);
+
+            if (runner) {
+                item.sqlRunner = runner;
+            }
+        }
+
+        markSqlRunners(item.children, tokens);
+    }
+}
+
+function sqlRunnerIn(
+    tokens: readonly IRslToken[],
+    { name, selectionStart, end }: Pick<
+        IRslDeclarationDescriptor, "name" | "selectionStart" | "end"
+    >
+): RslSqlRunner | undefined {
+    if (!SQL_RUNNERS.has(normalizeIdentifier(name))) {
+        return undefined;
+    }
+
+    /* У открытого файла в потоке есть и пробелы с комментариями. */
+    const code = cachedSignificantTokens(tokens);
+
+    return sqlRunnerOf(code, lowerBoundTokenIndex(code, selectionStart), end);
 }
 
 function markArgumentReaders(
@@ -1781,6 +1823,7 @@ function buildChildren(
             value: descriptor.value,
             parameterText: descriptor.parameterText,
             readsArguments: descriptor.readsArguments,
+            sqlRunner: descriptor.sqlRunner,
             parameter: descriptor.isParameter,
             baseClassName: descriptor.baseClassName,
             returnHints: descriptor.returnHints,
@@ -1980,6 +2023,11 @@ class SyntaxDeclarationExtractor {
             return;
         }
         const nameToken = this.findNameToken(node);
+        const sqlRunner = isClass ? undefined : sqlRunnerIn(this.tokens, {
+            name: node.name,
+            selectionStart: nameToken?.start ?? node.start,
+            end: node.end
+        });
         const descriptor: IRslDeclarationDescriptor = {
             kind: isClass ? "class" : "macro",
             name: node.name,
@@ -1990,6 +2038,7 @@ class SyntaxDeclarationExtractor {
             ...(!isClass && this.readsArguments(node)
                 ? { readsArguments: true }
                 : {}),
+            ...(sqlRunner ? { sqlRunner } : {}),
             returnType: node.typeName || "variant",
             ...(!isClass && !node.typeName
                 ? optionalHints(scanRslReturnHints(

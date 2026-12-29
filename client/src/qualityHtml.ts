@@ -38,7 +38,7 @@ const OPEN_DETAILS = 5;
 export type IQualityMetrics = ReadonlyArray<readonly [string, number]>;
 
 export function measureQuality(report: IRslQualityReport): IQualityMetrics {
-    const { units, findings } = report;
+    const { units, findings, totals } = report;
     const max = (value: (unit: IRslQualityUnitRow) => number): number =>
         units.reduce((most, unit) => Math.max(most, value(unit)), 0);
     const count = (rule: string): number =>
@@ -51,8 +51,8 @@ export function measureQuality(report: IRslQualityReport): IQualityMetrics {
         ["Наибольшая вложенность", max(unit => unit.nesting)],
         ["Повторы кода", count("repeat")],
         ["Замечания о склейке SQL", count("sql-value")],
-        ["Важные замечания", findings.filter(item =>
-            item.level === "high").length],
+        ["Ошибки и возможные ошибки", totals.defects],
+        ["Важные замечания", totals.high],
         ["Всего замечаний", findings.length]
     ];
 }

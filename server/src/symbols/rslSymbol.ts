@@ -52,6 +52,8 @@ export interface IRslSymbolInit {
     parameterText?: string;
     /** См. IRslDeclarationDescriptor.readsArguments. */
     readsArguments?: boolean;
+    /** См. IRslDeclarationDescriptor.sqlRunner. */
+    sqlRunner?: "text" | "parameters";
     /** Параметр Macro или Class: см. RslSymbol.isParameter. */
     parameter?: boolean;
     baseClassName?: string;
@@ -131,6 +133,8 @@ export class RslSymbol {
     readonly parameterText: string;
     /** Макрос читает аргументы сам (GetParm): лишних у него не бывает. */
     readonly readsArguments: boolean;
+    /** Доводит ли до базы свой текст: см. analysis/sql/sqlRunnerBody. */
+    readonly sqlRunner: "text" | "parameters" | undefined;
     /**
      * Параметр Macro или Class.
      *
@@ -166,6 +170,7 @@ export class RslSymbol {
         this.isBuiltin = init.builtin === true;
         this.parameterText = init.parameterText || "";
         this.readsArguments = init.readsArguments === true;
+        this.sqlRunner = init.sqlRunner;
         this.isParameter = init.parameter === true;
         const bases = (init.baseClassNames && init.baseClassNames.length
             ? init.baseClassNames

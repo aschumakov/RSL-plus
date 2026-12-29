@@ -99,6 +99,8 @@ export interface IRslQualityReport {
     limits: IRslQualitySettings;
     units: IRslQualityUnitRow[];
     findings: IRslQualityFinding[];
+    /** Сколько чего: ошибки среди важных и прочих не считаются. */
+    totals: Record<"defects" | RslQualityLevel, number>;
     /** Проверка файла ещё не закончена: сообщений Problems в отчёте нет. */
     problemsPending?: boolean;
     /** Только для одного макроса. */

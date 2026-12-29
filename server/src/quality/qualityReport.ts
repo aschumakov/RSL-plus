@@ -234,9 +234,22 @@ export async function buildRslQualityReport(
         limits,
         units,
         findings,
+        totals: totalsOf(findings),
         problemsPending: request.problems ? undefined : true,
         complexity
     };
+}
+
+function totalsOf(
+    findings: readonly IRslQualityFinding[]
+): IRslQualityReport["totals"] {
+    const totals = { defects: 0, high: 0, medium: 0, low: 0 };
+
+    for (const { defect, level } of findings) {
+        totals[defect ? "defects" : level]++;
+    }
+
+    return totals;
 }
 
 /** Свои проверки отчёта, которые тоже говорят о возможной ошибке. */

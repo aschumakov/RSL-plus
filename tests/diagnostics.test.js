@@ -4,6 +4,9 @@ const assert = require("assert");
 const {
     buildRslTransactionDiagnostics
 } = require("../server/out/diagnostics/transactionDiagnostics");
+const {
+    rslDiagnosticRules
+} = require("../server/out/diagnostics/ruleRegistry");
 const { assertLinearGrowth } = require("./measure");
 const { isFullTestRun } = require("./test-mode");
 
@@ -1241,6 +1244,28 @@ test("SetParm вне процедуры ничьих параметров не �
     );
 });
 
+test("подключённая ExecSql стала показом — ошибка запроса уходит", () => {
+    const index = new WorkspaceIndex();
+    const main = "file:///d%3A/sql/main.mac";
+    const lib = "file:///d%3A/sql/lib.mac";
+    const engine = new RslDiagnosticEngine();
+    const found = () => engine.buildLocal(index.getModule(main), index)
+        .filter(({ code }) => code === "sql-syntax").length;
+    const body = line => `Macro ExecSql(text, params)\n  ${line}\nEnd;\n`;
+
+    index.registerWorkspaceFiles([main, lib]);
+    index.updateOpenModule(lib, body("cmd = RsdCommand(text);"), 1);
+    index.updateOpenModule(
+        main, 'Import lib;\nExecSql("select 1, from dual");\n', 1
+    );
+    assert.strictEqual(found(), 1);
+    /* Вызывающий файл не трогали. */
+    index.updateOpenModule(lib, body("MsgBox(text);"), 2);
+    assert.strictEqual(found(), 0);
+    assert.ok(rslDiagnosticRules("local")
+        .find(({ id }) => id === "sqlParameters").depends.closure);
+});
+
 test("много вызовов SetParm вне процедур — рост линейный", () => {
     if (!isFullTestRun()) {
         /* Замер времени — в полном наборе: см. tests/test-mode.js. */
@@ -1265,7 +1290,7 @@ test("много вызовов SetParm вне процедур — рост л�
     };
     /* Готовые контексты: см. соседний замер роста. */
     const engine = new RslDiagnosticEngine();
-    const prepared = new Map([1000, 2000].map(count => {
+    const prepared = new Map([1000, 4000].map(count => {
         const index = new WorkspaceIndex();
         const uri = "file:///setparm-top.mac";
         index.registerWorkspaceFiles([uri]);
@@ -1284,8 +1309,8 @@ test("много вызовов SetParm вне процедур — рост л�
         assert,
         measure,
         1000,
-        2000,
-        "удвоение вызовов вне процедур"
+        4000,
+        "вчетверо больше: вызовов вне процедур"
     );
 });
 
@@ -1336,7 +1361,7 @@ test("много процедур с SetParm — рост линейный", () 
     };
     /* Готовые контексты: см. соседний замер роста. */
     const engine = new RslDiagnosticEngine();
-    const prepared = new Map([1000, 2000].map(count => {
+    const prepared = new Map([1000, 4000].map(count => {
         const index = new WorkspaceIndex();
         const uri = "file:///setparm-many.mac";
         index.registerWorkspaceFiles([uri]);
@@ -1355,8 +1380,8 @@ test("много процедур с SetParm — рост линейный", () 
         assert,
         measure,
         1000,
-        2000,
-        "удвоение процедур"
+        4000,
+        "вчетверо больше: процедур"
     );
 });
 

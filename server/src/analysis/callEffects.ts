@@ -22,7 +22,7 @@ import {
     parameterEffectsOf
 } from "./parameterEffects";
 import { RSL_RESERVED_WORDS } from "./procedureScope";
-import { SQL_COMMANDS, SQL_RUNNERS } from "./sql/sqlCalls";
+import { SQL_COMMANDS, SQL_RUNNERS } from "./sql/sqlRunnerBody";
 
 /**
  * Что может сделать место кода: выполнить процедуру, изменить переменную.
@@ -37,7 +37,7 @@ import { SQL_COMMANDS, SQL_RUNNERS } from "./sql/sqlCalls";
  * своя процедура Trim или метод Execute, хотя бы и из подключённого файла,
  * вправе делать что угодно.
  */
-const PURE_CALLS = new Set([
+export const PURE_CALLS: ReadonlySet<string> = new Set([
     /* Строки, числа, даты: ответ зависит только от аргументов. */
     "string", "mkstr", "strlen", "substr", "strset", "strupr", "strlwr",
     "strsubst", "strbrk", "strisnumber", "index", "trim", "ltrim", "rtrim",

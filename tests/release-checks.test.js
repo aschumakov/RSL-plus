@@ -367,6 +367,71 @@ test("склейка имени — не ошибка, а похожая на н
     ), ["sql-glued-words:2 error"]);
 });
 
+test("запрос в переменной, который только показывают, — не ошибка", () => {
+    const glued = (...lines) =>
+        places({ "main.mac": lines }, "sql-glued-words");
+    const text = '  Var sql = "select t_id" + "from party_dbt";';
+    const inside = (...lines) => glued(...macro(text, ...lines)["main.mac"]);
+
+    assert.deepStrictEqual(inside("  MsgBox(sql);"), []);
+    assert.deepStrictEqual(inside('  Print(sql, "\\n");'), []);
+    assert.deepStrictEqual(inside(), []);
+    assert.deepStrictEqual(inside(
+        '  sql = sql + " where t_id = 1";', "  MsgBox(sql);"
+    ), []);
+    assert.deepStrictEqual(glued(text, "MsgBox(sql);"), []);
+    /* Строковая функция внутри показа ничего не выполняет. */
+    assert.deepStrictEqual(
+        inside("  MsgBox(String(sql));", "  Print(Trim(sql));"), []
+    );
+    assert.deepStrictEqual(
+        inside("  MsgBox(ExecSql(sql));"), ["sql-glued-words:2"]
+    );
+    /* `Var x, sql;` объявляет обе, `Var y = sql;` вторую читает. */
+    for (const names of ["x, sql", "x = 1, sql:String"]) {
+        assert.deepStrictEqual(glued(...macro(
+            text.replace("Var sql", "Var " + names), "  MsgBox(sql);"
+        )["main.mac"]), [], names);
+    }
+
+    assert.deepStrictEqual(
+        inside("  Var x = 1, y = sql;"), ["sql-glued-words:2"]
+    );
+    /* Кроме показа, текст ушёл ещё куда-то. */
+    for (const use of [
+        "MyQuery(sql);", "return sql;", "x = sql;", "obj.text = sql;",
+        "rs = LnGetRecordSet(sql);", 'x = Trim(sql + " ");'
+    ]) {
+        assert.deepStrictEqual(inside("  MsgBox(sql);", "  " + use),
+            ["sql-glued-words:2"], use);
+    }
+
+    /* Переменную файла и поле класса прочтут и снаружи. */
+    assert.deepStrictEqual(glued(text), ["sql-glued-words:1"]);
+    assert.deepStrictEqual(glued(
+        "Class TQuery()", text, "End;"
+    ), ["sql-glued-words:2"]);
+});
+
+test("FROM могла принести неизвестная часть запроса", () => {
+    const glued = text => check(macro(
+        "  ExecSqlSelect(" + text + ");"
+    ), ["sql-glued-words"]).map(({ severity }) => severity);
+
+    assert.deepStrictEqual(
+        glued('"select 1 as valid" + "from " + x'), ["warning"]
+    );
+    assert.deepStrictEqual(
+        glued('"select 1 as valid" + "from dual " + x'), ["warning"]
+    );
+    assert.deepStrictEqual(
+        glued('"select t_id" + "from party_dbt " + x'), ["error"]
+    );
+    assert.deepStrictEqual(
+        glued('"select t_id" + "from users u " + x'), ["error"]
+    );
+});
+
 test("запрос отдали и дописали: первый вариант тоже проверен", () => {
     assert.deepStrictEqual(places(macro(
         '  var sql = "select t_id" + "from party_dbt";',
@@ -396,7 +461,7 @@ test("своя процедура ExecSql запрос не выполняет",
     }), 0);
     /* Копия oralib — в своём файле и в подключённом. */
     const copy = [
-        "Macro ExecSql(text, params, throw)",
+        "Macro ExecSql( text:string, /* SqlParam */ params, throw )",
         "  var cmd = RsdCommand(text);", "  cmd.Execute();", "End;"
     ];
 
@@ -404,6 +469,27 @@ test("своя процедура ExecSql запрос не выполняет",
     assert.strictEqual(codes({
         "main.mac": ["import oralib;", bad], "oralib.mac": copy
     }), 1);
+    /* Переменная Execute запроса не выполняет, а cmd.Execute() — да. */
+    const show = [
+        "Macro ExecSql(text, title)", "  Var Execute = 1;",
+        "  MsgBox(text, title);", "End;"
+    ];
+    const single = [
+        "Macro ExecSql(text)", "  var cmd = RsdCommand(text);",
+        "  cmd.Execute();", "End;"
+    ];
+
+    for (const [body, count] of [[show, 0], [single, 1]]) {
+        assert.strictEqual(codes({ "main.mac": [...body, bad] }), count);
+        assert.strictEqual(codes({
+            "main.mac": ["import lib;", bad], "lib.mac": body
+        }), count);
+    }
+
+    /* Откуда берёт параметры процедура без списка, неизвестно. */
+    assert.deepStrictEqual(check({ "main.mac": [
+        ...single, 'ExecSql("select 1 from dual where dummy = :a");'
+    ] }, ["sql-parameter-missing"]), []);
 });
 
 test("встроенной функции не хватает аргумента", () => {

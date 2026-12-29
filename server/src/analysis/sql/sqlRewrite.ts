@@ -1,4 +1,4 @@
-import { isSqlRunner } from "./sqlRunner";
+import { sqlRunnerAt } from "./sqlRunner";
 import { findSqlPlaces, UNKNOWN_SQL } from "./sqlBinding";
 import { rangeInModule } from "../../core/documentPosition";
 import {
@@ -295,9 +295,10 @@ function isRunner(
     at: number,
     index: WorkspaceIndex | undefined
 ): boolean {
-    /* У LoansExecSql свой класс параметров. */
+    /* Массив отдаём только тому, кто его ждёт; у LoansExecSql он свой. */
     return at >= 0 && wordOf(tokens[at]) !== "loansexecsql" &&
-        !isAfterDot(tokens, at) && isSqlRunner(module, tokens[at], index);
+        !isAfterDot(tokens, at) &&
+        sqlRunnerAt(module, tokens[at], index) === "parameters";
 }
 
 /** После первого аргумента: пусто или NULL вместо массива. */
