@@ -219,22 +219,33 @@ function* testOtherProcedure() {
         "Class (TOne) TTwo()", `    Macro ${name}(a)`, "        return 0;",
         "    End;", "End;"
     ];
+    const user = (procedure, type) => [
+        "Import kin4;", `Macro ${procedure}()`, `    Var a:${type} = ${type}();`,
+        "    a.Fee(1);", "End;"
+    ];
 
     write("kin4.mac", kin("Fee"));
     write("user4.mac", [
         "Import kin4;", "Macro DoIt()", "    Var a:TTwo = TTwo();",
         "    a.Fee(1);", "End;"
     ]);
+    write("user5.mac", user("DoIt", "TTwo"));
+    write("user6.mac", user("Same", "TTwo"));
     yield;
     write("kin4.mac", kin("Other"));
+    write("user5.mac", user("OtherProc", "TOne"));
+    write("user6.mac", user("Same", "TOne"));
     write("user4.mac", [
         "Import kin4;", "Macro OtherProc()", "    Var a:TOne = TOne();",
         "    a.Fee(7);", "End;"
     ]);
 
-    /* Имя переменной то же, а процедура и объект другие. */
-    assert.match((yield).replace(/\r/gu, ""),
-        /теперь зовут TOne\.Fee из kin4\.mac: 1: user4\.mac:4 \(звали ли раньше удалённое, точно не видно\)/u);
+    const answer = (yield).replace(/\r/gu, "");
+
+    /* Имя переменной, а то и вся строка те же, а процедура и объект другие. */
+    assert.match(answer, /теперь зовут TOne\.Fee из kin4\.mac: 2: user4\.mac:4, user5\.mac:4 \(звали ли раньше удалённое, точно не видно\)/u);
+    /* В той же процедуре сомневаться не в чем. */
+    assert.match(answer, /теперь зовут TOne\.Fee из kin4\.mac: 1: user6\.mac:4\n/u);
     console.log("[OK] вызов из другой процедуры назван предположением");
 }
 

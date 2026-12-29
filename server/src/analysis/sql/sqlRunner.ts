@@ -8,7 +8,7 @@
 import { normalizeIdentifier, type IRslToken } from "../../parsing/lexer";
 import type { IIndexedModule, WorkspaceIndex } from "../../workspaceIndex";
 import { projectDeclaration } from "../calledDeclaration";
-import { SQL_RUNNERS, type RslSqlRunner } from "./sqlRunnerBody";
+import { SQL_RUNNERS, type RslSqlRunner } from "./sqlNames";
 
 export function sqlRunnerAt(
     module: IIndexedModule,

@@ -394,8 +394,13 @@ test("запрос в переменной, который только пока
         )["main.mac"]), [], names);
     }
 
+    /* Переписали в другую переменную — важно, куда уйдёт она. */
+    const copy = "  Var x = 1, y = sql;";
+
+    assert.deepStrictEqual(inside(copy), []);
+    assert.deepStrictEqual(inside(copy, "  MsgBox(y);"), []);
     assert.deepStrictEqual(
-        inside("  Var x = 1, y = sql;"), ["sql-glued-words:2"]
+        inside(copy, "  MyQuery(y);"), ["sql-glued-words:2"]
     );
     /* Кроме показа, текст ушёл ещё куда-то. */
     for (const use of [
@@ -411,6 +416,66 @@ test("запрос в переменной, который только пока
     assert.deepStrictEqual(glued(
         "Class TQuery()", text, "End;"
     ), ["sql-glued-words:2"]);
+});
+
+test("переменная — это объявление, а не имя", () => {
+    const glued = (...lines) =>
+        places({ "main.mac": lines }, "sql-glued-words");
+    const text = 'Var sql = "select t_id" + "from party_dbt";';
+    const procedure = use => ["Macro PrintText()", text, use, "End;"];
+
+    for (const before of [[], ["Var n = 0;"]]) {
+        const at = before.length;
+
+        /* Показали в процедуре, выполнили на уровне файла — и наоборот. */
+        assert.deepStrictEqual(glued(
+            ...before, ...procedure("MsgBox(sql);"), text, "MyQuery(sql);"
+        ), ["sql-glued-words:" + (at + 5)]);
+        assert.deepStrictEqual(glued(
+            ...before, ...procedure("MyQuery(sql);"), text, "MsgBox(sql);"
+        ), ["sql-glued-words:" + (at + 2)]);
+    }
+
+    /* Своей переменной нет — процедура читает переменную файла. */
+    assert.deepStrictEqual(glued(
+        text, "MsgBox(sql);", "Macro Run()", "  MyQuery(sql);", "End;"
+    ), ["sql-glued-words:1"]);
+    assert.deepStrictEqual(glued(
+        "Macro Outer()", text, "MsgBox(sql);", "Macro Inner()",
+        "  MyQuery(sql);", "End;", "Inner();", "End;"
+    ), ["sql-glued-words:2"]);
+});
+
+test("собранное в параметре достаётся вызвавшему", () => {
+    const glued = (parameter, ...use) => places({ "main.mac": [
+        `Macro Build(${parameter})`,
+        '  sql = "select t_id" + "from party_dbt";', ...use, "End;"
+    ] }, "sql-glued-words");
+
+    assert.deepStrictEqual(glued("sql"), ["sql-glued-words:2"]);
+    assert.deepStrictEqual(glued("sql", "  MsgBox(sql);"), []);
+    assert.deepStrictEqual(
+        glued("sql:@String", "  MsgBox(sql);"), ["sql-glued-words:2"]
+    );
+});
+
+test("текст проверен, как бы его ни запускали", () => {
+    const text = '"select t_id" + "from party_dbt"';
+
+    for (const run of [
+        `CRsdCommand(${text}, "id", id, V_INTEGER)`,
+        `RsdRecordset(${text}, RSDVAL_CLIENT)`, `RsdCommand(id, ${text})`
+    ]) {
+        assert.deepStrictEqual(places(
+            macro("  x = " + run + ";"), "sql-glued-words"
+        ), ["sql-glued-words:2"], run);
+    }
+
+    /* Условие текст только проверяет, а чистая функция возвращает. */
+    assert.deepStrictEqual(places(macro(
+        "  var sql = " + text + ";", "  if (StrLen(sql) > 0)",
+        "    MsgBox(Trim(sql));", "  end;", "  MsgBox(Trim(" + text + "));"
+    ), "sql-glued-words"), []);
 });
 
 test("FROM могла принести неизвестная часть запроса", () => {

@@ -18,7 +18,8 @@ import {
     type ICodeUnit,
     type ISourceNote
 } from "../codeUnits";
-import type { ISqlTextUse, ISqlValue } from "./sqlText";
+import { assignedNameAt } from "../flow/wordUse";
+import { targetOf, type ISqlTextUse, type ISqlValue } from "./sqlText";
 import { getScopeChain } from "../../resolver/scopeLookup";
 import { isCallableKind } from "../../symbols/rslSymbol";
 
@@ -131,7 +132,8 @@ export function rewriteWithParameters(
     edits.push({ ...call.edit, text: `, MakeArray(${parameters.join(", ")})` });
 
     const lines = module.lex.lineStarts;
-    const start = lines[tokens[from - 2].line];
+    const assigned = assignedNameAt(tokens, from);
+    const start = lines[tokens[assigned < 0 ? from - 2 : assigned].line];
     const lineBreak = module.source.indexOf("\n", call.end);
     const end = lineBreak < 0 ? module.source.length : lineBreak;
 
@@ -219,19 +221,17 @@ function runnerOf(
         return parametersPlace(tokens, from - 1, to);
     }
 
-    const name = isSymbolToken(tokens[from - 1], "=") &&
-        !isAfterDot(tokens, from - 2)
-        ? wordOf(tokens[from - 2])
-        : "";
+    const name = targetOf(tokens, from);
 
     if (!name || !isSemicolon(tokens[to])) {
         return undefined;
     }
 
+    const assigned = assignedNameAt(tokens, from);
     let found = -1;
 
     for (let at = 0; at < tokens.length; at++) {
-        if (at === from - 2 || wordOf(tokens[at]) !== name) {
+        if (at === assigned || wordOf(tokens[at]) !== name) {
             continue;
         }
 

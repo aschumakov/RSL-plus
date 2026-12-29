@@ -69,8 +69,9 @@ import { errorSummary } from "../core/errorText";
  * Версия 9: длинное значение не обрывается посреди номера счёта.
  *
  * Версия 10: как запускает SQL процедура с именем ExecSql.
+ * Версия 11: массив считается параметрами, только если достался той же команде.
  */
-const CACHE_VERSION = 10;
+const CACHE_VERSION = 11;
 const SAVE_DEBOUNCE_MS = 3000;
 
 /**

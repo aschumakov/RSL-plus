@@ -43,11 +43,8 @@ import {
     type IRslParseResult,
     type IRslSyntaxNode
 } from "../parsing/syntaxParser";
-import {
-    SQL_RUNNERS,
-    sqlRunnerOf,
-    type RslSqlRunner
-} from "./sql/sqlRunnerBody";
+import { SQL_RUNNERS, type RslSqlRunner } from "./sql/sqlNames";
+import { sqlRunnerOf } from "./sql/sqlRunnerBody";
 import {
     createSymbolId,
     moduleSymbolId,

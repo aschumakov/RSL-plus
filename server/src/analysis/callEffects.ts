@@ -22,7 +22,8 @@ import {
     parameterEffectsOf
 } from "./parameterEffects";
 import { RSL_RESERVED_WORDS } from "./procedureScope";
-import { SQL_COMMANDS, SQL_RUNNERS } from "./sql/sqlRunnerBody";
+import { PURE_CALLS } from "./pureCalls";
+import { SQL_COMMANDS, SQL_DIRECT, SQL_RUNNERS } from "./sql/sqlNames";
 
 /**
  * Что может сделать место кода: выполнить процедуру, изменить переменную.
@@ -32,21 +33,7 @@ import { SQL_COMMANDS, SQL_RUNNERS } from "./sql/sqlRunnerBody";
  * `ground = GetGround;`. Сомнение — это «может».
  */
 
-/*
- * Имя говорит о вызове только тогда, когда объявления с этим именем не видно:
- * своя процедура Trim или метод Execute, хотя бы и из подключённого файла,
- * вправе делать что угодно.
- */
-export const PURE_CALLS: ReadonlySet<string> = new Set([
-    /* Строки, числа, даты: ответ зависит только от аргументов. */
-    "string", "mkstr", "strlen", "substr", "strset", "strupr", "strlwr",
-    "strsubst", "strbrk", "strisnumber", "index", "trim", "ltrim", "rtrim",
-    "codefor", "numtostr", "monname", "int", "double", "money", "numeric",
-    "decimal", "floor", "abs", "round", "pow", "min", "max", "mod",
-    "makedouble", "makemoney", "checkbits", "date", "time", "dttm",
-    "dateshift", "valtype", "zerovalue", "ifthenelse", "asize"
-]);
-/** Из них остановят программу на неподходящем значении: `Int("абв")`. */
+/** Из чистых остановят программу на неподходящем значении: `Int("абв")`. */
 const FAILING_CALLS = new Set([
     "int", "double", "money", "numeric", "decimal", "makedouble", "makemoney",
     "mod", "pow", "date", "time", "dttm", "dateshift", "monname"
@@ -59,7 +46,8 @@ const QUIET_CALLS = new Set([
 /** Своих аргументов не меняют, но их выполнение заметно: вывод, SQL, выход. */
 const VISIBLE_CALLS = new Set([
     "print", "println", "message", "msgbox", "msgboxex", "confwin", "errbox",
-    "trace", "runerror", "exit", ...SQL_RUNNERS, "rsdrecordset", "trsbdataset"
+    "trace", "runerror", "exit", ...SQL_RUNNERS, ...SQL_DIRECT,
+    "rsdrecordset", "trsbdataset"
 ]);
 const QUIET_METHODS = new Set(["value", "item", "field"]);
 /** Методы, чьи аргументы — номер, имя поля или добавляемое значение. */

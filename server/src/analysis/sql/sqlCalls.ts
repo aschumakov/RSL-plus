@@ -4,15 +4,20 @@ import {
     UNKNOWN_SQL,
     type ISqlParameter
 } from "./sqlBinding";
-import { PURE_CALLS } from "../callEffects";
-import { SHOWS_TEXT } from "../shownText";
+import { showsText } from "../shownText";
+import { gluedPlaces, gluedWord } from "./sqlMistakes";
 import {
     SQL_COMMANDS,
+    SQL_DIRECT,
     SQL_RECORDSETS,
     SQL_RUNNERS,
     type RslSqlRunner
-} from "./sqlRunnerBody";
-import { gluedPlaces, gluedWord } from "./sqlMistakes";
+} from "./sqlNames";
+import {
+    BLOCK_OPENERS,
+    DECLARATION_WORDS,
+    sqlTextUsesOf
+} from "./sqlTextUses";
 
 /**
  * Запуски SQL в файле: какой текст и какие параметры дойдут до сервера.
@@ -68,10 +73,10 @@ type Seams =
     | ISeam
     | { left?: Seams; right?: Seams; shift: number };
 
-type Texts = readonly IVariant<string>[];
-type Lists = readonly IVariant<SqlParameterList>[];
+export type Texts = readonly IVariant<string>[];
+export type Lists = readonly IVariant<SqlParameterList>[];
 
-type Value =
+export type Value =
     | { kind: "text"; texts: Texts }
     | { kind: "list"; lists: Lists }
     | {
@@ -84,7 +89,7 @@ type Value =
 /** Обход с остановками: в любом месте, а не только между процедурами. */
 type Walk<T> = Generator<void, T, void>;
 
-interface IFlow {
+export interface IFlow {
     values: Map<string, Value>;
     /** Сюда выполнение не доходит: ветка закончилась RETURN или EXIT. */
     dead: boolean;
@@ -99,27 +104,17 @@ interface IPlace {
 /** Начало и конец куска потока токенов. */
 type Span = readonly [number, number];
 
-/** Для чего читают переменную. */
-interface IUses {
-    /** Отдают в MsgBox и подобные. */
-    isShown: boolean;
-    /** Всё остальное: там текст могут и выполнить. */
-    isUsed: boolean;
-}
-
 const RUNNER_STARTS = new Set(
-    [...SQL_RUNNERS, ...SQL_COMMANDS].map(name => name.charCodeAt(0))
+    [...SQL_RUNNERS, ...SQL_COMMANDS, ...SQL_DIRECT].map(name => name.charCodeAt(0))
 );
 const PARAMETERS = new Set(["sqlparam", "loanssqlparam"]);
 /** Не меняют то, что им передано. */
 const READERS = new Set([
-    ...SQL_RUNNERS, ...SQL_COMMANDS, ...PARAMETERS,
+    ...SQL_RUNNERS, ...SQL_COMMANDS, ...SQL_DIRECT, ...PARAMETERS,
     "asize", "makearray", "rsdrecordset", "string", "trsbdataset", "valtype"
 ]);
-const OPENERS = new Set(["if", "while", "for", "with", "macro", "class"]);
 const BRANCHES = new Set(["else", "elif", "onerror"]);
 const LEAVES = new Set(["return", "exit", "break", "continue"]);
-const DECLARATIONS = new Set(["var", "const", "private", "local", "public"]);
 const LONGEST_KEYWORD = "continue".length;
 /** Операторов за шаг: чаще — дороже сам обход, реже — длиннее пауза. */
 const STEP = 16;
@@ -191,7 +186,8 @@ export function createSqlCallScan(
         ) {
             const name = token.raw.toLowerCase();
 
-            if (SQL_RUNNERS.has(name) || SQL_COMMANDS.has(name)) {
+            if (SQL_RUNNERS.has(name) || SQL_COMMANDS.has(name) ||
+                SQL_DIRECT.has(name)) {
                 starts.push(at);
             }
         }
@@ -215,7 +211,8 @@ function isRunnerStart(code: number): boolean {
     return RUNNER_STARTS.has(code | 0x20);
 }
 
-class SqlFlow implements ISqlCallScan {
+/** Наследник отвечает, что делает с текстом тело процедуры: sqlRunnerBody. */
+export class SqlFlow implements ISqlCallScan {
     readonly calls: ISqlCall[] = [];
     readonly overwritten: IOverwrittenParameter[] = [];
     readonly glued: IGluedSql[] = [];
@@ -241,15 +238,11 @@ class SqlFlow implements ISqlCallScan {
     private locals = new Set<string>();
     /** Var файла и класса видны и другим процедурам, Var макроса — нет. */
     private inMacro = false;
-    /** Где живут переменные этого места; у класса они видны и снаружи. */
-    private scope: Span | undefined;
-    /** Начало области → что в ней делают с переменными. */
-    private readonly uses = new Map<number, Map<string, IUses>>();
     /** Из тела цикла выходят раньше: BREAK или CONTINUE. */
     private broken = false;
 
     constructor(
-        private readonly tokens: readonly IRslToken[],
+        protected readonly tokens: readonly IRslToken[],
         /** Где в файле упомянут SQL: остальные процедуры не проходятся. */
         private readonly starts: readonly number[],
         private readonly runnerAt: (
@@ -261,7 +254,7 @@ class SqlFlow implements ISqlCallScan {
         for (let at = 0; at < this.tokens.length; at++) {
             const word = this.keyword(at);
 
-            if (OPENERS.has(word)) {
+            if (BLOCK_OPENERS.has(word)) {
                 open.push(at);
 
                 if (word === "macro" || word === "class") {
@@ -275,7 +268,6 @@ class SqlFlow implements ISqlCallScan {
         }
 
         this.own.delete("");
-        this.scope = [0, this.tokens.length];
     }
 
     step(): boolean {
@@ -435,11 +427,10 @@ class SqlFlow implements ISqlCallScan {
         /* `class (База) Имя (…)` и `macro Имя (…): Тип`. */
         const parameters = this.afterGroup(at + 1) + 1;
         let body = this.afterGroup(parameters);
-        const { locals, inMacro, scope } = this;
+        const { locals, inMacro } = this;
 
         this.locals = new Set();
         this.inMacro = this.keyword(at) === "macro";
-        this.scope = this.inMacro ? [at, end] : undefined;
 
         for (let inside = parameters; inside < body; inside++) {
             this.locals.add(this.word(inside));
@@ -450,18 +441,22 @@ class SqlFlow implements ISqlCallScan {
         }
 
         const { at: after } = yield* this.block(
-            body, { values: new Map(), dead: false }
+            body, { values: this.given(at), dead: false }
         );
 
         this.locals = locals;
         this.inMacro = inMacro;
-        this.scope = scope;
 
         return after + 1;
     }
 
+    /** Что известно о параметрах процедуры, пока её тело не прочитано. */
+    protected given(_macro: number): Map<string, Value> {
+        return new Map();
+    }
+
     /** Забыть всё, что блок с началом в этой точке может изменить. */
-    private forgetChanged(from: number, flow: IFlow): void {
+    protected forgetChanged(from: number, flow: IFlow): void {
         if (flow.values.size === 0) {
             return;
         }
@@ -492,10 +487,10 @@ class SqlFlow implements ISqlCallScan {
             this.use(this.text(from + 1, end, flow));
             flow.dead = true;
             this.broken ||= word === "break" || word === "continue";
-        } else if (DECLARATIONS.has(word)) {
+        } else if (DECLARATION_WORDS.has(word)) {
             let start = from + 1;
 
-            while (DECLARATIONS.has(this.keyword(start))) {
+            while (DECLARATION_WORDS.has(this.keyword(start))) {
                 start++;
             }
 
@@ -532,7 +527,7 @@ class SqlFlow implements ISqlCallScan {
                 const word = this.keyword(at);
 
                 if (
-                    word === "end" || OPENERS.has(word) || BRANCHES.has(word)
+                    word === "end" || BLOCK_OPENERS.has(word) || BRANCHES.has(word)
                 ) {
                     return at;
                 }
@@ -543,7 +538,7 @@ class SqlFlow implements ISqlCallScan {
     }
 
     /** `имя = …`, `Var имя: Тип = …`, `имя[…] = …`, `cmd.CmdText = …`. */
-    private assign([from, to]: Span, flow: IFlow, declared: boolean): void {
+    protected assign([from, to]: Span, flow: IFlow, declared: boolean): void {
         const name = this.word(from);
 
         if (!name) {
@@ -561,7 +556,7 @@ class SqlFlow implements ISqlCallScan {
         }
 
         if (equals === from + 1 || this.symbol(from + 1, ":")) {
-            const value = this.value(equals + 1, to, flow, name);
+            const value = this.value(equals + 1, to, flow, from);
 
             if (to === equals + 2 && value && value.kind !== "text") {
                 /* Массив один на два имени: по старому за ним не уследить. */
@@ -681,7 +676,7 @@ class SqlFlow implements ISqlCallScan {
         for (let place = from; place < at; place++) {
             const word = this.keyword(place);
 
-            if (isBlockEnd(word) || OPENERS.has(word) || BRANCHES.has(word)) {
+            if (isBlockEnd(word) || BLOCK_OPENERS.has(word) || BRANCHES.has(word)) {
                 return false;
             }
         }
@@ -738,9 +733,21 @@ class SqlFlow implements ISqlCallScan {
             } else if (SQL_COMMANDS.has(name)) {
                 /* `RsdRecordset(RsdCommand(…))`: в переменную команда не попадёт. */
                 this.value(at, close + 1, flow);
+            } else if (SQL_DIRECT.has(name)) {
+                const [text] = this.split(at + 2, close);
+
+                if (text) {
+                    /* Параметры идут следом, парами, и бывают собраны в коде. */
+                    this.report(
+                        at, this.text(text[0], text[1], flow), undefined, flow
+                    );
+                }
             } else if (SQL_RECORDSETS.has(name)) {
-                this.split(at + 2, close).forEach(([first, last]) =>
-                    this.use(this.text(first, last, flow)));
+                const [text] = this.split(at + 2, close);
+
+                if (text) {
+                    this.opened(this.text(text[0], text[1], flow));
+                }
             } else if (this.isShow(name)) {
                 continue;
             } else if (!READERS.has(name) || SQL_RUNNERS.has(name)) {
@@ -780,102 +787,15 @@ class SqlFlow implements ISqlCallScan {
     }
 
     private isShow(name: string): boolean {
-        return SHOWS_TEXT.has(name) && !this.own.has(name);
+        return showsText(name, this.own.has(name));
     }
 
-    /** Собранное в переменной видит только пользователь либо никто. */
-    private isOnlyShown(name: string): boolean {
-        if (!this.scope || this.inMacro && !this.locals.has(name)) {
-            return false;
-        }
-
-        let uses = this.uses.get(this.scope[0]);
-
-        if (!uses) {
-            uses = this.usesIn(this.scope);
-            this.uses.set(this.scope[0], uses);
-        }
-
-        const use = uses.get(name);
-
-        /* Переменную файла прочтёт и подключивший его. */
-        return !use?.isUsed && (this.inMacro || use?.isShown === true);
+    /** Попадёт ли значение этой переменной только на экран. */
+    private isOnlyShown(name: number): boolean {
+        return sqlTextUsesOf(this.tokens).isOnlyShown(this.tokens[name]);
     }
 
-    private usesIn([from, to]: Span): Map<string, IUses> {
-        const result = new Map<string, IUses>();
-        const calls: { close: number; isShow: boolean }[] = [];
-        /** Переменная, которой присваивают в этом операторе. */
-        let target = "";
-        /** Оператор — `Var a, b = 1;`: имена после запятых объявлены. */
-        let declares = false;
-
-        for (let at = from; at < to; at++) {
-            const name = this.word(at);
-
-            while (calls.length > 0 && calls[calls.length - 1].close < at) {
-                calls.pop();
-            }
-
-            if (!name) {
-                if (this.symbol(at, ";")) {
-                    target = "";
-                    declares = false;
-                }
-
-                continue;
-            }
-
-            const isMember = this.symbol(at - 1, ".");
-
-            if (this.symbol(at + 1, "(")) {
-                const isPure = !isMember && PURE_CALLS.has(name) &&
-                    !this.own.has(name);
-
-                calls.push({
-                    close: matchingParenIndex(this.tokens, at + 1),
-                    /* `MsgBox(String(sql))` тоже только показывает. */
-                    isShow: isPure
-                        ? calls[calls.length - 1]?.isShow === true
-                        : !isMember && this.isShow(name)
-                });
-            }
-
-            if (isMember) {
-                continue;
-            }
-
-            declares ||= DECLARATIONS.has(this.keyword(at));
-
-            const isDeclared = declares && calls.length === 0 && (
-                this.symbol(at - 1, ",") || DECLARATIONS.has(this.keyword(at - 1))
-            );
-
-            if (this.symbol(at + 1, "=") || isDeclared) {
-                target = name;
-                continue;
-            }
-
-            /* `sql = sql + …` текст никуда не отдаёт. */
-            if (name === target && calls.length === 0) {
-                continue;
-            }
-
-            const use = result.get(name) || { isShown: false, isUsed: false };
-
-            if (calls[calls.length - 1]?.isShow) {
-                use.isShown = true;
-            } else {
-                use.isUsed = true;
-            }
-
-            result.set(name, use);
-        }
-
-        return result;
-    }
-
-    private method(at: number, name: string, close: number, flow: IFlow): void {
+    protected method(at: number, name: string, close: number, flow: IFlow): void {
         const owner = this.symbol(at - 3, ".") ? "" : this.word(at - 2);
         const value = owner ? flow.values.get(owner) : undefined;
 
@@ -907,20 +827,22 @@ class SqlFlow implements ISqlCallScan {
     }
 
     /** Массив и команду чужая процедура может изменить, строку — через `@`. */
-    private passed(from: number, to: number, flow: IFlow): void {
+    protected passed(from: number, to: number, flow: IFlow): void {
         for (const [first, last] of this.split(from, to)) {
             /* Запрос собран прямо в аргументе чужой процедуры. */
-            if (this.tokens[first].kind === "string" && last > first + 1) {
+            if (this.tokens[first].kind === "string" && last > first + 1 &&
+                !sqlTextUsesOf(this.tokens).isShownAt(this.tokens[first])) {
                 this.use(this.text(first, last, flow));
             }
 
             const reference = this.symbol(first, "@");
-            const name = last - first <= 2
-                ? this.word(reference ? first + 1 : first)
-                : "";
+            const place = reference ? first + 1 : first;
+            const name = last - first <= 2 ? this.word(place) : "";
             const value = name ? flow.values.get(name) : undefined;
 
-            if (value?.kind === "text" && !this.isOnlyShown(name)) {
+            if (value?.kind === "text" &&
+                value.texts.some(({ seams }) => seams) &&
+                !this.isOnlyShown(place)) {
                 this.use(value.texts);
             }
 
@@ -930,7 +852,17 @@ class SqlFlow implements ISqlCallScan {
         }
     }
 
-    private report(
+    /** Запрос с этим текстом уйдёт в базу. */
+    protected launched(texts: Texts): void {
+        this.findGlued(texts);
+    }
+
+    /** RsdRecordset и TRsbDataSet: им отдают и текст, и команду. */
+    protected opened(texts: Texts): void {
+        this.use(texts);
+    }
+
+    protected report(
         at: number,
         texts: Texts,
         lists: Lists | undefined,
@@ -945,7 +877,7 @@ class SqlFlow implements ISqlCallScan {
             value.forEach(parameter => this.pending.delete(parameter));
         }
 
-        this.findGlued(texts);
+        this.launched(texts);
 
         this.calls.push({
             token: this.tokens[at],
@@ -1049,8 +981,8 @@ class SqlFlow implements ISqlCallScan {
         from: number,
         to: number,
         flow: IFlow,
-        /** Переменная, которой достанется значение. */
-        owner = ""
+        /** Имя переменной, которой достанется значение. */
+        owner = -1
     ): Value | undefined {
         const name = this.word(from);
 
@@ -1062,7 +994,7 @@ class SqlFlow implements ISqlCallScan {
                 : always("");
 
             /* Команду отдают и RsdRecordset: там её запуска не видно. */
-            this.findGlued(texts);
+            this.launched(texts);
 
             return {
                 kind: "command",
@@ -1079,7 +1011,8 @@ class SqlFlow implements ISqlCallScan {
 
         const texts = this.text(from, to, flow);
 
-        if (!owner || !this.isOnlyShown(owner)) {
+        if (texts.some(({ seams }) => seams) &&
+            (owner < 0 || !this.isOnlyShown(owner))) {
             this.keepSeams(texts);
         }
 
@@ -1159,7 +1092,7 @@ class SqlFlow implements ISqlCallScan {
     }
 
     /** Возможные значения строкового выражения. */
-    private text(from: number, to: number, flow: IFlow): Texts {
+    protected text(from: number, to: number, flow: IFlow): Texts {
         const parts: Texts[] = [];
         const firsts: IRslToken[] = [];
         let start = from;
@@ -1215,7 +1148,12 @@ class SqlFlow implements ISqlCallScan {
         return this.symbol(from, "(") &&
             matchingParenIndex(this.tokens, from) === to - 1
             ? this.text(from + 1, to - 1, flow)
-            : UNKNOWN;
+            : this.computed(from, to, flow);
+    }
+
+    /** Текст, который получится только при выполнении: `Trim(sql)`. */
+    protected computed(_from: number, _to: number, _flow: IFlow): Texts {
+        return UNKNOWN;
     }
 
     /** Занимает ли вызов весь промежуток. */
@@ -1225,7 +1163,7 @@ class SqlFlow implements ISqlCallScan {
     }
 
     /** Части между запятыми верхнего уровня. */
-    private split(from: number, to: number): Span[] {
+    protected split(from: number, to: number): Span[] {
         const parts: Span[] = [];
         let start = from;
 
@@ -1277,13 +1215,13 @@ class SqlFlow implements ISqlCallScan {
         return close < 0 ? at : close + 1;
     }
 
-    private symbol(at: number, raw: string): boolean {
+    protected symbol(at: number, raw: string): boolean {
         const token = this.tokens[at];
 
         return token?.kind === "symbol" && token.raw === raw;
     }
 
-    private word(at: number): string {
+    protected word(at: number): string {
         const token = this.tokens[at];
 
         return token?.kind === "identifier" ? token.raw.toLowerCase() : "";
@@ -1310,7 +1248,7 @@ function copyOf(flow: IFlow): IFlow {
 }
 
 /** Значение, которое от веток не зависит. */
-function always<T>(value: T): readonly IVariant<T>[] {
+export function always<T>(value: T): readonly IVariant<T>[] {
     return [{ value, arms: NO_ARMS }];
 }
 

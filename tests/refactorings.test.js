@@ -978,6 +978,13 @@ for (const call of ["Trim", "ExecSqlSelect", "d.Execute"]) {
 }
 
 check(
+    "вынос: CRsdCommand сразу выполняет запрос и раньше Int не встанет",
+    "extractVariable",
+    "Macro Run(a)\n  Return Int(a) + [CRsdCommand(\"delete from t\")];\nEnd;\n",
+    null
+);
+
+check(
     "подстановка: встроенная Trim переменную не меняет",
     "inlineVariable",
     "Macro Run(a)\n  Var [x] = a;\n  Trim(x);\n  Return a;\nEnd;\n",

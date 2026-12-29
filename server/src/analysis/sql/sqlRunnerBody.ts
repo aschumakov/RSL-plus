@@ -3,37 +3,33 @@
  *
  * Ответ выводится из тела один раз, при разборе объявления, и хранится вместе
  * с ним: о своей и о подключённой процедуре все проверки знают одно и то же.
+ *
+ * Тело проходит тот же обход, что ищет запуски SQL в файле, только параметры
+ * процедуры в нём помечены. Метка дошла до команды — текст выполняется, метка
+ * массива дошла до той же команды — он с ней связан. Пока вместо пути
+ * значения искались знакомые слова, массив считался связанным уже потому, что
+ * он есть, и готовая замена на SqlParam теряла значения.
  */
 
 import {
-    isAfterDot,
     isSymbolToken,
     matchingParenIndex,
-    normalizeIdentifier,
     type IRslToken
 } from "../../parsing/lexer";
+import { wordOf } from "../codeUnits";
+import {
+    always,
+    SqlFlow,
+    type IFlow,
+    type Lists,
+    type Texts,
+    type Value
+} from "./sqlCalls";
+import type { RslSqlRunner } from "./sqlNames";
 
-/**
- * Процедуры oralib и их копии: текст первым аргументом, массив вторым.
- *
- * Имя говорит о запуске, только пока не видно объявления.
- */
-export const SQL_RUNNERS: ReadonlySet<string> = new Set([
-    "execsql", "execsqlselect", "existssqlselect", "loansexecsql"
-]);
-export const SQL_COMMANDS: ReadonlySet<string> = new Set([
-    "rsdcommand", "crsdcommand"
-]);
-/** Выполнят запрос, если им отдали его текст, а не команду. */
-export const SQL_RECORDSETS: ReadonlySet<string> = new Set([
-    "rsdrecordset", "trsbdataset"
-]);
-
-/** parameters — принимает и массив SqlParam; text — только текст. */
-export type RslSqlRunner = "text" | "parameters";
-
-const word = (token: IRslToken | undefined): string =>
-    token?.kind === "identifier" ? normalizeIdentifier(token.value) : "";
+/** Эти знаки в тексте макроса не встречаются. */
+const TEXT = "\u0001";
+const LIST = "\u0002";
 
 /** undefined — до базы свой первый аргумент процедура не доводит. */
 export function sqlRunnerOf(
@@ -43,100 +39,152 @@ export function sqlRunnerOf(
     /** Где кончается процедура. */
     end: number
 ): RslSqlRunner | undefined {
-    const open = nameAt + 1;
-    const close = isSymbolToken(tokens[open], "(")
-        ? matchingParenIndex(tokens, open) : -1;
+    let to = nameAt;
 
-    if (close < 0) {
-        return undefined;
+    while (to < tokens.length && tokens[to].end <= end) {
+        to++;
     }
 
-    const second = secondParameter(tokens, open, close);
-    /** Сам текст и всё, что из него собрали. */
-    const texts = new Set([word(tokens[open + 1])]);
-    const mentions = (from: number, to: number, names: Set<string>): boolean =>
-        tokens.slice(from, to).some((token, at) =>
-            names.has(word(token)) && !isAfterDot(tokens, from + at));
-    const lists = new Set([second.name]);
-    let runs = false;
-    let takesList = second.type === "tarray";
+    const body = new RunnerBody(tokens.slice(nameAt - 1, to));
 
-    texts.delete("");
-    lists.delete("");
+    while (body.step()) {
+        /* Тело обходится целиком. */
+    }
 
-    for (let at = close + 1; at < tokens.length && tokens[at].end <= end; at++) {
-        const name = word(tokens[at]);
+    return !body.runs ? undefined : body.binds ? "parameters" : "text";
+}
 
-        /* Тип в `q: String = text` — не переменная. */
-        if (!name || isSymbolToken(tokens[at - 1], ":")) {
-            continue;
+class RunnerBody extends SqlFlow {
+    /** Текст доходит до базы. */
+    runs = false;
+    /** Массив достаётся той же команде, что и текст. */
+    binds = false;
+
+    constructor(tokens: readonly IRslToken[]) {
+        super(tokens, [1], () => "parameters");
+    }
+
+    protected override given(macro: number): Map<string, Value> {
+        const open = macro + 2;
+        const close = this.symbol(open, "(")
+            ? matchingParenIndex(this.tokens, open) : -1;
+
+        if (macro !== 0 || close < 0) {
+            return new Map();
         }
 
-        const equals = isSymbolToken(tokens[at + 1], ":") ? at + 3 : at + 1;
+        const [text, list] = this.split(open + 1, close);
+        const result = new Map<string, Value>();
 
-        if (isSymbolToken(tokens[equals], "=")) {
-            const to = valueEnd(tokens, equals);
+        if (text) {
+            result.set(this.word(text[0]), { kind: "text", texts: always(TEXT) });
+        }
 
-            if (mentions(equals + 1, to, texts)) {
-                runs ||= name === "cmdtext";
-                texts.add(name);
+        if (list && ["", "tarray", "variant"].includes(this.typeAt(list[0]))) {
+            result.set(this.word(list[0]), {
+                kind: "list", lists: always([{ value: LIST }])
+            });
+        }
+
+        result.delete("");
+
+        return result;
+    }
+
+    private typeAt(name: number): string {
+        return isSymbolToken(this.tokens[name + 1], ":")
+            ? wordOf(this.tokens[name + 2]) : "";
+    }
+
+    /** Первого прохода цикла достаточно: в нём значения ещё прежние. */
+    protected override forgetChanged(): void {
+        /* Ничего не забывать. */
+    }
+
+    protected override launched(texts: Texts): void {
+        this.runs ||= hasText(texts);
+    }
+
+    protected override opened(texts: Texts): void {
+        this.launched(texts);
+    }
+
+    protected override report(
+        _at: number, texts: Texts, lists: Lists | undefined
+    ): void {
+        this.launched(texts);
+        this.binds ||= hasText(texts) && hasList(lists);
+    }
+
+    protected override assign(
+        span: readonly [number, number], flow: IFlow, declared: boolean
+    ): void {
+        const [from, to] = span;
+
+        super.assign(span, flow, declared);
+
+        /* Откуда бы команда ни взялась: `cmd.CmdText = text`. */
+        if (this.symbol(from + 1, ".") && this.word(from + 2) === "cmdtext" &&
+            this.symbol(from + 3, "=")) {
+            this.launched(this.text(from + 4, to, flow));
+        }
+    }
+
+    /** `cmd.AddParam(p.name, p.type, p.value)`. */
+    protected override method(
+        at: number, name: string, close: number, flow: IFlow
+    ): void {
+        const command = flow.values.get(this.word(at - 2));
+
+        this.binds ||= name === "addparam" && isRunning(command) &&
+            this.derived(at + 2, close, flow).includes(LIST);
+    }
+
+    /** `addParams(cmd, params)`: в теле он не меняет ни того, ни другого. */
+    protected override passed(from: number, to: number, flow: IFlow): void {
+        const values = this.split(from, to).map(([first, last]) =>
+            last === first + 1 ? flow.values.get(this.word(first)) : undefined);
+
+        this.binds ||= this.word(from - 2).endsWith("params") &&
+            values.some(isRunning) &&
+            values.some(value => value?.kind === "list" && hasList(value.lists));
+    }
+
+    /** Вычисленное из помеченного помечено тоже: `Trim(text)`, `params[i]`. */
+    protected override computed(from: number, to: number, flow: IFlow): Texts {
+        return always(this.derived(from, to, flow) || super.computed(
+            from, to, flow
+        )[0].value);
+    }
+
+    private derived(from: number, to: number, flow: IFlow): string {
+        let marks = "";
+
+        for (let at = from; at < to; at++) {
+            const value = this.symbol(at - 1, ".")
+                ? undefined : flow.values.get(this.word(at));
+
+            if (value?.kind === "list" && hasList(value.lists) ||
+                value?.kind === "text" && value.texts.some(isFromList)) {
+                marks += LIST;
             }
-        } else if (isSymbolToken(tokens[at + 1], "(") &&
-            !isAfterDot(tokens, at)) {
-            const to = matchingParenIndex(tokens, at + 1);
-            const isRunner = SQL_RUNNERS.has(name);
 
-            if (to < 0) {
-                break;
+            if (value?.kind === "text" && hasText(value.texts)) {
+                marks += TEXT;
             }
-
-            runs ||= (isRunner || SQL_COMMANDS.has(name) ||
-                SQL_RECORDSETS.has(name)) && mentions(at + 2, to, texts);
-            /* `addParams(cmd, params)`, `ExecSql(text, params)`. */
-            takesList ||= (isRunner || name.endsWith("params")) &&
-                mentions(at + 2, to, lists);
-        } else if (lists.has(name) && !isAfterDot(tokens, at)) {
-            takesList ||= isSymbolToken(tokens[at + 1], "[") ||
-                isSymbolToken(tokens[at + 1], ".") &&
-                    word(tokens[at + 2]) === "size";
         }
-    }
 
-    return !runs ? undefined : takesList ? "parameters" : "text";
+        return marks;
+    }
 }
 
-/** До `;` или до следующей переменной: `Var a = 1, b = 2;`. */
-function valueEnd(tokens: readonly IRslToken[], from: number): number {
-    let depth = 0;
-    let at = from;
+const isFromList = ({ value }: Texts[number]): boolean => value.includes(LIST);
 
-    for (; at < tokens.length && !isSymbolToken(tokens[at], ";"); at++) {
-        if (isSymbolToken(tokens[at], "(")) {
-            depth++;
-        } else if (isSymbolToken(tokens[at], ")")) {
-            depth--;
-        } else if (depth <= 0 && isSymbolToken(tokens[at], ",")) {
-            break;
-        }
-    }
+const hasText = (texts: Texts): boolean =>
+    texts.some(({ value }) => value.includes(TEXT));
 
-    return at;
-}
+const hasList = (lists: Lists | undefined): boolean =>
+    lists?.some(({ value }) => value.some(item => item.value === LIST)) === true;
 
-function secondParameter(
-    tokens: readonly IRslToken[],
-    open: number,
-    close: number
-): { name: string; type: string } {
-    for (let at = open + 1; at < close; at++) {
-        if (isSymbolToken(tokens[at], ",")) {
-            return {
-                name: word(tokens[at + 1]),
-                type: isSymbolToken(tokens[at + 2], ":")
-                    ? word(tokens[at + 3]) : ""
-            };
-        }
-    }
-
-    return { name: "", type: "" };
-}
+const isRunning = (value: Value | undefined): boolean =>
+    value?.kind === "command" && hasText(value.texts);

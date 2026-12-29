@@ -1,5 +1,6 @@
 import { isSymbolToken, type IRslToken } from "../parsing/lexer";
 import type { IIndexedModule } from "../workspaceIndex";
+import { assignedNameAt } from "./flow/wordUse";
 
 /**
  * Пароли, записанные прямо в коде.
@@ -63,24 +64,18 @@ export function passwordTokens(tokens: readonly IRslToken[]): IRslToken[] {
     return result;
 }
 
-/** Чему присваивают строку: `a = "…"`, `a: string = "…"`, `a = ("…")`. */
+/** Чему присваивают строку, хотя бы и в скобках: `a = ("…")`. */
 function assignedName(
     tokens: readonly IRslToken[],
     index: number
 ): IRslToken | undefined {
-    let at = index - 1;
+    let at = index;
 
-    while (isSymbolToken(tokens[at], "(")) {
+    while (isSymbolToken(tokens[at - 1], "(")) {
         at--;
     }
 
-    if (!isSymbolToken(tokens[at], "=")) {
-        return undefined;
-    }
-
-    return isSymbolToken(tokens[at - 2], ":")
-        ? tokens[at - 3]
-        : tokens[at - 1];
+    return tokens[assignedNameAt(tokens, at)];
 }
 
 function isPassword(owner: IRslToken, { value }: IRslToken): boolean {

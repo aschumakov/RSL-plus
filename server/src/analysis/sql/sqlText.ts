@@ -7,7 +7,12 @@ import {
 import type { IRslSyntaxNode } from "../../parsing/syntaxParser";
 import type { IIndexedModule, WorkspaceIndex } from "../../workspaceIndex";
 import { sqlRunnerAt } from "./sqlRunner";
-import { SQL_COMMANDS } from "./sqlRunnerBody";
+import {
+    SQL_COMMANDS,
+    SQL_DIRECT,
+    SQL_RECORDSETS
+} from "./sqlNames";
+import { sqlTextUsesOf, type ISqlTextUses } from "./sqlTextUses";
 import {
     isUnitNode,
     openBracketBefore,
@@ -15,6 +20,7 @@ import {
     wordOf,
     type ICodeUnit
 } from "../codeUnits";
+import { assignedNameAt } from "../flow/wordUse";
 
 /**
  * Значения, вклеенные в текст SQL: `"... = '" + name + "'"`.
@@ -66,8 +72,6 @@ const SQL_TEXT = new RegExp(
 );
 /** CREATE VIEW и прочие команды схемы параметров не принимают. */
 const SCHEMA = /^\s*(?:create|alter|drop|truncate|grant|revoke|comment)\b/iu;
-/** Сюда текст отдают человеку, а не базе. */
-const SHOWN = /^(print|println|message|msgbox|msgboxex|confwin|error|runerror)$|log|msg|ошиб|сообщ/iu;
 const COMPARISON = /(=|<|>|\blike|\bbetween\s+\S+\s+and|\bbetween)\s*\(?\s*$/iu;
 const VALUES = /\bvalues\s*$/iu;
 /** Столько текста перед значением хватает, чтобы узнать его место. */
@@ -111,7 +115,9 @@ export function sqlTextOf(
         const names = namesByRoot.get(root) || createSqlNames(module);
 
         namesByRoot.set(root, names);
-        scan = scanSqlText(unit.tokens, names(unit));
+        scan = scanSqlText(
+            unit.tokens, names(unit), sqlTextUsesOf(module.syntax.tokens)
+        );
         scansByUnit.set(unit.node, scan);
     }
 
@@ -120,7 +126,8 @@ export function sqlTextOf(
 
 function scanSqlText(
     tokens: readonly IRslToken[],
-    names: ISqlNames
+    names: ISqlNames,
+    textUses: ISqlTextUses
 ): ISqlTextScan {
     const uses: ISqlTextUse[] = [];
     const literals = new Set<IRslToken>();
@@ -145,17 +152,22 @@ function scanSqlText(
 
         if (
             !SQL_TEXT.test(texts.map(token => inner(token)).join(" ")) ||
-            SHOWN.test(wordOf(
-                tokens[openBracketBefore(tokens, parts[0][0]) - 1]
-            ))
+            /* Текст отдают человеку, а не базе. */
+            textUses.isShownAt(texts[0])
         ) {
+            continue;
+        }
+
+        const target = targetOf(tokens, parts[0][0]);
+
+        if (target &&
+            textUses.isOnlyShown(tokens[assignedNameAt(tokens, parts[0][0])])) {
             continue;
         }
 
         texts.forEach(token => literals.add(token));
 
         const values = valuesOf(tokens, parts, names);
-        const target = targetOf(tokens, parts[0][0]);
         const continued = target !== "" &&
             wordOf(tokens[parts[0][0]]) === target;
 
@@ -265,12 +277,11 @@ function endsExpression(token: IRslToken): boolean {
         : token.kind === "square" || BREAK_WORDS.has(wordOf(token));
 }
 
-/** `sql = …` и `var sql = …`: чему присваивают. */
+/** `sql = …`, `var sql: String = …`: переменная, которой присваивают. */
 export function targetOf(tokens: readonly IRslToken[], start: number): string {
-    return isSymbolToken(tokens[start - 1], "=") &&
-        !isAfterDot(tokens, start - 2)
-        ? wordOf(tokens[start - 2])
-        : "";
+    const at = assignedNameAt(tokens, start);
+
+    return at < 0 || isAfterDot(tokens, at) ? "" : wordOf(tokens[at]);
 }
 
 function valuesOf(
@@ -457,29 +468,59 @@ export function sqlRuns(
     index?: WorkspaceIndex
 ): IRslToken[] {
     const commands = new Set<string>();
+    /** Переменные, в которых лежит текст. */
+    const texts = new Set<string>();
     const result: IRslToken[] = [];
 
     for (let at = 0; at < tokens.length; at++) {
-        const word = wordOf(tokens[at]);
+        const { kind } = tokens[at];
 
-        if (!word || !isSymbolToken(tokens[at + 1], "(")) {
+        if (kind === "string" || kind === "square") {
+            texts.add(targetOf(tokens, at));
             continue;
         }
 
-        if (SQL_COMMANDS.has(word)) {
+        const word = wordOf(tokens[at]);
+
+        if (!word || !isSymbolToken(tokens[at + 1], "(") ||
+            wordOf(tokens[at - 1]) === "macro") {
+            continue;
+        }
+
+        if (isAfterDot(tokens, at)) {
+            /* `cmd.Execute()` и `RsdCommand(текст).Execute()`. */
+            if (word === "execute" && (commands.has(wordOf(tokens[at - 2])) ||
+                isSymbolToken(tokens[at - 2], ")") && SQL_COMMANDS.has(wordOf(
+                    tokens[openBracketBefore(tokens, at - 2) - 1]
+                )))) {
+                result.push(tokens[at]);
+            }
+        } else if (SQL_COMMANDS.has(word)) {
             /* cmd = RsdCommand(текст): выполнит его cmd.execute(). */
-            if (isSymbolToken(tokens[at - 1], "=")) {
-                commands.add(wordOf(tokens[at - 2]));
+            const assigned = assignedNameAt(tokens, at);
+
+            if (assigned >= 0) {
+                commands.add(wordOf(tokens[assigned]));
             }
         } else if (
-            (!isAfterDot(tokens, at) && wordOf(tokens[at - 1]) !== "macro" &&
-                sqlRunnerAt(module, tokens[at], index) !== undefined) ||
-            (word === "execute" && isAfterDot(tokens, at) &&
-                commands.has(wordOf(tokens[at - 2])))
+            SQL_DIRECT.has(word) || sqlRunnerAt(module, tokens[at], index) ||
+            SQL_RECORDSETS.has(word) && isTextAt(tokens, at + 2, texts)
         ) {
             result.push(tokens[at]);
         }
     }
 
     return result;
+}
+
+/** Текст ли здесь, а не команда: `RsdRecordset("select …")`. */
+function isTextAt(
+    tokens: readonly IRslToken[],
+    at: number,
+    texts: ReadonlySet<string>
+): boolean {
+    const word = wordOf(tokens[at]);
+
+    return word ? texts.has(word) || SQL_COMMANDS.has(word)
+        : tokens[at]?.kind === "string" || tokens[at]?.kind === "square";
 }

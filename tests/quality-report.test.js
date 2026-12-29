@@ -826,6 +826,60 @@ end;`;
                 .includes("Проверка файла ещё идёт"));
         });
 
+    await test("запрос в цикле виден, как бы его ни запускали", async () => {
+        const loop = async (...body) => (await analyze(
+            `Macro A(x)\nwhile (x)\n${body.join("\n")}\nx = x - 1;\nend;\nEnd;`
+        ));
+
+        for (const body of [
+            ['Var cmd = RsdCommand("select 1 from dual");', "cmd.Execute();"],
+            ['Var cmd:RsdCommand = RsdCommand("select 1 from dual");',
+                "cmd.Execute();"],
+            ['RsdCommand("delete from t").Execute();'],
+            ['Var rs = RsdRecordset("select 1 from dual");'],
+            ['Var sql:String = "select 1 from dual";',
+                "Var rs = TRsbDataSet(sql);"],
+            ['Var one = CRsdCommand("select 1 from dual", V_INTEGER);']
+        ]) {
+            const report = await loop(...body);
+
+            assert.strictEqual(report.units[0].sqlCalls, 1, body[0]);
+            assert.strictEqual(of(report, "sql-loop").length, 1, body[0]);
+        }
+
+        /* Набор по команде — не второй запрос. */
+        assert.strictEqual((await loop(
+            'Var cmd = RsdCommand("select 1 from dual");', "cmd.Execute();",
+            "Var rs = RsdRecordset(cmd);"
+        )).units[0].sqlCalls, 1);
+    });
+
+    await test("показанному тексту SqlParam не нужен", async () => {
+        const count = async (declared, ...use) => of(await analyze(
+            `Macro A(name)\nVar ${declared} = "delete from t where b = '" + ` +
+                `name + "'";\n${use.join("\n")}\nEnd;`
+        ), "sql-value").length;
+
+        for (const declared of ["sql", "sql:String"]) {
+            assert.strictEqual(await count(declared, "MsgBox(sql);"), 0);
+            assert.strictEqual(await count(
+                declared, 'sql = sql + " or 1 = 0";', "MsgBox(Trim(sql));"
+            ), 0);
+            assert.strictEqual(await count(
+                declared, "MsgBox(sql);", "MyQuery(sql);"
+            ), 1);
+        }
+
+        /* Объявление с типом готовому варианту не мешает. */
+        const report = await analyze(
+            "Macro A(name)\nVar sql:String = \"delete from t where b = '\" + " +
+                "name + \"'\";\nExecSql(sql);\nEnd;"
+        );
+
+        assert.match(of(report, "sql-value")[0].fix[0].text,
+            /^Var sql:String = "delete from t where b = :name";\nExecSql\(sql, MakeArray\(SqlParam\("name", name\)\)\);$/u);
+    });
+
     await test("своей процедуре ExecSql массив параметров не предлагают",
         async () => {
             const uri = "file:///d%3A/project/main.mac";
@@ -842,9 +896,45 @@ end;`;
                 [macro("text, list", "cmd = RsdCommand(text);",
                     "addParams(cmd, list);"), 1, 1],
                 [macro("text, p:TArray", "q = \"/**/\" + text;",
-                    "cmd.CmdText = q;"), 1, 1],
+                    "cmd.CmdText = q;"), 0, 1],
                 [macro("text, p", "Var q:String = text;",
                     "cmd = RsdCommand(q);", "addParams(cmd, p);"), 1, 1],
+                /* Массив есть, но до этой команды он не доходит. */
+                [macro("text, p:TArray", "MsgBox(p.Size);",
+                    "Var cmd:RsdCommand = RsdCommand(text);"), 0, 1],
+                [macro("text, p:TArray", "Var cmd = RsdCommand(text);",
+                    "Var other = RsdCommand(\"x\");",
+                    "addParams(other, p);"), 0, 1],
+                [macro("text, caption:String", "MsgBox(caption[1]);",
+                    "cmd = RsdCommand(text);", "addParams(cmd, caption);"),
+                    0, 1],
+                [macro("text, p:TArray", "cmd = RsdCommand(text);",
+                    "logParams(p);"), 0, 1],
+                /* А здесь доходит: как в oralib и её копиях. */
+                [macro("text:String, p:TArray, throw:Bool",
+                    "Var cmd:RsdCommand = RsdCommand(RslDefCon, text);",
+                    "cmd.NullConversion = false;", "addParams(cmd, p);",
+                    "cmd.Execute();"), 1, 1],
+                [macro("text:String, p:TArray",
+                    "Var rs = ExecSqlSelect(String(\"select 1 from dual " +
+                        "where exists (\", text, \")\"), p, false);"), 1, 1],
+                [macro("text, list", "Var p = list;",
+                    "cmd = RsdCommand(Trim(text));", "addParams(cmd, p);"),
+                    1, 1],
+                [macro("text, p:TArray", "Var i = 0, one;",
+                    "Var cmd = RsdCommand(text);", "while (i < p.Size)",
+                    "one = p.Value(i);",
+                    "cmd.AddParam(one.name, one.type, one.value);",
+                    "i = i + 1;", "end;"), 1, 1],
+                /* Похоже на запуск, но текст в базу не уходит. */
+                [macro("text", "Var CmdText = text;", "MsgBox(CmdText);"),
+                    0, 0],
+                [macro("text", "Var q = text;", "q = \"select 1 from dual\";",
+                    "cmd = RsdCommand(q);"), 0, 0],
+                [macro("text", "Macro Inner()", "cmd = RsdCommand(text);",
+                    "End;", "MsgBox(text);"), 0, 0],
+                [macro("text, other", "if (other)", "q = text;", "else",
+                    "q = \"x\";", "end;", "cmd = RsdCommand(q);"), 0, 1],
                 /* В базу ушла соседняя переменная, а не текст. */
                 [macro("text", "Var c = \"x\", q = text;",
                     "cmd = RsdCommand(c);"), 0, 0]

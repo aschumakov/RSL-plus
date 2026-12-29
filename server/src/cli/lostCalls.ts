@@ -344,9 +344,9 @@ function leadsTo({ uri, symbolId }: IRslGraphTarget, item: ILostName): boolean {
 /**
  * Куда обращение вело в прежнем тексте; несколько ответов — догадка.
  *
- * Строка та же — место то же. Строку правили — ищется тот же объект в той же
- * процедуре: `doc.Rate(1)` и `doc.Rate(2)` зовут одно. Объект переименовали —
- * остаются все места процедуры, которым не нашлось пары.
+ * Строка и процедура те же — место то же. Строку правили — ищется тот же
+ * объект в той же процедуре: `doc.Rate(1)` и `doc.Rate(2)` зовут одно. Объект
+ * переименовали — остаются все места процедуры, которым не нашлось пары.
  */
 function previousLinks(
     before: string,
@@ -401,7 +401,10 @@ function previousLinks(
         const key = placeKey(place);
 
         if (sameLine.has(key)) {
-            return [sameLine.get(key)];
+            const was = sameLine.get(key);
+
+            /* Строка та же, а процедура уже другая: другим бывает и объект. */
+            return was && was.from !== from ? [was, undefined] : [was];
         }
 
         /* Своя процедура, а если там ничего нет — весь файл. */

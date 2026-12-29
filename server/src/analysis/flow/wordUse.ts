@@ -67,6 +67,24 @@ export function variableUseAt(
 }
 
 /**
+ * Чему присваивают выражение, которое здесь начинается; -1 — ничему.
+ *
+ * `a = …`, `Var a: String = …` и `obj.a = …`: ответ — место имени `a`.
+ */
+export function assignedNameAt(
+    tokens: readonly IRslToken[],
+    start: number
+): number {
+    if (!isSymbolToken(tokens[start - 1], "=")) {
+        return -1;
+    }
+
+    const at = isSymbolToken(tokens[start - 3], ":") ? start - 4 : start - 2;
+
+    return tokens[at]?.kind === "identifier" ? at : -1;
+}
+
+/**
  * Записывают ли в переменную прямо здесь: `u = …`, `u[1] = …` или `@u`.
  *
  * Уже, чем `change`: аргумент вызова мог измениться, но на вопрос «кто это

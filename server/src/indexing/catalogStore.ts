@@ -97,8 +97,9 @@ export interface IRslCatalogStoreStats {
  * 7: private строкой выше объявления; значения печатной формы — не параметры.
  * 8: длинное значение не обрывается посреди номера счёта.
  * 9: как запускает SQL процедура с именем ExecSql.
+ * 10: массив считается параметрами, только если достался той же команде.
  */
-const STORE_VERSION = 9;
+const STORE_VERSION = 10;
 /** Версия корзин: командная строка читает их сама, см. indexing/projectCatalog. */
 export const RSL_CATALOG_STORE_VERSION = STORE_VERSION;
 const DEFAULT_BUCKETS = 32;
