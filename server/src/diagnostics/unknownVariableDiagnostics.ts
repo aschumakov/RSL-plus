@@ -124,6 +124,8 @@ export interface IRslUnknownVariableFinding {
     kind?: "member";
     /** Класс получателя: только у находок о членах. */
     className?: string;
+    /** Члена нет наверняка: см. IRslMemberFinding. */
+    isCertain?: boolean;
     name: string;
     start: number;
     end: number;
@@ -461,7 +463,8 @@ export function buildUnknownVariableDiagnostics(
     options: IRslUnknownVariableOptions
 ): Diagnostic[] {
     return collectUnknownVariables(module, resolver, options).map(finding => ({
-        severity: DiagnosticSeverity.Warning,
+        severity: finding.isCertain
+            ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning,
         range: {
             start: { line: finding.line, character: finding.character },
             end: {
@@ -560,6 +563,7 @@ function memberFinding(
         uri,
         kind: "member",
         className: found.className,
+        isCertain: found.isCertain,
         name: found.name,
         start: found.start,
         end: found.end,

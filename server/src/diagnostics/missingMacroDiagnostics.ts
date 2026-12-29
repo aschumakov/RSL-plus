@@ -19,7 +19,7 @@ export function buildMissingMacroDiagnostics(
     return findMissingMacroTargets(module, resolver).map(({ macro, uri }) =>
         createTokenDiagnostic(
             macro.token,
-            DiagnosticSeverity.Warning,
+            DiagnosticSeverity.Error,
             `В файле ${uriFileName(uri)} нет процедуры ${macro.value}: ` +
                 "вызов завершится ошибкой",
             "missing-macro"

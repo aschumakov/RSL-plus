@@ -1182,9 +1182,12 @@ function glue(
         ? gluedWord(left.tail ?? left.value, right.value) : undefined;
     const before = left.seams;
     const after = right.seams;
-    /* Текст, который продолжают, узнаётся по своим стыкам: см. keepSeams. */
-    let seams = after && at > 0
-        ? { left: before, right: after, shift: at } : after || before;
+    /*
+     * Каждому тексту — свои стыки, даже если новых не прибавилось: по ним
+     * keepSeams отличает дописанный текст от того, который продолжили.
+     */
+    let seams = at > 0 && right.value && (before || after)
+        ? { left: before, right: after, shift: at } : before || after;
 
     if (word) {
         seams = { left: seams, right: { token: token!, word, at }, shift: 0 };

@@ -268,6 +268,19 @@ test("подавление комментарием действует", () => {
     assert.strictEqual(found[0].range.start.line, 7);
 });
 
+test("текст в квадратных скобках — тоже аргумент", () => {
+    const count = call => findings(body([`  ${call};`])).length;
+
+    for (const extra of ["[abc],null", "null,[abc]", "[abc],[def]", "[abc]"]) {
+        assert.strictEqual(count(`Target(1,2,3,${extra})`), 1, extra);
+    }
+
+    assert.strictEqual(count("Target(1,[abc],3)"), 0);
+    assert.strictEqual(count("Target(1,2,3,null)"), 0);
+    /* Встроенной функции он тоже передан. */
+    assert.strictEqual(count("StrLen([abc])"), 0);
+});
+
 test("повторный анализ не удваивает находки", () => {
     const index = new WorkspaceIndex();
     const source = body(["  Target(1, 2, 3, 4);"]);

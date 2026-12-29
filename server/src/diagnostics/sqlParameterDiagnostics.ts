@@ -81,7 +81,7 @@ export function createSqlParameterStage(
                     mistaken.add(text);
                     result.push(createTokenDiagnostic(
                         call.token,
-                        DiagnosticSeverity.Warning,
+                        DiagnosticSeverity.Error,
                         "Запрос завершится ошибкой: " + mistakeMessage(mistake),
                         RSL_SQL_SYNTAX_CODE
                     ));
@@ -111,7 +111,7 @@ export function createSqlParameterStage(
                 result.push(...scan.glued.map(({ token, word }) =>
                     createTokenDiagnostic(
                         token,
-                        DiagnosticSeverity.Warning,
+                        DiagnosticSeverity.Error,
                         "Между строками запроса нет пробела, получится «" +
                             word + "»",
                         RSL_SQL_GLUED_CODE

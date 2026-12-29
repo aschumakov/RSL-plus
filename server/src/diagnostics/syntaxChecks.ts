@@ -317,7 +317,8 @@ export function addReferenceArgumentDiagnostics(
     resolver: RslScopeResolver,
     result: Diagnostic[]
 ): void {
-    const tokens = cachedSignificantTokens(module.lex.tokens);
+    /* Аргумент бывает и текстом в квадратных скобках: `F(1, [текст])`. */
+    const { tokens } = module.syntax;
 
     for (const index of callIndexes(module, tokens)) {
         const callee = tokens[index];
@@ -378,7 +379,8 @@ export function addArgumentCountDiagnostics(
     resolver: RslScopeResolver,
     result: Diagnostic[]
 ): void {
-    const tokens = cachedSignificantTokens(module.lex.tokens);
+    /* Аргумент бывает и текстом в квадратных скобках: `F(1, [текст])`. */
+    const { tokens } = module.syntax;
 
     for (const index of callIndexes(module, tokens)) {
         const callee = tokens[index];
@@ -434,6 +436,9 @@ export function addArgumentCountDiagnostics(
  * которые можно опустить, — Date() и Time() так пишут тысячи раз. У этих же
  * на сорок с лишним тысяч вызовов в рабочем проекте нехватка нашлась в
  * полутора десятках, и каждый раз это забытая строка: Index("{VO").
+ *
+ * Это предупреждение, а не ошибка: макрос не останавливается. Проверено на
+ * интерпретаторе: Index("текст") возвращает 0, и условие просто не срабатывает.
  */
 const STRICT_BUILTINS = new Set([
     "strlen", "index", "substr", "strsubst", "strbrk", "strset", "trim",

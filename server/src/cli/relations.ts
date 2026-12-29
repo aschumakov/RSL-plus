@@ -12,6 +12,7 @@ import type { RslReferenceGraph } from "../analysis/referenceGraph";
 import type { IChangedFile } from "./changedFiles";
 import { signature } from "./declarations";
 import {
+    FILES_READ,
     lostMacroFileCalls,
     lostMemberCalls,
     type ICallPlace,
@@ -571,9 +572,7 @@ export class RslRelations {
                 /* Закрытая уже названа строкой «было». */
                 clean.set(name, [
                     ...(clean.get(name) || []),
-                    item.was.replace(/\(.*/u, "") + (known && !found
-                        ? " (метод: имя слишком частое, вызовы не проверены)"
-                        : "")
+                    item.was.replace(/\(.*/u, "")
                 ]);
             }
         }
@@ -587,11 +586,20 @@ export class RslRelations {
     }
 
     /** Вызовы, которые достались другому или ведут неизвестно куда. */
-    private otherCalls(item: ILost, { moved, unknown }: ILostCalls): string[] {
-        const lines = moved.map(({ uri, symbolId, calls }) => (symbolId
+    private otherCalls(
+        item: ILost,
+        { moved, unknown, isUnchecked }: ILostCalls
+    ): string[] {
+        if (isUnchecked) {
+            return ["вызовы не проверены: ." + item.name +
+                ` встречается больше чем в ${FILES_READ} файлах`];
+        }
+
+        const lines = moved.map(({ uri, symbolId, isGuess, calls }) => (symbolId
             ? "теперь зовут " + this.nameOf({ uri, id: symbolId }) + " из "
             : "ExecMacroFile возьмёт одноимённую из ") + this.relative(uri) +
-            ": " + this.countOf(byPlace(calls)));
+            ": " + this.countOf(byPlace(calls)) + (isGuess
+                ? " (звали ли раньше удалённое, точно не видно)" : ""));
 
         if (unknown.length > 0) {
             lines.push((item.container

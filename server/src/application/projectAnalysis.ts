@@ -39,6 +39,7 @@ import { extractCompactDeclarations } from "../analysis/declarationExtractor";
 import { compareRslDiagnostics } from "../diagnostics";
 import { RslDiagnosticEngine } from "../diagnostics/diagnosticEngine";
 import type { IRslDiagnosticSettings } from "../interfaces";
+import type { ModuleResolution } from "../indexing/indexTypes";
 import { pickDeterministicCandidate } from "../indexing/moduleNames";
 import { RslScopeResolver } from "../scopeResolver";
 import {
@@ -336,6 +337,17 @@ export class RslProjectAnalysis {
                     this.loadRecord(uri, record);
                 }
             }
+        }
+    }
+
+    /** Куда вело имя файла, пока удалённые файлы были на месте. */
+    resolveWith(gone: readonly string[], name: string): ModuleResolution<string> {
+        try {
+            gone.forEach(uri => this.index.registerWorkspaceFile(uri));
+
+            return this.index.resolveWorkspaceFile(name);
+        } finally {
+            gone.forEach(uri => this.index.unregisterWorkspaceFile(uri));
         }
     }
 

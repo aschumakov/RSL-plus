@@ -42,6 +42,8 @@ import {
 export interface IRslMemberFinding {
     name: string;
     className: string;
+    /** Видны ли все наследники: у класса из поставки они могут быть там же. */
+    isCertain: boolean;
     start: number;
     end: number;
     line: number;
@@ -398,6 +400,9 @@ export function createRslMemberChecker(
             return {
                 name: token.value,
                 className: typeName,
+                isCertain: !set.levels.some(level =>
+                    level.kind !== "own" && !!level.value.moduleUri &&
+                    resolver.workspaceIndex.isLibraryFile(level.value.moduleUri)),
                 start: token.start,
                 end: token.end,
                 line: token.line,

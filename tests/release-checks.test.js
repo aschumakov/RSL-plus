@@ -274,6 +274,65 @@ test("ExecMacroFile: процедуры в файле нет", () => {
         /В файле target\.mac нет процедуры Lost/u);
 });
 
+test("стык слов найден в каждом из текстов, а не только в последнем", () => {
+    const glued = (first, second, run) => places(macro(
+        '  var sql = "select t_id" + "from ";',
+        "  if (x)", `    sql = sql + "${first}";`,
+        "  else", `    sql = sql + "${second}";`, "  end;", `  ${run}(sql);`
+    ), "sql-glued-words");
+
+    /* Без имени таблицы, как с dual, текст на запрос может быть не похож. */
+    for (const [first, second] of [["t_dbt", "dual"], ["dual", "t_dbt"]]) {
+        for (const run of ["MyQuery", "ExecSqlSelect"]) {
+            assert.deepStrictEqual(
+                glued(first, second, run), ["sql-glued-words:2"], first + run
+            );
+        }
+    }
+
+    /* Одно начало у двух запросов подряд. */
+    assert.deepStrictEqual(places(macro(
+        '  var head = "select t_id" + "from ";',
+        '  var sql = head + "t_dbt";', "  MyQuery(sql);",
+        '  sql = head + "dual";', "  MyQuery(sql);"
+    ), "sql-glued-words"), ["sql-glued-words:2"]);
+});
+
+test("доказанная ошибка показана ошибкой, сомнительная — предупреждением", () => {
+    const files = {
+        "main.mac": [
+            "import target, base;", "Class TOwn()", "  Var size;", "End;",
+            "Macro T(id)", "  Var own = TOwn();", '  Var rs = TBFile("q");',
+            "  Var far = TFar();", "  own.sise = 1;", "  rs.MpveNext();",
+            "  far.Lost();", '  ExecMacroFile("target.mac", "Lost");',
+            '  ExecSql("select a, from t_dbt");',
+            '  ExecSql("select a" + "from t_dbt");', "End;", "T(1);"
+        ],
+        "target.mac": ["Macro Own()", "End;"]
+    };
+    const library = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-release-lib-"));
+
+    fs.writeFileSync(path.join(library, "base.mac"),
+        "Class TFar()\r\n  Macro Known()\r\n  End;\r\nEnd;\r\n");
+
+    const found = check({
+        ...files,
+        "rsl-plus.json": JSON.stringify({
+            diagnostics: { unknownVariables: "strict" },
+            imports: { libraryPaths: [library] }
+        })
+    }, ["unknown-member", "missing-macro", "sql-syntax", "sql-glued-words"]);
+
+    assert.deepStrictEqual(
+        found.map(({ place, severity }) => place + " " + severity), [
+            "unknown-member:9 error", "unknown-member:10 error",
+            /* Наследники класса из поставки могут лежать там же. */
+            "unknown-member:11 warning", "missing-macro:12 error",
+            "sql-syntax:13 error", "sql-glued-words:14 error"
+        ]
+    );
+});
+
 test("встроенной функции не хватает аргумента", () => {
     const found = (...lines) => places(macro(...lines), "argument-count");
 

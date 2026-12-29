@@ -323,6 +323,65 @@ test("вызовы метода, молча доставшиеся базово�
     }
 });
 
+test("базовый класс из библиотеки: вызов, ушедший в него, назван", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-edit-heir-"));
+    const library = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-edit-lib-"));
+    const put = (folder, name, lines) =>
+        fs.writeFileSync(path.join(folder, name), lines.join("\r\n") + "\r\n");
+
+    put(library, "base.mac", ["Class TBase()", "    Macro Rate(a)",
+        "        return a;", "    End;", "End;"]);
+    fs.writeFileSync(path.join(root, "rsl-plus.json"),
+        JSON.stringify({ imports: { libraryPaths: [library] } }));
+    put(root, "kid.mac", [
+        "Import base;", "Class (TBase) TMid()", "End;",
+        "Class (TMid) TChild()", "    Macro Rate(a)", "        return 0;",
+        "    End;", "End;",
+        /* База встроенная: файла у неё нет вовсе. */
+        "Class (RsdRecordset) TRows()", "    Macro MoveNext()",
+        "        return false;", "    End;", "End;"
+    ]);
+    put(root, "user.mac", [
+        "Import kid;", "Macro Use()", "    Var d:TChild = TChild();",
+        "    Var rows:TRows = TRows();", "    rows.MoveNext();",
+        "    return d.Rate(1);", "End;"
+    ]);
+
+    const heir = new RslMcpTools(root);
+
+    await heir.call("rsl_find", { name: "TChild" });
+    assert.match(await heir.call("rsl_edit", {
+        file: "kid.mac", old: "Macro Rate(a)", new: "Macro Other(a)"
+    }), /удалён метод: macro TChild\.Rate\(a\)\n {2}теперь зовут TBase\.Rate из \S*base\.mac: 1: user\.mac:6/u);
+    assert.match(await heir.call("rsl_edit", {
+        file: "kid.mac", old: "Macro MoveNext()", new: "Macro Step()"
+    }), /удалён метод: macro TRows\.MoveNext\(\)/u);
+});
+
+test("слишком частое имя: сказано, что вызовы не проверены", async () => {
+    write("often.mac", ["Class TOften()", "    Macro Frequent()",
+        "        return 1;", "    End;", "End;"]);
+
+    for (let at = 0; at < 201; at++) {
+        write(`often${at}.mac`, ["Import often;", "Macro Use" + at + "(x)",
+            "    return x.Frequent();", "End;"]);
+    }
+
+    tools = new RslMcpTools(ROOT);
+    await tools.call("rsl_find", { name: "TOften" });
+
+    const answer = await edit("often.mac", "Macro Frequent()", "Macro Rare()");
+
+    assert.match(answer, /удалён метод: macro TOften\.Frequent\(\)\n {2}вызовы не проверены: \.Frequent встречается больше чем в 200 файлах/u);
+    assert.doesNotMatch(answer, /вызовов не осталось/u);
+
+    for (let at = 0; at < 201; at++) {
+        fs.rmSync(path.join(ROOT, `often${at}.mac`));
+    }
+
+    tools = new RslMcpTools(ROOT);
+});
+
 test("без базового класса потерянный метод виден и внутри класса, и в R2M", async () => {
     write("lone.mac", [
         "Class TLone()", "    Macro Heft()", "        return 1;", "    End;",

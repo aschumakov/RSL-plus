@@ -727,8 +727,7 @@ export class RslReferenceGraph {
     /**
      * Куда ссылается файл; у невидимого ему имени uri — RSL_UNSEEN.
      *
-     * Объявления библиотек — только по просьбе: файлов их в графе нет, и
-     * вместо uri там ключ.
+     * Объявления библиотек — только по просьбе: файлов их в графе нет.
      */
     linksFrom(uri: string, withLibraries = false): IRslGraphTarget[] {
         const data = this.nodes.get(uriKey(uri))?.links;
@@ -739,7 +738,8 @@ export class RslReferenceGraph {
             const target = key === RSL_UNSEEN
                 ? key
                 : this.nodes.get(key as UriKey)?.uri ??
-                    (withLibraries ? key : undefined);
+                    (withLibraries
+                        ? this.library.get(key as UriKey)?.uri : undefined);
 
             if (target) {
                 result.push({
