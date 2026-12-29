@@ -17,6 +17,25 @@ const RAISED = new Map<string, RslQualityLevel>([
     ["unset-variable", "high"],
     ["sql-error-ignored", "medium"]
 ]);
+/**
+ * Предупреждения о том, что код, вероятно, работает не так, как задумано.
+ *
+ * В отчёте они стоят отдельно: среди неиспользуемых переменных и забытых
+ * debugbreak их не заметить. Всё с уровнем «ошибка» попадает туда же.
+ */
+const DEFECTS = new Set([
+    "ambiguous-reference", "argument-count", "argument-type",
+    "assignment-to-constant", "binary-file", "class-parameter-in-method",
+    "condition-assignment", "conflicting-import", "constant-condition",
+    "duplicate-branch-condition", "duplicate-operand",
+    "incompatible-override", "member-on-scalar-type",
+    "missing-byte-order-mark", "missing-macro", "missing-reference-argument",
+    "self-comparison", "sql-glued-words", "sql-parameter-duplicate",
+    "sql-parameter-missing", "sql-parameter-order", "sql-syntax",
+    "sql-without-where", "transaction-not-closed", "undeclared-variable",
+    "unknown-member", "unknown-special-variable", "unknown-variable",
+    "unset-variable", "unused-expression", "use-before-declaration"
+]);
 /** Остальное видно по отдельности, пока его немного. */
 const GROUP_FROM = 4;
 const NAMED_PLACES = 5;
@@ -106,10 +125,18 @@ function finding(problem: Diagnostic, message: string): IRslQualityFinding {
         rule: "problem",
         code: String(problem.code ?? ""),
         level: levelOf(problem),
+        ...(isDefect(problem) ? { defect: true } : {}),
         range: problem.range,
         message,
         advice: ""
     };
+}
+
+function isDefect({ code, severity = 1 }: Diagnostic): boolean {
+    const name = String(code);
+
+    return !MINOR.has(name) &&
+        (severity === 1 || severity === 2 && DEFECTS.has(name));
 }
 
 function levelOf(problem: Diagnostic): RslQualityLevel {

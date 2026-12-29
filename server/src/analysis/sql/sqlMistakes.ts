@@ -128,16 +128,22 @@ export function gluedWord(left: string, right: string): string | undefined {
 }
 
 /**
- * Испортила ли склейка в этом месте готовый текст, который уходит в базу.
+ * Что сделала склейка в этом месте с готовым текстом.
+ *
+ * broken — запрос остался без FROM и не выполнится. possible — слово может
+ * быть и частью имени: `"select" + "ion"`. undefined — всё в порядке: так же
+ * собирают и имя, `"t_" + "order"`.
  *
  * В строке SQL и в комментарии слово — просто текст. А когда у SELECT есть и
  * другой FROM, на стыке разорвано имя: `"select from" + "age from dual"`.
  * Считаются они в своих скобках: `extract(year from d)` запросу не замена.
  * Текст разбирается один раз, сколько бы стыков в нём ни было.
  */
-export function gluedPlaces(sql: string): (at: number) => boolean {
+export function gluedPlaces(
+    sql: string
+): (at: number) => "broken" | "possible" | undefined {
     if (!SQL_WORDS.test(sql)) {
-        return () => false;
+        return () => undefined;
     }
 
     const { code } = rslSqlCode(sql);
@@ -177,9 +183,25 @@ export function gluedPlaces(sql: string): (at: number) => boolean {
         return levels[low].level.missing > 0;
     };
 
-    return at => code[at - 1] === sql[at - 1] && code[at] === sql[at] &&
-        (lacksFrom(at) || !FROM_BEFORE.test(sql.slice(Math.max(0, at - 5), at)) &&
-            !FROM_AFTER.test(sql.slice(at, at + 5)));
+    /* `t_from` — законное имя, а FROM могли подставить дальше. */
+    const isKnown = !sql.includes(UNKNOWN_SQL);
+    const isName = (at: number): boolean =>
+        sql[at - 1] === "_" || sql[at] === "_";
+
+    return at => {
+        if (code[at - 1] !== sql[at - 1] || code[at] !== sql[at]) {
+            return undefined;
+        }
+
+        if (FROM_BEFORE.test(sql.slice(Math.max(0, at - 5), at)) ||
+            FROM_AFTER.test(sql.slice(at, at + 5))) {
+            return !lacksFrom(at)
+                ? undefined
+                : isKnown || !isName(at) ? "broken" : "possible";
+        }
+
+        return isName(at) ? undefined : "possible";
+    };
 }
 
 /** Слово, которым кончается строка; число — не слово. */

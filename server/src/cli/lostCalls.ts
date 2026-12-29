@@ -309,19 +309,18 @@ export function lostMemberCalls(
                 const { items, now } = suspect;
                 const place = { uri, line: suspect.place.line };
                 const was = linksBefore(suspect);
-                const item = items.find(lostItem =>
-                    was.some(link => link && leadsTo(link, lostItem)));
+                /* Прежний владелец неясен: сказать надо о каждом. */
+                const owners = items.filter(item =>
+                    was.some(link => link && leadsTo(link, item)));
 
-                if (!item) {
-                    continue;
-                }
+                for (const item of owners) {
+                    const { missing, moved, unknown } = result.get(item)!;
 
-                const { missing, moved } = result.get(item)!;
-
-                if (!now) {
-                    missing.push(place);
-                } else if (!leadsTo(now, item)) {
-                    moveTo(moved, now, was.length > 1, place);
+                    if (!now) {
+                        (owners.length > 1 ? unknown : missing).push(place);
+                    } else if (!leadsTo(now, item)) {
+                        moveTo(moved, now, was.length > 1, place);
+                    }
                 }
             }
         }
@@ -371,6 +370,33 @@ function previousLinks(
         }
     }
 
+    /*
+     * Оставшиеся места — сразу по признакам, и у каждого набора признаков
+     * только разные ответы: правок бывает столько же, сколько мест.
+     */
+    const groups = new Map<string, Map<string | undefined, Link>>();
+    const groupOf = (name: string, from?: string, receiver?: string): string =>
+        JSON.stringify([name, from, receiver]);
+
+    for (const { place: { name, receiver }, link } of free.values()) {
+        const target = link && uriKey(link.uri) + link.symbolId;
+
+        for (const group of new Set([
+            groupOf(name), groupOf(name, undefined, receiver),
+            ...(link ? [
+                groupOf(name, link.from), groupOf(name, link.from, receiver)
+            ] : [])
+        ])) {
+            const targets = groups.get(group);
+
+            if (targets) {
+                targets.set(target, link);
+            } else {
+                groups.set(group, new Map([[target, link]]));
+            }
+        }
+    }
+
     return ({ place, from }) => {
         const key = placeKey(place);
 
@@ -378,19 +404,18 @@ function previousLinks(
             return [sameLine.get(key)];
         }
 
-        const named = [...free.values()]
-            .filter(item => item.place.name === place.name);
-        const near = named.filter(item => item.link?.from === from);
-        const pool = near.length > 0 ? near : named;
-        const same = pool.filter(item =>
-            item.place.receiver === place.receiver);
-        const found = (same.length > 0 ? same : pool).map(item => item.link);
-        const targets = new Map(found.map(link =>
-            [link && uriKey(link.uri) + link.symbolId, link]));
+        /* Своя процедура, а если там ничего нет — весь файл. */
+        const within = groups.has(groupOf(place.name, from)) ? from : undefined;
+        const same = groups.get(groupOf(place.name, within, place.receiver));
+
+        if (same) {
+            return [...same.values()];
+        }
+
+        const others = groups.get(groupOf(place.name, within));
 
         /* Объект другой: даже единственный ответ — догадка. */
-        return same.length > 0 || found.length === 0
-            ? [...targets.values()] : [...targets.values(), undefined];
+        return others ? [...others.values(), undefined] : [];
     };
 }
 

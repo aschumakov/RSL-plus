@@ -5,8 +5,9 @@ import {
     type IRslToken
 } from "../../parsing/lexer";
 import type { IRslSyntaxNode } from "../../parsing/syntaxParser";
-import type { IIndexedModule } from "../../workspaceIndex";
-import { SQL_COMMANDS, SQL_RUNNERS } from "./sqlCalls";
+import type { IIndexedModule, WorkspaceIndex } from "../../workspaceIndex";
+import { SQL_COMMANDS } from "./sqlCalls";
+import { isSqlRunner } from "./sqlRunner";
 import {
     isUnitNode,
     openBracketBefore,
@@ -450,7 +451,11 @@ function collectNames(
 }
 
 /** Места, где запрос уходит в базу. */
-export function sqlRuns(tokens: readonly IRslToken[]): IRslToken[] {
+export function sqlRuns(
+    module: IIndexedModule,
+    tokens: readonly IRslToken[],
+    index?: WorkspaceIndex
+): IRslToken[] {
     const commands = new Set<string>();
     const result: IRslToken[] = [];
 
@@ -467,7 +472,8 @@ export function sqlRuns(tokens: readonly IRslToken[]): IRslToken[] {
                 commands.add(wordOf(tokens[at - 2]));
             }
         } else if (
-            (SQL_RUNNERS.has(word) && !isAfterDot(tokens, at)) ||
+            (!isAfterDot(tokens, at) &&
+                isSqlRunner(module, tokens[at], index)) ||
             (word === "execute" && isAfterDot(tokens, at) &&
                 commands.has(wordOf(tokens[at - 2])))
         ) {

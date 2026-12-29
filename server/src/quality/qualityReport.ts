@@ -123,7 +123,7 @@ export async function buildRslQualityReport(
     let complexity: IRslComplexityRow[] | undefined;
 
     for (const unit of collectCodeUnits(module, root)) {
-        const measured = measureUnit(module, unit, limits);
+        const measured = measureUnit(module, unit, limits, request.index);
 
         measured.findings.push(
             ...describeTransactionWaits(module, waitsOf(unit))
@@ -199,6 +199,10 @@ export async function buildRslQualityReport(
     }
 
     for (const finding of findings) {
+        if (DEFECTS.has(finding.rule)) {
+            finding.defect = true;
+        }
+
         const row = finding.unit === undefined
             ? undefined
             : units[finding.unit];
@@ -213,6 +217,7 @@ export async function buildRslQualityReport(
     }
 
     findings.sort((left, right) =>
+        Number(right.defect === true) - Number(left.defect === true) ||
         LEVELS[left.level] - LEVELS[right.level] ||
         Number(ADVICE.has(left.rule)) - Number(ADVICE.has(right.rule)) ||
         left.range.start.line - right.range.start.line);
@@ -234,6 +239,10 @@ export async function buildRslQualityReport(
     };
 }
 
+/** Свои проверки отчёта, которые тоже говорят о возможной ошибке. */
+const DEFECTS: ReadonlySet<RslQualityRule> = new Set<RslQualityRule>([
+    "same-branches", "onerror", "transaction-wait"
+]);
 /** Советы об устройстве кода: в своём уровне идут после дефектов. */
 const ADVICE: ReadonlySet<RslQualityRule> = new Set<RslQualityRule>([
     "complexity", "nesting", "length", "parameters", "condition",
@@ -250,11 +259,12 @@ interface IMeasuredUnit {
 function measureUnit(
     module: IIndexedModule,
     unit: ICodeUnit,
-    limits: IRslQualitySettings
+    limits: IRslQualitySettings,
+    index: WorkspaceIndex | undefined
 ): IMeasuredUnit {
     const complexity = measureComplexity(unit);
     const sql = sqlTextOf(module, unit);
-    const runs = sqlRuns(unit.tokens);
+    const runs = sqlRuns(module, unit.tokens, index);
     const { codeLines, sqlLines } = countLines(unit.tokens, sql.literals);
     const row: IRslQualityUnitRow = {
         name: unit.name,

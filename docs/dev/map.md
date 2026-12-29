@@ -65,6 +65,7 @@
 - **resolvedImportContext** — Import-контекст документа одним ответом. Тесты: import-chain-context, import-context-platform.
 - **resolvedType** — Тип выражения как значение, а не как строка.
 - **semanticState** — Одна модель актуальности семантических ответов. Тесты: diagnostic-rules, semantic-state.
+- **shownText** — Встроенные процедуры, которые только показывают свой текст.
 - **transactions** — Что происходит с транзакцией внутри макроса.
 - **typeEngine** — Семантика выражений: типы отдельно от разрешения имён. Тесты: access-chain-types, chain-features, early-cutoff, fast-full-parity, incremental-equivalence, inspector-reports и ещё 4.
 
@@ -93,6 +94,7 @@
 - **sqlLexer** — Облегчённый разбор текста SQL: где строки, комментарии и имена в кавычках. Тесты: sql-parameters.
 - **sqlMistakes** — Ошибки, которые видны по самому тексту запроса, без базы.
 - **sqlRewrite** — Тот же запрос с SqlParam вместо склейки.
+- **sqlRunner** — Запускает ли SQL процедура с именем `ExecSql` и ему подобным.
 - **sqlSummary** — Вклеенные в SQL значения одними и теми же словами.
 - **sqlTables** — Что код делает с таблицей: меняет, читает или только называет. Тесты: cli-project-queries.
 - **sqlText** — Значения, вклеенные в текст SQL: `"... = '" + name + "'"`.

@@ -826,6 +826,48 @@ end;`;
                 .includes("Проверка файла ещё идёт"));
         });
 
+    await test("возможные ошибки — отдельно от мелочей и debugbreak",
+        async () => {
+            const problem = (line, code, severity) => ({
+                range: {
+                    start: { line, character: 2 }, end: { line, character: 5 }
+                },
+                code, severity, message: "Сообщение " + code
+            });
+            const report = await analyze(
+                "Macro A()\n  aaa;\n  bbb;\n  ccc;\n  ddd;\nend;", {}, {
+                    problems: [
+                        problem(1, "debugbreak", 2),
+                        problem(2, "argument-count", 2),
+                        problem(3, "unused-declaration", 2),
+                        problem(4, "unknown-member", 1),
+                        /* Уровень подняли в настройках: это всё равно мелочь. */
+                        problem(1, "unused-import", 1)
+                    ]
+                }
+            );
+            const text = formatRslQualityText(report);
+            const html = renderQualityHtml(report, {
+                nonce: "a", fileLink: false
+            });
+
+            assert.deepStrictEqual(
+                report.findings.map(item => [item.code, item.defect]), [
+                    ["unknown-member", true], ["argument-count", true],
+                    ["unused-import", undefined], ["debugbreak", undefined],
+                    ["unused-declaration", undefined]
+                ]
+            );
+            assert.match(text, new RegExp(
+                "Ошибки и возможные ошибки:\n.*unknown-member\n" +
+                    ".*argument-count\n\nВажно:", "u"
+            ));
+            assert.ok(html.includes("Ошибки и возможные ошибки (2)</button>"));
+            assert.ok(html.includes("Прочее из Problems (3)</button>"));
+            assert.match(html,
+                /<h3>Ошибки и возможные ошибки<\/h3><ul><li class="high"/u);
+        });
+
     await test("однотипное в макросе собрано в одно замечание", async () => {
         const commented = lines(5, at => `  // a${at} = Load(${at});`);
         const report = await analyze(`Macro A(first, second)
@@ -863,7 +905,10 @@ OnError
 end;`));
 
         assert.ok(text.startsWith("Качество кода: sample.mac"));
-        assert.ok(text.indexOf("Важно:") < text.indexOf("Стоит поправить:"));
+        /* Пустой ONERROR — возможная ошибка: она не среди советов. */
+        assert.ok(text.indexOf("Ошибки и возможные ошибки:") > 0);
+        assert.ok(text.indexOf("Ошибки и возможные ошибки:") <
+            text.indexOf("Важно:"));
         assert.match(text, /- строка 2, A: В кавычки запроса вклеено: n\./u);
     });
 

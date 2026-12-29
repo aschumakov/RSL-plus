@@ -131,7 +131,8 @@ async function qualityOfFile(
         reportSource, ruleOf, sentence
     } = lazy.qualityText();
     const count = (level: string): number =>
-        findings.filter(item => item.level === level).length;
+        findings.filter(item => !item.defect && item.level === level).length;
+    const defects = findings.filter(item => item.defect).length;
     const [only] = units;
     const source = reportSource(module, report);
     const fingerprints = args.format === "text"
@@ -150,7 +151,9 @@ async function qualityOfFile(
                 ? describeRslQualityUnit(only)
                 : "макросов " + units.filter(unit => unit.kind === "macro").length) +
             "; замечаний " + findings.length + (findings.length > 0
-                ? ": важных " + count("high") + ", стоит поправить " +
+                ? ": " + (defects > 0
+                    ? "ошибок и возможных ошибок " + defects + ", " : "") +
+                    "важных " + count("high") + ", стоит поправить " +
                     count("medium") + ", на заметку " + count("low")
                 : "")
         ],
@@ -178,6 +181,7 @@ async function qualityOfFile(
                     kind: "finding",
                     rule: ruleOf(item),
                     level: item.level,
+                    defect: item.defect,
                     fingerprint: fingerprints[at],
                     name: item.unit === undefined
                         ? undefined

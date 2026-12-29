@@ -17,6 +17,7 @@ import { RslExecutionFlow } from "./flow/executionFlow";
 import { ownNamesOf } from "./flow/ownNames";
 import { isCallAt } from "./flow/wordUse";
 import { isCallableKind } from "../symbols/rslSymbol";
+import { SHOWS_TEXT } from "./shownText";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 
 /**
@@ -53,12 +54,6 @@ const FINISHING_TEXT = new RegExp(
     ].join("|"),
     "iu"
 );
-/** Эти вызовы только показывают свой текст. */
-const SHOWS_TEXT = new Set([
-    "msgbox", "msgboxex", "confwin", "errbox", "errprint", "message", "print",
-    "println", "trace", "initprogress", "useprogress", "begaction",
-    "changeaction", "runerror"
-]);
 /** Спросили, открыта ли транзакция: в ветке «нет» она уже закрыта. */
 const ASKS = "isintrans";
 /** Показывают окно и ждут человека либо другую программу. */

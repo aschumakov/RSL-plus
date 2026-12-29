@@ -436,14 +436,19 @@ export function addArgumentCountDiagnostics(
  * которые можно опустить, — Date() и Time() так пишут тысячи раз. У этих же
  * на сорок с лишним тысяч вызовов в рабочем проекте нехватка нашлась в
  * полутора десятках, и каждый раз это забытая строка: Index("{VO").
- *
- * Это предупреждение, а не ошибка: макрос не останавливается. Проверено на
- * интерпретаторе: Index("текст") возвращает 0, и условие просто не срабатывает.
  */
 const STRICT_BUILTINS = new Set([
     "strlen", "index", "substr", "strsubst", "strbrk", "strset", "trim",
     "strupr", "strlwr", "strfor", "codefor"
 ]);
+
+/**
+ * Из них те, чей ответ без аргумента проверен на интерпретаторе и бесполезен.
+ *
+ * Index("текст") макрос не останавливает, но всегда возвращает 0: условие с
+ * ним не сработает никогда. Что вернут остальные, не проверялось.
+ */
+const USELESS_WITHOUT_ARGUMENT = new Set(["index"]);
 
 function addMissingArgumentDiagnostic(
     callee: IRslToken,
@@ -456,7 +461,8 @@ function addMissingArgumentDiagnostic(
     if (given < required) {
         result.push(createTokenDiagnostic(
             callee,
-            DiagnosticSeverity.Warning,
+            USELESS_WITHOUT_ARGUMENT.has(normalizeIdentifier(symbol.name))
+                ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning,
             `${symbol.name} ждёт аргументов не меньше ${required}, ` +
                 `а передано ${given}`,
             "argument-count"

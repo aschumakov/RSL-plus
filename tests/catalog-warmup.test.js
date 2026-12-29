@@ -478,6 +478,32 @@ test("смена проекта очищает каталог", async () => {
 
 /* ─── Порционность и бюджет ──────────────────────────────────────────────── */
 
+/**
+ * Непрерывная занятость потока при достройке каталога, мс.
+ *
+ * Между порциями поток свободен, и таймер обратного вызова успевает
+ * сработать: меряются отрезки между возвратами управления.
+ */
+async function blocksOf(project) {
+    const { service } = createWarmup(project, { budgetMs: 10 });
+    const durations = [];
+
+    service.add(project.all);
+
+    let previous = process.hrtime.bigint();
+    const interval = setInterval(() => {
+        const now = process.hrtime.bigint();
+
+        durations.push(Number(now - previous) / 1e6);
+        previous = now;
+    }, 1);
+
+    await service.runToCompletion();
+    clearInterval(interval);
+
+    return durations;
+}
+
 test("порция не занимает основной поток дольше бюджета", async () => {
     /*
      * Файлы крупные: раньше двенадцать таких читались и сканировались подряд
@@ -502,27 +528,20 @@ test("порция не занимает основной поток дольш�
     }
 
     const project = createProject(files);
-    const { service } = createWarmup(project, { budgetMs: 10 });
+    const startedAt = process.hrtime.bigint();
 
-    service.add(project.all);
+    for (const uri of project.all) {
+        await readCompactModule({ id: 0, uri, generation: 0 });
+    }
 
-    const durations = [];
-    let previous = process.hrtime.bigint();
+    /** Сколько заняли бы те же файлы одним куском на этой машине. */
+    const atOnce = Number(process.hrtime.bigint() - startedAt) / 1e6;
+    let durations = await blocksOf(project);
 
-    /*
-     * Между порциями поток свободен, и таймер обратного вызова успевает
-     * сработать. Длительность непрерывной занятости меряется отрезками между
-     * возвратами управления.
-     */
-    const interval = setInterval(() => {
-        const now = process.hrtime.bigint();
-
-        durations.push(Number(now - previous) / 1e6);
-        previous = now;
-    }, 1);
-
-    await service.runToCompletion();
-    clearInterval(interval);
+    /* Одна долгая пауза бывает и от соседей по машине: попыток три. */
+    for (let run = 0; run < 2 && Math.max(...durations) >= atOnce / 2; run++) {
+        durations = await blocksOf(project);
+    }
 
     const longest = Math.max(...durations);
 
@@ -530,20 +549,18 @@ test("порция не занимает основной поток дольш�
         "[METRIC] достройка каталога: 12 файлов по " +
         Math.round(Object.values(files)[0].length / 1024) +
         " КБ, самая долгая непрерывная занятость потока " +
-        longest.toFixed(0) + " мс"
+        longest.toFixed(0) + " мс, одним куском " + atOnce.toFixed(0) + " мс"
     );
     assert.ok(
         durations.length > 5,
         "поток возвращался управлению много раз: " + durations.length
     );
     /*
-     * Порог с запасом: он отделяет порционную работу от прежней, когда
-     * двенадцать файлов читались и сканировались одним куском и занимали поток
-     * больше секунды. Точное значение зависит от диска и загрузки машины, и
-     * ужимать его значило бы получать падения на ровном месте.
+     * Мера — та же работа одним куском, а не миллисекунды: на медленной машине
+     * дольше и порция, и целое, а доля одного файла из двенадцати та же.
      */
     assert.ok(
-        longest < 500,
+        longest < atOnce / 2,
         "непрерывная занятость потока: " + longest.toFixed(0) + " мс"
     );
 

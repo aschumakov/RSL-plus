@@ -18,16 +18,16 @@ const LEVELS: Array<[RslQualityLevel, string]> = [
     ["medium", "Стоит поправить"],
     ["low", "На заметку"]
 ];
+/** Правила; у возможных ошибок их нет — о них говорит само замечание. */
+const DEFECT = "defect";
 const CATEGORIES: Array<[string, string, string[]]> = [
+    [DEFECT, "Ошибки и возможные ошибки", []],
     ["structure", "Структура", [
         "complexity", "nesting", "length", "parameters", "condition",
         "constant"
     ]],
     ["sql", "Запросы", ["sql-value", "sql-loop"]],
-    ["problem", "Problems", ["problem"]],
-    ["logic", "Возможные ошибки", [
-        "same-branches", "onerror", "transaction-wait"
-    ]],
+    ["problem", "Прочее из Problems", ["problem"]],
     ["repeat", "Повторы", ["repeat"]],
     ["comment", "Закомментированный код", ["commented-code"]]
 ];
@@ -230,11 +230,11 @@ function findingsList(report: IRslQualityReport): string {
     }
 
     const present = CATEGORIES
-        .map(([id, title, rules]) => ({
+        .map(([id, title]) => ({
             id,
             title,
             count: report.findings.filter(item =>
-                rules.includes(item.rule)).length
+                categoryOf(item) === id).length
         }))
         .filter(item => item.count > 0);
     const filters = present.length > 1
@@ -247,20 +247,34 @@ function findingsList(report: IRslQualityReport): string {
             "</div>"
         : "";
 
+    const sections: Array<[string, (item: IRslQualityFinding) => boolean]> = [
+        ["Ошибки и возможные ошибки", item => item.defect === true],
+        ...LEVELS.map(([level, title]) => [
+            title,
+            item => !item.defect && item.level === level
+        ] as [string, (item: IRslQualityFinding) => boolean])
+    ];
+
     return `<h2>Что можно улучшить</h2>${filters}` +
-        LEVELS.map(([level, title]) => {
+        sections.map(([title, belongs]) => {
             const items = report.findings
                 .map((finding, index) => ({ finding, index }))
-                .filter(item => item.finding.level === level);
+                .filter(item => belongs(item.finding));
 
             return items.length === 0
                 ? ""
-                : `<section class="${level}"><h3>${title}</h3><ul>` +
+                : `<section><h3>${title}</h3><ul>` +
                     items.map(item =>
                         findingItem(report, item.finding, item.index)
                     ).join("") +
                     "</ul></section>";
         }).join("");
+}
+
+function categoryOf({ defect, rule }: IRslQualityFinding): string {
+    return defect
+        ? DEFECT
+        : CATEGORIES.find(([, , rules]) => rules.includes(rule))?.[0] || "";
 }
 
 function findingItem(
@@ -271,8 +285,6 @@ function findingItem(
     const unit = finding.unit === undefined
         ? undefined
         : report.units[finding.unit];
-    const category = CATEGORIES.find(([, , rules]) =>
-        rules.includes(finding.rule))?.[0] || "";
     const details = finding.details || [];
     const list = details.length === 0
         ? ""
@@ -280,7 +292,7 @@ function findingItem(
             `<li>${place(detail.range, true)} ` +
             `<code>${escapeHtml(detail.text)}</code></li>`).join("") + "</ul>";
 
-    return `<li data-category="${category}">` +
+    return `<li class="${finding.level}" data-category="${categoryOf(finding)}">` +
         `<p>${place(finding.range)} ` +
         (unit && report.scope !== "macro"
             ? `<span class="owner">${escapeHtml(unit.name)}</span> `
@@ -367,8 +379,8 @@ pre { font-family: var(--vscode-editor-font-family); font-size: .95em; margin: 4
 code { font-family: var(--vscode-editor-font-family); font-size: .95em; overflow-wrap: anywhere; background: none; color: inherit; }
 ul { list-style: none; margin: 0; padding: 0; }
 section li[data-category] { padding: 8px 0 8px 12px; margin-bottom: 8px; border-left: 3px solid var(--vscode-descriptionForeground); }
-section.high li[data-category] { border-left-color: var(--vscode-editorError-foreground); }
-section.medium li[data-category] { border-left-color: var(--vscode-editorWarning-foreground); }
+section li.high { border-left-color: var(--vscode-editorError-foreground); }
+section li.medium { border-left-color: var(--vscode-editorWarning-foreground); }
 section li button:not(.link) { margin-top: 6px; }
 .owner, .advice { color: var(--vscode-descriptionForeground); }
 .places { margin: 4px 0 0 12px; }

@@ -201,12 +201,17 @@ test("SQL: длинный запрос проверяется за линейн�
         return best;
     };
 
-    append(1000);
-    assert.ok(append(4000) < append(1000) * 9);
+    /*
+     * Вчетверо длиннее — не в шестнадцать раз дольше. Попыток три: на занятой
+     * машине один замер бывает случайно долгим.
+     */
+    const isLinear = (measure, count) => [1, 2, 3].some(() =>
+        measure(count * 4) < measure(count) * 9);
 
+    append(1000);
+    assert.ok(isLinear(append, 1000));
     time(4000);
-    /* Вчетверо длиннее — не в шестнадцать раз дольше. */
-    assert.ok(time(16000) < time(4000) * 9);
+    assert.ok(isLinear(time, 4000));
 });
 
 test("SQL: значение параметра затёрто следующим", () => {
@@ -333,6 +338,74 @@ test("доказанная ошибка показана ошибкой, сом�
     );
 });
 
+test("склейка имени — не ошибка, а похожая на неё — предупреждение", () => {
+    const glued = (...lines) => check(macro(...lines), ["sql-glued-words"])
+        .map(({ place, severity }) => place + " " + severity);
+
+    /* Обе половины дают законное имя: t_order, total_values, value_left. */
+    assert.deepStrictEqual(glued(
+        '  ExecSql("select 1 as t_" + "order from dual");',
+        '  ExecSql("select 1 as total_" + "values from dual");',
+        '  ExecSql("select 1 as value_" + "left from dual");',
+        '  MsgBox("select 1 as t_" + "order from test_dbt");'
+    ), []);
+    assert.deepStrictEqual(glued(
+        '  ExecSql("select 1 as gr" + "and from dual");',
+        /* FROM потерян, что бы ни вклеили и кто бы ни запускал запрос. */
+        '  MyQuery("select t_id" + "from party_dbt where t_a = " + x);',
+        '  ExecSql("select t_id" + "from party_dbt");',
+        /* А показанный текст никто не выполнит. */
+        '  MsgBox("select t_id" + "from party_dbt");'
+    ), [
+        "sql-glued-words:2 warning", "sql-glued-words:3 error",
+        "sql-glued-words:4 error"
+    ]);
+    /* Текст показали, а потом выполнили: теперь это точно ошибка. */
+    assert.deepStrictEqual(glued(
+        '  var sql = "select t_id" + "from party_dbt";',
+        "  MsgBox(sql);", "  ExecSql(sql);"
+    ), ["sql-glued-words:2 error"]);
+});
+
+test("запрос отдали и дописали: первый вариант тоже проверен", () => {
+    assert.deepStrictEqual(places(macro(
+        '  var sql = "select t_id" + "from party_dbt";',
+        "  if (x)", "    MyQuery(sql);", "  else",
+        '    sql = sql + " from dual";', "    MyQuery(sql);", "  end;"
+    ), "sql-glued-words"), ["sql-glued-words:2"]);
+    assert.deepStrictEqual(places(macro(
+        '  var sql = "select t_id" + "from party_dbt";',
+        "  MyQuery(sql);", '  sql = sql + " from dual";', "  MyQuery(sql);"
+    ), "sql-glued-words"), ["sql-glued-words:2"]);
+});
+
+test("своя процедура ExecSql запрос не выполняет", () => {
+    const bad = 'ExecSql("select 1, from dual", p);';
+    const codes = files => check(files, ["sql-syntax"]).length;
+
+    assert.strictEqual(codes({ "main.mac": [
+        "Macro ExecSql(text)", "  MsgBox(text);", "End;",
+        'ExecSql("select 1, from dual");'
+    ] }), 0);
+    assert.strictEqual(codes({ "main.mac": [
+        "Macro ExecSql(text, title)", "  MsgBox(text, title);", "End;", bad
+    ] }), 0);
+    assert.strictEqual(codes({
+        "main.mac": ["import show;", 'ExecSql("select 1, from dual");'],
+        "show.mac": ["Macro ExecSql(text)", "  MsgBox(text);", "End;"]
+    }), 0);
+    /* Копия oralib — в своём файле и в подключённом. */
+    const copy = [
+        "Macro ExecSql(text, params, throw)",
+        "  var cmd = RsdCommand(text);", "  cmd.Execute();", "End;"
+    ];
+
+    assert.strictEqual(codes({ "main.mac": [...copy, bad] }), 1);
+    assert.strictEqual(codes({
+        "main.mac": ["import oralib;", bad], "oralib.mac": copy
+    }), 1);
+});
+
 test("встроенной функции не хватает аргумента", () => {
     const found = (...lines) => places(macro(...lines), "argument-count");
 
@@ -343,6 +416,10 @@ test("встроенной функции не хватает аргумента
         "  x = SubStr(id, 2);",
         "  x = Index(id, \"a\");"
     ), ["argument-count:2", "argument-count:3"]);
+    /* Index без второго аргумента всегда даёт 0, остальные не проверены. */
+    assert.deepStrictEqual(check(macro(
+        '  x = Index("{VO");', '  x = StrSubst(id, " ");'
+    ), ["argument-count"]).map(({ severity }) => severity), ["error", "warning"]);
     /* Своя Index — другая функция. */
     assert.deepStrictEqual(places({
         "main.mac": ["Macro Index(a)", "End;", "Index(1);"]

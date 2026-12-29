@@ -91,7 +91,7 @@ export function rslTextStages({
         [
             "sqlParameters",
             true,
-            createSqlParameterStage(module, result, information)
+            createSqlParameterStage(module, index, result, information)
         ],
         /* Выход из макроса между BeginTrans и CommitTrans. */
         [

@@ -1,4 +1,4 @@
-import { SQL_RUNNERS } from "./sqlCalls";
+import { isSqlRunner } from "./sqlRunner";
 import { findSqlPlaces, UNKNOWN_SQL } from "./sqlBinding";
 import { rangeInModule } from "../../core/documentPosition";
 import {
@@ -88,7 +88,7 @@ export function rewriteWithParameters(
     const { tokens } = unit;
 
     const [from, to] = use.expression;
-    const call = runnerOf(module, unit, from, to);
+    const call = runnerOf(module, unit, from, to, index);
 
     if (!call) {
         return undefined;
@@ -207,11 +207,15 @@ function runnerOf(
     module: IIndexedModule,
     unit: ICodeUnit,
     from: number,
-    to: number
+    to: number,
+    index: WorkspaceIndex | undefined
 ): { edit: Omit<IEdit, "text">; end: number } | undefined {
     const { tokens } = unit;
 
-    if (isRunner(tokens, from - 2) && isSymbolToken(tokens[from - 1], "(")) {
+    if (
+        isSymbolToken(tokens[from - 1], "(") &&
+        isRunner(module, tokens, from - 2, index)
+    ) {
         return parametersPlace(tokens, from - 1, to);
     }
 
@@ -243,7 +247,7 @@ function runnerOf(
 
     if (
         found < 0 || !isSymbolToken(tokens[found - 1], "(") ||
-        !isRunner(tokens, found - 2) ||
+        !isRunner(module, tokens, found - 2, index) ||
         !runsNext(tokens.slice(to + 1, found - 2)) ||
         isSharedVariable(module, unit, name)
     ) {
@@ -285,12 +289,15 @@ function isSharedVariable(
         (!scope.has(name) && outer.some(names => names.has(name)));
 }
 
-function isRunner(tokens: readonly IRslToken[], at: number): boolean {
-    const word = wordOf(tokens[at]);
-
+function isRunner(
+    module: IIndexedModule,
+    tokens: readonly IRslToken[],
+    at: number,
+    index: WorkspaceIndex | undefined
+): boolean {
     /* У LoansExecSql свой класс параметров. */
-    return SQL_RUNNERS.has(word) && word !== "loansexecsql" &&
-        !isAfterDot(tokens, at);
+    return at >= 0 && wordOf(tokens[at]) !== "loansexecsql" &&
+        !isAfterDot(tokens, at) && isSqlRunner(module, tokens[at], index);
 }
 
 /** После первого аргумента: пусто или NULL вместо массива. */

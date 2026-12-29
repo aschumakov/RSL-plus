@@ -15,7 +15,8 @@ import {
     findSqlMistake,
     type SqlMistake
 } from "../analysis/sql/sqlMistakes";
-import type { IIndexedModule } from "../workspaceIndex";
+import { isSqlRunner } from "../analysis/sql/sqlRunner";
+import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import { createTokenDiagnostic } from "./diagnosticFactory";
 import type { IRslDiagnosticStage } from "./stages";
 
@@ -42,6 +43,7 @@ export const RSL_SQL_GLUED_CODE = "sql-glued-words";
 
 export function createSqlParameterStage(
     module: IIndexedModule,
+    index: WorkspaceIndex | undefined,
     result: Diagnostic[],
     /** Сведения: их место после предупреждений остальных проверок. */
     information: Diagnostic[]
@@ -54,7 +56,10 @@ export function createSqlParameterStage(
     return (_isCancelled, shouldYield) => {
         if (!started) {
             started = true;
-            scan = createSqlCallScan(module.syntax.tokens);
+            scan = createSqlCallScan(
+                module.syntax.tokens,
+                name => isSqlRunner(module, name, index)
+            );
         }
 
         while (scan) {
@@ -108,12 +113,16 @@ export function createSqlParameterStage(
             }
 
             if (!more) {
-                result.push(...scan.glued.map(({ token, word }) =>
+                result.push(...scan.glued.map(({ token, word, isCertain }) =>
                     createTokenDiagnostic(
                         token,
-                        DiagnosticSeverity.Error,
-                        "Между строками запроса нет пробела, получится «" +
-                            word + "»",
+                        isCertain
+                            ? DiagnosticSeverity.Error
+                            : DiagnosticSeverity.Warning,
+                        (isCertain
+                            ? "Между строками запроса нет пробела"
+                            : "Похоже, между строками запроса нет пробела") +
+                            ", получится «" + word + "»",
                         RSL_SQL_GLUED_CODE
                     )));
                 result.push(...scan.overwritten.map(({ token, index }) =>

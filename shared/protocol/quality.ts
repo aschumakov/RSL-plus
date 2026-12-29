@@ -49,6 +49,8 @@ export interface IRslQualityFinding {
     /** Код сообщения Problems, если замечание пришло оттуда. */
     code?: string;
     level: RslQualityLevel;
+    /** Код может работать неверно; нет — это о порядке и устройстве кода. */
+    defect?: true;
     /** Номер строки таблицы units, к которой относится замечание. */
     unit?: number;
     range: IRslRange;

@@ -4,6 +4,7 @@ import {
     UNKNOWN_SQL,
     type ISqlParameter
 } from "./sqlBinding";
+import { SHOWS_TEXT } from "../shownText";
 import { gluedPlaces, gluedWord } from "./sqlMistakes";
 
 /**
@@ -57,7 +58,7 @@ interface IVariant<T> {
  * кусков не копирует его тысячу раз.
  */
 type Seams =
-    | (IGluedSql & { at: number })
+    | ISeam
     | { left?: Seams; right?: Seams; shift: number };
 
 type Texts = readonly IVariant<string>[];
@@ -112,6 +113,8 @@ const READERS = new Set([
     ...SQL_RUNNERS, ...SQL_COMMANDS, ...PARAMETERS,
     "asize", "makearray", "rsdrecordset", "string", "trsbdataset", "valtype"
 ]);
+/** Выполнят запрос, если им отдали его текст, а не команду. */
+const RECORDSETS = new Set(["rsdrecordset", "trsbdataset"]);
 const OPENERS = new Set(["if", "while", "for", "with", "macro", "class"]);
 const BRANCHES = new Set(["else", "elif", "onerror"]);
 const LEAVES = new Set(["return", "exit", "break", "continue"]);
@@ -141,7 +144,12 @@ export interface IGluedSql {
     token: IRslToken;
     /** Что получилось: `t_legalformfrom`. */
     word: string;
+    /** Таким запрос не выполнится; нет — слово может быть и частью имени. */
+    isCertain: boolean;
 }
+
+/** Стык в тексте, судьба которого ещё не известна. */
+type ISeam = Omit<IGluedSql, "isCertain"> & { at: number };
 
 export interface IOverwrittenParameter {
     /** Имя массива в повторном присваивании. */
@@ -159,7 +167,9 @@ const isQuery = (text: string): boolean => QUERY.test(text);
 
 /** undefined — в файле нет ни запусков SQL, ни подозрительных стыков. */
 export function createSqlCallScan(
-    tokens: readonly IRslToken[]
+    tokens: readonly IRslToken[],
+    /** Запускает ли SQL процедура с этим именем: оно бывает и у своей. */
+    isRunner: (name: IRslToken) => boolean = () => true
 ): ISqlCallScan | undefined {
     const starts: number[] = [];
 
@@ -186,7 +196,7 @@ export function createSqlCallScan(
         }
     }
 
-    return starts.length > 0 ? new SqlFlow(tokens, starts) : undefined;
+    return starts.length > 0 ? new SqlFlow(tokens, starts, isRunner) : undefined;
 }
 
 /** Могло ли слово слипнуться на стыке этой строки со следующей. */
@@ -209,10 +219,12 @@ class SqlFlow implements ISqlCallScan {
     readonly overwritten: IOverwrittenParameter[] = [];
     readonly glued: IGluedSql[] = [];
     /** О них уже сказано: один кусок попадает и в несколько запросов. */
-    private readonly reported = new Set<IRslToken>();
+    private readonly reported = new Map<IRslToken, IGluedSql>();
     /** Собранные тексты с подозрительными стыками: см. keepSeams. */
     private readonly assembled = new Map<Seams, string>();
     private readonly keptSeams = new WeakSet<Seams>();
+    /** Ушедшие куда-то как есть: дописанный текст их не заменяет. */
+    private readonly usedSeams = new WeakSet<Seams>();
     /** Где задан параметр, ещё не ушедший в запрос. */
     private readonly pending = new Map<ISqlParameter, number>();
     private readonly walk = this.file();
@@ -234,7 +246,8 @@ class SqlFlow implements ISqlCallScan {
     constructor(
         private readonly tokens: readonly IRslToken[],
         /** Где в файле упомянут SQL: остальные процедуры не проходятся. */
-        private readonly starts: readonly number[]
+        private readonly starts: readonly number[],
+        private readonly isRunner: (name: IRslToken) => boolean
     ) {
         const open: number[] = [];
 
@@ -272,7 +285,10 @@ class SqlFlow implements ISqlCallScan {
         }
 
         for (const [seams, value] of this.assembled) {
-            this.findGlued([{ value, seams, arms: NO_ARMS }], isQuery);
+            if (isQuery(value)) {
+                this.findGlued([{ value, seams, arms: NO_ARMS }]);
+            }
+
             yield;
         }
     }
@@ -463,7 +479,7 @@ class SqlFlow implements ISqlCallScan {
         this.expression(from, end, flow);
 
         if (LEAVES.has(word)) {
-            this.keepSeams(this.text(from + 1, end, flow));
+            this.use(this.text(from + 1, end, flow));
             flow.dead = true;
             this.broken ||= word === "break" || word === "continue";
         } else if (DECLARATIONS.has(word)) {
@@ -685,7 +701,9 @@ class SqlFlow implements ISqlCallScan {
 
             if (this.symbol(at - 1, ".")) {
                 this.method(at, name, close, flow);
-            } else if (SQL_RUNNERS.has(name)) {
+            } else if (
+                SQL_RUNNERS.has(name) && this.isRunner(this.tokens[at])
+            ) {
                 const [text, list, fails] = this.split(at + 2, close);
 
                 if (text) {
@@ -703,7 +721,12 @@ class SqlFlow implements ISqlCallScan {
             } else if (SQL_COMMANDS.has(name)) {
                 /* `RsdRecordset(RsdCommand(…))`: в переменную команда не попадёт. */
                 this.value(at, close + 1, flow);
-            } else if (!READERS.has(name)) {
+            } else if (RECORDSETS.has(name)) {
+                this.split(at + 2, close).forEach(([first, last]) =>
+                    this.use(this.text(first, last, flow)));
+            } else if (SHOWS_TEXT.has(name)) {
+                continue;
+            } else if (!READERS.has(name) || SQL_RUNNERS.has(name)) {
                 this.passed(at + 2, close, flow);
             }
         }
@@ -775,7 +798,7 @@ class SqlFlow implements ISqlCallScan {
         for (const [first, last] of this.split(from, to)) {
             /* Запрос собран прямо в аргументе чужой процедуры. */
             if (this.tokens[first].kind === "string" && last > first + 1) {
-                this.keepSeams(this.text(first, last, flow));
+                this.use(this.text(first, last, flow));
             }
 
             const reference = this.symbol(first, "@");
@@ -783,6 +806,10 @@ class SqlFlow implements ISqlCallScan {
                 ? this.word(reference ? first + 1 : first)
                 : "";
             const value = name ? flow.values.get(name) : undefined;
+
+            if (value?.kind === "text") {
+                this.use(value.texts);
+            }
 
             if (value && (value.kind !== "text" || reference)) {
                 flow.values.delete(name);
@@ -818,25 +845,61 @@ class SqlFlow implements ISqlCallScan {
     }
 
     /** Какие из подозрительных стыков попали в текст запроса. */
-    private findGlued(
-        texts: Texts,
-        accepts: (text: string) => boolean = () => true
-    ): void {
-        for (const { value, seams } of texts) {
-            const places = placesOf(seams)
-                .filter(({ token }) => !this.reported.has(token));
+    private findGlued(texts: Texts): void {
+        /** Стык → что он сделал с каждым из возможных текстов. */
+        const found = new Map<IRslToken, {
+            word: string;
+            isBroken: boolean;
+            isSuspicious: boolean;
+        }>();
 
-            if (places.length === 0 || !accepts(value)) {
+        for (const { value, seams } of texts) {
+            const places = placesOf(seams).filter(({ token }) =>
+                !this.reported.get(token)?.isCertain);
+
+            if (places.length === 0) {
                 continue;
             }
 
-            const isGlued = gluedPlaces(value);
+            const stateOf = gluedPlaces(value);
 
             for (const { token, word, at } of places) {
-                if (isGlued(at)) {
-                    this.reported.add(token);
-                    this.glued.push({ token, word });
-                }
+                const state = stateOf(at);
+                const known = found.get(token);
+
+                found.set(token, {
+                    word,
+                    isBroken: state === "broken" && known?.isBroken !== false,
+                    isSuspicious: state !== undefined ||
+                        known?.isSuspicious === true
+                });
+            }
+        }
+
+        for (const [token, { word, isBroken, isSuspicious }] of found) {
+            if (!isSuspicious) {
+                continue;
+            }
+
+            const known = this.reported.get(token);
+
+            if (known) {
+                known.isCertain ||= isBroken;
+            } else {
+                const item = { token, word, isCertain: isBroken };
+
+                this.reported.set(token, item);
+                this.glued.push(item);
+            }
+        }
+    }
+
+    /** Текст отдали как есть: его проверят, даже если потом допишут. */
+    private use(texts: Texts): void {
+        for (const { value, seams } of texts) {
+            if (seams) {
+                this.keepSeams([{ value, seams, arms: NO_ARMS }]);
+                this.usedSeams.add(seams);
             }
         }
     }
@@ -860,7 +923,7 @@ class SqlFlow implements ISqlCallScan {
                 start = "token" in start ? undefined : start.left;
             }
 
-            if (start) {
+            if (start && !this.usedSeams.has(start)) {
                 this.assembled.delete(start);
             }
 
@@ -1147,8 +1210,8 @@ function withParameter(lists: Lists, parameter: ISqlParameter): Lists {
 }
 
 /** Подозрительные стыки по порядку, с местами в готовом тексте. */
-function placesOf(seams: Seams | undefined): (IGluedSql & { at: number })[] {
-    const result: (IGluedSql & { at: number })[] = [];
+function placesOf(seams: Seams | undefined): ISeam[] {
+    const result: ISeam[] = [];
     const queue = seams ? [{ seams, shift: 0 }] : [];
 
     for (let next = queue.pop(); next; next = queue.pop()) {

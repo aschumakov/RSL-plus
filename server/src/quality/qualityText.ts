@@ -14,6 +14,7 @@ import type {
 const MAX_UNITS = 15;
 /** Столько мест у одного замечания: остальные видны в редакторе. */
 const MAX_DETAILS = 12;
+const DEFECTS_TITLE = "Ошибки и возможные ошибки";
 const LEVEL_TITLES: Array<[RslQualityLevel, string]> = [
     ["high", "Важно"],
     ["medium", "Стоит поправить"],
@@ -66,8 +67,16 @@ export function describeRslQuality(
         ));
     }
 
-    for (const [level, title] of LEVEL_TITLES) {
-        const findings = report.findings.filter(item => item.level === level);
+    const sections = [
+        [DEFECTS_TITLE, report.findings.filter(item => item.defect)] as const,
+        ...LEVEL_TITLES.map(([level, title]) => [
+            title,
+            report.findings.filter(item =>
+                !item.defect && item.level === level)
+        ] as const)
+    ];
+
+    for (const [title, findings] of sections) {
 
         if (findings.length > 0) {
             lines.push("", title + ":");

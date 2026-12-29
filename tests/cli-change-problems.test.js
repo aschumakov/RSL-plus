@@ -161,6 +161,42 @@ function testEditedCallLines() {
     console.log("[OK] строку вызова правили тоже: вызов узнан");
 }
 
+function testRenamedNamesakes() {
+    const kin = (first, second) => [
+        "Class TRoot()", "    Macro Rate(a)", "        return a;", "    End;",
+        "End;",
+        ...[["TA", first], ["TB", second]].flatMap(([type, name]) => [
+            `Class (TRoot) ${type}()`, `    Macro ${name}(a)`,
+            "        return 0;", "    End;", "End;"
+        ])
+    ];
+    const user = (a, b) => [
+        "Import kin3;", "Macro UseBoth()", `    Var ${a}:TA = TA();`,
+        `    Var ${b}:TB = TB();`, `    ${a}.Rate(1);`, `    ${b}.Rate(2);`,
+        "End;"
+    ];
+
+    write("kin3.mac", kin("Rate", "Rate"));
+    write("user3.mac", user("a", "b"));
+    git("add", "-A");
+    git("commit", "-qm", "6");
+    write("kin3.mac", kin("RateA", "RateB"));
+    write("user3.mac", user("a2", "b2"));
+
+    const answer = changes().replace(/\r/gu, "");
+
+    /* Чей вызов был чьим, не узнать: сомнение названо у обоих. */
+    for (const type of ["TA", "TB"]) {
+        assert.ok(answer.includes(
+            `удалён метод: macro ${type}.Rate(a)\n  теперь зовут TRoot.Rate ` +
+            "из kin3.mac: 2: user3.mac:5, user3.mac:6 " +
+            "(звали ли раньше удалённое, точно не видно)"
+        ), answer);
+    }
+
+    console.log("[OK] одноимённые методы двух классов: вызовы не потеряны");
+}
+
 function testNamesakeFolders() {
     fs.mkdirSync(path.join(ROOT, "a"));
     fs.mkdirSync(path.join(ROOT, "b"));
@@ -190,4 +226,5 @@ testUnchanged();
 testDeletedFile();
 testChangedCaller();
 testEditedCallLines();
+testRenamedNamesakes();
 testNamesakeFolders();
