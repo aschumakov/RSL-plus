@@ -43,7 +43,7 @@ import {
     type IRslParseResult,
     type IRslSyntaxNode
 } from "../parsing/syntaxParser";
-import { mayRunSql } from "./sql/sqlNames";
+import { mayFillCommand, mayRunSql } from "./sql/sqlNames";
 import { sqlRunnerOf } from "./sql/sqlRunnerBody";
 import {
     createSymbolId,
@@ -673,7 +673,9 @@ function sqlRunnerIn(
         IRslDeclarationDescriptor, "name" | "selectionStart" | "end"
     >
 ): RslStoredSqlRunner | undefined {
-    if (!mayRunSql(normalizeIdentifier(name))) {
+    const known = normalizeIdentifier(name);
+
+    if (!mayRunSql(known) && !mayFillCommand(known)) {
         return undefined;
     }
 

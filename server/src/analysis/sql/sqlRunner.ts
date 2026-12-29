@@ -8,10 +8,19 @@
 
 import { normalizeIdentifier, type IRslToken } from "../../parsing/lexer";
 import { isCallableKind, type RslSymbol } from "../../symbols/rslSymbol";
-import type { IIndexedModule, WorkspaceIndex } from "../../workspaceIndex";
+import type {
+    IIndexedModule,
+    IIndexedSymbol,
+    WorkspaceIndex
+} from "../../workspaceIndex";
 import { projectDeclaration } from "../calledDeclaration";
 import { createSqlCallScan, type ISqlCallScan } from "./sqlCalls";
-import { mayRunSql, sqlRunnerByName, type RslSqlRunner } from "./sqlNames";
+import {
+    FILLER,
+    mayRunSql,
+    sqlRunnerByName,
+    type RslSqlRunner
+} from "./sqlNames";
 
 /** undefined — текст, отданный этому вызову, в базу не уйдёт. */
 export const sqlRunnerAt = (
@@ -40,31 +49,96 @@ function runnerOf(
         return sqlRunnerByName(name);
     }
 
-    const { symbol, uri } = found;
-    const [runner, others] = (symbol.sqlRunner || "").split(":") as [
-        RslSqlRunner | "", string | undefined
-    ];
+    const { symbol } = found;
+    const { answer: runner, runners, fillers } = storedIn(symbol);
 
-    if (others === undefined || path.includes(symbol)) {
-        return runner || undefined;
+    if (runner === "fills") {
+        return undefined;
+    }
+
+    if (path.includes(symbol)) {
+        return runner;
     }
 
     /* Текст отдают дальше: `ExecSql` зовёт `ExecSqlSelect` своего файла. */
-    const owner = uri === module.uri ? module : index?.getModule(uri);
-    const answers = others.split(",").map(other => !other
-        ? "parameters"
-        : owner
+    const inside = placeIn(found, module, index);
+    const answers = runners.map(other => !other
+        ? runner
+        : inside
             ? runnerOf(
-                owner, other, symbol.range.start, index, [...path, symbol]
+                inside.module, other, inside.offset, index, [...path, symbol]
             )
             : sqlRunnerByName(other));
 
     return runner === "parameters" &&
-        answers.every(answer => answer === "parameters")
+        answers.every(answer => answer === "parameters") &&
+        fillers.every(filler =>
+            fillsCommand(inside, filler, index, [symbol]))
         ? "parameters"
         : answers.some(answer => answer && answer !== "handed")
             ? "text"
             : answers.find(answer => answer);
+}
+
+interface IPlaceInside {
+    module: IIndexedModule;
+    offset: number;
+}
+
+/** Внутри этой процедуры: вложенные в неё оттуда тоже видны. */
+function placeIn(
+    { symbol, uri }: IIndexedSymbol,
+    from: IIndexedModule,
+    index: WorkspaceIndex | undefined
+): IPlaceInside | undefined {
+    const module = uri === from.uri ? from : index?.getModule(uri);
+
+    return module && { module, offset: symbol.range.end - 1 };
+}
+
+/**
+ * Отдаёт ли `addParams(cmd, params)` команде весь массив по порядку.
+ *
+ * Объявления не видно — верим имени: так её зовут и в oralib.
+ */
+function fillsCommand(
+    place: IPlaceInside | undefined,
+    name: string,
+    index: WorkspaceIndex | undefined,
+    path: readonly RslSymbol[]
+): boolean {
+    const found = place &&
+        projectDeclaration(place.module, name, place.offset, index);
+
+    if (!found) {
+        return true;
+    }
+
+    const { answer, fillers } = storedIn(found.symbol);
+
+    return answer === "fills" && !path.includes(found.symbol) &&
+        fillers.every(filler => fillsCommand(
+            placeIn(found, place.module, index), filler, index,
+            [...path, found.symbol]
+        ));
+}
+
+/** Разобрать RslStoredSqlRunner. */
+function storedIn({ sqlRunner }: RslSymbol): {
+    answer: RslSqlRunner | "fills" | undefined;
+    /** Кому достался текст; пустое имя — своей команде. */
+    runners: readonly string[];
+    fillers: readonly string[];
+} {
+    const [answer, called] = (sqlRunner || "").split(":");
+    const names = (called || "").split(",");
+
+    return {
+        answer: (answer || undefined) as RslSqlRunner | "fills" | undefined,
+        runners: names.filter(name => !name.startsWith(FILLER)),
+        fillers: names.filter(name => name.startsWith(FILLER))
+            .map(name => name.slice(FILLER.length))
+    };
 }
 
 /** undefined — запускать в файле нечего. */

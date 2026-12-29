@@ -76,6 +76,18 @@ test("подпись приватного Macro интерфейс не меня
     );
 });
 
+test("приватная addParams меняет ответ ExecSql, а с ним и интерфейс", () => {
+    const lib = body => "Private Macro addParams(cmd, p)\n" + body +
+        "\nEnd;\nMacro ExecSql(text, p)\nVar cmd = RsdCommand(text);\n" +
+        "addParams(cmd, p);\ncmd.Execute;\nEnd;";
+    const all = "for (Var one, p)\n" +
+        "cmd.AddParam(one.name, one.type, one.value);\nend;";
+
+    assert.notStrictEqual(
+        print(lib(all)), print(lib("MsgBox(1);"))
+    );
+});
+
 test("приватный член класса в интерфейс входит", () => {
     /* Он виден наследнику из другого файла: в RSL private — это protected. */
     assert.notStrictEqual(

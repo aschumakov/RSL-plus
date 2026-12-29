@@ -553,8 +553,9 @@ test("набор по команде: параметры добавляют и �
     const open = "  Var rs = RsdRecordset(cmd);";
     const add = '  cmd.AddParam("a", RSDBP_IN, 1);';
 
-    /* Забыли совсем. */
-    assert.strictEqual(missing(cmd, open), 1);
+    /* Набор не прочли — запрос не ушёл, а прочли — параметра нет. */
+    assert.strictEqual(missing(cmd, open), 0);
+    assert.strictEqual(missing(cmd, open, "  rs.MoveNext;"), 1);
     assert.strictEqual(missing(cmd, open, "  cmd.Execute;"), 1);
     /* Добавили до набора, после него и через сам набор. */
     assert.strictEqual(missing(cmd, add, open), 0);

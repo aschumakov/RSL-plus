@@ -6,17 +6,25 @@
 
 const assert = require("assert");
 
-const { sqlRunnerOf } = require("../server/out/analysis/sql/sqlRunnerBody");
-const { lexRsl, syntaxTokens } = require("../server/out/parsing/lexer");
+const { sqlRunnerAt } = require("../server/out/analysis/sql/sqlRunner");
+const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { test } = require("./helpers/suite");
 
-function answerOf(body, before = "") {
-    const source = before + "Macro ExecSql(text:String, p:TArray)\n" +
-        body.join("\n") + "\nEnd;";
-    const tokens = syntaxTokens(lexRsl(source).tokens);
+const MAIN = "file:///d%3A/project/main.mac";
+const LIB = "file:///d%3A/project/lib.mac";
 
-    return sqlRunnerOf(
-        tokens, tokens.findIndex(({ raw }) => raw === "ExecSql"), source.length
+/** Что ExecSql с таким телом делает с текстом: спрашивают в конце файла. */
+function answerOf(body, before = "", imported = "") {
+    const source = "Import lib;\n" + before +
+        `Macro ExecSql(text:String, p:TArray)\n${body.join("\n")}\nEnd;\n`;
+    const index = new WorkspaceIndex();
+
+    index.registerWorkspaceFiles([MAIN, LIB]);
+    index.updateOpenModule(LIB, imported, 1);
+    index.updateOpenModule(MAIN, source, 1);
+
+    return sqlRunnerAt(
+        index.getModule(MAIN), { value: "ExecSql", start: source.length }, index
     );
 }
 
@@ -29,11 +37,21 @@ const add = value =>
 const loop = (condition, ...body) =>
     ["Var i = 0;", `while (${condition})`, ...body, "end;"];
 
-const checkAll = (expected, bodies, before) => {
+const checkAll = (expected, bodies, ...around) => {
     for (const body of bodies) {
-        assert.strictEqual(answerOf(body, before), expected, body.join(" "));
+        assert.strictEqual(
+            answerOf(body, ...around), expected,
+            [...around, ...body].join(" ")
+        );
     }
 };
+const ONE = "cmd.AddParam(one.name, one.type, one.value);";
+const EACH = ["for (Var one, p)", ONE, "end;"];
+/** Массив с конца: запрос выполнится с чужими значениями. */
+const BACK = ["Var i = p.Size - 1, one;", "while (i >= 0)",
+    "one = p.Value(i);", ONE, "i = i - 1;", "end;"];
+const macro = (name, ...body) =>
+    `Macro ${name}(cmd, p)\n${body.join("\n")}\nEnd;\n`;
 const under = condition => [CMD, `if (${condition})`, FILL, "end;", RUN];
 
 test("условие считается для переданного массива", () => {
@@ -132,9 +150,94 @@ test("массив отдают один раз и больше ничего", (
     ]);
 });
 
+test("в теле цикла только то, что на передачу массива не влияет", () => {
+    const inLoop = (...body) => [CMD, "for (Var one, p)", ...body, "end;", RUN];
+    const counted = (...body) => [CMD, ...loop("i < p.Size", ...body), RUN];
+
+    checkAll("text", [
+        /* Вышли раньше. */
+        inLoop(ONE, "Return;"),
+        inLoop(ONE, "if (flag)", "Return cmd;", "end;"),
+        inLoop(ONE, "if (flag)", "exit(1);", "end;"),
+        inLoop(ONE, "if (flag)", 'RunError("x");', "end;"),
+        /* Запустили с частью параметров. */
+        [CMD, "for (Var one, p)", ONE, RUN, "end;"],
+        inLoop(ONE, RUN),
+        /* Команда каждый раз новая. */
+        ["Var cmd;", "if (p != NULL)", "for (Var one, p)",
+            "cmd = RsdCommand(text);", ONE, "end;", "end;", RUN],
+        inLoop(ONE, "cmd.CmdText = text;"),
+        /* Граница и сам массив меняются по дороге. */
+        [CMD, "Var n = p.Size;", ...loop("i < n", add("p[i].value"), NEXT,
+            "n = n - 1;"), RUN],
+        [CMD, "Var n = p.Size;", "for (Var i, 0, n - 1)", add("p[i].value"),
+            "n = n - 1;", "end;", RUN],
+        counted(add("p[i].value"), "p.Remove(0);", NEXT),
+        inLoop(ONE, "p.Size = 0;"),
+        inLoop(ONE, "Cut(p);"),
+        /* Значение уже не то, что передали. */
+        inLoop("one.value = Trim(one.value);", ONE),
+        inLoop("Fix(one);", ONE),
+        counted("p[i].value = 1;", add("p[i].value"), NEXT),
+        counted("p.Value(i).value = 1;", add("p[i].value"), NEXT),
+        counted("one = p[i];", "one.value = 1;", ONE, NEXT),
+        counted(add("p[i].value"), NEXT, "Next(@i);")
+    ]);
+    checkAll("parameters", [
+        inLoop("if (one.type == null)", "cmd.AddParam(one.name, 1, one.value);",
+            "else", ONE, "end;"),
+        inLoop("names = names + one.name;", ONE),
+        counted("Var one = p.Value(i);", "Var kind = ValType(one.value);",
+            ONE, NEXT)
+    ]);
+});
+
+test("лишние скобки ничего не меняют", () => {
+    checkAll("parameters", [
+        [CMD, "addParams((cmd), (p));", RUN],
+        ["Var cmd = (RsdCommand((text)));", FILL, "(cmd).Execute;"],
+        [CMD, "Var q = (p);", "addParams(cmd, q);", RUN],
+        [CMD, "for (Var one, (p))",
+            "cmd.AddParam(one.name, one.type, (one.value));", "end;", RUN],
+        [CMD, "Var i = (0);", "while (i < (p.Size))", add("p[i].value"),
+            "i = (i + 1);", "end;", RUN]
+    ]);
+});
+
+test("addParams передаёт массив, если это видно по телу, а не по имени", () => {
+    const reads = [CMD, FILL, RUN];
+    const deep = (...body) =>
+        macro("addParams", "bindParams(cmd, p);") + macro("bindParams", ...body);
+
+    for (const [expected, before, imported] of [
+        ["parameters", deep(...EACH)],
+        ["text", deep(...BACK)],
+        ["text", deep("MsgBox(1);")],
+        /* Подключённая — так же, как своя. */
+        ["parameters", "", macro("addParams", ...EACH)],
+        ["text", "", macro("addParams", ...BACK)],
+        ["text", "", deep(...BACK)],
+        /* Зовут друг друга по кругу. */
+        ["text", macro("addParams", FILL)],
+        ["text", deep(FILL)],
+        /* Одноимённая в чужом макросе или классе — не та. */
+        ...["Macro", "class"].flatMap(kind => [[EACH, BACK], [BACK, EACH]].map(
+            ([other, own]) => [
+                own === EACH ? "parameters" : "text",
+                `${kind} Other()\n${macro("addParams", ...other)}End;\n` +
+                    macro("addParams", ...own)
+            ])),
+        ["text", "class addParams(cmd, p)\nEnd;\n"],
+        ["text", macro("addParams", "cmd.Execute;", ...EACH)],
+        ["text", macro("addParams", ...EACH, 'cmd.CmdText = "x";')],
+        ["text", macro("addParams", ...EACH, 'cmd.AddParam("n", 1, 1);')]
+    ]) {
+        checkAll(expected, [reads], before, imported);
+    }
+});
+
 test("своя addParams проверяется по телу", () => {
-    const own = (...body) =>
-        `Macro addParams(cmd, p)\n${body.join("\n")}\nEnd;\n`;
+    const own = (...body) => macro("addParams", ...body);
 
     for (const [expected, before] of [
         ["parameters", own("Var i = 0;", "while (p and (i < p.Size))",
@@ -150,8 +253,8 @@ test("своя addParams проверяется по телу", () => {
 });
 
 test("запрос отдают дальше", () => {
-    checkAll("parameters:execsqlselect", [["Return ExecSqlSelect(text, p);"]]);
-    checkAll("text:execsqlselect", [["Return ExecSqlSelect(text);"]]);
+    checkAll("parameters", [["Return ExecSqlSelect(text, p);"]]);
+    checkAll("text", [["Return ExecSqlSelect(text);"]]);
     /* Что будет с текстом там, отсюда не видно, но это не показ. */
     checkAll("handed", [["Return Db.Run(text, p);"], ["Return RunIt(text);"]]);
     checkAll(undefined, [["MsgBox(text);"], ["file.WriteLn(text);"]]);

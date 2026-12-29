@@ -84,6 +84,48 @@ test("запрос уходит при первом чтении набора", 
     ["", CMD, OPEN, "if (flag)", "Return 0;", "end;", A, B, "rs.MoveNext;"]
 ]));
 
+test("набор не прочли — запрос не ушёл", () => checkAll([
+    ["", CMD, OPEN],
+    ["", CMD, OPEN, "Return;"],
+    ["", CMD, OPEN, "if (false)", "rs.Open();", "end;"],
+    ["", CMD, OPEN, 'rs = RsdRecordset("select 1 from dual");', "rs.Open();"],
+    ["", CMD, OPEN, "MsgBox(rs.Command.CmdText);"],
+    ["", CMD, "while (flag)", OPEN, "end;"],
+    ["missing:2", CMD, OPEN, "if (flag)", "rs.MoveNext;", "end;"]
+]));
+
+test("лишние скобки связь не рвут", () => checkAll([
+    ...["(cmd)", "((cmd))", "(rs.Command)", "(rs).Command"].map(command =>
+        ["", CMD, OPEN, `Var c = ${command};`, add("a", "c"), B, "rs.Open();"]),
+    ["missing:4", CMD, "Var c = (cmd);", add("a", "c"), "c.Execute;"],
+    ["missing:2", CMD, "Var rs = RsdRecordset((cmd));", A, "rs.Open();"],
+    ["", CMD, OPEN, "Var r = (rs);", add("a", "r.Command"), B, "r.Open();"],
+    ["", CMD, "FillIt((cmd));", "cmd.Execute;"],
+    ["", CMD, OPEN, "FillIt((rs));", "rs.Open();"],
+    ["", CMD, "id.cmd = (cmd);", "id.Fill();", "cmd.Execute;"],
+    ["", CMD, "with ((cmd))", 'AddParam("a", 1, 1);', 'AddParam("b", 1, 1);',
+        "end;", "cmd.Execute;"],
+    ["", CMD, add("a", "(cmd)"), "if (flag)", add("b", "(cmd)"), "else", B,
+        "end;", "cmd.Execute;"],
+    ["missing:3", CMD, A, "(cmd).Execute;"],
+    ["missing:2", CMD, OPEN, "Return (rs);"],
+    ["missing:2", CMD, OPEN, "while ((rs).MoveNext)", "id = 1;", "end;"],
+    ["missing:2", 'Var p = (MakeArray((SqlParam("a", 1))));',
+        'ExecSql(("select :a, :b " + "from dual"), (p));'],
+    ["", 'Var p = MakeArray(SqlParam("a", 1));', "FillIt((p));",
+        'ExecSql("select :a, :b from dual", p);']
+]));
+
+test("массив параметров меняют и под другим именем", () => checkAll(
+    [
+        ["id.p = p;", "id.Fill();"],
+        ["Var all = MakeArray(p);", "FillAll(all);"],
+        ["Var all = TArray();", "all[0] = p;", "FillAll(all);"],
+        ["with (p)", 'Value(1) = SqlParam("b", 1);', "end;"]
+    ].map(lines => ["", 'Var p = MakeArray(SqlParam("a", 1));', ...lines,
+        'ExecSql("select :a, :b from dual", p);'])
+));
+
 test("у каждой ветки свой запуск", () => checkAll([
     ["missing:3", CMD, "if (flag)", OPEN, "rs.Open();", "rs.MoveNext;",
         "else", A, B, "cmd.Execute;", "end;"],

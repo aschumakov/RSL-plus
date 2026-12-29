@@ -97,9 +97,10 @@
 - **sqlListLoop** — Циклы, которые точно проходят массив целиком, по порядку и по одному разу.
 - **sqlMistakes** — Ошибки, которые видны по самому тексту запроса, без базы.
 - **sqlNames** — Чем в RSL запускают SQL: имена, по которым это видно без объявления.
+- **sqlParens** — Поток токенов без лишних скобок: `(cmd)`, `((rs.Command))`, `x = (a + b);`.
 - **sqlRewrite** — Тот же запрос с SqlParam вместо склейки.
-- **sqlRunner** — Запуски SQL в файле и ответ, что делает со своим текстом вызванная процедура.
-- **sqlRunnerBody** — Что делает со своим текстом процедура по имени `ExecSql` и ему подобным. Тесты: sql-runner-body.
+- **sqlRunner** — Запуски SQL в файле и ответ, что делает со своим текстом вызванная процедура. Тесты: sql-runner-body.
+- **sqlRunnerBody** — Что делает со своим текстом процедура по имени `ExecSql` и ему подобным, а со своим массивом — `addParams`.
 - **sqlSummary** — Вклеенные в SQL значения одними и теми же словами.
 - **sqlTables** — Что код делает с таблицей: меняет, читает или только называет. Тесты: cli-project-queries.
 - **sqlText** — Значения, вклеенные в текст SQL: `"... = '" + name + "'"`.
@@ -209,7 +210,7 @@
 - **semanticTokens** — Семантическая подсветка порциями. Тесты: interruptible-work, language-features, performance-regressions, scope-index.
 - **server** — Языковой сервер: запуск, связь служб, события документов.
 - **systemSpecialVariables** — Системные переменные в фигурных скобках: `{curdate}`. Тесты: special-variables.
-- **workspaceIndex** — Индекс проекта в памяти: модели файлов, Import, символы. Тесты: access-chain-types, active-closure-priority, argument-count, auto-import-catalog, call-hierarchy-identity, catalog-store и ещё 114.
+- **workspaceIndex** — Индекс проекта в памяти: модели файлов, Import, символы. Тесты: access-chain-types, active-closure-priority, argument-count, auto-import-catalog, call-hierarchy-identity, catalog-store и ещё 115.
 
 ## server/src/diagnostics
 
@@ -392,7 +393,7 @@
 - **declarationParser** — Объявления: Import, Var, Array, File и Record, параметры процедур.
 - **expressionParser** — Дешёвые проверки выражения по его токенам.
 - **expressionReader** — Выражение внутри предложения: где оно кончается и что в нём не так.
-- **lexer** — Общий лексер RSL. Тесты: call-site-facts, catalog-warmup, chain-features, class-member-diagnostics, cli-project-queries, declaration-selection-range и ещё 25.
+- **lexer** — Общий лексер RSL. Тесты: call-site-facts, catalog-warmup, chain-features, class-member-diagnostics, cli-project-queries, declaration-selection-range и ещё 24.
 - **outputFormParser** — Печатные формы в квадратных скобках: поля и форматы. Тесты: language-features, syntax-conformance.
 - **parserWords** — Наборы слов, по которым парсер узнаёт предложения и блоки.
 - **statementParser** — Слова, на которых выражение обязано закончиться.

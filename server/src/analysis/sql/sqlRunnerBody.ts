@@ -1,5 +1,6 @@
 /**
- * Что делает со своим текстом процедура по имени `ExecSql` и ему подобным.
+ * Что делает со своим текстом процедура по имени `ExecSql` и ему подобным, а
+ * со своим массивом — `addParams`.
  *
  * Ответ выводится из тела один раз, при разборе объявления, и хранится вместе
  * с ним: о своей и о подключённой процедуре все проверки знают одно и то же.
@@ -29,11 +30,15 @@ import { SqlFlow, type Walk } from "./sqlCalls";
 import { decideCondition, type Operand } from "./sqlCondition";
 import { findListLoop, type IsListItem } from "./sqlListLoop";
 import {
+    FILLER,
+    mayFillCommand,
+    mayRunSql,
     SQL_DIRECT,
     SQL_RUNNERS,
     sqlRunnerByName,
     type RslSqlRunner
 } from "./sqlNames";
+import { withoutExtraParens } from "./sqlParens";
 import {
     always,
     commandOf,
@@ -54,8 +59,6 @@ const SIZE = "\u0004";
 /** Весь массив вместо параметров, которые в нём лежат. */
 const WHOLE_LIST: ISqlParameter = { value: LIST };
 
-/** `addParams(cmd, params)`, `SetSqlParams(…)`, но не `PrintParams(…)`. */
-const FILLS_COMMAND = /^_?(?:add|set|bind|fill|put|apply|append)\w*param/u;
 /** `file.WriteLn(text)`. */
 const WRITES = /write|print/u;
 
@@ -76,7 +79,8 @@ export function sqlRunnerOf(
     const name = wordOf(tokens[nameAt]);
     const code = tokens.slice(nameAt - 1, to);
     const body = SQL_RUNNERS.has(name) || SQL_DIRECT.has(name)
-        ? new RunnerBody(code, tokens) : new ShowingBody(code);
+        ? new RunnerBody(code)
+        : mayRunSql(name) ? new ShowingBody(code) : new FillingBody(code);
 
     while (body.step()) {
         /* Тело обходится целиком. */
@@ -84,20 +88,31 @@ export function sqlRunnerOf(
 
     const { answer } = body;
 
-    /* Выполнит ли запрос процедура, которой его отдали, скажет её тело. */
-    return (answer === "text" || answer === "parameters") &&
-        [...body.runners].some(runner => runner)
-        ? `${answer}:${[...body.runners].join()}` : answer;
+    if (!answer || answer === "handed") {
+        return answer;
+    }
+
+    /* Что сделают процедуры, которым отдали текст и массив, скажут их тела. */
+    const called = [
+        ...body.runners,
+        ...answer === "text"
+            ? [] : [...body.fillers].map(filler => FILLER + filler)
+    ];
+
+    return called.some(other => other) ? `${answer}:${called.join()}` : answer;
 }
 
 /** Обход тела, в котором помечен текст, пришедший параметром. */
 abstract class MarkedBody extends SqlFlow {
     /** Кому достался текст: имена процедур, пустое — своей команде. */
     readonly runners = new Set<string>();
+    /** Кому достались команда и массив: `addParams(cmd, params)`. */
+    readonly fillers = new Set<string>();
 
     constructor(tokens: readonly IRslToken[]) {
         /* О других процедурах отсюда известно только имя. */
-        super(tokens, [1], ({ raw }) => sqlRunnerByName(raw.toLowerCase()));
+        super(withoutExtraParens(tokens), [1], ({ raw }) =>
+            sqlRunnerByName(raw.toLowerCase()));
     }
 
     /** Текст отдали процедуре, о которой отсюда ничего не известно. */
@@ -108,7 +123,7 @@ abstract class MarkedBody extends SqlFlow {
         return this.runners.size > 0;
     }
 
-    abstract get answer(): RslSqlRunner | undefined;
+    abstract get answer(): RslSqlRunner | "fills" | undefined;
 
     /** Значение параметра, пока тело не прочитано. */
     protected abstract parameterValue(
@@ -205,21 +220,13 @@ class RunnerBody extends MarkedBody {
     /** Команду с этим текстом запускают… */
     private isLaunched = false;
     /** …и хотя бы раз — без массива. */
-    private isUnbound = false;
+    protected isUnbound = false;
     /** Внутри цикла по всему массиву — очередной ли это его элемент. */
     private isItem: IsListItem | undefined;
     /** Начало такого цикла. */
     private listLoop = -1;
 
-    constructor(
-        tokens: readonly IRslToken[],
-        /** Весь файл: своя addParams может быть и в нём. */
-        private readonly module: readonly IRslToken[]
-    ) {
-        super(tokens);
-    }
-
-    get answer(): RslSqlRunner | undefined {
+    get answer(): RslSqlRunner | "fills" | undefined {
         return !this.runs
             ? this.isHanded ? "handed" : undefined
             : this.isLaunched && !this.isUnbound ? "parameters" : "text";
@@ -284,6 +291,13 @@ class RunnerBody extends MarkedBody {
         return findListLoop(
             this.tokens, from, this.ends.get(from) ?? this.tokens.length, {
                 isList: name => isList(flow.values.get(name)),
+                isFree: name => {
+                    const value = flow.values.get(name);
+
+                    return !value || value.kind === "text" &&
+                        !hasText(value.texts) &&
+                        value.texts.every(text => text.value !== SIZE);
+                },
                 isZero: name => {
                     const value = flow.values.get(name);
 
@@ -372,11 +386,12 @@ class RunnerBody extends MarkedBody {
         if (rest.length > 0 || list?.[1] !== list?.[0] + 1 ||
             !isList(flow.values.get(this.word(list[0]))) ||
             this.isItem || this.symbol(from - 3, ".") ||
-            !this.keepsList(name) || !fillsCommand(this.module, name)) {
+            !mayFillCommand(name)) {
             super.passed(from, to, flow);
             return;
         }
 
+        this.fillers.add(name);
         this.change(this.commandIn(command, flow), flow, known => ({
             ...known,
             lists: known.lists && withParameter(known.lists, WHOLE_LIST)
@@ -384,7 +399,7 @@ class RunnerBody extends MarkedBody {
     }
 
     protected override keepsList(name: string): boolean {
-        return FILLS_COMMAND.test(name) || super.keepsList(name);
+        return mayFillCommand(name) || super.keepsList(name);
     }
 
     /** Вычисленное из помеченного помечено тоже: `Trim(text)`. */
@@ -410,12 +425,12 @@ const VALUE_TYPES: ReadonlyMap<string, Operand> = new Map([
     ["v_undef", "undefined"], ["v_genobj", "object"], ["v_array", "object"]
 ]);
 
-/** Своя `addParams(cmd, params)`: отдаёт ли команде весь массив. */
+/** `addParams(cmd, params)`: отдаёт ли команде весь массив. */
 class FillingBody extends RunnerBody {
     private isFilled: boolean | undefined;
 
-    get fills(): boolean {
-        return this.isFilled === true;
+    override get answer(): "fills" | undefined {
+        return this.isFilled && !this.isUnbound ? "fills" : undefined;
     }
 
     protected override parameterValue(
@@ -426,36 +441,20 @@ class FillingBody extends RunnerBody {
             : super.parameterValue(position, type);
     }
 
-    protected override settle(flow: IFlow, isEnd: boolean): void {
+    protected override settle(flow: IFlow): void {
         const command = [...flow.values.values()].find(
             (value): value is ICommand => value.kind === "command"
         );
 
-        /* Дальше по файлу — уже другие процедуры. */
         if (!flow.dead && command) {
-            this.isFilled = this.isFilled !== false && isWhole(command.lists);
+            this.isFilled = this.isFilled !== false &&
+                isWhole(command.lists) &&
+                /* Команда всё та же, и запрос в ней не подменили. */
+                command.texts.every(({ value }) => value === TEXT);
         }
 
-        super.settle(flow, isEnd);
+        super.settle(flow);
     }
-}
-
-/** Процедуру не видно — верим имени: так её зовут и в oralib. */
-function fillsCommand(file: readonly IRslToken[], name: string): boolean {
-    const at = file.findIndex((token, place) =>
-        wordOf(token) === name && wordOf(file[place - 1]) === "macro");
-
-    if (at < 0) {
-        return true;
-    }
-
-    const body = new FillingBody(file.slice(at - 1), []);
-
-    while (body.step()) {
-        /* Тело обходится целиком. */
-    }
-
-    return body.fills;
 }
 
 /**

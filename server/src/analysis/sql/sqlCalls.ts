@@ -15,6 +15,7 @@ import {
     sqlRunnerByName,
     type RslSqlRunner
 } from "./sqlNames";
+import { withoutExtraParens } from "./sqlParens";
 import {
     BLOCK_OPENERS,
     DECLARATION_WORDS,
@@ -180,6 +181,20 @@ export function createSqlCallScan(
     runnerAt: (name: IRslToken) => RslSqlRunner | undefined =
     name => sqlRunnerByName(name.raw.toLowerCase())
 ): ISqlCallScan | undefined {
+    const starts = sqlStarts(tokens);
+
+    if (starts.length === 0) {
+        return undefined;
+    }
+
+    const code = withoutExtraParens(tokens);
+
+    return new SqlFlow(
+        code, code === tokens ? starts : sqlStarts(code), runnerAt
+    );
+}
+
+function sqlStarts(tokens: readonly IRslToken[]): number[] {
     const starts: number[] = [];
 
     for (let at = 0; at < tokens.length; at++) {
@@ -202,8 +217,7 @@ export function createSqlCallScan(
         }
     }
 
-    return starts.length > 0
-        ? new SqlFlow(tokens, starts, runnerAt) : undefined;
+    return starts;
 }
 
 /** Могло ли слово слипнуться на стыке этой строки со следующей. */
@@ -314,7 +328,7 @@ export class SqlFlow implements ISqlCallScan {
             at++;
         }
 
-        this.settle(flow, true);
+        this.settle(flow);
 
         for (const [seams, value] of this.assembled) {
             if (isQuery(value)) {
@@ -345,7 +359,7 @@ export class SqlFlow implements ISqlCallScan {
     private *next(at: number, flow: IFlow): Walk<IPlace> {
         switch (this.keyword(at)) {
             case "onerror":
-                this.settle(flow, true);
+                this.settle(flow);
 
                 /* Сюда попадают из любого места: значения неизвестны. */
                 return {
@@ -538,7 +552,7 @@ export class SqlFlow implements ISqlCallScan {
             body, { values, dead: false }
         );
 
-        this.settle(flow, true);
+        this.settle(flow);
 
         this.locals = locals;
         this.inMacro = inMacro;
@@ -725,7 +739,7 @@ export class SqlFlow implements ISqlCallScan {
                 this.read(this.recordsetAt(from + 1, flow), flow);
             }
 
-            this.settle(flow, false);
+            this.settle(flow);
             flow.dead = true;
             this.broken ||= word === "break" || word === "continue";
         } else if (DECLARATION_WORDS.has(word)) {
@@ -841,11 +855,18 @@ export class SqlFlow implements ISqlCallScan {
         }
     }
 
-    /** До команды или набора теперь доберутся и там, где имени не видно. */
+    /** До этого значения теперь доберутся и там, где имени не видно. */
     private share(span: Span, flow: IFlow): void {
+        const name = span[1] === span[0] + 1 ? this.word(span[0]) : "";
+
+        if (flow.values.get(name)?.kind === "list") {
+            flow.values.delete(name);
+            return;
+        }
+
         this.change(
-            this.commandIn(span, flow) || (span[1] === span[0] + 1
-                ? this.recordsetAt(span[0], flow) : undefined),
+            this.commandIn(span, flow) ||
+                (name ? this.recordsetAt(span[0], flow) : undefined),
             flow,
             withUnknownList
         );
@@ -1355,22 +1376,12 @@ export class SqlFlow implements ISqlCallScan {
         }
     }
 
-    /** Дальше кода нет: наборы, которые так и не прочли. */
-    protected settle(
-        flow: IFlow,
-        /** Процедура дошла до конца, а не вышла раньше. */
-        isEnd: boolean
-    ): void {
-        for (const [name, value] of flow.values) {
-            if (value.kind === "command" && value.opened.length > 0) {
-                /* Общую команду дополнят и в другой процедуре. */
-                this.read([name], flow, isEnd && (name.startsWith("#") ||
-                    (this.inMacro
-                        ? this.locals.has(name) ||
-                            !this.isInside(name, this.unit, true)
-                        : !this.isInside(name, undefined, true))));
-            }
-        }
+    /**
+     * Дальше кода нет, а набор так и не прочли: запрос не ушёл. Ошибки в нём
+     * не увидят, но в отчёте это место с запросом.
+     */
+    protected settle(flow: IFlow): void {
+        this.read([...flow.values.keys()], flow, false);
     }
 
     protected method(

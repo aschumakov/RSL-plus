@@ -133,7 +133,15 @@ export function computeRslModuleInterface(
              * Непубличное снаружи не видно вовсе — ни само, ни его члены.
              * Исключение — приватный член класса: он доступен наследнику,
              * и его правка меняет проверки в файле наследника.
+             *
+             * И ещё ExecSql: выполнит ли она запрос с массивом, решает
+             * приватная addParams, которой она его отдаёт.
              */
+            if (symbol.sqlRunner) {
+                mix(symbol.name, FIELD_MARK);
+                mix(symbol.sqlRunner, ITEM_MARK);
+            }
+
             return;
         }
 

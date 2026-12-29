@@ -32,6 +32,16 @@ export const SQL_RECORDSETS: ReadonlySet<string> = new Set([
  */
 export type RslSqlRunner = "text" | "parameters" | "handed";
 
+/** `addParams(cmd, params)`, `SetSqlParams(…)`, но не `PrintParams(…)`. */
+const FILLS_COMMAND = /^_?(?:add|set|bind|fill|put|apply|append)\w*param/u;
+
+/** С него в RslStoredSqlRunner начинается имя такой процедуры. */
+export const FILLER = "+";
+
+/** Похоже ли по имени, что процедура отдаёт команде массив параметров. */
+export const mayFillCommand = (name: string): boolean =>
+    FILLS_COMMAND.test(name);
+
 /** О каких процедурах спрашивают, что они делают с текстом. */
 export const mayRunSql = (name: string): boolean =>
     SQL_RUNNERS.has(name) || SQL_DIRECT.has(name) || soundsLikeShowing(name);

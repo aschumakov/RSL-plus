@@ -7,6 +7,10 @@
  *     while (params and (i < params.size)) … i = i + 1; end;
  *     for (Var i, 0, params.size - 1)
  *     for (Var param, params)
+ *
+ * То же с телом: в нём разрешено лишь то, что на передачу массива точно не
+ * влияет. Выход, вложенный цикл, чужая процедура, новая команда, запуск,
+ * правка массива или его элемента — и цикл уже ничего не доказывает.
  */
 
 import {
@@ -15,8 +19,9 @@ import {
     type IRslToken
 } from "../../parsing/lexer";
 import { wordOf } from "../codeUnits";
+import { PURE_CALLS } from "../pureCalls";
 import { splitBy } from "./sqlCondition";
-import { BLOCK_OPENERS } from "./sqlTextUses";
+import { BLOCK_OPENERS, DECLARATION_WORDS } from "./sqlTextUses";
 
 type Span = readonly [number, number];
 
@@ -25,6 +30,8 @@ export interface IListLoopContext {
     /** Массив целиком. */
     isList(name: string): boolean;
     isZero(name: string): boolean;
+    /** Нет в ней ни массива, ни его размера, ни команды, ни текста запроса. */
+    isFree(name: string): boolean;
     /** Число элементов массива: `params.size`. */
     isSize(from: number, to: number): boolean;
     /** Верно всегда, когда массив передан. */
@@ -96,14 +103,8 @@ export function findListLoop(
         }
     }
 
-    for (let at = body[0]; at < end; at++) {
-        /* Выйти раньше — значит передать не всё. */
-        if (!isMember(tokens, at) && (
-            ["break", "continue"].includes(wordOf(tokens[at])) ||
-            context.isList(wordOf(tokens[at])) &&
-                isSymbolToken(tokens[at + 1], "="))) {
-            return undefined;
-        }
+    if (!hasOnlyKnown(tokens, body, counter, context)) {
+        return undefined;
     }
 
     const isItem = (text: string): boolean => item
@@ -127,6 +128,114 @@ export function findListLoop(
             ? isItem(own.value) && [name, name + ".value"].includes(text)
             : isItem(text.replace(/\.value$/u, ""));
     };
+}
+
+/** Только IF, присваивания своим переменным и `cmd.AddParam(…)`. */
+function hasOnlyKnown(
+    tokens: readonly IRslToken[],
+    [from, to]: Span,
+    counter: string | undefined,
+    context: IListLoopContext
+): boolean {
+    let at = from;
+
+    while (at < to) {
+        const word = wordOf(tokens[at]);
+
+        if (word === "else" || word === "end" ||
+            isSymbolToken(tokens[at], ";")) {
+            at++;
+            continue;
+        }
+
+        if (word === "if" || word === "elif") {
+            const close = isSymbolToken(tokens[at + 1], "(")
+                ? matchingParenIndex(tokens, at + 1) : -1;
+
+            if (close < 0 || !isQuiet(tokens, [at + 2, close], context)) {
+                return false;
+            }
+
+            at = close + 1;
+            continue;
+        }
+
+        const start = at;
+
+        while (at < to && !isSymbolToken(tokens[at], ";")) {
+            at++;
+        }
+
+        const isDeclared = DECLARATION_WORDS.has(word);
+        const parts = isDeclared
+            ? splitBy(tokens, start + 1, at, place =>
+                isSymbolToken(tokens[place], ","))
+            : [[start, at] as const];
+
+        if (!parts.every(part =>
+            isOwnAssignment(tokens, part, isDeclared, counter, context) ||
+            isAddParam(tokens, part, context))) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/** `имя = …`, `Var имя: Тип = …`. */
+function isOwnAssignment(
+    tokens: readonly IRslToken[],
+    [from, to]: Span,
+    isDeclared: boolean,
+    counter: string | undefined,
+    context: IListLoopContext
+): boolean {
+    const name = wordOf(tokens[from]);
+    const equals = isDeclared && isSymbolToken(tokens[from + 1], ":")
+        ? from + 3 : from + 1;
+
+    return name !== "" && (name === counter || context.isFree(name)) && (
+        equals >= to
+            ? isDeclared
+            : isSymbolToken(tokens[equals], "=") &&
+                isQuiet(tokens, [equals + 1, to], context));
+}
+
+/** `cmd.AddParam(…)`, `rs.Command.AddParam(…)`. */
+function isAddParam(
+    tokens: readonly IRslToken[], [from, to]: Span, context: IListLoopContext
+): boolean {
+    let open = from;
+
+    while (open < to && !isSymbolToken(tokens[open], "(")) {
+        open++;
+    }
+
+    return wordOf(tokens[open - 1]) === "addparam" &&
+        isMember(tokens, open - 1) &&
+        matchingParenIndex(tokens, open) === to - 1 &&
+        isQuiet(tokens, [open + 1, to - 1], context);
+}
+
+/** Выражение только читает: ни присваиваний, ни чужих процедур. */
+function isQuiet(
+    tokens: readonly IRslToken[], [from, to]: Span, context: IListLoopContext
+): boolean {
+    for (let at = from; at < to; at++) {
+        const word = wordOf(tokens[at]);
+
+        if (isSymbolToken(tokens[at], "=") || isSymbolToken(tokens[at], "@") ||
+            BLOCK_OPENERS.has(word) || word === "end" || word === "else" ||
+            word && isSymbolToken(tokens[at + 1], "(") &&
+                !["and", "or", "not"].includes(word) &&
+                !(isMember(tokens, at)
+                    ? word === "value"
+                    : PURE_CALLS.has(word) || context.isList(word))) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 /** `params and (i < params.size)`: счётчик, если он начинает с нуля. */

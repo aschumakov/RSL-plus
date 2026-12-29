@@ -110,11 +110,14 @@ export function takesArguments(symbol: RslSymbol): boolean {
 
 /**
  * Что процедура делает со своим текстом SQL: см. analysis/sql/sqlNames.
+ * fills — отдаёт своей команде весь свой массив: `addParams(cmd, params)`.
  *
- * После двоеточия — процедуры, которым она его отдаёт: `parameters:execsql`.
+ * После двоеточия — процедуры, от которых ответ зависит: `execsql` получает
+ * текст, `+addparams` передаёт команде массив.
  */
 export type RslStoredSqlRunner =
-    | "text" | "parameters" | "handed" | `${"text" | "parameters"}:${string}`;
+    | "text" | "parameters" | "handed" | "fills"
+    | `${"text" | "parameters" | "fills"}:${string}`;
 
 /**
  * Семантический символ RSL.
