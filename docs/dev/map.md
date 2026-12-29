@@ -91,17 +91,20 @@
 ## server/src/analysis/sql
 
 - **sqlBinding** — Места параметров в тексте SQL и то, что в них попадёт. Тесты: sql-parameters.
-- **sqlCalls** — Запуски SQL в файле: какой текст и какие параметры дойдут до сервера. Тесты: release-checks.
+- **sqlCalls** — Запуски SQL в файле: какой текст и какие параметры дойдут до сервера. Тесты: release-checks, sql-command-state.
+- **sqlCondition** — Верно ли условие, каким бы путём к нему ни пришли: `if (false)`, а в теле ExecSql — `if (params != null)`, когда массив передан.
 - **sqlLexer** — Облегчённый разбор текста SQL: где строки, комментарии и имена в кавычках. Тесты: sql-parameters.
+- **sqlListLoop** — Циклы, которые точно проходят массив целиком, по порядку и по одному разу.
 - **sqlMistakes** — Ошибки, которые видны по самому тексту запроса, без базы.
 - **sqlNames** — Чем в RSL запускают SQL: имена, по которым это видно без объявления.
 - **sqlRewrite** — Тот же запрос с SqlParam вместо склейки.
 - **sqlRunner** — Запуски SQL в файле и ответ, что делает со своим текстом вызванная процедура.
-- **sqlRunnerBody** — Что делает со своим текстом процедура по имени `ExecSql` и ему подобным.
+- **sqlRunnerBody** — Что делает со своим текстом процедура по имени `ExecSql` и ему подобным. Тесты: sql-runner-body.
 - **sqlSummary** — Вклеенные в SQL значения одними и теми же словами.
 - **sqlTables** — Что код делает с таблицей: меняет, читает или только называет. Тесты: cli-project-queries.
 - **sqlText** — Значения, вклеенные в текст SQL: `"... = '" + name + "'"`.
 - **sqlTextUses** — Куда уходит собранный текст: на экран или, может быть, в базу.
+- **sqlValues** — Значения, которые помнит обход SQL: тексты, массивы параметров, команды и наборы по ним.
 
 ## server/src/application
 
@@ -120,7 +123,7 @@
 
 - **changeProblems** — Новые проблемы в изменённых файлах: «проверь мои изменения».
 - **changedFiles** — Чем файлы проекта отличаются от ревизии git: для команды changes.
-- **checkCommand** — Команда rsl-plus check: аргументы, проверка файлов, вывод. Тесты: cli-check, release-checks.
+- **checkCommand** — Команда rsl-plus check: аргументы, проверка файлов, вывод. Тесты: cli-check, release-checks, sql-command-state.
 - **cliOutput** — Коды выхода и вывод командной строки: общие для всех команд.
 - **declarations** — Поиск и печать объявлений для команд запросов.
 - **editReview** — Что сообщить агенту после правки: новые проблемы и задетые вызовы.
@@ -389,7 +392,7 @@
 - **declarationParser** — Объявления: Import, Var, Array, File и Record, параметры процедур.
 - **expressionParser** — Дешёвые проверки выражения по его токенам.
 - **expressionReader** — Выражение внутри предложения: где оно кончается и что в нём не так.
-- **lexer** — Общий лексер RSL. Тесты: call-site-facts, catalog-warmup, chain-features, class-member-diagnostics, cli-project-queries, declaration-selection-range и ещё 23.
+- **lexer** — Общий лексер RSL. Тесты: call-site-facts, catalog-warmup, chain-features, class-member-diagnostics, cli-project-queries, declaration-selection-range и ещё 25.
 - **outputFormParser** — Печатные формы в квадратных скобках: поля и форматы. Тесты: language-features, syntax-conformance.
 - **parserWords** — Наборы слов, по которым парсер узнаёт предложения и блоки.
 - **statementParser** — Слова, на которых выражение обязано закончиться.

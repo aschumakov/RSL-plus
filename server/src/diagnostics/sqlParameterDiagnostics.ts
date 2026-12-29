@@ -48,6 +48,13 @@ export function createSqlParameterStage(
     let started = false;
     let checked = 0;
     const mistaken = new Set<string>();
+    /** Один запуск достижим разными путями, а сообщение о нём одно. */
+    const told = new Set<string>();
+    const isNew = (call: ISqlCall, code: string): boolean => {
+        const key = `${call.token.start}:${code}`;
+
+        return !told.has(key) && !!told.add(key);
+    };
 
     return (_isCancelled, shouldYield) => {
         if (!started) {
@@ -67,7 +74,7 @@ export function createSqlParameterStage(
                 const problem = problemOf(call);
                 const table = wholeTableOf(call);
 
-                if (problem) {
+                if (problem && isNew(call, "parameters")) {
                     result.push(describe(call, problem));
                 }
 
@@ -85,7 +92,7 @@ export function createSqlParameterStage(
                     ));
                 }
 
-                if (table) {
+                if (table && isNew(call, RSL_SQL_WITHOUT_WHERE_CODE)) {
                     result.push(createTokenDiagnostic(
                         call.token,
                         DiagnosticSeverity.Warning,

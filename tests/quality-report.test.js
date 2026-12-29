@@ -865,6 +865,19 @@ end;`;
                 "cmd.Value(0) = x;\ncmd.Execute;\nx = x - 1;\nend;\nEnd;"
         ), "sql-loop").length, 1);
 
+        /* Набор читают в одной ветке, команду выполняют в другой. */
+        assert.strictEqual(of(await loop(
+            'Var cmd = RsdCommand("select 1 from dual");', "if (y)",
+            "Var rs = RsdRecordset(cmd);", "rs.MoveNext;", "else",
+            "cmd.Execute;", "end;"
+        ), "sql-loop")[0]?.message, "Запросов на каждом шаге цикла: 2");
+        /* Один набор, прочтённый в двух ветках, — один запрос. */
+        assert.strictEqual((await loop(
+            'Var cmd = RsdCommand("select 1 from dual");',
+            "Var rs = RsdRecordset(cmd);", "if (y)", "rs.MoveNext;", "else",
+            "rs.MoveLast;", "end;"
+        )).units[0].sqlCalls, 1);
+
         /* Своя процедура с тем же именем запрос не выполняет. */
         assert.strictEqual((await analyze(
             "Macro CRsdCommand(text, kind)\nMsgBox(text);\nEnd;\n" +
@@ -980,6 +993,22 @@ end;`;
                 /* Выполняют другой запрос, а этот текст только показывают. */
                 [macro("text", "Var q = Build();", "ExecSqlSelect(q);",
                     "MsgBox(text);"), 0, 0],
+                /* Отдают дальше — решает та процедура, а не её имя. */
+                ...[
+                    [["Var cmd = RsdCommand(q);", "cmd.Execute();"], 0, 1],
+                    [["Var cmd = RsdCommand(q);", "addParams(cmd, list);",
+                        "cmd.Execute();"], 1, 1],
+                    [["MsgBox(q);"], 0, 0],
+                    /* И та отдаёт неизвестно кому. */
+                    [["Return RunIt(q, list);"], 0, 0],
+                    /* Зовут друг друга по кругу. */
+                    [["Return ExecSql(q, list);"], 1, 1]
+                ].map(([body, fixes, runs]) => [
+                    macro("text, p:TArray", "Return ExecSqlSelect(text, p);") +
+                        "Macro ExecSqlSelect(q, list:TArray)\n" +
+                        body.join("\n") + "\nEnd;\n",
+                    fixes, runs
+                ]),
                 /* Похоже на запуск, но текст в базу не уходит. */
                 [macro("text", "Var CmdText = text;", "MsgBox(CmdText);"),
                     0, 0],

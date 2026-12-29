@@ -9,6 +9,11 @@
  * Метка массива лежит в параметрах команды при каждом её запуске, какой бы
  * веткой к нему ни пришли, — массив с ним связан. Хватит одного запуска без
  * массива, и готовая замена на SqlParam потеряла бы значения.
+ *
+ * Связать массив — значит отдать его команде целиком, по порядку и один раз.
+ * Доказанных способов два: `addParams(cmd, params)` и цикл из sqlListLoop.
+ * Условия считаются для переданного непустого массива: ветка `params == null`
+ * тогда не выполняется.
  */
 
 import {
@@ -17,37 +22,42 @@ import {
 } from "../../parsing/lexer";
 import { wordOf } from "../codeUnits";
 import { PURE_CALLS } from "../pureCalls";
-import {
-    always,
-    SqlFlow,
-    type IFlow,
-    type Lists,
-    type Texts,
-    type Value,
-    type Walk
-} from "./sqlCalls";
+import { soundsLikeShowing } from "../shownText";
+import type { RslStoredSqlRunner } from "../../symbols/rslSymbol";
+import type { ISqlParameter } from "./sqlBinding";
+import { SqlFlow, type Walk } from "./sqlCalls";
+import { decideCondition, type Operand } from "./sqlCondition";
+import { findListLoop, type IsListItem } from "./sqlListLoop";
 import {
     SQL_DIRECT,
     SQL_RUNNERS,
     sqlRunnerByName,
     type RslSqlRunner
 } from "./sqlNames";
+import {
+    always,
+    commandOf,
+    NO_PARAMETERS,
+    withParameter,
+    type ICommand,
+    type IFlow,
+    type Lists,
+    type Texts,
+    type Value
+} from "./sqlValues";
 
 /** Метки значений: в тексте макроса таких знаков нет, 1 — это UNKNOWN_SQL. */
 const TEXT = "\u0002";
 const LIST = "\u0003";
 /** Сколько в массиве элементов: `count = params.size`. */
 const SIZE = "\u0004";
+/** Весь массив вместо параметров, которые в нём лежат. */
+const WHOLE_LIST: ISqlParameter = { value: LIST };
 
 /** `addParams(cmd, params)`, `SetSqlParams(…)`, но не `PrintParams(…)`. */
 const FILLS_COMMAND = /^_?(?:add|set|bind|fill|put|apply|append)\w*param/u;
-/** Спрашивают о массиве, а не берут из него значения. */
-const ASKS_LIST = new Set(["asize", "valtype"]);
-/** Из этих слов состоит условие, которое говорит только о массиве. */
-const ABOUT_LIST = new Set([
-    "null", "not", "or", "and", "size", ...ASKS_LIST,
-    "v_undef", "v_genobj", "v_array"
-]);
+/** `file.WriteLn(text)`. */
+const WRITES = /write|print/u;
 
 /** undefined — до базы свой текст процедура не доводит. */
 export function sqlRunnerOf(
@@ -56,7 +66,7 @@ export function sqlRunnerOf(
     nameAt: number,
     /** Где кончается процедура. */
     end: number
-): RslSqlRunner | undefined {
+): RslStoredSqlRunner | undefined {
     let to = nameAt;
 
     while (to < tokens.length && tokens[to].end <= end) {
@@ -66,23 +76,36 @@ export function sqlRunnerOf(
     const name = wordOf(tokens[nameAt]);
     const code = tokens.slice(nameAt - 1, to);
     const body = SQL_RUNNERS.has(name) || SQL_DIRECT.has(name)
-        ? new RunnerBody(code) : new ShowingBody(code);
+        ? new RunnerBody(code, tokens) : new ShowingBody(code);
 
     while (body.step()) {
         /* Тело обходится целиком. */
     }
 
-    return body.answer;
+    const { answer } = body;
+
+    /* Выполнит ли запрос процедура, которой его отдали, скажет её тело. */
+    return (answer === "text" || answer === "parameters") &&
+        [...body.runners].some(runner => runner)
+        ? `${answer}:${[...body.runners].join()}` : answer;
 }
 
 /** Обход тела, в котором помечен текст, пришедший параметром. */
 abstract class MarkedBody extends SqlFlow {
-    /** Текст доходит до базы. */
-    protected runs = false;
+    /** Кому достался текст: имена процедур, пустое — своей команде. */
+    readonly runners = new Set<string>();
 
     constructor(tokens: readonly IRslToken[]) {
         /* О других процедурах отсюда известно только имя. */
         super(tokens, [1], ({ raw }) => sqlRunnerByName(raw.toLowerCase()));
+    }
+
+    /** Текст отдали процедуре, о которой отсюда ничего не известно. */
+    protected isHanded = false;
+
+    /** Текст доходит до базы. */
+    protected get runs(): boolean {
+        return this.runners.size > 0;
     }
 
     abstract get answer(): RslSqlRunner | undefined;
@@ -93,6 +116,20 @@ abstract class MarkedBody extends SqlFlow {
     ): Value | undefined;
 
     protected abstract isMarked(texts: Texts): boolean;
+
+    /** Может ли такая процедура выполнить полученный текст. */
+    protected mayRun(at: number): boolean {
+        const name = this.word(at);
+
+        return !this.symbol(at - 1, ".") && !PURE_CALLS.has(name);
+    }
+
+    protected override passed(from: number, to: number, flow: IFlow): void {
+        this.isHanded ||= !flow.dead && this.mayRun(from - 2) &&
+            this.split(from, to).some(([first, last]) =>
+                this.isMarked(this.text(first, last, flow)));
+        super.passed(from, to, flow);
+    }
 
     protected override given(macro: number): Map<string, Value> {
         const open = macro + 2;
@@ -117,24 +154,34 @@ abstract class MarkedBody extends SqlFlow {
         return result;
     }
 
-    /** Первого прохода цикла достаточно: в нём значения ещё прежние. */
-    protected override forgetChanged(): void {
-        /* Ничего не забывать. */
+    /** Дописанный в цикле текст остаётся тем же запросом. */
+    protected override forgetChanged(from: number, flow: IFlow): void {
+        const texts = [...flow.values]
+            .filter(([, value]) => value.kind === "text");
+
+        super.forgetChanged(from, flow);
+        texts.forEach(([name, value]) => flow.values.set(name, value));
     }
 
     /** Команду с текстом создали: выполнить её могут и не здесь. */
     protected override launched(texts: Texts): void {
-        this.runs ||= this.isMarked(texts);
+        if (this.isMarked(texts)) {
+            this.runners.add("");
+        }
     }
 
     protected override report(
-        _at: number,
+        at: number,
         texts: Texts,
         _lists: Lists | undefined,
         flow: IFlow
     ): void {
-        if (!flow.dead) {
-            this.launched(texts);
+        if (!flow.dead && this.isMarked(texts)) {
+            const name = this.word(at);
+
+            this.runners.add(
+                SQL_RUNNERS.has(name) || SQL_DIRECT.has(name) ? name : ""
+            );
         }
     }
 
@@ -159,12 +206,22 @@ class RunnerBody extends MarkedBody {
     private isLaunched = false;
     /** …и хотя бы раз — без массива. */
     private isUnbound = false;
-    /** Внутри цикла по всему массиву. */
-    private inList = false;
+    /** Внутри цикла по всему массиву — очередной ли это его элемент. */
+    private isItem: IsListItem | undefined;
+    /** Начало такого цикла. */
+    private listLoop = -1;
+
+    constructor(
+        tokens: readonly IRslToken[],
+        /** Весь файл: своя addParams может быть и в нём. */
+        private readonly module: readonly IRslToken[]
+    ) {
+        super(tokens);
+    }
 
     get answer(): RslSqlRunner | undefined {
         return !this.runs
-            ? undefined
+            ? this.isHanded ? "handed" : undefined
             : this.isLaunched && !this.isUnbound ? "parameters" : "text";
     }
 
@@ -176,12 +233,21 @@ class RunnerBody extends MarkedBody {
         }
 
         return position === 1 && ["", "tarray", "variant"].includes(type)
-            ? { kind: "list", lists: always([{ value: LIST }]) }
+            ? { kind: "list", lists: always([WHOLE_LIST]) }
             : undefined;
     }
 
     protected isMarked(texts: Texts): boolean {
         return hasText(texts);
+    }
+
+    /** Процедуру назвали ExecSql: `Db.Run(text)` — скорее всего, запуск. */
+    protected override mayRun(at: number): boolean {
+        const name = this.word(at);
+
+        return super.mayRun(at) || this.symbol(at - 1, ".") &&
+            name !== "addparam" && !WRITES.test(name) &&
+            !soundsLikeShowing(name);
     }
 
     protected override report(
@@ -191,164 +257,206 @@ class RunnerBody extends MarkedBody {
 
         if (!flow.dead && hasText(texts)) {
             this.isLaunched = true;
-            this.isUnbound ||= !isWhole(lists);
+            /* Текст, вставленный дважды, ждёт и параметры дважды. */
+            this.isUnbound ||= !isWhole(lists) || texts.some(({ value }) =>
+                value.split(TEXT).length !== 2);
         }
     }
 
     protected override *loop(
         from: number, start: IFlow
     ): Walk<{ at: number; flow: IFlow }> {
-        const outer = this.inList;
+        const { isItem, listLoop } = this;
+        const found = isItem ? undefined : this.findLoop(from, start);
 
-        this.inList = this.asksList(from, start);
+        this.isItem = found;
+        this.listLoop = found ? from : -1;
 
         const place = yield* super.loop(from, start);
 
-        this.inList = outer;
+        this.isItem = isItem;
+        this.listLoop = listLoop;
 
         return place;
     }
 
-    /**
-     * Пустой массив передавать незачем, поэтому `if (params) addParams(…)` и
-     * цикл по массиву связывают его так же, как и без условия.
-     */
+    private findLoop(from: number, flow: IFlow): IsListItem | undefined {
+        return findListLoop(
+            this.tokens, from, this.ends.get(from) ?? this.tokens.length, {
+                isList: name => isList(flow.values.get(name)),
+                isZero: name => {
+                    const value = flow.values.get(name);
+
+                    return value?.kind === "text" &&
+                        value.texts.every(text => text.value === "0");
+                },
+                isSize: (first, last) =>
+                    this.known(first, last, flow) === "size",
+                isTrue: (first, last) =>
+                    this.decide(first, last, flow) === true
+            }
+        );
+    }
+
+    /** Цикл по непустому массиву выполнится, и в нём меняется только своё. */
+    protected override forgetChanged(from: number, flow: IFlow): void {
+        if (from !== this.listLoop) {
+            super.forgetChanged(from, flow);
+        }
+    }
+
     protected override merged(
         flows: readonly IFlow[], from: number, isLoop = false
     ): IFlow {
-        const result = super.merged(flows, from, isLoop);
-
-        /* В самой ветке массив мог стать другим: `p = TArray()`. */
-        const known = flows.find(flow => this.asksList(from, flow));
-
-        if (!known || (isLoop
-            ? this.mayLeave(from) : !this.isAboutList(from, known))) {
-            return result;
-        }
-
-        for (const { values, dead } of flows) {
-            for (const [name, value] of dead ? [] : values) {
-                if (value.kind !== "text" && isWhole(value.lists)) {
-                    result.values.set(name, value);
-                }
-            }
-        }
-
-        return result;
+        return super.merged(
+            isLoop && from === this.listLoop ? flows.slice(1) : flows,
+            from,
+            isLoop
+        );
     }
 
-    /** Есть ли в цикле выход раньше конца: часть элементов пропустят. */
-    private mayLeave(from: number): boolean {
-        const end = this.ends.get(from) ?? this.tokens.length;
-
-        return this.tokens.slice(from, end).some(token =>
-            ["break", "continue"].includes(wordOf(token)));
+    /** Верно ли условие, когда массив передан и не пуст. */
+    protected override decide(
+        from: number, to: number, flow: IFlow
+    ): boolean | undefined {
+        return decideCondition(this.tokens, from, to, (first, last) =>
+            this.known(first, last, flow));
     }
 
-    /** Упомянут ли массив или его размер в скобках IF, WHILE и FOR. */
-    private asksList(from: number, flow: IFlow): boolean {
-        return /[\u0003\u0004]/u.test(this.marksIn(
-            from + 1, matchingParenIndex(this.tokens, from + 1), flow, true
-        ));
+    private knownOf(name: string, flow: IFlow): Operand {
+        const value = flow.values.get(name);
+
+        return isList(value)
+            ? "list"
+            : value?.kind === "text" &&
+                value.texts.every(text => text.value === SIZE)
+                ? "size" : undefined;
     }
 
-    /**
-     * Условие говорит только о массиве: `params`, `params != null`,
-     * `params and (params.size > 0)`.
-     */
-    private isAboutList(from: number, flow: IFlow): boolean {
-        const close = matchingParenIndex(this.tokens, from + 1);
+    private known(from: number, to: number, flow: IFlow): Operand {
+        const word = this.word(from);
 
-        for (let at = from + 2; at < close; at++) {
-            const token = this.tokens[at];
-            const word = this.word(at);
-
-            if (token.kind === "number" ? token.raw !== "0"
-                : word && !ABOUT_LIST.has(word) &&
-                    flow.values.get(word)?.kind !== "list") {
-                return false;
-            }
+        if (to === from + 1) {
+            return VALUE_TYPES.get(word) ?? this.knownOf(word, flow) ??
+                this.constant(from, flow);
         }
 
-        return true;
+        /* `params.size`, `ASize(params)` и `ValType(params)`. */
+        if (to === from + 3 && this.symbol(from + 1, ".") &&
+            this.word(from + 2) === "size") {
+            return this.knownOf(word, flow) === "list" ? "size" : undefined;
+        }
+
+        return to === from + 4 && this.symbol(from + 1, "(") &&
+            this.symbol(from + 3, ")") &&
+            this.knownOf(this.word(from + 2), flow) === "list"
+            ? word === "asize" ? "size" : word === "valtype" ? "type" : undefined
+            : undefined;
     }
 
     /** `cmd.AddParam(p.name, p.type, p.value)` в цикле по массиву. */
-    protected override method(
-        at: number, name: string, close: number, flow: IFlow
-    ): void {
-        const owner = this.word(at - 2);
-        const command = flow.values.get(owner);
+    protected override added(
+        args: readonly (readonly [number, number])[], flow: IFlow
+    ): ISqlParameter {
+        const value = args[2];
 
-        if (name !== "addparam" || command?.kind !== "command") {
-            super.method(at, name, close, flow);
-            return;
-        }
-
-        const value = this.split(at + 2, close)[2];
-
-        if (this.inList && value &&
-            this.marksIn(value[0], value[1], flow).includes(LIST)) {
-            bind(flow, owner, command);
-        }
+        return value && this.isItem?.(value[0], value[1])
+            ? WHOLE_LIST : super.added(args, flow);
     }
 
     /** `addParams(cmd, params)`: в теле он не меняет ни того, ни другого. */
     protected override passed(from: number, to: number, flow: IFlow): void {
-        const names = this.split(from, to).map(([first, last]) =>
-            last === first + 1 ? this.word(first) : "");
-        const list = names.map(name => flow.values.get(name))
-            .some(value => value?.kind === "list" && isWhole(value.lists));
+        const [command, list, ...rest] = this.split(from, to);
+        const name = this.word(from - 2);
 
-        for (const name of names) {
-            const command = flow.values.get(name);
-
-            if (list && command?.kind === "command" &&
-                FILLS_COMMAND.test(this.word(from - 2))) {
-                bind(flow, name, command);
-            }
+        if (rest.length > 0 || list?.[1] !== list?.[0] + 1 ||
+            !isList(flow.values.get(this.word(list[0]))) ||
+            this.isItem || this.symbol(from - 3, ".") ||
+            !this.keepsList(name) || !fillsCommand(this.module, name)) {
+            super.passed(from, to, flow);
+            return;
         }
+
+        this.change(this.commandIn(command, flow), flow, known => ({
+            ...known,
+            lists: known.lists && withParameter(known.lists, WHOLE_LIST)
+        }));
     }
 
-    /** Вычисленное из помеченного помечено тоже: `Trim(text)`, `params[i]`. */
+    protected override keepsList(name: string): boolean {
+        return FILLS_COMMAND.test(name) || super.keepsList(name);
+    }
+
+    /** Вычисленное из помеченного помечено тоже: `Trim(text)`. */
     protected override computed(from: number, to: number, flow: IFlow): Texts {
-        const marks = this.marksIn(from, to, flow, true);
-
-        return marks ? always(marks) : super.computed(from, to, flow);
-    }
-
-    private marksIn(
-        from: number,
-        to: number,
-        flow: IFlow,
-        /** Отмечать и то, что о массиве только спросили. */
-        withQuestions = false
-    ): string {
-        let marks = "";
-
-        for (let at = from; at < to; at++) {
-            const value = this.symbol(at - 1, ".")
-                ? undefined : flow.values.get(this.word(at));
-
-            if (value?.kind === "list" && isWhole(value.lists)) {
-                const isAsked = ASKS_LIST.has(this.word(at - 2)) ||
-                    this.symbol(at + 1, ".") && this.word(at + 2) === "size";
-
-                marks += !isAsked ? LIST
-                    /* `n = params.size` — уже не массив, но о нём. */
-                    : withQuestions ? SIZE : "";
-            } else if (value?.kind === "text") {
-                marks += value.texts
-                    .flatMap(text => text.value.match(MARKS) ?? []).join("");
-            }
+        if (this.known(from, to, flow) === "size") {
+            return always(SIZE);
         }
 
-        return marks;
-    }
+        const marks = this.tokens.slice(from, to).flatMap((_, at) => {
+            const value = this.symbol(from + at - 1, ".")
+                ? undefined : flow.values.get(this.word(from + at));
 
+            return value?.kind === "text" && hasText(value.texts) ? TEXT : [];
+        });
+
+        return marks.length > 0
+            ? always(marks.join("")) : super.computed(from, to, flow);
+    }
 }
 
-const MARKS = /[\u0002-\u0004]/gu;
+/** Значения ValType, с которыми сравнивают массив. */
+const VALUE_TYPES: ReadonlyMap<string, Operand> = new Map([
+    ["v_undef", "undefined"], ["v_genobj", "object"], ["v_array", "object"]
+]);
+
+/** Своя `addParams(cmd, params)`: отдаёт ли команде весь массив. */
+class FillingBody extends RunnerBody {
+    private isFilled: boolean | undefined;
+
+    get fills(): boolean {
+        return this.isFilled === true;
+    }
+
+    protected override parameterValue(
+        position: number, type: string
+    ): Value | undefined {
+        return position === 0
+            ? commandOf(always(TEXT), NO_PARAMETERS)
+            : super.parameterValue(position, type);
+    }
+
+    protected override settle(flow: IFlow, isEnd: boolean): void {
+        const command = [...flow.values.values()].find(
+            (value): value is ICommand => value.kind === "command"
+        );
+
+        /* Дальше по файлу — уже другие процедуры. */
+        if (!flow.dead && command) {
+            this.isFilled = this.isFilled !== false && isWhole(command.lists);
+        }
+
+        super.settle(flow, isEnd);
+    }
+}
+
+/** Процедуру не видно — верим имени: так её зовут и в oralib. */
+function fillsCommand(file: readonly IRslToken[], name: string): boolean {
+    const at = file.findIndex((token, place) =>
+        wordOf(token) === name && wordOf(file[place - 1]) === "macro");
+
+    if (at < 0) {
+        return true;
+    }
+
+    const body = new FillingBody(file.slice(at - 1), []);
+
+    while (body.step()) {
+        /* Тело обходится целиком. */
+    }
+
+    return body.fills;
+}
 
 /**
  * Процедура, названная как протокол: `SaveLog`, но и `ReadMsgQueue`.
@@ -357,9 +465,6 @@ const MARKS = /[\u0002-\u0004]/gu;
  * и в таблицу, `"insert into log values ('" + text + "')"`.
  */
 class ShowingBody extends MarkedBody {
-    /** Текст отдали процедуре, о которой отсюда ничего не известно. */
-    private isHanded = false;
-
     get answer(): RslSqlRunner | undefined {
         return this.runs ? "text" : this.isHanded ? "handed" : undefined;
     }
@@ -375,16 +480,6 @@ class ShowingBody extends MarkedBody {
         return texts.some(({ value }) => value.trimStart().startsWith(TEXT));
     }
 
-    protected override passed(from: number, to: number, flow: IFlow): void {
-        const isMethod = this.symbol(from - 3, ".");
-
-        this.isHanded ||= !isMethod && !flow.dead &&
-            !PURE_CALLS.has(this.word(from - 2)) &&
-            this.split(from, to).some(([first, last]) =>
-                this.isMarked(this.text(first, last, flow)));
-        super.passed(from, to, flow);
-    }
-
     /** `Trim(text)`. */
     protected override computed(from: number, to: number, flow: IFlow): Texts {
         return PURE_CALLS.has(this.word(from)) && this.symbol(from + 1, "(") &&
@@ -394,23 +489,13 @@ class ShowingBody extends MarkedBody {
     }
 }
 
-/** Отдать команде весь массив. */
-function bind(
-    flow: IFlow,
-    name: string,
-    command: Extract<Value, { kind: "command" }>
-): void {
-    flow.values.set(name, {
-        ...command,
-        lists: (command.lists ?? always([])).map(({ value, arms }) =>
-            ({ value: [...value, { value: LIST }], arms }))
-    });
-}
-
 const hasText = (texts: Texts): boolean =>
     texts.some(({ value }) => value.includes(TEXT));
 
-/** Массив целиком есть в каждом из возможных наборов. */
+/** В каждом из возможных наборов — весь массив, один раз и ничего кроме. */
 const isWhole = (lists: Lists | undefined): boolean =>
     lists !== undefined && lists.length > 0 &&
-    lists.every(({ value }) => value.some(item => item.value === LIST));
+    lists.every(({ value }) => value.length === 1 && value[0].value === LIST);
+
+const isList = (value: Value | undefined): boolean =>
+    value?.kind === "list" && isWhole(value.lists);

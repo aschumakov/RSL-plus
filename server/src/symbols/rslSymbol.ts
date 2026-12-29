@@ -53,7 +53,7 @@ export interface IRslSymbolInit {
     /** См. IRslDeclarationDescriptor.readsArguments. */
     readsArguments?: boolean;
     /** См. IRslDeclarationDescriptor.sqlRunner. */
-    sqlRunner?: "text" | "parameters" | "handed";
+    sqlRunner?: RslStoredSqlRunner;
     /** Параметр Macro или Class: см. RslSymbol.isParameter. */
     parameter?: boolean;
     baseClassName?: string;
@@ -109,6 +109,14 @@ export function takesArguments(symbol: RslSymbol): boolean {
 }
 
 /**
+ * Что процедура делает со своим текстом SQL: см. analysis/sql/sqlNames.
+ *
+ * После двоеточия — процедуры, которым она его отдаёт: `parameters:execsql`.
+ */
+export type RslStoredSqlRunner =
+    | "text" | "parameters" | "handed" | `${"text" | "parameters"}:${string}`;
+
+/**
  * Семантический символ RSL.
  *
  * Класс не знает о parser-е, workspace и LSP transport. Он содержит только
@@ -134,7 +142,7 @@ export class RslSymbol {
     /** Макрос читает аргументы сам (GetParm): лишних у него не бывает. */
     readonly readsArguments: boolean;
     /** Доводит ли до базы свой текст: см. analysis/sql/sqlRunnerBody. */
-    readonly sqlRunner: "text" | "parameters" | "handed" | undefined;
+    readonly sqlRunner: RslStoredSqlRunner | undefined;
     /**
      * Параметр Macro или Class.
      *

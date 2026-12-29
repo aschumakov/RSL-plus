@@ -7,29 +7,64 @@
  */
 
 import { normalizeIdentifier, type IRslToken } from "../../parsing/lexer";
-import { isCallableKind } from "../../symbols/rslSymbol";
+import { isCallableKind, type RslSymbol } from "../../symbols/rslSymbol";
 import type { IIndexedModule, WorkspaceIndex } from "../../workspaceIndex";
 import { projectDeclaration } from "../calledDeclaration";
 import { createSqlCallScan, type ISqlCallScan } from "./sqlCalls";
 import { mayRunSql, sqlRunnerByName, type RslSqlRunner } from "./sqlNames";
 
 /** undefined — текст, отданный этому вызову, в базу не уйдёт. */
-export function sqlRunnerAt(
+export const sqlRunnerAt = (
     module: IIndexedModule,
     { value, start }: IRslToken,
     index?: WorkspaceIndex
-): RslSqlRunner | undefined {
-    const name = normalizeIdentifier(value);
+): RslSqlRunner | undefined =>
+    runnerOf(module, normalizeIdentifier(value), start, index, []);
 
+function runnerOf(
+    module: IIndexedModule,
+    name: string,
+    offset: number,
+    index: WorkspaceIndex | undefined,
+    /** Через какие объявления сюда пришли: процедуры зовут и друг друга. */
+    path: readonly RslSymbol[]
+): RslSqlRunner | undefined {
     if (!mayRunSql(name)) {
         return undefined;
     }
 
-    const found = projectDeclaration(module, value, start, index);
+    const found = projectDeclaration(module, name, offset, index);
 
     /* Что делает с текстом свой класс, по объявлению не видно. */
-    return found && isCallableKind(found.symbol.kind)
-        ? found.symbol.sqlRunner : sqlRunnerByName(name);
+    if (!found || !isCallableKind(found.symbol.kind)) {
+        return sqlRunnerByName(name);
+    }
+
+    const { symbol, uri } = found;
+    const [runner, others] = (symbol.sqlRunner || "").split(":") as [
+        RslSqlRunner | "", string | undefined
+    ];
+
+    if (others === undefined || path.includes(symbol)) {
+        return runner || undefined;
+    }
+
+    /* Текст отдают дальше: `ExecSql` зовёт `ExecSqlSelect` своего файла. */
+    const owner = uri === module.uri ? module : index?.getModule(uri);
+    const answers = others.split(",").map(other => !other
+        ? "parameters"
+        : owner
+            ? runnerOf(
+                owner, other, symbol.range.start, index, [...path, symbol]
+            )
+            : sqlRunnerByName(other));
+
+    return runner === "parameters" &&
+        answers.every(answer => answer === "parameters")
+        ? "parameters"
+        : answers.some(answer => answer && answer !== "handed")
+            ? "text"
+            : answers.find(answer => answer);
 }
 
 /** undefined — запускать в файле нечего. */

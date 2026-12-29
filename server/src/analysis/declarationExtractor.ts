@@ -43,12 +43,13 @@ import {
     type IRslParseResult,
     type IRslSyntaxNode
 } from "../parsing/syntaxParser";
-import { mayRunSql, type RslSqlRunner } from "./sql/sqlNames";
+import { mayRunSql } from "./sql/sqlNames";
 import { sqlRunnerOf } from "./sql/sqlRunnerBody";
 import {
     createSymbolId,
     moduleSymbolId,
     RslSymbol,
+    type RslStoredSqlRunner,
     type RslSymbolVisibility,
     type SymbolId
 } from "../symbols/rslSymbol";
@@ -75,7 +76,7 @@ export interface IRslDeclarationDescriptor {
      */
     readsArguments?: boolean;
     /** Как запускает SQL процедура с именем `ExecSql` и ему подобным. */
-    sqlRunner?: RslSqlRunner;
+    sqlRunner?: RslStoredSqlRunner;
     parameterText?: string;
     returnType?: string;
     /**
@@ -671,7 +672,7 @@ function sqlRunnerIn(
     { name, selectionStart, end }: Pick<
         IRslDeclarationDescriptor, "name" | "selectionStart" | "end"
     >
-): RslSqlRunner | undefined {
+): RslStoredSqlRunner | undefined {
     if (!mayRunSql(normalizeIdentifier(name))) {
         return undefined;
     }
