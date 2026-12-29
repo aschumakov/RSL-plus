@@ -7,15 +7,9 @@ import {
 import type { IRslSyntaxNode } from "../../parsing/syntaxParser";
 import type { IIndexedModule, WorkspaceIndex } from "../../workspaceIndex";
 import { sqlRunnerAt } from "./sqlRunner";
-import {
-    SQL_COMMANDS,
-    SQL_DIRECT,
-    SQL_RECORDSETS
-} from "./sqlNames";
 import { sqlTextUsesOf, type ISqlTextUses } from "./sqlTextUses";
 import {
     isUnitNode,
-    openBracketBefore,
     unitNodesAround,
     wordOf,
     type ICodeUnit
@@ -93,11 +87,45 @@ const PLAIN_TYPES = new Set([
     "date", "time", "datetime", "dttm", "bool"
 ]);
 
-const scansByUnit = new WeakMap<IRslSyntaxNode, ISqlTextScan>();
+const scansByUnit = new WeakMap<
+    IRslSyntaxNode, { scan: ISqlTextScan; uses: ISqlTextUses }
+>();
+const usesByRoot = new WeakMap<IRslSyntaxNode, {
+    uses: ISqlTextUses;
+    index: WorkspaceIndex | undefined;
+    revision: number | undefined;
+}>();
 const namesByRoot = new WeakMap<
     IRslSyntaxNode,
     (unit: ICodeUnit) => ISqlNames
 >();
+
+/**
+ * Куда в файле уходит текст: один ответ, пока не изменился проект.
+ *
+ * О процедурах, названных как протокол, судят по их объявлениям, а те бывают
+ * и в подключённых файлах.
+ */
+function textUsesOf(
+    module: IIndexedModule,
+    index: WorkspaceIndex | undefined
+): ISqlTextUses {
+    const { root, tokens } = module.syntax;
+    const known = usesByRoot.get(root);
+
+    if (known && (known.uses.isAlone ||
+        known.index === index && known.revision === index?.revision)) {
+        return known.uses;
+    }
+
+    const uses = sqlTextUsesOf(
+        tokens, name => sqlRunnerAt(module, name, index)
+    );
+
+    usesByRoot.set(root, { uses, index, revision: index?.revision });
+
+    return uses;
+}
 
 /**
  * Имена и вклеенные значения блока: один разбор на версию файла.
@@ -106,19 +134,20 @@ const namesByRoot = new WeakMap<
  */
 export function sqlTextOf(
     module: IIndexedModule,
-    unit: ICodeUnit
+    unit: ICodeUnit,
+    index?: WorkspaceIndex
 ): ISqlTextScan {
-    let scan = scansByUnit.get(unit.node);
+    const uses = textUsesOf(module, index);
+    const known = scansByUnit.get(unit.node);
+    let scan = known?.uses === uses ? known.scan : undefined;
 
     if (!scan) {
         const { root } = module.syntax;
         const names = namesByRoot.get(root) || createSqlNames(module);
 
         namesByRoot.set(root, names);
-        scan = scanSqlText(
-            unit.tokens, names(unit), sqlTextUsesOf(module.syntax.tokens)
-        );
-        scansByUnit.set(unit.node, scan);
+        scan = scanSqlText(unit.tokens, names(unit), uses);
+        scansByUnit.set(unit.node, { scan, uses });
     }
 
     return scan;
@@ -459,68 +488,4 @@ function collectNames(
             names
         );
     }
-}
-
-/** Места, где запрос уходит в базу. */
-export function sqlRuns(
-    module: IIndexedModule,
-    tokens: readonly IRslToken[],
-    index?: WorkspaceIndex
-): IRslToken[] {
-    const commands = new Set<string>();
-    /** Переменные, в которых лежит текст. */
-    const texts = new Set<string>();
-    const result: IRslToken[] = [];
-
-    for (let at = 0; at < tokens.length; at++) {
-        const { kind } = tokens[at];
-
-        if (kind === "string" || kind === "square") {
-            texts.add(targetOf(tokens, at));
-            continue;
-        }
-
-        const word = wordOf(tokens[at]);
-
-        if (!word || !isSymbolToken(tokens[at + 1], "(") ||
-            wordOf(tokens[at - 1]) === "macro") {
-            continue;
-        }
-
-        if (isAfterDot(tokens, at)) {
-            /* `cmd.Execute()` и `RsdCommand(текст).Execute()`. */
-            if (word === "execute" && (commands.has(wordOf(tokens[at - 2])) ||
-                isSymbolToken(tokens[at - 2], ")") && SQL_COMMANDS.has(wordOf(
-                    tokens[openBracketBefore(tokens, at - 2) - 1]
-                )))) {
-                result.push(tokens[at]);
-            }
-        } else if (SQL_COMMANDS.has(word)) {
-            /* cmd = RsdCommand(текст): выполнит его cmd.execute(). */
-            const assigned = assignedNameAt(tokens, at);
-
-            if (assigned >= 0) {
-                commands.add(wordOf(tokens[assigned]));
-            }
-        } else if (
-            SQL_DIRECT.has(word) || sqlRunnerAt(module, tokens[at], index) ||
-            SQL_RECORDSETS.has(word) && isTextAt(tokens, at + 2, texts)
-        ) {
-            result.push(tokens[at]);
-        }
-    }
-
-    return result;
-}
-
-/** Текст ли здесь, а не команда: `RsdRecordset("select …")`. */
-function isTextAt(
-    tokens: readonly IRslToken[],
-    at: number,
-    texts: ReadonlySet<string>
-): boolean {
-    const word = wordOf(tokens[at]);
-
-    return word ? texts.has(word) || SQL_COMMANDS.has(word)
-        : tokens[at]?.kind === "string" || tokens[at]?.kind === "square";
 }

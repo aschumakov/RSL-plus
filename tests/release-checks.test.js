@@ -459,6 +459,117 @@ test("собранное в параметре достаётся вызвавш
     );
 });
 
+test("длинная цепочка копий не роняет проверку", () => {
+    const size = 5000;
+    const chain = last => ({ "main.mac": [
+        "Macro Run()", '  Var a0 = "select t_id" + "from party_dbt";',
+        ...Array.from({ length: size }, (_, at) =>
+            `  Var a${at + 1} = a${at};`),
+        /* И по кругу: `a0 = a5000`. */
+        `  a0 = a${size};`, `  ${last}(a${size});`, "End;"
+    ] });
+
+    assert.deepStrictEqual(places(chain("MsgBox"), "sql-glued-words"), []);
+    assert.deepStrictEqual(
+        places(chain("MyQuery"), "sql-glued-words"), ["sql-glued-words:2"]
+    );
+});
+
+test("что процедура делает с текстом, решает тело, а не имя", () => {
+    const text = [
+        "Macro Demo(name:String)",
+        '  Var sql = "select t_id" + "from party_dbt";'
+    ];
+    const run = ["  Var cmd = RsdCommand(q);", "  cmd.Execute();"];
+    const show = ["  MsgBox(q);", "  file.WriteLn(q);"];
+    /* Протокол пишут и в таблицу: сам текст при этом не выполняется. */
+    const save = [
+        "  ExecSql(\"insert into log values ('\" + q + \"')\");",
+        '  ExecSql("insert into log values (?)", MakeArray(SqlParam("", q)));'
+    ];
+
+    for (const [name, body, isFound] of [
+        ["FetchRows", run, true], ["FetchLogRows", run, true],
+        ["ReadMsgQueue", run, true], ["RunLogSql", ["  ExecSql(q);"], true],
+        ["ReadLog", ["  Return Fetch(q);"], true],
+        ["WriteLog", show, false], ["SaveMsg", save, false]
+    ]) {
+        const macro = [`Macro ${name}(q)`, ...body, "End;"];
+        const use = [...text, `  ${name}(sql);`, "End;"];
+
+        for (const [files, line] of [
+            [{ "main.mac": [...use, ...macro] }, 2],
+            [{ "main.mac": ["Import lib;", ...use], "lib.mac": macro }, 3]
+        ]) {
+            assert.deepStrictEqual(
+                places(files, "sql-glued-words"),
+                isFound ? ["sql-glued-words:" + line] : [], name
+            );
+        }
+    }
+
+    /* Объявления не видно — верим имени. */
+    assert.deepStrictEqual(places({ "main.mac": [
+        ...text, "  SaveToLog(sql);", "End;"
+    ] }, "sql-glued-words"), []);
+});
+
+test("ошибки запроса видны при любом запуске", () => {
+    const runs = sql => [
+        [`  ExecSql(${sql});`],
+        [`  CRsdCommand(${sql}, V_INTEGER);`],
+        [`  Var cmd = RsdCommand(${sql});`, "  cmd.Execute();"],
+        [`  Var cmd = RsdCommand(${sql});`, "  cmd.Execute;"],
+        [`  RsdCommand(${sql}).Execute();`],
+        [`  RsdCommand(con, ${sql}).Execute;`],
+        [`  Var rs = RsdRecordset(${sql});`],
+        [`  Var rs = TRsbDataSet(${sql});`],
+        [`  Var rs = RsdRecordset(RsdCommand(${sql}));`],
+        [`  Var cmd = RsdCommand(${sql});`, "  Var rs = RsdRecordset(cmd);"]
+    ];
+
+    for (const [sql, code] of [
+        ['"select 1, from dual"', "sql-syntax"],
+        ['"delete from party_dbt"', "sql-without-where"]
+    ]) {
+        for (const lines of runs(sql)) {
+            assert.strictEqual(
+                places(macro(...lines), code).length, 1, lines.join("\n")
+            );
+        }
+    }
+
+    /* Своя процедура с тем же именем только показывает. */
+    assert.deepStrictEqual(places({ "main.mac": [
+        "Macro CRsdCommand(text, kind)", "  MsgBox(text);", "End;",
+        'CRsdCommand("select 1, from dual", 1);'
+    ] }, "sql-syntax"), []);
+});
+
+test("набор по команде: параметры добавляют и после него", () => {
+    const missing = (...lines) =>
+        places(macro(...lines), "sql-parameter-missing").length;
+    const cmd = '  Var cmd = RsdCommand("select 1 from t where a = :a");';
+    const open = "  Var rs = RsdRecordset(cmd);";
+    const add = '  cmd.AddParam("a", RSDBP_IN, 1);';
+
+    /* Забыли совсем. */
+    assert.strictEqual(missing(cmd, open), 1);
+    assert.strictEqual(missing(cmd, open, "  cmd.Execute;"), 1);
+    /* Добавили до набора, после него и через сам набор. */
+    assert.strictEqual(missing(cmd, add, open), 0);
+    assert.strictEqual(missing(cmd, open, add, "  cmd.Execute;"), 0);
+    assert.strictEqual(missing(cmd, open, add, "  rs.MoveNext;"), 0);
+    assert.strictEqual(missing(
+        '  Var rs = RsdRecordset(RsdCommand("select 1 from t where a = :a"));',
+        '  rs.Command.AddParam("a", RSDBP_IN, 1);'
+    ), 0);
+    /* Откуда взялся такой параметр, не видно. */
+    assert.strictEqual(
+        missing(cmd, '  cmd.Value("a") = 1;', "  cmd.Execute;"), 0
+    );
+});
+
 test("текст проверен, как бы его ни запускали", () => {
     const text = '"select t_id" + "from party_dbt"';
 

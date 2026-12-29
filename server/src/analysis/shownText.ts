@@ -12,12 +12,11 @@ export const SHOWS_TEXT: ReadonlySet<string> = new Set([
 /** Так называют свои процедуры, которые пишут в протокол или на экран. */
 const SHOWS_BY_NAME = /^error$|(?<!dia|cata)log(?!in|ic)|msg|ошиб|сообщ/iu;
 
-/** Показывает ли процедура свой текст, а не выполняет его. */
-export function showsText(
-    /** В нижнем регистре. */
-    name: string,
-    /** Объявлена в этом же файле: встроенную с тем же именем она закрывает. */
-    isOwn: boolean
-): boolean {
-    return SHOWS_TEXT.has(name) && !isOwn || SHOWS_BY_NAME.test(name);
-}
+/**
+ * Похоже ли по имени, что процедура только показывает текст.
+ *
+ * Это догадка: `ReadMsgQueue` и `RunLogSql` текст выполняют. Отвечает тело
+ * процедуры, см. sql/sqlRunner.
+ */
+export const soundsLikeShowing = (name: string): boolean =>
+    SHOWS_BY_NAME.test(name);

@@ -160,6 +160,7 @@ export function rslNameStages({
 /** Последние по порядку: важность ниже, чем у прочих. */
 export function rslClosingStages({
     module,
+    index,
     options,
     result,
     information,
@@ -214,6 +215,7 @@ export function rslClosingStages({
                 module,
                 result,
                 options.maxProblems,
+                index,
                 information
             )
         ]

@@ -2,6 +2,8 @@
  * Чем в RSL запускают SQL: имена, по которым это видно без объявления.
  */
 
+import { soundsLikeShowing } from "../shownText";
+
 /**
  * Процедуры oralib и их копии: текст первым аргументом, массив вторым.
  *
@@ -22,5 +24,24 @@ export const SQL_RECORDSETS: ReadonlySet<string> = new Set([
     "rsdrecordset", "trsbdataset"
 ]);
 
-/** parameters — принимает и массив SqlParam; text — только текст. */
-export type RslSqlRunner = "text" | "parameters";
+/**
+ * Что процедура делает с полученным текстом.
+ *
+ * text — выполняет; parameters — выполняет вместе с массивом SqlParam;
+ * handed — отдаёт дальше, и что с ним будет, отсюда не видно.
+ */
+export type RslSqlRunner = "text" | "parameters" | "handed";
+
+/** О каких процедурах спрашивают, что они делают с текстом. */
+export const mayRunSql = (name: string): boolean =>
+    SQL_RUNNERS.has(name) || SQL_DIRECT.has(name) || soundsLikeShowing(name);
+
+/**
+ * Ответ по одному имени: объявления не видно.
+ *
+ * Названному как протокол верим: среди 630 таких процедур рабочего проекта не
+ * нашлось ни одной, которая точно выполняет свой текст.
+ */
+export const sqlRunnerByName = (name: string): RslSqlRunner | undefined =>
+    SQL_RUNNERS.has(name) ? "parameters"
+        : SQL_DIRECT.has(name) ? "text" : undefined;

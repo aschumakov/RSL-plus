@@ -839,7 +839,18 @@ end;`;
             ['Var rs = RsdRecordset("select 1 from dual");'],
             ['Var sql:String = "select 1 from dual";',
                 "Var rs = TRsbDataSet(sql);"],
-            ['Var one = CRsdCommand("select 1 from dual", V_INTEGER);']
+            ['Var one = CRsdCommand("select 1 from dual", V_INTEGER);'],
+            ['Var cmd = RsdCommand("select 1 from dual");', "cmd.Execute;"],
+            ['Var cmd = RsdCommand("select 1 from dual");',
+                "Var rs = RsdRecordset(cmd);"],
+            ['Var cmd = RsdCommand("select ? from dual");',
+                "Var rs = RsdRecordset(cmd);", 'cmd.AddParam("a", 1, x);',
+                "cmd.Execute;"],
+            ['Var rs = RsdRecordset(RsdCommand("select 1 from dual"));'],
+            ['Var sql = "select 1 from dual";',
+                "Var rs = RsdRecordset(Trim(sql));"],
+            ['Var sql:String = "select 1 from dual";', "Var q = sql;",
+                "Var rs = RsdRecordset(q);"]
         ]) {
             const report = await loop(...body);
 
@@ -847,7 +858,20 @@ end;`;
             assert.strictEqual(of(report, "sql-loop").length, 1, body[0]);
         }
 
-        /* Набор по команде — не второй запрос. */
+        /* Команду создают до цикла, а выполняют в нём. */
+        assert.strictEqual(of(await analyze(
+            'Macro A(x)\nVar cmd = RsdCommand("select ? from dual");\n' +
+                "bindParams(cmd, x);\nwhile (x)\n" +
+                "cmd.Value(0) = x;\ncmd.Execute;\nx = x - 1;\nend;\nEnd;"
+        ), "sql-loop").length, 1);
+
+        /* Своя процедура с тем же именем запрос не выполняет. */
+        assert.strictEqual((await analyze(
+            "Macro CRsdCommand(text, kind)\nMsgBox(text);\nEnd;\n" +
+                'CRsdCommand("select 1 from dual", 1);'
+        )).units.find(unit => unit.kind === "body")?.sqlCalls ?? 0, 0);
+
+        /* Набор по выполненной команде — не второй запрос. */
         assert.strictEqual((await loop(
             'Var cmd = RsdCommand("select 1 from dual");', "cmd.Execute();",
             "Var rs = RsdRecordset(cmd);"
@@ -894,11 +918,12 @@ end;`;
                 [macro("text, caption", "cmd = RsdCommand(text);",
                     "MsgBox(caption);"), 0, 1],
                 [macro("text, list", "cmd = RsdCommand(text);",
-                    "addParams(cmd, list);"), 1, 1],
+                    "addParams(cmd, list);", "cmd.Execute;"), 1, 1],
                 [macro("text, p:TArray", "q = \"/**/\" + text;",
                     "cmd.CmdText = q;"), 0, 1],
                 [macro("text, p", "Var q:String = text;",
-                    "cmd = RsdCommand(q);", "addParams(cmd, p);"), 1, 1],
+                    "cmd = RsdCommand(q);", "addParams(cmd, p);",
+                    "Return RsdRecordset(cmd);"), 1, 1],
                 /* Массив есть, но до этой команды он не доходит. */
                 [macro("text, p:TArray", "MsgBox(p.Size);",
                     "Var cmd:RsdCommand = RsdCommand(text);"), 0, 1],
@@ -919,13 +944,42 @@ end;`;
                     "Var rs = ExecSqlSelect(String(\"select 1 from dual " +
                         "where exists (\", text, \")\"), p, false);"), 1, 1],
                 [macro("text, list", "Var p = list;",
-                    "cmd = RsdCommand(Trim(text));", "addParams(cmd, p);"),
-                    1, 1],
+                    "cmd = RsdCommand(Trim(text));", "addParams(cmd, p);",
+                    "cmd.Execute();"), 1, 1],
                 [macro("text, p:TArray", "Var i = 0, one;",
                     "Var cmd = RsdCommand(text);", "while (i < p.Size)",
                     "one = p.Value(i);",
                     "cmd.AddParam(one.name, one.type, one.value);",
-                    "i = i + 1;", "end;"), 1, 1],
+                    "i = i + 1;", "end;", "cmd.Execute();"), 1, 1],
+                [macro("text, p:TArray", "Var cmd = RsdCommand(text);",
+                    "if (p != null and p.Size > 0)", "addParams(cmd, p);",
+                    "end;", "cmd.Execute();"), 1, 1],
+                [macro("text, p:TArray", "if (p == null)", "p = TArray();",
+                    "end;", "Var cmd = RsdCommand(text);",
+                    "Var rs = RsdRecordset(cmd);", "addParams(cmd, p);",
+                    "cmd.Execute();"), 1, 1],
+                /* Массив доходит до команды, но не до каждого её запуска. */
+                ...[
+                    ["cmd.Execute();", "addParams(cmd, p);"],
+                    ["cmd.Execute();", "Return cmd;", "addParams(cmd, p);"],
+                    ["if (false)", "addParams(cmd, p);", "end;",
+                        "cmd.Execute();"],
+                    ["if (p and flag)", "addParams(cmd, p);", "end;",
+                        "cmd.Execute();"],
+                    ["cmd.Execute();", "addParams(cmd, p);", "cmd.Execute();"],
+                    ["cmd.AddParam(\"n\", 1, p.Size);", "cmd.Execute();"],
+                    ["cmd.AddParam(\"n\", 1, p.Value(0));", "cmd.Execute();"],
+                    ["Var i = 0;", "while (i < p.Size)", "if (i > 3)", "break;",
+                        "end;", "cmd.AddParam(\"\", 1, p.Value(i));",
+                        "i = i + 1;", "end;", "cmd.Execute();"],
+                    ["PrintParams(cmd, p);", "cmd.Execute();"],
+                    ["p.Size = 0;", "addParams(cmd, p);", "cmd.Execute();"]
+                ].map(body => [macro(
+                    "text, p:TArray", "Var cmd = RsdCommand(text);", ...body
+                ), 0, 1]),
+                /* Выполняют другой запрос, а этот текст только показывают. */
+                [macro("text", "Var q = Build();", "ExecSqlSelect(q);",
+                    "MsgBox(text);"), 0, 0],
                 /* Похоже на запуск, но текст в базу не уходит. */
                 [macro("text", "Var CmdText = text;", "MsgBox(CmdText);"),
                     0, 0],

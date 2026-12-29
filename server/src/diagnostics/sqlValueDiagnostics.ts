@@ -7,7 +7,7 @@ import { isSymbolToken, type IRslToken } from "../parsing/lexer";
 import { collectCodeUnits, type ICodeUnit } from "../analysis/codeUnits";
 import { sqlTextOf } from "../analysis/sql/sqlText";
 import { describeQuotedSql } from "../analysis/sql/sqlSummary";
-import type { IIndexedModule } from "../workspaceIndex";
+import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import type { IRslDiagnosticStage } from "./stages";
 
 /**
@@ -23,6 +23,7 @@ export function createSqlValueStage(
     module: IIndexedModule,
     result: Diagnostic[],
     maxProblems: number,
+    index: WorkspaceIndex | undefined,
     /** Сведения, которые другие проверки отложили до конца. */
     postponed: readonly Diagnostic[] = []
 ): IRslDiagnosticStage {
@@ -45,7 +46,7 @@ export function createSqlValueStage(
             }
 
             const unit = units[next++];
-            const { uses } = sqlTextOf(module, unit);
+            const { uses } = sqlTextOf(module, unit, index);
 
             for (const finding of describeQuotedSql(module, uses)) {
                 result.push({

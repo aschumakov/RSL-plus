@@ -53,7 +53,7 @@ export interface IRslSymbolInit {
     /** См. IRslDeclarationDescriptor.readsArguments. */
     readsArguments?: boolean;
     /** См. IRslDeclarationDescriptor.sqlRunner. */
-    sqlRunner?: "text" | "parameters";
+    sqlRunner?: "text" | "parameters" | "handed";
     /** Параметр Macro или Class: см. RslSymbol.isParameter. */
     parameter?: boolean;
     baseClassName?: string;
@@ -134,7 +134,7 @@ export class RslSymbol {
     /** Макрос читает аргументы сам (GetParm): лишних у него не бывает. */
     readonly readsArguments: boolean;
     /** Доводит ли до базы свой текст: см. analysis/sql/sqlRunnerBody. */
-    readonly sqlRunner: "text" | "parameters" | undefined;
+    readonly sqlRunner: "text" | "parameters" | "handed" | undefined;
     /**
      * Параметр Macro или Class.
      *

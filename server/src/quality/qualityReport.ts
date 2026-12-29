@@ -41,8 +41,8 @@ import {
     type RslQualityRule
 } from "./qualityTypes";
 import { findRepeatedCode } from "./repeatedCode";
+import { createModuleSqlScan } from "../analysis/sql/sqlRunner";
 import {
-    sqlRuns,
     sqlTextOf,
     type ISqlTextUse
 } from "../analysis/sql/sqlText";
@@ -116,6 +116,7 @@ export async function buildRslQualityReport(
     }
 
     const slice = createWorkSlice();
+    const sqlRuns = await findSqlRuns(module, request.index, slice);
     const waitsOf = findTransactionWaits(module, request.index);
     const { isSuppressed } = readRslSuppression(module.lex.tokens);
     const units: IRslQualityUnitRow[] = [];
@@ -123,7 +124,9 @@ export async function buildRslQualityReport(
     let complexity: IRslComplexityRow[] | undefined;
 
     for (const unit of collectCodeUnits(module, root)) {
-        const measured = measureUnit(module, unit, limits, request.index);
+        const measured = measureUnit(
+            module, unit, limits, sqlRuns, request.index
+        );
 
         measured.findings.push(
             ...describeTransactionWaits(module, waitsOf(unit))
@@ -269,15 +272,32 @@ interface IMeasuredUnit {
     sqlUses: readonly ISqlTextUse[];
 }
 
+/** Те же запуски, что проверяются в Problems. */
+async function findSqlRuns(
+    module: IIndexedModule,
+    index: WorkspaceIndex | undefined,
+    slice: ReturnType<typeof createWorkSlice>
+): Promise<ReadonlySet<number>> {
+    const scan = createModuleSqlScan(module, index);
+
+    while (scan?.step()) {
+        await slice.yieldIfNeeded();
+    }
+
+    return new Set(scan?.calls.map(({ token }) => token.start));
+}
+
 function measureUnit(
     module: IIndexedModule,
     unit: ICodeUnit,
     limits: IRslQualitySettings,
+    /** Запуски SQL во всём файле: места имён вызовов. */
+    sqlRuns: ReadonlySet<number>,
     index: WorkspaceIndex | undefined
 ): IMeasuredUnit {
     const complexity = measureComplexity(unit);
-    const sql = sqlTextOf(module, unit);
-    const runs = sqlRuns(module, unit.tokens, index);
+    const sql = sqlTextOf(module, unit, index);
+    const runs = unit.tokens.filter(({ start }) => sqlRuns.has(start));
     const { codeLines, sqlLines } = countLines(unit.tokens, sql.literals);
     const row: IRslQualityUnitRow = {
         name: unit.name,

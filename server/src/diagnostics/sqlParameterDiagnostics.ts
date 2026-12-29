@@ -6,16 +6,12 @@ import {
     findWholeTableChange,
     type SqlBindingProblem
 } from "../analysis/sql/sqlBinding";
-import {
-    createSqlCallScan,
-    type ISqlCall,
-    type ISqlCallScan
-} from "../analysis/sql/sqlCalls";
+import type { ISqlCall, ISqlCallScan } from "../analysis/sql/sqlCalls";
 import {
     findSqlMistake,
     type SqlMistake
 } from "../analysis/sql/sqlMistakes";
-import { sqlRunnerAt } from "../analysis/sql/sqlRunner";
+import { createModuleSqlScan } from "../analysis/sql/sqlRunner";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import { createTokenDiagnostic } from "./diagnosticFactory";
 import type { IRslDiagnosticStage } from "./stages";
@@ -56,10 +52,7 @@ export function createSqlParameterStage(
     return (_isCancelled, shouldYield) => {
         if (!started) {
             started = true;
-            scan = createSqlCallScan(
-                module.syntax.tokens,
-                name => sqlRunnerAt(module, name, index)
-            );
+            scan = createModuleSqlScan(module, index);
         }
 
         while (scan) {

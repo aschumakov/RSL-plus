@@ -4,19 +4,21 @@ import {
     UNKNOWN_SQL,
     type ISqlParameter
 } from "./sqlBinding";
-import { showsText } from "../shownText";
+import { openBracketBefore } from "../codeUnits";
 import { gluedPlaces, gluedWord } from "./sqlMistakes";
 import {
     SQL_COMMANDS,
     SQL_DIRECT,
     SQL_RECORDSETS,
     SQL_RUNNERS,
+    sqlRunnerByName,
     type RslSqlRunner
 } from "./sqlNames";
 import {
     BLOCK_OPENERS,
     DECLARATION_WORDS,
-    sqlTextUsesOf
+    sqlTextUsesOf,
+    type ISqlTextUses
 } from "./sqlTextUses";
 
 /**
@@ -29,12 +31,17 @@ import {
  * меняется в цикле, передано в чужую процедуру или пришло параметром,
  * считается неизвестным.
  * Угадывать нельзя: ложное предупреждение здесь дороже пропуска.
+ *
+ * Запуск — это `ExecSql(…)`, `CRsdCommand(…)`, `cmd.Execute` и RsdRecordset
+ * или TRsbDataSet, если его команду сами не выполняют. Текст и параметры могут
+ * остаться неизвестными, но сам запуск в список попадает: по нему отчёт о
+ * качестве считает запросы.
  */
 
 export type SqlParameterList = readonly ISqlParameter[];
 
 export interface ISqlCall {
-    /** Имя вызова: на нём показывается сообщение. */
+    /** Имя вызова, у команды — Execute: на нём показывается сообщение. */
     token: IRslToken;
     /** Все возможные тексты, даже если параметры неизвестны. */
     texts: readonly string[];
@@ -87,7 +94,7 @@ export type Value =
     };
 
 /** Обход с остановками: в любом месте, а не только между процедурами. */
-type Walk<T> = Generator<void, T, void>;
+export type Walk<T> = Generator<void, T, void>;
 
 export interface IFlow {
     values: Map<string, Value>;
@@ -104,17 +111,22 @@ interface IPlace {
 /** Начало и конец куска потока токенов. */
 type Span = readonly [number, number];
 
+/** Имена, с которых начинается запуск. */
+const RUN_NAMES = new Set([
+    ...SQL_RUNNERS, ...SQL_COMMANDS, ...SQL_DIRECT, ...SQL_RECORDSETS
+]);
 const RUNNER_STARTS = new Set(
-    [...SQL_RUNNERS, ...SQL_COMMANDS, ...SQL_DIRECT].map(name => name.charCodeAt(0))
+    [...RUN_NAMES].map(name => name.charCodeAt(0))
 );
 const PARAMETERS = new Set(["sqlparam", "loanssqlparam"]);
 /** Не меняют то, что им передано. */
 const READERS = new Set([
-    ...SQL_RUNNERS, ...SQL_COMMANDS, ...SQL_DIRECT, ...PARAMETERS,
-    "asize", "makearray", "rsdrecordset", "string", "trsbdataset", "valtype"
+    ...RUN_NAMES, ...PARAMETERS, "asize", "makearray", "string", "valtype"
 ]);
 const BRANCHES = new Set(["else", "elif", "onerror"]);
 const LEAVES = new Set(["return", "exit", "break", "continue"]);
+/** Члены команды, от которых ни текст, ни число параметров не меняется. */
+const KEEPS_LIST = new Set(["value", "param", "nullconversion"]);
 const LONGEST_KEYWORD = "continue".length;
 /** Операторов за шаг: чаще — дороже сам обход, реже — длиннее пауза. */
 const STEP = 16;
@@ -164,8 +176,9 @@ const isQuery = (text: string): boolean => QUERY.test(text);
 /** undefined — в файле нет ни запусков SQL, ни подозрительных стыков. */
 export function createSqlCallScan(
     tokens: readonly IRslToken[],
-    /** Как запускает SQL процедура с этим именем: оно бывает и у своей. */
-    runnerAt: (name: IRslToken) => RslSqlRunner | undefined = () => "parameters"
+    /** Что делает с текстом процедура с этим именем: оно бывает и у своей. */
+    runnerAt: (name: IRslToken) => RslSqlRunner | undefined =
+    name => sqlRunnerByName(name.raw.toLowerCase())
 ): ISqlCallScan | undefined {
     const starts: number[] = [];
 
@@ -182,18 +195,15 @@ export function createSqlCallScan(
 
         if (
             token.kind === "identifier" && token.raw.length > 6 &&
-            isRunnerStart(token.raw.charCodeAt(0))
+            isRunnerStart(token.raw.charCodeAt(0)) &&
+            RUN_NAMES.has(token.raw.toLowerCase())
         ) {
-            const name = token.raw.toLowerCase();
-
-            if (SQL_RUNNERS.has(name) || SQL_COMMANDS.has(name) ||
-                SQL_DIRECT.has(name)) {
-                starts.push(at);
-            }
+            starts.push(at);
         }
     }
 
-    return starts.length > 0 ? new SqlFlow(tokens, starts, runnerAt) : undefined;
+    return starts.length > 0
+        ? new SqlFlow(tokens, starts, runnerAt) : undefined;
 }
 
 /** Могло ли слово слипнуться на стыке этой строки со следующей. */
@@ -229,7 +239,7 @@ export class SqlFlow implements ISqlCallScan {
     /** Сколько операторов пройдено. */
     private passedBy = 0;
     /** Начало блока → его END. */
-    private readonly ends = new Map<number, number>();
+    protected readonly ends = new Map<number, number>();
     /** Процедуры и классы этого файла: они видят его общие переменные. */
     private readonly own = new Set<string>();
     /** Слова внутри них; собираются, когда понадобятся. */
@@ -238,6 +248,17 @@ export class SqlFlow implements ISqlCallScan {
     private locals = new Set<string>();
     /** Var файла и класса видны и другим процедурам, Var макроса — нет. */
     private inMacro = false;
+    /**
+     * Переменные, в которых бывала команда, даже если какая — уже неизвестно:
+     * её создают до цикла, а выполняют в нём.
+     */
+    private commands = new Set<string>();
+    /** Уже выполненные: набор по такой команде — не второй запрос. */
+    private executed = new Set<string>();
+    private readonly uses: ISqlTextUses;
+    /** Где кончается текущая процедура. */
+    private end: number;
+    private nextSame: readonly number[] | undefined;
     /** Из тела цикла выходят раньше: BREAK или CONTINUE. */
     private broken = false;
 
@@ -250,6 +271,9 @@ export class SqlFlow implements ISqlCallScan {
         ) => RslSqlRunner | undefined
     ) {
         const open: number[] = [];
+
+        this.uses = sqlTextUsesOf(tokens, runnerAt);
+        this.end = tokens.length;
 
         for (let at = 0; at < this.tokens.length; at++) {
             const word = this.keyword(at);
@@ -366,11 +390,11 @@ export class SqlFlow implements ISqlCallScan {
             }
 
             results.push(flow);
-            return { at: at + 1, flow: merge(results, from) };
+            return { at: at + 1, flow: this.merged(results, from) };
         }
     }
 
-    private *loop(from: number, start: IFlow): Walk<IPlace> {
+    protected *loop(from: number, start: IFlow): Walk<IPlace> {
         const inside = copyOf(start);
 
         /* Что меняется в теле, на входе в него уже может быть другим. */
@@ -394,10 +418,10 @@ export class SqlFlow implements ISqlCallScan {
 
         const result = yield* this.block(body, inside);
         /* Тело могло не выполниться ни разу. */
-        const flow = merge([before, {
+        const flow = this.merged([before, {
             values: withoutArmsAfter(from, result.flow.values),
             dead: start.dead
-        }]);
+        }], from, true);
 
         if (this.broken) {
             /* Сюда попадают и с середины тела, со значениями оттуда. */
@@ -407,6 +431,13 @@ export class SqlFlow implements ISqlCallScan {
         this.broken = outerBroken;
 
         return { at: result.at + 1, flow };
+    }
+
+    /** Что известно после веток IF или после цикла с началом в этой точке. */
+    protected merged(
+        flows: readonly IFlow[], from: number, isLoop = false
+    ): IFlow {
+        return merge(flows, isLoop ? undefined : from);
     }
 
     /** Процедура или класс: у них свои переменные. */
@@ -427,9 +458,12 @@ export class SqlFlow implements ISqlCallScan {
         /* `class (База) Имя (…)` и `macro Имя (…): Тип`. */
         const parameters = this.afterGroup(at + 1) + 1;
         let body = this.afterGroup(parameters);
-        const { locals, inMacro } = this;
+        const { locals, inMacro, commands, executed, end: outerEnd } = this;
 
         this.locals = new Set();
+        this.commands = new Set(commands);
+        this.executed = new Set();
+        this.end = end;
         this.inMacro = this.keyword(at) === "macro";
 
         for (let inside = parameters; inside < body; inside++) {
@@ -446,6 +480,9 @@ export class SqlFlow implements ISqlCallScan {
 
         this.locals = locals;
         this.inMacro = inMacro;
+        this.commands = commands;
+        this.executed = executed;
+        this.end = outerEnd;
 
         return after + 1;
     }
@@ -526,9 +563,8 @@ export class SqlFlow implements ISqlCallScan {
             } else if (at > from && depth <= 0) {
                 const word = this.keyword(at);
 
-                if (
-                    word === "end" || BLOCK_OPENERS.has(word) || BRANCHES.has(word)
-                ) {
+                if (word === "end" || BLOCK_OPENERS.has(word) ||
+                    BRANCHES.has(word)) {
                     return at;
                 }
             }
@@ -594,6 +630,11 @@ export class SqlFlow implements ISqlCallScan {
     }
 
     private store(flow: IFlow, name: string, value: Value | undefined): void {
+        if (value?.kind === "command") {
+            this.commands.add(name);
+            this.executed.delete(name);
+        }
+
         if (value) {
             flow.values.set(name, value);
         } else {
@@ -676,7 +717,8 @@ export class SqlFlow implements ISqlCallScan {
         for (let place = from; place < at; place++) {
             const word = this.keyword(place);
 
-            if (isBlockEnd(word) || BLOCK_OPENERS.has(word) || BRANCHES.has(word)) {
+            if (isBlockEnd(word) || BLOCK_OPENERS.has(word) ||
+                BRANCHES.has(word)) {
                 return false;
             }
         }
@@ -695,11 +737,18 @@ export class SqlFlow implements ISqlCallScan {
             }
 
             if (!name || !this.symbol(at + 1, "(")) {
+                if (name === "execute" && this.symbol(at - 1, ".") &&
+                    !this.symbol(at + 1, "=")) {
+                    /* `cmd.Execute;`: скобок у метода может и не быть. */
+                    this.execute(at, flow);
+                }
+
                 continue;
             }
 
             const close = matchingParenIndex(this.tokens, at + 1);
-            const runner = SQL_RUNNERS.has(name) && !this.symbol(at - 1, ".")
+            const runner = !this.symbol(at - 1, ".") &&
+                (SQL_RUNNERS.has(name) || SQL_DIRECT.has(name))
                 ? this.runnerAt(this.tokens[at]) : undefined;
 
             if (close < 0) {
@@ -708,11 +757,14 @@ export class SqlFlow implements ISqlCallScan {
 
             if (this.symbol(at - 1, ".")) {
                 this.method(at, name, close, flow);
-            } else if (runner) {
+            } else if (runner && runner !== "handed") {
                 const [text, list, fails] = this.split(at + 2, close);
 
                 if (text) {
-                    /* Откуда берёт параметры процедура без списка, неизвестно. */
+                    /*
+                     * Откуда берёт параметры процедура без списка, неизвестно.
+                     * У CRsdCommand они идут следом, парами.
+                     */
                     const takesList = runner === "parameters";
 
                     this.report(
@@ -731,26 +783,18 @@ export class SqlFlow implements ISqlCallScan {
                     );
                 }
             } else if (SQL_COMMANDS.has(name)) {
-                /* `RsdRecordset(RsdCommand(…))`: в переменную команда не попадёт. */
+                /* Команда могла и не попасть в переменную. */
                 this.value(at, close + 1, flow);
-            } else if (SQL_DIRECT.has(name)) {
-                const [text] = this.split(at + 2, close);
-
-                if (text) {
-                    /* Параметры идут следом, парами, и бывают собраны в коде. */
-                    this.report(
-                        at, this.text(text[0], text[1], flow), undefined, flow
-                    );
-                }
             } else if (SQL_RECORDSETS.has(name)) {
-                const [text] = this.split(at + 2, close);
+                const [source] = this.split(at + 2, close);
 
-                if (text) {
-                    this.opened(this.text(text[0], text[1], flow));
+                if (source) {
+                    this.open(at, source, flow);
                 }
-            } else if (this.isShow(name)) {
+            } else if (this.uses.isShowingCall(at)) {
                 continue;
-            } else if (!READERS.has(name) || SQL_RUNNERS.has(name)) {
+            } else if (!READERS.has(name) || SQL_RUNNERS.has(name) ||
+                SQL_DIRECT.has(name)) {
                 this.passed(at + 2, close, flow);
             }
         }
@@ -786,20 +830,126 @@ export class SqlFlow implements ISqlCallScan {
         return this.inside.has(name);
     }
 
-    private isShow(name: string): boolean {
-        return showsText(name, this.own.has(name));
-    }
-
     /** Попадёт ли значение этой переменной только на экран. */
     private isOnlyShown(name: number): boolean {
-        return sqlTextUsesOf(this.tokens).isOnlyShown(this.tokens[name]);
+        return this.uses.isOnlyShown(this.tokens[name]);
     }
 
-    protected method(at: number, name: string, close: number, flow: IFlow): void {
+    /** `cmd.Execute` и `RsdCommand(текст).Execute`: команда выполняется. */
+    private execute(at: number, flow: IFlow, hasArguments = false): void {
+        const end = at - 1;
+        const name = this.symbol(end - 2, ".") ? "" : this.word(end - 1);
+        const start = this.symbol(end - 1, ")")
+            ? openBracketBefore(this.tokens, end - 1) - 1 : -1;
+        const command = name
+            ? flow.values.get(name)
+            : SQL_COMMANDS.has(this.word(start))
+                ? this.value(start, end, flow) : undefined;
+
+        if (command?.kind === "command") {
+            this.report(
+                at,
+                command.texts,
+                /* `cmd.Execute(a, b)` передаёт значения сам. */
+                hasArguments ? undefined : command.lists,
+                flow
+            );
+        } else if (this.commands.has(name)) {
+            this.report(at, UNKNOWN, undefined, flow);
+        }
+
+        if (name) {
+            this.executed.add(name);
+        }
+    }
+
+    /**
+     * Набор по тексту или по команде.
+     *
+     * Запрос по команде выполнится при первом чтении, а до него её вправе
+     * дополнить и выполнить сами: `rs = RsdRecordset(cmd); cmd.AddParam(…);
+     * cmd.Execute;`.
+     */
+    private open(at: number, [from, to]: Span, flow: IFlow): void {
+        const name = to === from + 1 ? this.word(from) : "";
+        const known = name
+            ? flow.values.get(name)
+            : SQL_COMMANDS.has(this.word(from))
+                ? this.value(from, to, flow) : undefined;
+
+        if (known?.kind !== "command" && !this.commands.has(name)) {
+            this.report(at, this.text(from, to, flow), undefined, flow);
+            return;
+        }
+
+        /* До команды, созданной на месте, доберутся через `rs.Command`. */
+        const later = name ? this.laterUse(from) : "change";
+
+        if (this.executed.has(name) || later === "execute") {
+            return;
+        }
+
+        this.report(
+            at,
+            known?.kind === "command" ? known.texts : UNKNOWN,
+            known?.kind === "command" && later === "none"
+                ? known.lists : undefined,
+            flow
+        );
+    }
+
+    /** Что делают с командой после этого места, пока имя не занято другой. */
+    private laterUse(place: number): "execute" | "change" | "none" {
+        const next = this.nextSame ||= this.linkSameNames();
+        let result: "change" | "none" = "none";
+
+        for (let at = next[place]; at < this.end; at = next[at]) {
+            const member = this.symbol(at + 1, ".") ? this.word(at + 2) : "";
+
+            if (member === "execute") {
+                return "execute";
+            }
+
+            if (this.symbol(at + 1, "=")) {
+                break;
+            }
+
+            /* `cmd.Value("id") = 5` меняет значение, а не список. */
+            if (!KEEPS_LIST.has(member)) {
+                result = "change";
+            }
+        }
+
+        return result;
+    }
+
+    /** Для каждого имени — место следующего такого же. */
+    private linkSameNames(): number[] {
+        const { length } = this.tokens;
+        const last = new Map<string, number>();
+        const next = new Array<number>(length).fill(length);
+
+        for (let at = length - 1; at >= 0; at--) {
+            const word = this.symbol(at - 1, ".") ? "" : this.word(at);
+
+            if (word) {
+                next[at] = last.get(word) ?? length;
+                last.set(word, at);
+            }
+        }
+
+        return next;
+    }
+
+    protected method(
+        at: number, name: string, close: number, flow: IFlow
+    ): void {
         const owner = this.symbol(at - 3, ".") ? "" : this.word(at - 2);
         const value = owner ? flow.values.get(owner) : undefined;
 
-        if (value?.kind === "command" && name === "addparam") {
+        if (name === "execute") {
+            this.execute(at, flow, close > at + 2);
+        } else if (value?.kind === "command" && name === "addparam") {
             /* `AddParam(имя, направление, значение)`. */
             const parameter = this.named(
                 this.split(at + 2, close),
@@ -811,11 +961,11 @@ export class SqlFlow implements ISqlCallScan {
                 ...value,
                 lists: value.lists && withParameter(value.lists, parameter)
             });
-        } else if (value?.kind === "command" && name === "execute") {
-            /* `cmd.Execute(a, b)` передаёт значения сам. */
-            if (close === at + 2) {
-                this.report(at, value.texts, value.lists, flow);
-            }
+        } else if (value?.kind === "command" && name === "value" &&
+            this.symbol(close + 1, "=") &&
+            value.lists?.every(list => list.value.length === 0)) {
+            /* `cmd.Value("id") = 5` без AddParam: откуда параметр, не видно. */
+            flow.values.set(owner, { ...value, lists: undefined });
         } else if (
             value && value.kind !== "text" &&
             name !== "value" && name !== "param"
@@ -831,7 +981,7 @@ export class SqlFlow implements ISqlCallScan {
         for (const [first, last] of this.split(from, to)) {
             /* Запрос собран прямо в аргументе чужой процедуры. */
             if (this.tokens[first].kind === "string" && last > first + 1 &&
-                !sqlTextUsesOf(this.tokens).isShownAt(this.tokens[first])) {
+                !this.uses.isShownAt(this.tokens[first])) {
                 this.use(this.text(first, last, flow));
             }
 
@@ -855,11 +1005,6 @@ export class SqlFlow implements ISqlCallScan {
     /** Запрос с этим текстом уйдёт в базу. */
     protected launched(texts: Texts): void {
         this.findGlued(texts);
-    }
-
-    /** RsdRecordset и TRsbDataSet: им отдают и текст, и команду. */
-    protected opened(texts: Texts): void {
-        this.use(texts);
     }
 
     protected report(
@@ -993,7 +1138,7 @@ export class SqlFlow implements ISqlCallScan {
                 ? this.text(text[0], text[1], flow)
                 : always("");
 
-            /* Команду отдают и RsdRecordset: там её запуска не видно. */
+            /* Выполнить её могут и там, где этого не видно. */
             this.launched(texts);
 
             return {

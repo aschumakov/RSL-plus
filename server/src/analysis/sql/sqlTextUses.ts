@@ -17,9 +17,12 @@ import {
 } from "../../parsing/lexer";
 import { openBracketBefore, wordOf } from "../codeUnits";
 import { PURE_CALLS } from "../pureCalls";
-import { showsText } from "../shownText";
+import { SHOWS_TEXT, soundsLikeShowing } from "../shownText";
+import type { RslSqlRunner } from "./sqlNames";
 
 export interface ISqlTextUses {
+    /** Ответы верны, что бы ни лежало в подключённых файлах. */
+    readonly isAlone: boolean;
     /**
      * Значение переменной увидит только пользователь либо никто.
      *
@@ -28,7 +31,12 @@ export interface ISqlTextUses {
     isOnlyShown(name: IRslToken): boolean;
     /** Текст показывают прямо здесь: `MsgBox(Trim("select …"))`. */
     isShownAt(text: IRslToken): boolean;
+    /** Процедура, чьё имя стоит на этом месте, текст только показывает. */
+    isShowingCall(name: number): boolean;
 }
+
+/** Что делает с текстом процедура, которая лишь названа как протокол. */
+type RunnerAt = (name: IRslToken) => RslSqlRunner | undefined;
 
 interface IVariable {
     /** Отдают в MsgBox и подобные. */
@@ -37,8 +45,10 @@ interface IVariable {
     isUsed: boolean;
     /** Прочесть её вправе и тот, кого здесь не видно. */
     isShared: boolean;
-    /** Во что её переписали: `head` в `sql = head + "…"`. */
-    copies: Set<IVariable>;
+    /** Её переписали в другую: `head` в `sql = head + "…"`. */
+    isCopied: boolean;
+    /** Из чего собрали её саму. */
+    sources: Set<IVariable>;
 }
 
 interface IScope {
@@ -64,21 +74,131 @@ const STATEMENTS = new Set([
     ...BLOCK_OPENERS, "end", "else", "elif", "onerror", "return"
 ]);
 
-const usesByTokens = new WeakMap<readonly IRslToken[], ISqlTextUses>();
+const variablesByTokens = new WeakMap<readonly IRslToken[], Variables>();
 
 /** Один разбор на версию файла; файл читается, только когда спросят. */
-export function sqlTextUsesOf(tokens: readonly IRslToken[]): ISqlTextUses {
-    let uses = usesByTokens.get(tokens);
+export function sqlTextUsesOf(
+    tokens: readonly IRslToken[],
+    runnerAt: RunnerAt
+): ISqlTextUses {
+    let variables = variablesByTokens.get(tokens);
 
-    if (!uses) {
-        uses = new TextUses(tokens);
-        usesByTokens.set(tokens, uses);
+    if (!variables) {
+        variables = new Variables(tokens);
+        variablesByTokens.set(tokens, variables);
     }
 
-    return uses;
+    return new TextUses(tokens, variables, runnerAt);
 }
 
+/** Ответы: к прочитанному в файле добавлено, что делают чужие процедуры. */
 class TextUses implements ISqlTextUses {
+    private readonly showing = new Map<number, boolean>();
+    /** Переменные, чей текст может дойти до базы. */
+    private running: ReadonlySet<IVariable> | undefined;
+
+    constructor(
+        private readonly tokens: readonly IRslToken[],
+        private readonly variables: Variables,
+        private readonly runnerAt: RunnerAt
+    ) {}
+
+    get isAlone(): boolean {
+        this.variables.read();
+
+        return !this.variables.hasAsked;
+    }
+
+    isOnlyShown(name: IRslToken): boolean {
+        const variable = this.variables.at(this.placeOf(name), wordOf(name));
+
+        this.running ||= this.findRunning();
+
+        return variable !== undefined && !this.running.has(variable);
+    }
+
+    isShownAt(text: IRslToken): boolean {
+        this.variables.read();
+
+        for (
+            let open = openBracketBefore(this.tokens, this.placeOf(text));
+            open >= 0;
+            open = openBracketBefore(this.tokens, open)
+        ) {
+            const role = this.variables.roleOf(open - 1);
+
+            if (role !== "same") {
+                return role === "show" ||
+                    role === "ask" && this.isShowingCall(open - 1);
+            }
+        }
+
+        return false;
+    }
+
+    isShowingCall(name: number): boolean {
+        this.variables.read();
+
+        const role = this.variables.roleOf(name);
+
+        if (role !== "ask") {
+            return role === "show";
+        }
+
+        let isShowing = this.showing.get(name);
+
+        if (isShowing === undefined) {
+            isShowing = this.runnerAt(this.tokens[name]) === undefined;
+            this.showing.set(name, isShowing);
+        }
+
+        return isShowing;
+    }
+
+    private placeOf(token: IRslToken): number {
+        return lowerBoundTokenIndex(this.tokens, token.start);
+    }
+
+    /**
+     * От тех, кого читают, — назад, к тем, из кого их собрали.
+     *
+     * Каждая переписанная переменная проходится один раз: иначе длинная
+     * цепочка `b = a; c = b; …` стоила бы квадрата, а рекурсия — стека.
+     */
+    private findRunning(): ReadonlySet<IVariable> {
+        const { asked } = this.variables;
+        const shown = new Set<IVariable>();
+        const running = new Set<IVariable>();
+
+        for (const { variable, call } of asked) {
+            (this.isShowingCall(call) ? shown : running).add(variable);
+        }
+
+        for (const variable of this.variables.all) {
+            if (variable.isUsed ||
+                /* Здесь её не читают — значит, она для кого-то ещё. */
+                variable.isShared && !variable.isCopied &&
+                    !variable.isShown && !shown.has(variable)) {
+                running.add(variable);
+            }
+        }
+
+        /* Добавленное по ходу обхода Set обойдёт тоже. */
+        for (const variable of running) {
+            variable.sources.forEach(source => running.add(source));
+        }
+
+        return running;
+    }
+}
+
+/** Переменные файла и то, куда их значения отдают в нём самом. */
+class Variables {
+    readonly all: IVariable[] = [];
+    /** Отданные процедурам, о которых говорит только имя. */
+    readonly asked: { variable: IVariable; call: number }[] = [];
+    /** Такие процедуры в файле зовут, хотя бы и не с переменной. */
+    hasAsked = false;
     private scopes: IScope[] | undefined;
     /** Процедуры и классы файла. */
     private readonly own = new Set<string>();
@@ -89,36 +209,7 @@ class TextUses implements ISqlTextUses {
 
     constructor(private readonly tokens: readonly IRslToken[]) {}
 
-    isOnlyShown(name: IRslToken): boolean {
-        const at = this.placeOf(name);
-        const variable = this.variableAt(at, wordOf(name));
-
-        return variable !== undefined && !mayRun(variable, new Set());
-    }
-
-    isShownAt(text: IRslToken): boolean {
-        this.read();
-
-        for (
-            let open = openBracketBefore(this.tokens, this.placeOf(text));
-            open >= 0;
-            open = openBracketBefore(this.tokens, open)
-        ) {
-            const role = this.roleOf(open - 1);
-
-            if (role !== "same") {
-                return role === "show";
-            }
-        }
-
-        return false;
-    }
-
-    private placeOf(token: IRslToken): number {
-        return lowerBoundTokenIndex(this.tokens, token.start);
-    }
-
-    private variableAt(at: number, name: string): IVariable | undefined {
+    at(at: number, name: string): IVariable | undefined {
         let scope: IScope | undefined;
 
         for (const item of this.read()) {
@@ -135,7 +226,7 @@ class TextUses implements ISqlTextUses {
     }
 
     /** Области по порядку: последняя подходящая — самая внутренняя. */
-    private read(): readonly IScope[] {
+    read(): readonly IScope[] {
         if (!this.scopes) {
             this.scopes = this.readScopes();
             this.readUses(this.scopes);
@@ -261,18 +352,22 @@ class TextUses implements ISqlTextUses {
         this.declared.add(place);
 
         if (!scope.names.has(name)) {
-            scope.names.set(name, {
+            const variable: IVariable = {
                 isShown: false,
                 isUsed: this.keyword(scope.from) === "class",
                 isShared,
-                copies: new Set()
-            });
+                isCopied: false,
+                sources: new Set()
+            };
+
+            this.all.push(variable);
+            scope.names.set(name, variable);
         }
     }
 
     private readUses(scopes: readonly IScope[]): void {
         const { tokens } = this;
-        const calls: { close: number; role: Role }[] = [];
+        const calls: ICall[] = [];
         let nextScope = 1;
         let scope = scopes[0];
         /** Чему присваивают в этом операторе; null — чему-то неизвестному. */
@@ -315,9 +410,11 @@ class TextUses implements ISqlTextUses {
             }
 
             if (isSymbolToken(tokens[at + 1], "(") && !this.declared.has(at)) {
+                const role = this.roleOf(at);
+
+                this.hasAsked ||= role === "ask";
                 calls.push({
-                    close: matchingParenIndex(tokens, at + 1),
-                    role: this.roleOf(at)
+                    at, close: matchingParenIndex(tokens, at + 1), role
                 });
             }
 
@@ -339,21 +436,24 @@ class TextUses implements ISqlTextUses {
                 continue;
             }
 
-            const role = roleAmong(calls);
+            const { role, at: call } = receiverAmong(calls);
 
             if (role === "show") {
                 variable.isShown = true;
+            } else if (role === "ask") {
+                this.asked.push({ variable, call });
             } else if (role === "use" || role === "same" && !target) {
                 variable.isUsed = true;
             } else if (role === "same" && target && target !== variable) {
                 /* `sql = sql + …` текст никуда не отдаёт. */
-                variable.copies.add(target);
+                variable.isCopied = true;
+                target.sources.add(variable);
             }
         }
     }
 
     /** Что вызов с этим именем делает со своим аргументом. */
-    private roleOf(at: number): Role {
+    roleOf(at: number): Role {
         const name = wordOf(this.tokens[at]);
 
         /* `("a" + b)` — просто скобки. */
@@ -370,7 +470,9 @@ class TextUses implements ISqlTextUses {
             ? "same"
             : CONDITIONS.has(name)
                 ? "look"
-                : showsText(name, this.own.has(name)) ? "show" : "use";
+                : SHOWS_TEXT.has(name) && !this.own.has(name)
+                    ? "show"
+                    : soundsLikeShowing(name) ? "ask" : "use";
     }
 
     /** Слово, если это не имя члена: `rs.End` блока не закрывает. */
@@ -379,17 +481,28 @@ class TextUses implements ISqlTextUses {
     }
 }
 
-/** same — вернёт его дальше; look — только проверит. */
-type Role = "show" | "use" | "look" | "same";
+/**
+ * same — вернёт его дальше; look — только проверит; ask — по имени похоже, что
+ * покажет, но спросить надо само объявление.
+ */
+type Role = "show" | "use" | "look" | "same" | "ask";
 
-function roleAmong(calls: readonly { role: Role }[]): Role {
+interface ICall {
+    /** Место имени. */
+    at: number;
+    close: number;
+    role: Role;
+}
+
+/** Кому достанется значение, пройдя через `Trim` и просто скобки. */
+function receiverAmong(calls: readonly ICall[]): Pick<ICall, "at" | "role"> {
     for (let at = calls.length - 1; at >= 0; at--) {
         if (calls[at].role !== "same") {
-            return calls[at].role;
+            return calls[at];
         }
     }
 
-    return "same";
+    return { at: -1, role: "same" };
 }
 
 function resolve(
@@ -405,18 +518,4 @@ function resolve(
     }
 
     return undefined;
-}
-
-/** Дойдёт ли значение туда, где его выполнят. */
-function mayRun(variable: IVariable, seen: Set<IVariable>): boolean {
-    if (seen.has(variable)) {
-        return false;
-    }
-
-    seen.add(variable);
-
-    return variable.isUsed ||
-        /* Здесь её не читают — значит, она для кого-то ещё. */
-        variable.isShared && !variable.isShown && variable.copies.size === 0 ||
-        [...variable.copies].some(copy => mayRun(copy, seen));
 }
