@@ -534,6 +534,17 @@ export const RSL_DIAGNOSTIC_RULES: readonly IRslDiagnosticRule[] = [
         produces: true
     },
     {
+        /* `Import osfile, "osfile.d32"`: повтор или два разных модуля. */
+        id: "libraryImports",
+        phase: "workspace",
+        settings: ["structure"],
+        requires: [],
+        depends: WITH_CATALOG,
+        cache: "file",
+        resumable: false,
+        produces: true
+    },
+    {
         id: "ambiguousReferences",
         phase: "workspace",
         settings: ["ambiguousReferences"],

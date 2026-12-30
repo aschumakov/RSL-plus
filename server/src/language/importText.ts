@@ -18,10 +18,14 @@ export function isPlainModuleName(name: string): boolean {
     return PLAIN_NAME.test(name) && !isReservedWord(name);
 }
 
+/** Расширение, которое RSL понимает сам: `.mac` к нему не приписывают. */
+const COMPILED = /\.(?:d32|dlm|rsm)$/iu;
+
 /** Имя модуля, каким его вписывают в Import: `lib` или `"gtconst.inc"`. */
 export function rslImportText(name: string): string {
     return name.split(/[\\/]/u).every(isPlainModuleName)
         ? name
-        : "\"" + (isRslFileName(name) ? name : name + ".mac")
+        : "\"" + (isRslFileName(name) || COMPILED.test(name)
+            ? name : name + ".mac")
             .replace(/\\/gu, "\\\\") + "\"";
 }

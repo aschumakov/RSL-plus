@@ -22,9 +22,6 @@ export function isRslFileName(name: string): boolean {
     return /\.(?:mac|inc)$/iu.test(name);
 }
 
-/** Те же файлы для наблюдателей и фильтров редактора. */
-export const RSL_FILES_GLOB = "**/*.{mac,inc}";
-
 /**
  * Путь модуля из строкового написания.
  *

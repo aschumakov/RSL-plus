@@ -110,7 +110,11 @@ export function buildRslPlatformModuleDiagnostics(
             token.value + " описан в модуле " + owner + ", который не подключён",
             RSL_PLATFORM_MODULE_NOT_IMPORTED_CODE,
             false,
-            { moduleName: owner, name: token.value }
+            {
+                moduleName: catalog.importName(owner, name => resolver
+                    .workspaceIndex.resolveWorkspaceFile(name).kind !== "missing"),
+                name: token.value
+            }
         ));
     }
 

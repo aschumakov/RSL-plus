@@ -21,6 +21,7 @@ import type {
 import type { BuiltinCatalog } from "./builtins/builtinSymbol";
 import type { PlatformModuleCatalog } from "./builtins/platformModuleCatalog";
 import { getDefaults } from "./defaults";
+import type { IRslAssignedValues } from "./resolver/assignmentInference";
 import type { IRslValueType } from "./resolver/memberResolver";
 import type { IResolvedSymbol, IRslFastClass } from "./resolver/resolvedSymbol";
 import { RslResolverParts } from "./resolver/resolverParts";
@@ -333,9 +334,11 @@ export class RslScopeResolver {
         return this.parts.returns.returnInferenceEnabled;
     }
 
-    /** Не мог ли в переменной здесь оказаться и объект другого класса. */
-    isTypeCertainAt(uri: string, tree: RslSymbol, offset: number): boolean {
-        return this.parts.variables.isTypeCertainAt(uri, tree, offset);
+    /** Что ещё присваивают переменной: см. analysis/objectTypeCertainty. */
+    assignedValuesAt(
+        module: IIndexedModule, receiver: IRslToken
+    ): IRslAssignedValues | undefined {
+        return this.parts.variables.assignedValuesAt(module, receiver);
     }
 
     /** Выполнить без вывода типа результата по return. */

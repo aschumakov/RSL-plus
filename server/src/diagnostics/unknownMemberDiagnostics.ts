@@ -5,6 +5,7 @@ import {
     rslEnclosingClassKey
 } from "../analysis/ownClasses";
 import { splitRslDottedName } from "../analysis/declarationPath";
+import { isRslObjectTypeCertain } from "../analysis/objectTypeCertainty";
 import { type IRslToken, isSymbolToken, normalizeIdentifier } from "../parsing/lexer";
 import { isRslVariableSymbol } from "./nameCheckScopes";
 import type { RslScopeResolver } from "../scopeResolver";
@@ -379,9 +380,8 @@ export function createRslMemberChecker(
              * Другой метод кладёт в то же поле другой объект: `Sums` из
              * inc_orders.mac наследник заполняет своим классом.
              */
-            if (receiver.kind === "identifier" && !resolver.isTypeCertainAt(
-                module.uri, module.symbolTree, receiver.start
-            )) {
+            if (receiver.kind === "identifier" &&
+                !isRslObjectTypeCertain(module, resolver, receiver)) {
                 return undefined;
             }
 

@@ -169,7 +169,9 @@ export async function answer(
             const shadowed = found.lines.some(line =>
                 line.note !== "library" &&
                 (!line.container || name.includes(".")));
-            const platform = shadowed ? [] : platformReference(name);
+            const platform = shadowed ? [] : platformReference(
+                name, module => catalog.resolveModule(module).length > 0
+            );
 
             if (
                 found.lines.length === 0 && platform.length === 0 &&
@@ -223,7 +225,7 @@ export async function answer(
             if (changed.length === 0) {
                 return {
                     summary: ["относительно " + revision +
-                        " изменено файлов .mac: 0"],
+                        " изменено файлов .mac и .inc: 0"],
                     lines: []
                 };
             }

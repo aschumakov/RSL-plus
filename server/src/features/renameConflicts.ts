@@ -22,6 +22,7 @@ import {
     isRslImporterNamePlace,
     RslImporterNames
 } from "../analysis/imports/importerNames";
+import { isRslObjectTypeCertain } from "../analysis/objectTypeCertainty";
 import type { ReferenceIndex } from "../analysis/referenceIndex";
 import { isRslNameTakenByBuiltin } from "../builtins/takenNames";
 import { sameUri, uriKey } from "../core/identity/uriKey";
@@ -30,7 +31,8 @@ import { getDefaults } from "../defaults";
 import {
     isAfterDot,
     lowerBoundTokenIndex,
-    normalizeIdentifier
+    normalizeIdentifier,
+    type IRslToken
 } from "../parsing/lexer";
 import {
     getScopeChain,
@@ -271,7 +273,8 @@ class RenameCheck {
 
     /**
      * Правимые файлы, где новое имя уже занято или неоднозначно, хотя в
-     * тексте его может и не быть: его даёт Import или базовый класс.
+     * тексте его может и не быть: его даёт Import или базовый класс. Для члена
+     * важно и то, чей объект лежит слева от точки.
      */
     suspects(uris: readonly string[]): string[] {
         return this.isTopLevel
@@ -279,7 +282,7 @@ class RenameCheck {
                 this.isTakenIn(uri) || this.after.seesSeveral(uri, this.newName) ||
                 this.classes.classesOf(uri).some(place => this.inherits(place))
             ))
-            : [];
+            : uris.filter(uri => this.edited.has(uriKey(uri)));
     }
 
     conflictIn(module: IIndexedModule): string | undefined {
@@ -405,10 +408,14 @@ class RenameCheck {
         }
 
         if (
-            tokens[at].kind !== "identifier" || isAfterDot(tokens, at) ||
+            tokens[at].kind !== "identifier" ||
             isOwn && offset === this.target.start
         ) {
             return undefined;
+        }
+
+        if (isAfterDot(tokens, at)) {
+            return this.ofReceiver(module, tokens[at - 2]);
         }
 
         const chain = getScopeChain(module.symbolTree, offset);
@@ -437,6 +444,36 @@ class RenameCheck {
             !isOwn && this.isTakenIn(module.uri)
         )
             ? this.captured(module.uri, tokens[at].line)
+            : undefined;
+    }
+
+    /**
+     * `S.Save()`, а в S кладут и объект чужого класса со своим Save: его член
+     * остался бы со старым именем.
+     */
+    private ofReceiver(
+        module: IIndexedModule, receiver: IRslToken
+    ): string | undefined {
+        const { uri, symbolTree } = module;
+        const others = receiver.kind === "identifier"
+            ? this.resolver.assignedValuesAt(module, receiver)?.others || [] : [];
+        const other = others.find(({ typeName }) => {
+            const found = this.resolver
+                .resolveTypeName(uri, symbolTree, typeName);
+
+            const place = found && { uri: found.uri, path: found.symbol.name };
+
+            return place && !this.heirs.some(heir =>
+                sameUri(heir.uri, place.uri) && normalizeIdentifier(heir.path) ===
+                    normalizeIdentifier(place.path)) &&
+                [place, ...this.classes.ancestors(place)].some(item =>
+                    this.classes.member(item, this.target.symbol.name));
+        });
+
+        return other && !isRslObjectTypeCertain(module, this.resolver, receiver)
+            ? `В ${receiver.value} бывает и объект класса ${other.typeName}, ` +
+                `а его ${this.target.symbol.name} не переименуется: ` +
+                `${uriFileName(uri)}, строка ${receiver.line + 1}`
             : undefined;
     }
 

@@ -49,6 +49,7 @@
 - **importedSymbolLookup** — Символы, видимые через Import ТЕКУЩЕГО текста.
 - **macroFileTargets** — ExecMacroFile("файл", "Процедура"): есть ли в файле такая процедура.
 - **memberSet** — Состав класса — один ответ на всех. Тесты: chain-features, class-hierarchy, class-member-diagnostics, platform-module-names, unknown-member-sources.
+- **objectTypeCertainty** — Наверняка ли в переменной лежит объект выведенного класса.
 - **ownClasses** — Сколько классов с таким именем объявлено в файле.
 - **parameterEffects** — Какие переданные переменные процедура меняет у вызывающего.
 - **passwords** — Пароли, записанные прямо в коде.
@@ -203,7 +204,7 @@
 ## server/src
 
 - **defaults** — Встроенные символы стандартной библиотеки: готовый каталог. Тесты: access-chain-types, chain-features, diagnostics-cache-lanes, diagnostics, extended-language-features, fast-completion и ещё 15.
-- **diagnostics** — Точка входа диагностик. Тесты: class-member-diagnostics, diagnostic-rules, diagnostic-visibility, diagnostics, execution-flow, expression-checks и ещё 23.
+- **diagnostics** — Точка входа диагностик. Тесты: class-member-diagnostics, diagnostic-rules, diagnostic-visibility, diagnostics, execution-flow, expression-checks и ещё 24.
 - **execMacroDefinition** — Имена макросов и файлов в строках: ExecMacro, ExecMacroFile, Import. Тесты: catalog-warmup, import-extractors, import-file-definition.
 - **folding** — Строит folding ranges на общем RSL token stream. Тесты: language-reference, parser-regressions.
 - **interfaces** — Общие типы сервера; настройки — из shared/protocol.
@@ -389,7 +390,7 @@
 - **blockHeader** — Заголовок блока: где кончается заголовок и начинается тело.
 - **importDirective** — Где слово Import начинает директиву, а где это обычное имя.
 - **importText** — Как имя модуля пишут в Import: с кавычками или без. Тесты: inc-modules.
-- **moduleName** — Имя модуля RSL: разбор написания и приведение к общему виду. Тесты: inc-modules.
+- **moduleName** — Имя модуля RSL: разбор написания и приведение к общему виду. Тесты: inc-modules, rsl-files.
 - **procedureCallbackCatalog** — Описания параметров, в которых стандартная библиотека RSL принимает процедуру, ссылку @Proc или MethodRef, созданный через R2M.
 - **rslLanguageReference** — Единый справочник языка RSL. Тесты: language-reference.
 
@@ -398,7 +399,7 @@
 - **blockParser** — Блоки с телом и END: процедуры, классы, условия, циклы, With, OnError.
 - **classDeclarationHeader** — Заголовок класса: база, имя и параметры.
 - **declarationParser** — Объявления: Import, Var, Array, File и Record, параметры процедур.
-- **editSafety** — Не задела ли правка код рядом с собой. Тесты: refactoring-properties.
+- **editSafety** — Не задела ли правка код рядом с собой. Тесты: edit-safety, refactoring-properties.
 - **expressionParser** — Дешёвые проверки выражения по его токенам.
 - **expressionReader** — Выражение внутри предложения: где оно кончается и что в нём не так.
 - **lexer** — Общий лексер RSL. Тесты: call-site-facts, catalog-warmup, chain-features, class-member-diagnostics, cli-project-queries, declaration-selection-range и ещё 25.
@@ -425,10 +426,10 @@
 
 ## server/src/resolver
 
-- **assignmentInference** — Присваивание, из которого можно вывести тип переменной.
+- **assignmentInference** — Тип переменной по присваиваниям, которые доходят до места вопроса.
 - **classHierarchy** — Базы класса и поиск члена по ним.
 - **classResolver** — Класс по имени: в файле, в Import, в проекте, среди встроенных.
-- **codePlaces** — Где в программе стоит место: в каком макросе, классе и ветке — по дереву разбора.
+- **codePlaces** — Где в программе стоит место: в каком макросе, классе и ветке — по дереву разбора. Тесты: class-member-diagnostics.
 - **importContexts** — Полнота Import-контекста зависит от окружения документа целиком.
 - **memberResolver** — Член после точки: класс получателя и сам член.
 - **nameResolver** — Запись кэша разрешения имён: результат и интервал его действительности.
@@ -454,7 +455,7 @@
 - **incrementalModel** — Модель открытого файла с переиспользованием прошлой версии. Тесты: editing-session, incremental-model-service, incremental-parse, model-equivalence.
 - **incrementalParse** — Инкрементальный разбор: переразбирается одна изменённая единица. Тесты: incremental-parse.
 - **indexStorageService** — Каталог индекса этого запуска и право писать в него.
-- **serverCapabilities** — Что сервер умеет: ответ на initialize.
+- **serverCapabilities** — Что сервер умеет: ответ на initialize. Тесты: rsl-files.
 - **settingsService** — Хранит уже разрешённые клиентом настройки. Тесты: diagnostics-cache-lanes, problems-lifecycle, server-services.
 
 ## server/src/symbols
@@ -470,6 +471,7 @@
 - **position** — Место и диапазон в файле.
 - **quality** — Отчёт о качестве кода: что в файле стоит упростить.
 - **requests** — Свои запросы расширения к серверу: параметры и ответ.
+- **rslFiles** — Какие файлы проекта наблюдает редактор: одна маска для клиента и сервера.
 - **serverStatus** — Запросы о состоянии сервера и индекса.
 - **session** — Что клиент сообщает серверу при запуске и о смене файла.
 - **settings** — Все настройки rslPlus: общие типы клиента и сервера.

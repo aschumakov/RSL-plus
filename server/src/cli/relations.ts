@@ -391,7 +391,7 @@ export class RslRelations {
 
         return {
             summary: [
-                "относительно " + revision + " изменено файлов .mac: " +
+                "относительно " + revision + " изменено файлов .mac и .inc: " +
                     changed.length + ", процедур: " + count,
                 ...(problems.summary
                     ? ["проверка изменённых файлов" + problems.summary]

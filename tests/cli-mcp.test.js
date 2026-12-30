@@ -318,7 +318,7 @@ test("изменённое с ревизии git и кого оно задело
     git("commit", "-qm", "1");
     assert.match(
         (await server.call("rsl_usages", { changed_since: "HEAD" })).text,
-        /изменено файлов \.mac: 0/u
+        /изменено файлов \.mac и \.inc: 0/u
     );
 
     const base = fs.readFileSync(at("lib/base.mac"));
@@ -332,7 +332,7 @@ test("изменённое с ревизии git и кого оно задело
 
     const { text } = await server.call("rsl_usages", { changed_since: "HEAD" });
 
-    assert.match(text, /файлов \.mac: 2, процедур: 3/u);
+    assert.match(text, /файлов \.mac и \.inc: 2, процедур: 3/u);
     assert.match(text, /macro Run\(z\) {2}\/\/ было: macro Run\(\)/u);
     assert.match(text, /новые, из других файлов не зовут: 1 Helper2/u);
     assert.match(text, /удалена: macro Helper\(a, b\)\n {2}остались вызовы без объявления: 1: main\.mac:4/u);

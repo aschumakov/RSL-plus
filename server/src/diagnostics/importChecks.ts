@@ -68,19 +68,7 @@ export function addBasicImportDiagnostics(
         const normalizedImport = normalizeModuleReference(reference.moduleName);
 
         if (seenImports.has(normalizedImport)) {
-            result.push(createImportDiagnostic(
-                module,
-                reference,
-                DiagnosticSeverity.Information,
-                `Модуль ${reference.moduleName} импортирован повторно`,
-                "duplicate-import",
-                true,
-                {
-                    start: reference.start,
-                    end: reference.end,
-                    moduleName: reference.moduleName
-                }
-            ));
+            result.push(repeatedImport(module, reference));
         } else {
             seenImports.add(normalizedImport);
         }
@@ -92,14 +80,13 @@ export function addBasicImportDiagnostics(
             .replace(/\.(?:mac|rsm|d32|dlm)$/iu, "");
         const previous = importedByStem.get(stem);
         if (previous && previous !== normalizedImport) {
-            result.push(createImportDiagnostic(
-                module,
-                reference,
-                DiagnosticSeverity.Error,
-                "Нельзя импортировать файлы с одинаковым именем и " +
-                    "разными расширениями",
-                "duplicate-import-basename"
-            ));
+            /*
+             * Одно ли это и то же, решает каталог: см.
+             * addLibraryImportDiagnostics.
+             */
+            if (!isLibraryPair(previous, normalizedImport)) {
+                result.push(sameNameImport(module, reference));
+            }
         } else if (stem) {
             importedByStem.set(stem, normalizedImport);
         }
@@ -108,6 +95,94 @@ export function addBasicImportDiagnostics(
          * Отсутствие файла в workspace не является ошибкой:
          * модуль может входить в базовую поставку RS-Bank.
          */
+    }
+}
+
+/** Библиотека рядом с одноимённым файлом; к именам разбор приписал `.mac`. */
+function isLibraryPair(left: string, right: string): boolean {
+    const isLibrary = (name: string): boolean => name.endsWith(".d32.mac");
+    const isMacro = (name: string): boolean => /^[^.]*\.mac$/u.test(
+        name.replace(/^.*\//u, ""));
+
+    return isLibrary(left) && isMacro(right) ||
+        isLibrary(right) && isMacro(left);
+}
+
+function repeatedImport(
+    module: IIndexedModule, reference: IImportDefinitionTarget
+): Diagnostic {
+    return createImportDiagnostic(
+        module,
+        reference,
+        DiagnosticSeverity.Information,
+        `Модуль ${reference.moduleName} импортирован повторно`,
+        "duplicate-import",
+        true,
+        {
+            start: reference.start,
+            end: reference.end,
+            moduleName: reference.moduleName
+        }
+    );
+}
+
+function sameNameImport(
+    module: IIndexedModule, reference: IImportDefinitionTarget
+): Diagnostic {
+    return createImportDiagnostic(
+        module,
+        reference,
+        DiagnosticSeverity.Error,
+        "Нельзя импортировать файлы с одинаковым именем и " +
+            "разными расширениями",
+        "duplicate-import-basename"
+    );
+}
+
+/**
+ * `Import osfile, "osfile.d32"` — повтор, если своего osfile.mac в проекте
+ * нет; иначе это два разных модуля с одним именем.
+ *
+ * Проверка workspace-фазы: ответ зависит от состава проекта и каталога.
+ */
+export function addLibraryImportDiagnostics(
+    module: IIndexedModule,
+    index: WorkspaceIndex,
+    platform: PlatformModuleCatalog | undefined,
+    result: Diagnostic[]
+): void {
+    const seen = new Map<string, IImportDefinitionTarget>();
+    const names = new Set<string>();
+    const hasFile = (name: string): boolean =>
+        index.resolveWorkspaceFile(name).kind !== "missing" ||
+        index.importedModule(name) !== undefined;
+
+    for (const reference of GetImportDefinitionTargetsFromTokens(
+        module.lex.tokens
+    )) {
+        const name = normalizeModuleReference(reference.moduleName);
+        const stem = name.replace(/^.*\//u, "").replace(/(?:\.d32)?\.mac$/u, "");
+        const previous = seen.get(stem);
+
+        /* То же написание второй раз назвала локальная проверка. */
+        if (names.has(name)) {
+            continue;
+        }
+
+        names.add(name);
+
+        if (!previous) {
+            seen.set(stem, reference);
+        } else if (isLibraryPair(
+            normalizeModuleReference(previous.moduleName), name
+        )) {
+            result.push(
+                [previous, reference].every(({ rawText }) =>
+                    platform?.importsPlatformModule(rawText, hasFile))
+                    ? repeatedImport(module, reference)
+                    : sameNameImport(module, reference)
+            );
+        }
     }
 }
 

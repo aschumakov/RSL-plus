@@ -94,7 +94,7 @@ export class RslQuerySession {
         });
     }
 
-    /** Файл .mac по пути от корня или по имени модуля. */
+    /** Файл .mac или .inc по пути от корня или по имени модуля. */
     async resolveFile(name: string): Promise<string> {
         const direct = canonicalPath(this.contextRoot, name);
         const file = fs.existsSync(direct) && fs.statSync(direct).isFile()
@@ -102,7 +102,7 @@ export class RslQuerySession {
             : moduleFile(name, await this.freshCatalog());
 
         if (!isRslFileName(file)) {
-            throw new QueryError("это не файл .mac: " + name);
+            throw new QueryError("это не файл .mac или .inc: " + name);
         }
 
         return file;

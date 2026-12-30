@@ -15,6 +15,7 @@ const { isFullTestRun } = require("./test-mode");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { buildRslDiagnostics } = require("../server/out/diagnostics");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
+const { rslOwnClassLine } = require("../server/out/resolver/codePlaces");
 const { lexRsl } = require("../server/out/parsing/lexer");
 const {
     findRslMemberSetMember,
@@ -956,4 +957,114 @@ test("тип поля и переменной файла — по всем пр�
             codes(diagnostics, "unknown-member").length, expected, label
         );
     }
+});
+
+/** Сколько раз член назван неизвестным в main.mac; heir — ещё один файл. */
+function unknownMembers(source, heir) {
+    const KID = "file:///d:/members/kid.mac";
+    const index = new WorkspaceIndex();
+
+    index.registerWorkspaceFiles([MAIN, KID]);
+
+    if (heir) {
+        index.updateExternalModule(KID, heir, 1);
+    }
+
+    const module = index.updateOpenModule(MAIN, source, 1);
+
+    return codes(buildRslDiagnostics(module, index), "unknown-member").length;
+}
+
+test("тип объекта: вызов, круг цикла и запись снаружи", () => {
+    const classes = "Class A()\n Macro OnlyA()\n End;\nEnd;\n" +
+        "Class B()\n Macro OnlyB()\n End;\nEnd;\n";
+    const macro = (name, body, args = "") =>
+        `Macro ${name}(${args})\n${body}\nEnd;\n`;
+    const doc = (body, extra = "") => "Class Doc()\n Var S;\n" +
+        macro("SetObject", "S = B();") + macro("Deep", "SetObject();") +
+        macro("Clean", "return x;", "x") + extra + macro("Demo", body) + "End;\n";
+    const field = "Class Doc()\n Var S;\n" + macro("Init", "S = A();") +
+        macro("Go", "S.OnlyB();") + "End;\n";
+    const global = "Var G;\n" + macro("SetG", "G = B();");
+    const loop = branch => macro("Demo", "Var S = A(), i = 0;\nWhile (i < 2)\n" +
+        `If (i == 0)\nS = B();\n${branch}\nS.OnlyB();\nEnd;\ni = i + 1;\nEnd;`);
+    const cases = [
+        /* Вызов меняет объект — или заведомо нет. */
+        ["метод", 0, doc("S = A();\nSetObject();\nS.OnlyB();")],
+        ["this", 0, doc("S = A();\nthis.SetObject();\nS.OnlyB();")],
+        ["метод через метод", 0, doc("S = A();\nDeep();\nS.OnlyB();")],
+        ["вызов в условии", 0,
+            doc("S = A();\nIf (Clean(SetObject()))\nS.OnlyB();\nEnd;")],
+        ["чистый метод", 1, doc("S = A();\nClean(1);\nS.OnlyB();")],
+        ["встроенная", 1, doc("S = A();\nprintln(1);\nS.OnlyB();")],
+        ["вызов до присваивания", 1, doc("SetObject();\nS = A();\nS.OnlyB();")],
+        ["местная переменная", 1, doc("Var x = A();\nSetObject();\nx.OnlyB();")],
+        ["глобальная", 0, global + macro("Go", "G = A();\nSetG();\nG.OnlyB();")],
+        ["вызов по имени", 0,
+            global + macro("Go", 'G = A();\nExecMacro("SetG");\nG.OnlyB();')],
+        ["по ссылке", 0, macro("Fill", "p = B();", "p:@Variant") +
+            macro("Go", "Var x = A();\nFill(x);\nx.OnlyB();")],
+        ["SetParm", 0, macro("Fill", "SetParm(0, B());", "p") +
+            macro("Go", "Var x = A();\nFill(x);\nx.OnlyB();")],
+        ["параметр только читают", 1, macro("Look", "return p;", "p") +
+            macro("Go", "Var x = A();\nLook(x);\nx.OnlyB();")],
+        ["вложенный макрос", 0, macro("Go",
+            "Var x = A();\n" + macro("In", "x = B();") + "In();\nx.OnlyB();")],
+        ["метод переопределён наследником", 0, "Class Base()\n Var S;\n" +
+            macro("Hook", "") + macro("Go", "S = A();\nHook();\nS.OnlyB();") +
+            "End;\nClass (Base) Kid()\n" + macro("Hook", "S = B();") + "End;\n"],
+
+        /* Другая ветка на прошлом круге. */
+        ["ELSE в цикле", 0, loop("Else")],
+        ["ELIF в цикле", 0, loop("Elif (i == 1)")],
+        ["вложенный цикл", 0, macro("Demo", "Var S = A(), i;\nFor (i, 0, 2)\n" +
+            "While (c)\nIf (i == 0)\nS = B();\nElse\nS.OnlyB();\n" +
+            "End;\nEnd;\nEnd;", "c")],
+        ["перекрыто в начале круга", 1, macro("Demo", "Var S;\nWhile (c)\n" +
+            "S = A();\nIf (c == 1)\nS = B();\nElse\nS.OnlyB();\nEnd;\nEnd;", "c")],
+        ["IF вокруг цикла", 1, macro("Demo", "Var S;\nIf (c)\nS = B();\nElse\n" +
+            "S = A();\nWhile (c)\nS.OnlyB();\nEnd;\nEnd;", "c")],
+
+        /* Поле меняют не из своего класса. */
+        ["запись через объект", 0,
+            field + macro("Out", "Var d = Doc();\nd.S = B();\nd.Go();")],
+        ["запись через With", 0, field +
+            macro("Out", "Var d = Doc();\nWith (d)\nS = B();\nEnd;\nd.Go();")],
+        ["поле чужого класса", 1, field + "Class Oth()\n Var S;\nEnd;\n" +
+            macro("Out", "Var d = Oth();\nd.S = B();")]
+    ];
+
+    for (const [label, expected, source] of cases) {
+        assert.strictEqual(unknownMembers(classes + source), expected, label);
+    }
+
+    /* Наследник в другом файле, в том числе через поколение. */
+    const kid = base => `Class (${base}) Kid()\n` +
+        macro("Edit", "S = B();") + "End;\n";
+
+    assert.strictEqual(unknownMembers(classes + field), 1);
+    assert.strictEqual(
+        unknownMembers(classes + field, "Import main;\n" + kid("Doc")), 0);
+    assert.strictEqual(unknownMembers(
+        classes + field + "Class (Doc) Middle()\nEnd;\n",
+        "Import main;\n" + kid("Middle")
+    ), 0);
+});
+
+test("предки класса — по текущему тексту, а не по прежнему узлу", () => {
+    /* При наборе узел Kid остаётся прежним, а Middle под ним уже другой. */
+    const { module: { syntax: { root } } } = diagnose(
+        "Class (Middle) Kid()\nEnd;\nClass (Base) Middle()\nEnd;\n" +
+        "Class Base()\nEnd;\n"
+    );
+    const [kid, middle, base] = root.children;
+    const line = children => rslOwnClassLine(
+        { syntax: { root: { ...root, children } } }, kid
+    ).map(({ name }) => name);
+
+    assert.deepStrictEqual(line([kid, middle, base]), ["Kid", "Middle", "Base"]);
+    assert.deepStrictEqual(
+        line([kid, { ...middle, baseClassName: undefined }, base]),
+        ["Kid", "Middle"]
+    );
 });

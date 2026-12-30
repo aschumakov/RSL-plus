@@ -2,7 +2,7 @@
 # Вход навыка rsl-code. Запросы к индексу, проверка и файлы .mac в их кодировке:
 #   rsl def|symbols|outline|imports|hierarchy|refs|unused|changes|text|table|quality|index|check ...   командная строка RSL-plus
 #   rsl mac info|read|replace <файл> ...                             чтение и правка в CP866/UTF-16
-#   rsl changed [--all]                                               проверка изменённых .mac
+#   rsl changed [--all]                                               проверка изменённых .mac и .inc
 # Среда выполнения: RSL_PLUS_NODE, иначе node из PATH, иначе сам VS Code
 # (Code.exe как node — так же он запускает сервер расширения).
 set -u
@@ -38,16 +38,17 @@ case "${1:-}" in
             echo "rsl changed: нужен git и репозиторий (git не найден или папка не в репозитории). Проверьте файлы явно: rsl check <файлы>" >&2
             exit 2
         fi
-        # Изменённые относительно HEAD и новые .mac; --all — и закоммиченные
+        # Изменённые относительно HEAD и новые .mac и .inc; --all — и закоммиченные
         # на ветке относительно merge-base с master.
         if [ "${1:-}" = "--all" ]; then
             base=$(git merge-base HEAD origin/master 2>/dev/null || git merge-base HEAD master 2>/dev/null || echo HEAD)
         else
             base=HEAD
         fi
-        mapfile -t files < <( { git diff --name-only --diff-filter=ACMR "$base" -- '*.mac' '*.MAC' '*.Mac'; \
-                                git ls-files --others --exclude-standard -- '*.mac' '*.MAC' '*.Mac'; } | sort -u )
-        if [ ${#files[@]} -eq 0 ]; then echo "изменённых .mac нет"; exit 0; fi
+        masks=(':(icase)*.mac' ':(icase)*.inc')
+        mapfile -t files < <( { git diff --name-only --diff-filter=ACMR "$base" -- "${masks[@]}"; \
+                                git ls-files --others --exclude-standard -- "${masks[@]}"; } | sort -u )
+        if [ ${#files[@]} -eq 0 ]; then echo "изменённых .mac и .inc нет"; exit 0; fi
         exec "$runtime" "$here/rsl-cli.js" check --context "$top" "${files[@]}"
         ;;
     check)

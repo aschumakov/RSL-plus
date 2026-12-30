@@ -16,6 +16,7 @@ import {
 import {
     buildRslImportEditForName
 } from "../completion/autoImportProvider";
+import { rslImportText } from "../../language/importText";
 import { IIndexedModule } from "../../workspaceIndex";
 import {
     lineBreakEnd,
@@ -516,7 +517,9 @@ function createAddPlatformImportAction(
         return undefined;
     }
 
-    const edit = buildRslImportEditForName(module, moduleName);
+    const edit = buildRslImportEditForName(
+        module, rslImportText(moduleName)
+    );
 
     return edit
         ? createAction(

@@ -12,6 +12,7 @@ import { deduplicateDiagnostics } from "./diagnosticFactory";
 import { finishRslDiagnostics, MAX_COMPUTED_PROBLEMS } from "./diagnosticOrder";
 import { normalizeDiagnosticSettings } from "./diagnosticSettings";
 import {
+    addLibraryImportDiagnostics,
     addSelfImportDiagnostics,
     createUnusedImportStage
 } from "./importChecks";
@@ -61,6 +62,13 @@ export function planWorkspaceRslDiagnostics(
             "selfImport",
             options.structure,
             () => addSelfImportDiagnostics(module, index, result)
+        ],
+        [
+            "libraryImports",
+            options.structure,
+            () => addLibraryImportDiagnostics(
+                module, index, resolver.platformModuleCatalog, result
+            )
         ],
         [
             "ambiguousReferences",

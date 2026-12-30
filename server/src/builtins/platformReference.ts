@@ -10,7 +10,9 @@
 import * as fs from "fs";
 import * as path from "path";
 
+import { rslImportText } from "../language/importText";
 import { resolveExtensionFile } from "../paths";
+import { platformImportName } from "./platformModuleCatalog";
 import type {
     IPlatformModuleClass,
     IPlatformModuleConstant,
@@ -224,7 +226,25 @@ function standardLines(item: IRslBuiltinDefinition, member?: string): string[] {
     return lines;
 }
 
-function platformLines(moduleName: string, name: string, member?: string): string[] {
+/** Есть ли в проекте файл с таким именем: он главнее библиотеки. */
+export type RslHasProjectFile = (moduleName: string) => boolean;
+
+/** Каким Import подключить модуль: `osfile` — или `"prnfrm.d32"`, если занято. */
+function importOf(
+    { name, library }: IPlatformModuleInfo, hasFile: RslHasProjectFile
+): string {
+    return "Import " + rslImportText(platformImportName(name, library, hasFile));
+}
+
+const GUESSED = "  документации у библиотеки нет: имена взяты из её файла, " +
+    "параметры и описания предположительны, «...» — параметры неизвестны";
+
+function platformLines(
+    moduleName: string,
+    name: string,
+    hasFile: RslHasProjectFile,
+    member?: string
+): string[] {
     const found = platformModule(moduleName);
 
     if (!found) {
@@ -233,8 +253,9 @@ function platformLines(moduleName: string, name: string, member?: string): strin
 
     const { body } = found;
     const header = (kind: string, title: string): string =>
-        "# модуль платформы " + found.name + " (нужен Import " + found.name + "): " +
-        kind + " " + title;
+        "# модуль платформы " + found.name + " (нужен " +
+        importOf(found, hasFile) + "): " + kind + " " + title +
+        (found.undocumented ? "\n" + GUESSED : "");
     const wanted = lower(name);
     const lines: string[] = [];
 
@@ -296,11 +317,14 @@ function platformLines(moduleName: string, name: string, member?: string): strin
 }
 
 /** Коротко о модуле целиком: зачем он и какие имена даёт. */
-function moduleLines(found: IPlatformModuleInfo): string[] {
+function moduleLines(
+    found: IPlatformModuleInfo, hasFile: RslHasProjectFile
+): string[] {
     const { name, library, body } = found;
     const lines = [
-        "# модуль платформы " + name + " (нужен Import " + name + ")" +
-            (library ? ": библиотека " + library : ""),
+        "# модуль платформы " + name + " (нужен " + importOf(found, hasFile) +
+            ")" + (library ? ": библиотека " + library : ""),
+        ...(found.undocumented ? [GUESSED] : []),
         ...(body.summary ? [body.summary] : [])
     ];
     const section = (title: string, items: readonly string[]): void => {
@@ -326,8 +350,9 @@ function moduleLines(found: IPlatformModuleInfo): string[] {
         line(constantHead(item), item.description)));
 
     if (body.example) {
-        lines.push("Пример:", ...body.example.split("\n").map(item =>
-            item && "  " + item));
+        lines.push("Пример:", ...body.example.split("\n").map((item, at) =>
+            item && "  " + (at === 0 && /^import\b/iu.test(item)
+                ? importOf(found, hasFile) + ";" : item)));
     }
 
     return lines;
@@ -339,7 +364,9 @@ function moduleLines(found: IPlatformModuleInfo): string[] {
  *
  * Пусто, если имя не из платформы.
  */
-export function platformReference(query: string): string[] {
+export function platformReference(
+    query: string, hasFile: RslHasProjectFile = () => false
+): string[] {
     const wanted = platformModule(query.trim());
     const [name, member] = query.trim().split(".", 2) as [string, string | undefined];
 
@@ -347,7 +374,7 @@ export function platformReference(query: string): string[] {
         return [];
     }
 
-    const lines: string[] = wanted ? moduleLines(wanted) : [];
+    const lines: string[] = wanted ? moduleLines(wanted, hasFile) : [];
     const standard = STANDARD.get(lower(name));
 
     if (standard && (!member || standard.children?.some(child =>
@@ -358,7 +385,7 @@ export function platformReference(query: string): string[] {
     loadIndex();
 
     for (const moduleName of owners?.get(lower(name)) || []) {
-        lines.push(...platformLines(moduleName, name, member));
+        lines.push(...platformLines(moduleName, name, hasFile, member));
     }
 
     return lines;

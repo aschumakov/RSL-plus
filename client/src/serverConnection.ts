@@ -19,6 +19,7 @@ import type {
     IRslClientPerformanceEvent,
     IRslInitializationOptions
 } from "../../shared/protocol/session";
+import type { RslFilesGlob } from "../../shared/protocol/rslFiles";
 import { readRslSettings, readSetting } from "./clientSettings";
 import { updateStatusBarItem } from "./macroList";
 
@@ -175,7 +176,9 @@ export function startLanguageClient(context: ExtensionContext): LanguageClient {
     };
 
     const macroFileWatcher =
-        workspace.createFileSystemWatcher("**/*.{mac,inc}");
+        workspace.createFileSystemWatcher(
+            "**/*.{[mM][aA][cC],[iI][nN][cC]}" satisfies RslFilesGlob
+        );
     /*
      * .editorconfig тоже наблюдается: из него берётся отступ при
      * форматировании, и правка файла обязана действовать сразу, а не

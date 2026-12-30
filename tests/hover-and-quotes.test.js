@@ -191,6 +191,27 @@ test("имя из неподключённого модуля названо в�
     );
 });
 
+test("свой файл с именем библиотеки: подключается сама библиотека", async () => {
+    const modules = await platform();
+    const board = stand(
+        "Macro Run()\n  Var p = RsdCommand(1);\nEnd;\n", modules);
+    const imported = () => {
+        const diagnostics = buildWorkspaceRslDiagnostics(
+            board.module, board.index, {}, undefined, board.resolver
+        ).filter(item => item.code === "platform-module-not-imported");
+
+        return buildRslCodeActions(board.module, {
+            textDocument: { uri: MAIN },
+            range: diagnostics[0].range,
+            context: { diagnostics }
+        })[0].edit.changes[MAIN][0].newText;
+    };
+
+    assert.strictEqual(imported(), "Import rsd;\n");
+    board.index.registerWorkspaceFiles([MAIN, MAIN.replace("payment", "rsd")]);
+    assert.strictEqual(imported(), 'Import "RSD.d32";\n');
+});
+
 test("подключённый модуль сообщения не даёт", async () => {
     const modules = await platform();
     const board = stand(

@@ -4,19 +4,43 @@ import {
     rslChainEnd
 } from "../analysis/accessChain";
 import { type IRslHotStamp, sameRslHotStamp } from "../analysis/semanticState";
-import { type IRslToken, isAfterDot, normalizeIdentifier } from "../parsing/lexer";
+import {
+    type IRslToken,
+    isAfterDot,
+    isSymbolToken,
+    normalizeIdentifier
+} from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";
 import {
     isRslOtherBranch,
     rslOwnClassLine,
-    rslLoopEnd,
     rslPlaceAt,
     type IRslCodePlace
 } from "./codePlaces";
 import { RslResolverPart } from "./resolverPart";
 import { getScopeChain, isAssignableObject } from "./scopeLookup";
 import { endsStatement, isInsideAssignedValue } from "./tokenLookup";
+
+/** Где переменной присвоили значение. */
+export interface IRslAssignedPlace {
+    /** Позиция имени цели присваивания. */
+    offset: number;
+    /** Макрос, класс и ветка, где оно стоит. */
+    place: IRslCodePlace;
+}
+
+/** Что могло оказаться в переменной к этому месту. */
+export interface IRslAssignedValues {
+    /** Где стоит сам вопрос. */
+    place: IRslCodePlace;
+    /** Ближайшее присваивание, которое закрывает прежние, если оно есть. */
+    from?: number;
+    /** Присваивания, где кладут объект другого или неизвестного класса. */
+    others: ReadonlyArray<IRslAssignedPlace & { typeName: string }>;
+    /** Класс, если это его поле и пишут в него не только отсюда. */
+    ofClass?: string;
+}
 
 /**
  * Присваивание, из которого можно вывести тип переменной.
@@ -27,11 +51,7 @@ import { endsStatement, isInsideAssignedValue } from "./tokenLookup";
  * поиском по всему workspace, без области видимости и без позиции, — и
  * `x = Get()` получал тип чужого класса Get из произвольного файла проекта.
  */
-interface IConstructorAssignment {
-    /** Позиция имени цели присваивания. */
-    offset: number;
-    /** Макрос, класс и ветка, где оно стоит. */
-    place: IRslCodePlace;
+interface IConstructorAssignment extends IRslAssignedPlace {
     /** NULL, число, строка или `a + b`: членов у такого значения нет. */
     isPlain?: boolean;
     /** Имя в правой части: конструктор класса или процедура. */
@@ -126,29 +146,9 @@ export class RslAssignmentInference extends RslResolverPart {
         offset: number,
         declaredSymbol?: RslSymbol
     ): string {
-        const index = this.getConstructorAssignments(module);
-        const keys: string[] = [];
-
-        if (declaredSymbol) {
-            keys.push(declaredAssignmentKey(declaredSymbol));
-        } else {
-            /*
-             * От внутренней области к модулю: одноимённая переменная соседнего
-             * Macro в эту цепочку не попадает никогда.
-             */
-            const chain = getScopeChain(tree, offset);
-            for (let position = chain.length - 1; position >= 0; position--) {
-                keys.push(implicitAssignmentKey(chain[position], receiverName));
-            }
-        }
-
-        for (const key of keys) {
-            const assignments = index.get(key);
-
-            if (!assignments || assignments.length === 0) {
-                continue;
-            }
-
+        for (const assignments of this.assignmentsOf(
+            module, tree, receiverName, offset, declaredSymbol
+        )) {
             const typeName = this.assignedTypeAt(
                 module, tree, assignments, offset, declaredSymbol
             );
@@ -161,33 +161,115 @@ export class RslAssignmentInference extends RslResolverPart {
         return "";
     }
 
+    /** Присваивания имени — от внутренней области к внешней. */
+    private assignmentsOf(
+        module: IIndexedModule,
+        tree: RslSymbol,
+        name: string,
+        offset: number,
+        declaredSymbol?: RslSymbol
+    ): IConstructorAssignment[][] {
+        const index = this.getConstructorAssignments(module);
+        /*
+         * От внутренней области к модулю: одноимённая переменная соседнего
+         * Macro в эту цепочку не попадает никогда.
+         */
+        const keys = declaredSymbol
+            ? [declaredAssignmentKey(declaredSymbol)]
+            : getScopeChain(tree, offset).reverse()
+                .map(scope => implicitAssignmentKey(scope, name));
+
+        return keys.map(key => index.get(key) || [])
+            .filter(item => item.length > 0);
+    }
+
     /**
-     * Нет ли у переменной присваивания с другим типом, которое тоже могло
-     * дойти до этого места. Подсказке хватает вероятного типа, а сказать «нет
-     * такого члена» можно, только если тип известен наверняка.
+     * Все присваивания, которые спорят с выведенным типом. Дойдут ли они до
+     * этого места, решает analysis/objectTypeCertainty: ему видны вызовы.
      */
-    isCertainAt(
+    valuesAt(
+        module: IIndexedModule,
+        tree: RslSymbol,
+        name: string,
+        offset: number,
+        symbol?: RslSymbol
+    ): IRslAssignedValues {
+        const place = rslPlaceAt(module, offset);
+        const known = this.assignmentsOf(module, tree, name, offset, symbol);
+        const assignments = known.find(item => this.assignedTypeAt(
+            module, tree, item, offset, symbol
+        )) || known[0] || [];
+        const own = this.reachingType(module, tree, assignments, offset);
+        const typeName = normalizeIdentifier(this.assignedTypeAt(
+            module, tree, assignments, offset, symbol
+        ));
+
+        const owner = symbol && !symbol.isPrivate && rslPlaceAt(
+            module, symbol.selectionRange.start
+        ).owner;
+
+        return {
+            place,
+            ofClass: owner && owner.kind === "ClassDeclaration"
+                ? owner.name : undefined,
+            from: own.isFinal && own.typeName ? own.from : undefined,
+            others: [
+                ...assignments,
+                ...symbol
+                    ? this.throughObject(module, tree, symbol, assignments)
+                    : []
+            ].filter(({ isPlain }) => !isPlain).map(item => ({
+                offset: item.offset,
+                place: item.place,
+                typeName: this.assignedTypeOf(module, tree, item)
+            })).filter(item => normalizeIdentifier(item.typeName) !== typeName)
+        };
+    }
+
+    /**
+     * Поле меняют и так: `doc.Sums = …`, `With (doc) Sums = …`.
+     *
+     * Спрашивают об этом только перед сообщением об ошибке, поэтому заранее
+     * такие места не собираются.
+     */
+    private throughObject(
         module: IIndexedModule,
         tree: RslSymbol,
         symbol: RslSymbol,
-        offset: number
-    ): boolean {
-        const assignments = this.getConstructorAssignments(module)
-            .get(declaredAssignmentKey(symbol)) || [];
-        const own = this.reachingType(module, tree, assignments, offset);
+        known: readonly IConstructorAssignment[]
+    ): IConstructorAssignment[] {
+        const tokens = this.parts.getTokens(module);
+        const name = normalizeIdentifier(symbol.name);
+        const seen = new Set(known.map(({ offset }) => offset));
+        const result: IConstructorAssignment[] = [];
 
-        /* Неизвестное присваивание рядом — неизвестен и тип. */
-        if (own.isFinal && !own.typeName) {
-            return false;
+        for (let at = 0; at + 3 < tokens.length; at++) {
+            const { kind, start, value } = tokens[at];
+
+            if (
+                kind !== "identifier" || seen.has(start) ||
+                normalizeIdentifier(value) !== name ||
+                !isSymbolToken(tokens[at + 1], "=")
+            ) {
+                continue;
+            }
+
+            const field = this.parts.tokens.resolveAt(module.uri, tree, start);
+            const item = readAssignment(module, tokens, at);
+
+            /*
+             * Чьё это поле, неизвестно — судим по значению: число или
+             * неизвестный вызов о нашем поле ничего не говорит.
+             */
+            if (field
+                ? field.uri === module.uri && field.symbol.id === symbol.id
+                : isAfterDot(tokens, at) &&
+                    this.assignedTypeOf(module, tree, item) !== "") {
+                result.push(item);
+            }
         }
 
-        const place = rslPlaceAt(module, offset);
-        const loopEnd = rslLoopEnd(place, own.from);
-
-        return this.commonType(module, tree, own.isFinal
-            ? assignments.filter(item => item.place.owner === place.owner &&
-                item.offset > offset && item.offset < loopEnd)
-            : assignments, own.typeName) !== undefined;
+        return result;
     }
 
     /**
@@ -451,8 +533,6 @@ export class RslAssignmentInference extends RslResolverPart {
         for (let index = 0; index + 3 < tokens.length; index++) {
             const target = tokens[index];
             const equals = tokens[index + 1];
-            const callee = tokens[index + 2];
-            const next = tokens[index + 3];
 
             if (
                 target.kind !== "identifier" ||
@@ -472,48 +552,9 @@ export class RslAssignmentInference extends RslResolverPart {
                 continue;
             }
 
-            const assignment: IConstructorAssignment = {
-                offset: target.start,
-                place: rslPlaceAt(module, target.start)
-            };
-            const isName = callee.kind === "identifier" &&
-                !PLAIN_WORDS.has(normalizeIdentifier(callee.value));
-            const chain = isName ? readRslAccessChain(
-                tokens, rslChainEnd(tokens, index + 2)
-            ) : [];
-
-            if (!isName) {
-                /* `(…)` и `@x` могут оказаться и объектом. */
-                assignment.isPlain = callee.kind !== "symbol";
-            } else if (chain.length > 1 || chain[0]?.from !== index + 2) {
-                /*
-                 * Обращение к члену: `rs = cmd.Execute()`. Тип результата у
-                 * метода известен каталогу, но чтобы его взять, нужно сначала
-                 * знать класс получателя — это делается при выводе, не здесь.
-                 */
-                assignment.chain = chain[0]?.from === index + 2 ? chain : [];
-            } else if (next.kind === "symbol" && next.raw === "(") {
-                /*
-                 * Прямой вызов: конструктор класса или процедура. Какой именно —
-                 * решается при выводе типа, разрешением имени callee в позиции
-                 * самого вызова.
-                 */
-                assignment.callee = callee.value;
-            } else if (endsStatement(next)) {
-                /*
-                 * Голое имя: `MessageText = TStringList;`. Классом оно окажется
-                 * или нет — решается при выводе типа; здесь запоминается только
-                 * то, что справа стоит одно имя и больше ничего.
-                 */
-                assignment.bareClass = callee.value;
-            } else {
-                /* `a + b`: объекты не складывают. `a = b = …` — неизвестно. */
-                assignment.isPlain = next.raw !== "=";
-            }
-
             const key = this.assignmentKeyAt(module.uri, tree, target);
             const values = result.get(key) || [];
-            values.push(assignment);
+            values.push(readAssignment(module, tokens, index));
             result.set(key, values);
         }
 
@@ -570,6 +611,54 @@ function isThisAccess(tokens: readonly IRslToken[], index: number): boolean {
 /** Пустой индекс присваиваний: общий на всех, изменять его никто не должен. */
 const EMPTY_ASSIGNMENTS: ReadonlyMap<string, IConstructorAssignment[]> =
     new Map<string, IConstructorAssignment[]>();
+
+/** Что присваивает `имя = значение`; index — номер имени. */
+function readAssignment(
+    module: IIndexedModule, tokens: IRslToken[], index: number
+): IConstructorAssignment {
+    const callee = tokens[index + 2];
+    const next = tokens[index + 3];
+    const assignment: IConstructorAssignment = {
+        offset: tokens[index].start,
+        place: rslPlaceAt(module, tokens[index].start)
+    };
+    const isName = callee.kind === "identifier" &&
+        !PLAIN_WORDS.has(normalizeIdentifier(callee.value));
+    const chain = isName ? readRslAccessChain(
+        tokens, rslChainEnd(tokens, index + 2)
+    ) : [];
+
+    if (!isName) {
+        /* `(…)` и `@x` могут оказаться и объектом. */
+        assignment.isPlain = callee.kind !== "symbol";
+    } else if (chain.length > 1 || chain[0]?.from !== index + 2) {
+        /*
+         * Обращение к члену: `rs = cmd.Execute()`. Тип результата у
+         * метода известен каталогу, но чтобы его взять, нужно сначала
+         * знать класс получателя — это делается при выводе, не здесь.
+         */
+        assignment.chain = chain[0]?.from === index + 2 ? chain : [];
+    } else if (next.kind === "symbol" && next.raw === "(") {
+        /*
+         * Прямой вызов: конструктор класса или процедура. Какой именно —
+         * решается при выводе типа, разрешением имени callee в позиции
+         * самого вызова.
+         */
+        assignment.callee = callee.value;
+    } else if (endsStatement(next)) {
+        /*
+         * Голое имя: `MessageText = TStringList;`. Классом оно окажется
+         * или нет — решается при выводе типа; здесь запоминается только
+         * то, что справа стоит одно имя и больше ничего.
+         */
+        assignment.bareClass = callee.value;
+    } else {
+        /* `a + b`: объекты не складывают. `a = b = …` — неизвестно. */
+        assignment.isPlain = next.raw !== "=";
+    }
+
+    return assignment;
+}
 
 function upperBoundAssignmentOffset(
     assignments: readonly IConstructorAssignment[],

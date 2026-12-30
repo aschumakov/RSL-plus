@@ -10,6 +10,10 @@ const { CompletionItemKind } = require("../server/node_modules/vscode-languagese
 
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const {
+    buildLocalRslDiagnostics,
+    buildWorkspaceRslDiagnostics
+} = require("../server/out/diagnostics");
+const {
     PlatformModuleCatalog
 } = require("../server/out/builtins/platformModuleCatalog");
 const {
@@ -251,6 +255,70 @@ test("rsl_find отвечает по имени библиотеки", () => {
         assert.match(text, /^# модуль платформы osfile \(нужен Import osfile\): библиотека osfile\.d32$/mu);
         assert.match(text, /^ {2}FileFindFirst\(/mu);
     }
+});
+
+test("osfile и osfile.d32 рядом: повтор, пока своего osfile.mac нет", async () => {
+    const platform = await catalog();
+    const found = (imports, files = []) => {
+        const index = new WorkspaceIndex();
+
+        index.registerWorkspaceFiles([MAIN, ...files.map(name => ROOT + name)]);
+
+        const module = index.updateOpenModule(MAIN, `Import ${imports};\n`, 1);
+
+        return [
+            ...buildLocalRslDiagnostics(module, index, {}),
+            ...buildWorkspaceRslDiagnostics(
+                module, index, {}, undefined,
+                new RslScopeResolver(index, undefined, platform)
+            )
+        ].map(item => item.code).filter(code => /^duplicate/u.test(code));
+    };
+
+    for (const [expected, imports, files] of [
+        [["duplicate-import"], 'osfile, "osfile.d32"'],
+        [["duplicate-import"], '"OSFILE.D32", osfile'],
+        [["duplicate-import"], '"osfile.d32", "osfile.d32"'],
+        [["duplicate-import", "duplicate-import"],
+            'osfile, "osfile.d32", "osfile.d32"'],
+        [["duplicate-import-basename"], 'osfile, "osfile.d32"', ["osfile.mac"]],
+        [["duplicate-import-basename"], 'mine, "mine.d32"'],
+        /* Модуль платформы без `.d32` — не библиотека. */
+        [["duplicate-import-basename"], 'PTInter, "PTInter.d32"'],
+        /* Разные файлы проекта: чем это грозит, неизвестно. */
+        [[], '"lib.mac", "lib.inc"', ["lib.mac", "lib.inc"]]
+    ]) {
+        assert.deepStrictEqual(found(imports, files), expected, imports);
+    }
+});
+
+test("справка: Import при своём одноимённом файле и отсутствие документации", async () => {
+    const answer = (query, hasFile) =>
+        platformReference(query, hasFile).join("\n");
+    const own = name => name.toLowerCase() === "osfile";
+
+    assert.match(answer("osfile"), /нужен Import osfile\)/u);
+
+    for (const query of ["osfile", "osfile.d32", "FileFindFirst"]) {
+        const text = answer(query, own);
+
+        assert.match(text, /нужен Import "osfile\.d32"\)/u, query);
+        assert.match(text, /документации у библиотеки нет/u, query);
+        assert.doesNotMatch(text, /Import osfile\b/u, query);
+    }
+
+    assert.doesNotMatch(answer("RsdRecordset"), /документации у библиотеки нет/u);
+    assert.match(rslLibraryPage("prnfrm").text, /подключайте Import "prnfrm\.d32"/u);
+
+    /* Наведение и подсказки берут описание из самого символа. */
+    const platform = await catalog();
+    const noted = (module, name) => JSON.stringify(
+        platform.findSymbol([module], name).symbol.completionItem.documentation
+    ).includes("предположительны");
+
+    assert.ok(noted("osfile", "FileFindFirst"));
+    assert.ok(noted("unzip", "TZipFile"));
+    assert.ok(!noted("rsd", "RsdRecordset"));
 });
 
 runPlanned();

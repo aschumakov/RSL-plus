@@ -10,7 +10,7 @@ import {
 } from "../features/navigation/blockNavigation";
 import { RSL_IMPORT_ACTION_KINDS } from "../features/codeActions/importSourceActions";
 import { RSL_SEMANTIC_TOKENS_LEGEND } from "../semanticTokens";
-import { RSL_FILES_GLOB } from "../language/moduleName";
+import type { RslFilesGlob } from "../../../shared/protocol/rslFiles";
 
 /** Что сервер умеет: ответ на initialize. */
 export const RSL_SERVER_CAPABILITIES: ServerCapabilities = {
@@ -86,7 +86,9 @@ export const RSL_SERVER_CAPABILITIES: ServerCapabilities = {
             willRename: {
                 filters: [{
                     scheme: "file",
-                    pattern: { glob: RSL_FILES_GLOB }
+                    pattern: {
+                        glob: "**/*.{[mM][aA][cC],[iI][nN][cC]}" satisfies RslFilesGlob
+                    }
                 }]
             }
         }

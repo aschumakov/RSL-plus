@@ -386,7 +386,7 @@ export function folderScope(
         relative.toLowerCase().startsWith(prefix);
 
     if (!catalog.files.some(file => includes(catalog.relative(file)))) {
-        throw new QueryError("в проекте нет каталога с файлами .mac: " + folder);
+        throw new QueryError("в проекте нет каталога с файлами .mac и .inc: " + folder);
     }
 
     return { title: "в каталоге " + title, includes };

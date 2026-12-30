@@ -157,36 +157,76 @@ export function isRslOtherBranch(from: IRslCodePlace, offset: number): boolean {
 }
 
 /**
- * Конец самого внешнего цикла вокруг места, начатого после `after`: что стоит
- * внутри ниже, на следующем круге окажется раньше. 0 — цикла нет.
+ * Самый внешний цикл вокруг места, начатый после `after`: что стоит в нём
+ * ниже или в другой ветке, на следующем круге окажется раньше.
  */
-export function rslLoopEnd(from: IRslCodePlace, after: number): number {
-    let result = 0;
+export function rslLoopAround(
+    from: IRslCodePlace, after: number
+): IRslCodePlace | undefined {
+    let result: IRslCodePlace | undefined;
 
     for (
         let at: IRslCodePlace | undefined = from;
         at && at.owner === from.owner && at.start > after;
         at = at.parent
     ) {
-        result = at.isLoop ? at.end : result;
+        result = at.isLoop ? at : result;
     }
 
     return result;
 }
 
+interface IRslFileClasses {
+    byName: ReadonlyMap<string, IRslSyntaxNode>;
+    /** Класс и его предки. */
+    lines: Map<IRslSyntaxNode, readonly IRslSyntaxNode[]>;
+}
+
+/* По корню, а не по классу: при наборе узел класса живёт дольше его предка. */
+const fileClasses = new WeakMap<IRslSyntaxNode, IRslFileClasses>();
+
 /** Класс и его предки из этого же файла: ближний первым. */
 export function rslOwnClassLine(
     { syntax: { root } }: IIndexedModule, from: IRslSyntaxNode | undefined
-): IRslSyntaxNode[] {
-    const result: IRslSyntaxNode[] = [];
+): readonly IRslSyntaxNode[] {
+    if (!from) {
+        return [];
+    }
 
-    for (let at = from; at && !result.includes(at);) {
-        const base: string = normalizeIdentifier(at.baseClassName || "");
+    const { byName, lines } = classesOf(root);
+    let result = lines.get(from);
 
-        result.push(at);
-        at = base === "" ? undefined : root.children.find(node =>
-            node.kind === "ClassDeclaration" &&
-            normalizeIdentifier(node.name || "") === base);
+    if (!result) {
+        const line = new Set<IRslSyntaxNode>();
+
+        for (
+            let at: IRslSyntaxNode | undefined = from;
+            at && !line.has(at);
+            at = byName.get(normalizeIdentifier(at.baseClassName || ""))
+        ) {
+            line.add(at);
+        }
+
+        result = [...line];
+        lines.set(from, result);
+    }
+
+    return result;
+}
+
+function classesOf(root: IRslSyntaxNode): IRslFileClasses {
+    let result = fileClasses.get(root);
+
+    if (!result) {
+        /* Из одноимённых классов годится первый: он и стоит в Map последним. */
+        result = {
+            byName: new Map(root.children
+                .filter(({ kind, name }) => kind === "ClassDeclaration" && name)
+                .reverse()
+                .map(node => [normalizeIdentifier(node.name!), node])),
+            lines: new Map()
+        };
+        fileClasses.set(root, result);
     }
 
     return result;

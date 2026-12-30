@@ -2,6 +2,7 @@ import * as path from "path";
 
 import { pathToUri, uriToPath } from "../../core/identity/filePath";
 import { isInsideRslRoot } from "../../core/rslFiles";
+import { rslImportText } from "../../language/importText";
 import { rslModuleBaseName } from "../../language/moduleName";
 import { lexRsl, normalizeIdentifier } from "../../parsing/lexer";
 import { key, searched } from "../declarations";
@@ -186,7 +187,10 @@ function importers(
                 file: catalog.relative(source),
                 line: (record?.details?.importLines[at] ?? -1) + 1,
                 depth,
-                text: "Import " + path.basename(current).replace(/\.mac$/iu, "") +
+                text: "Import " + rslImportText(
+                    record?.imports[at] || path.basename(current)
+                        .replace(/\.mac$/iu, "")
+                ) +
                     (ambiguous ? "  (одноимённых файлов несколько)" : "")
             });
 

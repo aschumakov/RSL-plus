@@ -193,6 +193,11 @@ function modulePage(
             "по макросам. Многоточие в скобках — параметры неизвестны.");
     }
 
+    if (library) {
+        page.note(`Если в проекте есть свой ${name}.mac, подключайте ` +
+            `Import "${library}": имя без расширения ведёт в файл проекта.`);
+    }
+
     page.add("", ...(body.example || "Import " + name + ";").split("\n"));
 
     if (body.classes?.length || body.standardClasses?.length) {

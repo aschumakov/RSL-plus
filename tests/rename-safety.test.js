@@ -1199,4 +1199,33 @@ test("вызовы файла собираются раз, сколько бы �
     }
 });
 
+test("F2 члена: в переменной бывает объект чужого класса", async () => {
+    const classes = "Class A()\n Macro ^Common()\n End;\nEnd;\n" +
+        "Class B()\n Macro Common()\n End;\nEnd;\n";
+    const global = "Var S;\nMacro Put()\n  S = B();\nEnd;\n";
+    const inMain = body => symbolConflict({
+        "main.mac": classes + global + "Macro Go()\n" + body + "End;\n"
+    }, "Fresh");
+
+    assert.match(
+        await inMain("  S = A();\n  Put();\n  S.Common();\n"),
+        /В S бывает и объект класса B, а его Common не переименуется: main\.mac, строка 16/
+    );
+    assert.strictEqual(
+        await inMain("  Put();\n  S = A();\n  S.Common();\n"), undefined,
+        "здесь это только A"
+    );
+    assert.strictEqual(await symbolConflict({
+        "main.mac": classes.replace(/Macro Common/u, "Macro Other") + global +
+            "Macro Go()\n  S = A();\n  Put();\n  S.Common();\nEnd;\n"
+    }, "Fresh"), undefined, "у B такого члена нет");
+
+    /* Вызов в другом файле: он закрыт и читается с диска. */
+    assert.match(await symbolConflict({
+        "main.mac": classes,
+        "user.mac": "Import main;\n" + global +
+            "Macro Go()\n  S = A();\n  Put();\n  S.Common();\nEnd;\n"
+    }, "Fresh"), /класса B, .*user\.mac, строка 9/);
+});
+
 void runPlanned();

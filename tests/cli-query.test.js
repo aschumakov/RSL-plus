@@ -466,6 +466,19 @@ withProject("quality: пароль не виден, отключённого н�
     assert.ok(!(await quality()).includes("[sql-value]"));
 });
 
+withProject("imports --reverse пишет Import как в коде", async project => {
+    const write = (name, text) =>
+        fs.writeFileSync(path.join(project.root, name), text, "utf8");
+
+    write("consts.inc", "Const ONE = 1;\n");
+    write("user.mac", 'Import "consts.inc";\nMacro U()\nEnd;\n');
+
+    assert.deepStrictEqual(
+        (await run(project, "imports", "consts.inc", "--reverse")).stdout,
+        ['user.mac:1  Import "consts.inc"']
+    );
+});
+
 withProject("imports: прямые, замыкание и обратные", async project => {
     const direct = await run(project, "imports", "main.mac");
 

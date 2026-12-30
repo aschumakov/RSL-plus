@@ -8,6 +8,7 @@ import {
 } from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";
+import type { IRslAssignedValues } from "./assignmentInference";
 import { RslResolverPart } from "./resolverPart";
 import { ACCEPT_CLASS, isAssignableObject } from "./scopeLookup";
 import { endsStatement } from "./tokenLookup";
@@ -156,18 +157,23 @@ export class RslVariableTypes extends RslResolverPart {
     }
 
     /**
-     * Известен ли тип переменной наверняка: он написан или все присваивания,
-     * которые могли дойти до этого места, дают один и тот же.
+     * Что могло оказаться в переменной к этому месту; undefined — тип написан
+     * в объявлении или оно в другом файле, и спорить не о чем.
      */
-    isTypeCertainAt(uri: string, tree: RslSymbol, offset: number): boolean {
-        const module = this.index.getModule(uri);
-        const resolved = this.parts.tokens.resolveAt(uri, tree, offset);
+    assignedValuesAt(
+        module: IIndexedModule, { value, start }: IRslToken
+    ): IRslAssignedValues | undefined {
+        const { uri, symbolTree } = module;
+        const resolved = this.parts.tokens.resolveAt(uri, symbolTree, start);
 
-        return !module || resolved?.uri !== uri ||
-            !isAssignableObject(resolved.symbol) ||
-            this.declaredTypeOf(module, resolved.symbol, resolved.symbol) !== "" ||
-            this.parts.assignments
-                .isCertainAt(module, tree, resolved.symbol, offset);
+        return resolved && (
+            resolved.uri !== uri || !isAssignableObject(resolved.symbol) ||
+            this.declaredTypeOf(module, resolved.symbol, resolved.symbol) !== ""
+        )
+            ? undefined
+            : this.parts.assignments.valuesAt(
+                module, symbolTree, value, start, resolved?.symbol
+            );
     }
 
     /**

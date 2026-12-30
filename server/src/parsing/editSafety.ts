@@ -11,7 +11,7 @@
 
 import type { IRslToken } from "./lexer";
 import { parseRslSyntax } from "./syntaxParser";
-import type { IRslParseResult } from "./syntaxTree";
+import type { IRslParseResult, IRslSyntaxNode } from "./syntaxTree";
 
 export interface IRslTextEdit {
     start: number;
@@ -40,8 +40,9 @@ export function withRslEdits(
 export function harmOfRslEdits(
     source: string, edits: readonly IRslTextEdit[]
 ): RslEditHarm | undefined {
+    const result = withRslEdits(source, edits);
     const before = parse(source);
-    const after = parse(withRslEdits(source, edits));
+    const after = parse(result);
     const written: IRslTextEdit[] = [];
     let shift = 0;
 
@@ -54,8 +55,112 @@ export function harmOfRslEdits(
         return "neighbours";
     }
 
-    return after.diagnostics.length > before.diagnostics.length ||
-        openBrackets(after) !== openBrackets(before) ? "syntax" : undefined;
+    const known = problemsOf(source, before, edits);
+
+    return [...problemsOf(result, after, written)].some(([where, count]) =>
+        count > (known.get(where) || 0)) ||
+        declarations(before, edits) !== declarations(after, written)
+        ? "syntax" : undefined;
+}
+
+/**
+ * Ошибки разбора по местам: исправленная не должна скрыть новую.
+ *
+ * Вне правок ошибка узнаётся по месту в прежнем тексте, внутри — по самой
+ * правке. Стоящая вплотную за правкой — тоже её: о пропущенной «;» разбор
+ * говорит у следующего слова, а им может стать вставленное.
+ */
+function problemsOf(
+    source: string,
+    parsed: IRslParseResult, edits: readonly IRslTextEdit[]
+): Map<string, number> {
+    const result = new Map<string, number>();
+    const places = [
+        ...parsed.diagnostics, ...looseBrackets(parsed)
+    ].sort((left, right) => left.start - right.start);
+    let at = 0;
+    let after = 0;
+
+    for (const { code, start } of places) {
+        while (edits[at] && edits[at].end <= start) {
+            after = edits[at++].end;
+        }
+
+        const place = edits[at] && edits[at].start <= start
+            ? "правка " + at
+            : at > 0 && source.slice(after, start).trim() === ""
+                ? "правка " + (at - 1)
+                : `${at} ${start - after}`;
+        const where = code + " " + place;
+
+        result.set(where, (result.get(where) || 0) + 1);
+    }
+
+    return result;
+}
+
+/**
+ * Скобки без пары. Разбор о них молчит: лишнюю пропускает, а незакрытую ждёт
+ * до конца файла и теряет всё, что объявлено ниже. Команду «;» скобка не
+ * переживает, поэтому `Bar(1)) + (2;` — две ошибки, хотя скобок поровну.
+ */
+function looseBrackets(
+    { tokens }: IRslParseResult
+): Array<{ code: string; start: number }> {
+    const result: Array<{ code: string; start: number }> = [];
+    let open: IRslToken[] = [];
+    const lose = (token: IRslToken): void => {
+        result.push({ code: "bracket", start: token.start });
+    };
+
+    for (const token of tokens) {
+        if (token.kind !== "symbol") {
+            continue;
+        }
+
+        if (token.raw === "(" || token.raw === "[") {
+            open.push(token);
+        } else if (token.raw === ")" || token.raw === "]") {
+            const last = open.at(-1);
+
+            if (last && last.raw === (token.raw === ")" ? "(" : "[")) {
+                open.pop();
+            } else {
+                lose(token);
+            }
+        } else if (token.raw === ";") {
+            open.forEach(lose);
+            open = [];
+        }
+    }
+
+    open.forEach(lose);
+
+    return result;
+}
+
+/** Процедуры и классы, которых правка не касалась. */
+function declarations(
+    { root }: IRslParseResult, edits: readonly IRslTextEdit[]
+): string {
+    const result: string[] = [];
+    const visit = (node: IRslSyntaxNode): void => {
+        if (
+            (node.kind === "MacroDeclaration" ||
+                node.kind === "ClassDeclaration") &&
+            !edits.some(({ start, end }) =>
+                node.start < end && start < node.end &&
+                    (start <= node.start || end >= node.end))
+        ) {
+            result.push(node.kind + " " + node.name);
+        }
+
+        node.children.forEach(visit);
+    };
+
+    visit(root);
+
+    return result.join();
 }
 
 /** Всё, что написано вокруг правок, вместе с комментариями. */
@@ -93,20 +198,6 @@ function outside(
 
 function isSpace({ kind }: IRslToken): boolean {
     return kind === "whitespace" || kind === "newline" || kind === "bom";
-}
-
-/** О незакрытой скобке разбор не сообщает: он ждёт её до конца файла. */
-function openBrackets({ tokens }: IRslParseResult): string {
-    const depth = { round: 0, square: 0 };
-
-    for (const { kind, raw } of tokens) {
-        if (kind === "symbol") {
-            depth.round += raw === "(" ? 1 : raw === ")" ? -1 : 0;
-            depth.square += raw === "[" ? 1 : raw === "]" ? -1 : 0;
-        }
-    }
-
-    return `${depth.round} ${depth.square}`;
 }
 
 function parse(source: string): IRslParseResult {

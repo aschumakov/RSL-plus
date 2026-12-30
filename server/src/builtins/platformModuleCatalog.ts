@@ -356,6 +356,16 @@ export class PlatformModuleCatalog {
         );
     }
 
+    /** Имя модуля для нового Import: см. platformImportName. */
+    importName(
+        moduleName: string, hasFile: (moduleName: string) => boolean
+    ): string {
+        return platformImportName(
+            moduleName, this.entries.get(this.moduleKey(moduleName))?.library,
+            hasFile
+        );
+    }
+
     /** Неизвестно, какие имена даёт модуль. */
     namesUnknown(moduleName: string): boolean {
         return this.entries.get(this.moduleKey(moduleName))
@@ -869,7 +879,10 @@ export class PlatformModuleCatalog {
             throw new Error(`версия формата ${parsed.version}`);
         }
 
-        const module = build(this.displayNames.get(key) || key, parsed);
+        const module = build(
+            this.displayNames.get(key) || key,
+            this.entries.get(key)?.undocumented ? guessed(parsed) : parsed
+        );
 
         this.loaded.set(key, module);
         module.symbols.forEach(symbol => {
@@ -889,6 +902,36 @@ export class PlatformModuleCatalog {
             errorSummary(error)
         );
     }
+}
+
+/** Под каким именем подключать модуль: свой `prnfrm.mac` главнее библиотеки. */
+export function platformImportName(
+    name: string,
+    library: string | undefined,
+    hasFile: (moduleName: string) => boolean
+): string {
+    return library && hasFile(name) ? library : name;
+}
+
+/** Hover и подсказки: описание составлено без документации. */
+function guessed(body: IPlatformModuleBody): IPlatformModuleBody {
+    const noted = (text: string): string => (text ? text + "\n\n" : "") +
+        "_Документации у библиотеки нет: параметры и описание " +
+        "предположительны._";
+
+    return {
+        ...body,
+        classes: body.classes?.map(item => ({
+            ...item,
+            summary: noted(item.summary),
+            members: item.members.map(member => ({
+                ...member, description: noted(member.description)
+            }))
+        })),
+        procedures: body.procedures?.map(item => ({
+            ...item, description: noted(item.description)
+        }))
+    };
 }
 
 function build(
