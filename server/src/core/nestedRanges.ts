@@ -1,5 +1,6 @@
 /**
- * Самый внутренний из вложенных участков в этом месте файла.
+ * Самый внутренний из вложенных участков в этом месте файла — или все, что
+ * его окружают.
  *
  * Чей это код — спрашивают о каждом сообщении, а макросов в файле сотни:
  * перебор на каждый вопрос рос бы вместе с произведением. Здесь участки
@@ -19,9 +20,42 @@ export function innermostOf<T extends IOffsets>(
     /** Считать ли своим место сразу за концом: там бывает курсор. */
     withEnd = false
 ): InnermostAt<T> {
+    const { sorted, find } = nestingOf(ranges, withEnd);
+
+    return offset => sorted[find(offset)];
+}
+
+/** Все участки вокруг места: внутренний первым. */
+export function enclosingOf<T extends IOffsets>(
+    ranges: readonly T[]
+): (offset: number) => T[] {
+    const { sorted, parents, find } = nestingOf(ranges, false);
+
+    return offset => {
+        const result: T[] = [];
+
+        for (let at = find(offset); at >= 0; at = parents[at]) {
+            result.push(sorted[at]);
+        }
+
+        return result;
+    };
+}
+
+interface INesting<T> {
+    /** По началу; объемлющий раньше вложенного. */
+    sorted: readonly T[];
+    /** Для каждого участка — объемлющий; -1 — его нет. */
+    parents: readonly number[];
+    /** Самый внутренний в этом месте; -1 — его нет. */
+    find(offset: number): number;
+}
+
+function nestingOf<T extends IOffsets>(
+    ranges: readonly T[], withEnd: boolean
+): INesting<T> {
     const sorted = [...ranges].sort((left, right) =>
         left.start - right.start || right.end - left.end);
-    /** Для каждого участка — объемлющий; -1 — его нет. */
     const parents: number[] = [];
     let outer = -1;
 
@@ -35,7 +69,7 @@ export function innermostOf<T extends IOffsets>(
         outer = at;
     });
 
-    return offset => {
+    const find = (offset: number): number => {
         let low = 0;
         let high = sorted.length;
 
@@ -57,6 +91,8 @@ export function innermostOf<T extends IOffsets>(
             at = parents[at];
         }
 
-        return sorted[at];
+        return at;
     };
+
+    return { sorted, parents, find };
 }

@@ -16,6 +16,7 @@ const path = require("path");
 const { editRslMacFile } = require("../server/out/core/macFile");
 const { findRslUnit, replaceRslMacro } =
     require("../server/out/cli/macroEdit");
+const { lexRsl } = require("../server/out/parsing/lexer");
 const { assertVaried, randomFrom } = require("./helpers/random");
 const { test } = require("./helpers/suite");
 
@@ -45,7 +46,14 @@ test("соседи по строке и их комментарии остают
         [`Private ${RUN}`, NEW, `Private ${NEW}`],
         [`Private ${RUN}`, `Private ${NEW}`, `Private ${NEW}`],
         [RUN, `Private ${NEW}`, `Private ${NEW}`],
-        [`Private ${RUN}`, `// о Run\n${NEW}`, `Private // о Run\n${NEW}`]
+        [`Private ${RUN}`, `// о Run\n${NEW}`, `Private // о Run\n${NEW}`],
+        /* За процедурой на той же строке — не только объявления. */
+        [`${RUN} Print("важно");`, `${NEW} /*new*/ // note`,
+            `${NEW} /*new*/ // note\n Print("важно");`],
+        [`${RUN} Print("важно");`, `${NEW}\n/*new*/\n// note`,
+            `${NEW}\n/*new*/\n// note\n Print("важно");`],
+        [`${RUN} /*old*/ Var x = 1;`, `${NEW} // a\n// b`,
+            `${NEW} // a\n// b\n /*old*/ Var x = 1;`]
     ]) {
         assert.strictEqual(replace(source, "Run", next), expected, source);
     }
@@ -100,8 +108,19 @@ test("случайные файлы: меняется одна процедур�
     const pick = items => items[random(items.length)];
     const sources = [];
     const gap = () => pick([
-        " ", "\n", " /*c*/ ", " // c\n", "\n\n// c\n", "; ", ""
+        " ", "\n", " /*c*/ ", " // c\n", "\n\n// c\n", "; ", "",
+        " Print(\"важно\"); ", " Var v = 1; /*c*/ ", " /*c*/ v = 2; // c\n"
     ]);
+    /* Всё, что написано вне процедуры, кроме комментария сразу за END. */
+    const around = (text, name) => {
+        const { start, end } = findRslUnit(text, name, true);
+
+        return [text.slice(0, start), text.slice(end)].map(part =>
+            lexRsl(part).tokens
+                .filter(({ kind }) =>
+                    !["whitespace", "newline", "comment"].includes(kind))
+                .map(({ raw }) => raw).join(" ").replace(/^;/u, ""));
+    };
 
     for (let round = 0; round < 400; round++) {
         const names = ["P0", "P1", "P2", "P3"].slice(0, 2 + round % 3);
@@ -113,10 +132,15 @@ test("случайные файлы: меняется одна процедур�
         const parts = names.map((name, at) => [macro(name, at), gap()]);
         const source = parts.flat().join("");
         const target = pick(names);
-        const next = macro(target, 77) + pick(["", " // new", " /*n*/"]);
+        const next = macro(target, 77) + pick([
+            "", " // new", " /*n*/", " /*n*/ // new", "\n/*n*/\n// new",
+            " // new\n/*n*/"
+        ]);
         const result = replace(source, target, next);
 
         sources.push(source);
+        assert.deepStrictEqual(
+            around(result, target), around(source, target), source);
 
         for (const name of names) {
             const textOf = where => {

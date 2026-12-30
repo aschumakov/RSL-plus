@@ -4,6 +4,7 @@ import { Worker } from "worker_threads";
 import * as path from "path";
 
 import { uriToPath } from "../core/identity/filePath";
+import { isRslFileName } from "../language/moduleName";
 import { resolveServerOutFile } from "../paths";
 
 /**
@@ -151,7 +152,7 @@ export async function readRslGitSnapshotData(
     timeoutMs: number = DEFAULT_TIMEOUT_MS
 ): Promise<IRslGitSnapshotData | undefined> {
     const started = Date.now();
-    const accept = (file: string): boolean => /\.mac$/iu.test(file);
+    const accept = isRslFileName;
     /*
      * Корень репозитория — по .git на диске, без запуска git.
      *

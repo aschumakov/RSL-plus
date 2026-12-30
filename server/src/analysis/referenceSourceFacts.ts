@@ -58,7 +58,8 @@ export function containsReferenceIdentifier(
         }
     }
 
-    return false;
+    return joinedWords(source)
+        .some(word => normalizeIdentifier(word) === normalizedName);
 }
 
 export function hashReferenceIdentifier(value: string): number {
@@ -161,9 +162,52 @@ export function collectIdentifierHashes(source: string): Uint32Array {
         hashes.add(hash);
     }
 
+    for (const word of joinedWords(source)) {
+        hashes.add(hashReferenceIdentifier(normalizeIdentifier(word)));
+    }
+
     return Uint32Array.from(
         Array.from(hashes).sort((left, right) => left - right)
     );
+}
+
+/** Место, где одну строку приклеивают к другой. */
+const SEAM = /"\s*\+\s*"/gu;
+
+/**
+ * Слова, разрезанные между строками: `ExecMacro("O" + "ld")` зовёт Old, хотя
+ * такого слова в тексте нет.
+ */
+function joinedWords(source: string): string[] {
+    const result: string[] = [];
+    let before = { from: -1, word: "" };
+
+    for (const { index, 0: seam } of source.matchAll(SEAM)) {
+        const after = index + seam.length;
+        let from = index;
+        let to = after;
+
+        while (from > 0 && isIdentifierPartCode(source.charCodeAt(from - 1))) {
+            from--;
+        }
+
+        while (isIdentifierPartCode(source.charCodeAt(to))) {
+            to++;
+        }
+
+        /* `"O" + "l" + "d"`: левый кусок уже склеен с тем, что до него. */
+        const word = (before.from === from
+            ? before.word : source.slice(from, index)) +
+            source.slice(after, to);
+
+        if (from < index && to > after) {
+            result.push(word);
+        }
+
+        before = { from: after, word };
+    }
+
+    return result;
 }
 
 /** Начало имени: подчёркивание, латиница, А-я, Ё и ё. */

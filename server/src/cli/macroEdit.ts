@@ -14,9 +14,11 @@ import {
 } from "../analysis/codeUnits";
 import {
     isSymbolToken,
+    lexRsl,
     lowerBoundTokenIndex,
     type IRslToken
 } from "../parsing/lexer";
+import { harmOfRslEdits } from "../parsing/editSafety";
 import { parseRslSyntax } from "../parsing/syntaxParser";
 import type {
     IRslParseResult,
@@ -96,12 +98,13 @@ export function replaceRslMacro(
         : next;
     const rest = /^[^\r\n]*/u.exec(source.slice(end))?.[0].trim();
     /* `End; // новое` закомментировало бы то, что стоит дальше на строке. */
-    const isOpen = added.comment?.raw.startsWith("//") && rest;
+    const isOpen = lexRsl(next).tokens.at(-1)?.raw.startsWith("//") && rest;
     const replacement = { start, end, text: isOpen ? text + "\n" : text };
 
-    if (!keepsOthers(parsed, node, source, replacement)) {
+    if (harmOfRslEdits(source, [replacement]) === "neighbours" ||
+        !keepsOthers(parsed, node, source, replacement)) {
         throw new Error(
-            "после такой замены изменились бы и соседние объявления" +
+            "после такой замены изменились бы и соседние объявления или код" +
             UNCHANGED
         );
     }

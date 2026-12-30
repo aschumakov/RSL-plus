@@ -25,6 +25,7 @@ const {
 const {
     keepsRslSyntax
 } = require("../server/out/features/codeActions/refactorRegistry");
+const { harmOfRslEdits } = require("../server/out/parsing/editSafety");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { run } = require("./helpers/rslInterpreter");
 const { assertVaried, randomFrom } = require("./helpers/random");
@@ -310,6 +311,20 @@ function apply(refactor, module, index, start, end) {
 
     assert.ok(!edit || keepsRslSyntax(module, edit), "правка портит разбор:\n" +
         module.source.slice(start, end) + "\n" + module.source);
+
+    if (edit) {
+        const { lineStarts } = module.lex;
+        const offsetOf = ({ line, character }) => lineStarts[line] + character;
+
+        assert.strictEqual(harmOfRslEdits(
+            module.source,
+            edit.changes[URI].map(({ range, newText }) => ({
+                start: offsetOf(range.start),
+                end: offsetOf(range.end),
+                text: newText
+            })).sort((left, right) => left.start - right.start)
+        ), undefined, "правка задела соседний код");
+    }
 
     return edit
         ? TextDocument.applyEdits(

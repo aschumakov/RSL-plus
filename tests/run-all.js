@@ -129,8 +129,14 @@ const LONGEST_FIRST = [
     "class-member-diagnostics.test.js"
 ];
 
-const isSerial = name => SERIAL.has(name) &&
-    !(fast && SERIAL_ONLY_IN_FULL.has(name));
+/** Меряет время: соседний процесс на том же ядре исказил бы замер. */
+const measures = name => fs
+    .readFileSync(path.join(TESTS_DIRECTORY, name), "utf8")
+    .includes('require("./measure")');
+
+const isSerial = name => fast
+    ? SERIAL.has(name) && !SERIAL_ONLY_IN_FULL.has(name)
+    : SERIAL.has(name) || measures(name);
 
 const parallelFiles = files
     .filter(name => !isSerial(name))

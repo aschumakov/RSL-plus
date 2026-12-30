@@ -10,6 +10,7 @@ import {
 } from "../features/navigation/blockNavigation";
 import { RSL_IMPORT_ACTION_KINDS } from "../features/codeActions/importSourceActions";
 import { RSL_SEMANTIC_TOKENS_LEGEND } from "../semanticTokens";
+import { RSL_FILES_GLOB } from "../language/moduleName";
 
 /** Что сервер умеет: ответ на initialize. */
 export const RSL_SERVER_CAPABILITIES: ServerCapabilities = {
@@ -77,7 +78,7 @@ export const RSL_SERVER_CAPABILITIES: ServerCapabilities = {
     /*
      * Переименование macro-файла правит ссылки на него.
      *
-     * Фильтр по .mac: остальные файлы проекта к RSL отношения не
+     * Фильтр по .mac и .inc: остальные файлы проекта к RSL отношения не
      * имеют, и спрашивать про них сервер незачем.
      */
     workspace: {
@@ -85,7 +86,7 @@ export const RSL_SERVER_CAPABILITIES: ServerCapabilities = {
             willRename: {
                 filters: [{
                     scheme: "file",
-                    pattern: { glob: "**/*.mac" }
+                    pattern: { glob: RSL_FILES_GLOB }
                 }]
             }
         }

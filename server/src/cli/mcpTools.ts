@@ -5,6 +5,7 @@ import { cutBefore, HIDDEN_NUMBER, hideNumbers } from "../core/accountNumbers";
 import { errorMessage } from "../core/errorText";
 import { canonicalPath } from "../core/identity/filePath";
 import { relativeRslPath } from "../core/rslFiles";
+import { isRslFileName } from "../language/moduleName";
 import { decodeRslSourceText } from "../core/textDecoding";
 import {
     createRslMacFile,
@@ -366,7 +367,7 @@ export class RslMcpTools {
 
         try {
             const file = await this.session.resolveFile(
-                /\.mac$/iu.test(name) ? name : name + ".mac"
+                isRslFileName(name) ? name : name + ".mac"
             );
 
             return [
@@ -387,7 +388,7 @@ export class RslMcpTools {
 
         const name = text(args, "name");
 
-        if (/\.mac$/iu.test(name)) {
+        if (isRslFileName(name)) {
             return this.session.query(
                 "imports",
                 await this.session.resolveFile(name),
@@ -594,9 +595,9 @@ export class RslMcpTools {
 
         if (
             relative.startsWith("..") || path.isAbsolute(relative) ||
-            !/\.mac$/iu.test(real)
+            !isRslFileName(real)
         ) {
-            throw new Error("править можно только .mac внутри проекта");
+            throw new Error("править можно только .mac и .inc внутри проекта");
         }
     }
 

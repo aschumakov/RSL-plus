@@ -10,6 +10,7 @@ import { createHash } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 
+import { isRslFileName } from "../language/moduleName";
 import { decodeRslSourceText } from "../core/textDecoding";
 import type { RslCliCatalog } from "../indexing/projectCatalog";
 
@@ -146,7 +147,7 @@ async function macFilesOf(
 
                 if (entry.folder) {
                     inner.push({ name: name + "/", hash: entry.hash });
-                } else if (/\.mac$/iu.test(name)) {
+                } else if (isRslFileName(name)) {
                     result.set(name.toLowerCase(), { name, blob: entry.hash });
                 }
             }

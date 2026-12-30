@@ -151,7 +151,8 @@ export class RslTokenResolver extends RslResolverPart {
             this.parts.names.resolveName(uri, tree, referenceName, offset) ||
             /* `With (panel) Width = 800; End;` — член panel. */
             module && this.parts.withs
-                .memberAt(module, tree, token.start, token.value)?.member;
+                .membersAt(module, tree, token.start, token.value, true)
+                ?.members[0];
 
         if (!resolved) {
             return undefined;

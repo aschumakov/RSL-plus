@@ -1,8 +1,10 @@
 import type { TextEdit, WorkspaceEdit } from "vscode-languageserver";
 
 import { contentFingerprint } from "../../analysis/contentFingerprint";
+import { harmOfRslEdits, type IRslTextEdit } from "../../parsing/editSafety";
 import { lexRsl } from "../../parsing/lexer";
 import { rangeInModule } from "../../core/documentPosition";
+import { uriFileName } from "../../core/uriFileName";
 import {
     parseRslStructuralPattern,
     type IRslStructuralMatch
@@ -220,26 +222,54 @@ export function applyRslReplacementTemplate(
     /** Заполнитель без единого аргумента: уходит вместе со своей запятой. */
     absent?: string
 ): string {
-    let result = "";
-    let isCommaLeft = false;
+    const parts = template.parts.map(({ placeholder, text = "" }) =>
+        placeholder === undefined
+            ? text : placeholder === absent ? "" : bindings[placeholder] ?? "");
 
-    for (const { placeholder, text = "" } of template.parts) {
-        if (placeholder === undefined) {
-            result += isCommaLeft ? text.replace(/^\s*,\s*/u, "") : text;
-            isCommaLeft = false;
-        } else if (placeholder === absent) {
-            const before = result.replace(/\s*,\s*$/u, "");
-
-            /* Перед первым аргументом запятой нет: лишняя — следующая. */
-            isCommaLeft = before === result;
-            result = before;
-        } else {
-            result += closed(bindings[placeholder] ?? "");
-            isCommaLeft = false;
+    /*
+     * Запятую ищут только в самом шаблоне: в подставленном тексте она своя —
+     * `Foo(1,,2)` пропускает аргумент намеренно.
+     */
+    template.parts.forEach(({ placeholder }, at) => {
+        if (placeholder === undefined || placeholder !== absent) {
+            return;
         }
+
+        const isText = (index: number): boolean =>
+            template.parts[index]?.text !== undefined;
+        const before = isText(at - 1)
+            ? withoutComma(parts[at - 1], -1) : undefined;
+
+        if (before !== undefined) {
+            parts[at - 1] = before;
+        } else if (isText(at + 1)) {
+            /* Перед первым аргументом запятой нет: лишняя — следующая. */
+            parts[at + 1] = withoutComma(parts[at + 1], 0) ?? parts[at + 1];
+        }
+    });
+
+    return parts.reduce((result, part) => part ? closed(result) + part : result, "");
+}
+
+/**
+ * Текст без крайней запятой: 0 — с которой он начинается, −1 — которой
+ * кончается. Комментарии рядом с ней остаются. undefined — её там нет.
+ */
+function withoutComma(text: string, side: 0 | -1): string | undefined {
+    const comma = lexRsl(text).tokens.filter(({ kind }) =>
+        kind !== "whitespace" && kind !== "newline" && kind !== "comment"
+    ).at(side);
+
+    if (comma?.kind !== "symbol" || comma.raw !== ",") {
+        return undefined;
     }
 
-    return result;
+    const before = text.slice(0, comma.start);
+    const after = text.slice(comma.end);
+
+    return side === 0
+        ? before + after.trimStart()
+        : before.trimEnd() + after.trimEnd();
 }
 
 /** `a // пояснение` закомментировал бы скобку, которая стоит следом. */
@@ -248,6 +278,12 @@ function closed(value: string): string {
         lexRsl(value).tokens.at(-1)?.raw.startsWith("//")
         ? value + "\n"
         : value;
+}
+
+/** Стоит ли за этим местом что-нибудь ещё на той же строке. */
+function hasRestOfLine(source: string, offset: number): boolean {
+    return /^[^\r\n]*/u.exec(source.slice(offset, offset + 1000))![0]
+        .trim() !== "";
 }
 
 /**
@@ -302,6 +338,7 @@ export async function prepareRslStructuralReplace(
     const sources: IRslStructuralReplaceSource[] = [];
     let replacements = 0;
     let overlapping = 0;
+    let problem: string | undefined;
 
     const walked = await walkRslStructuralCandidates(
         environment,
@@ -317,17 +354,21 @@ export async function prepareRslStructuralReplace(
             overlapping += file.matches.length - usable.length;
 
             const edits: TextEdit[] = [];
+            const written: IRslTextEdit[] = [];
 
             for (const match of usable) {
                 if (replacements >= limit) {
                     break;
                 }
 
-                const after = applyRslReplacementTemplate(
+                const text = applyRslReplacementTemplate(
                     template.template!,
                     match.bindings,
                     match.absent
                 );
+                /* Шаблон `Bar($a) // было Foo` не должен съесть «;» за вызовом. */
+                const after = hasRestOfLine(file.source, match.end)
+                    ? closed(text) : text;
                 const before = file.source.slice(match.start, match.end);
 
                 if (after === before) {
@@ -342,11 +383,25 @@ export async function prepareRslStructuralReplace(
                 );
 
                 edits.push({ range, newText: after });
+                written.push({ start: match.start, end: match.end, text: after });
                 previews.push({ uri: file.uri, range, before, after });
                 replacements++;
             }
 
             if (edits.length > 0) {
+                const harm = harmOfRslEdits(file.source, written);
+
+                if (harm) {
+                    problem = "в " +
+                        `${uriFileName(file.uri)} (строка ${
+                            edits[0].range.start.line + 1}) после неё ` + (
+                        harm === "neighbours"
+                            ? "изменился бы соседний код"
+                            : "появилась бы ошибка разбора");
+
+                    return false;
+                }
+
                 sources.push({
                     uri: file.uri,
                     version: environment.documentVersion?.(file.uri),
@@ -358,6 +413,10 @@ export async function prepareRslStructuralReplace(
             return replacements < limit;
         }
     );
+
+    if (problem) {
+        return empty(problem);
+    }
 
     return {
         previews,

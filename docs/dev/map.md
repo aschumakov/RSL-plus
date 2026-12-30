@@ -122,6 +122,7 @@
 - **platformReference** — Справка по платформе: стандартная библиотека RSL и модули поставки (rsd, BankInter, osfile.d32…). Тесты: platform-libraries.
 - **standardHandlers** — Стандартные обработчики RS-Bank: макросы, которые зовёт сама система.
 - **standardLibraryData** — Встроенные процедуры, классы и константы RSL: данные. Тесты: extended-language-features.
+- **takenNames** — Имена, которые файл не может объявить без Private: их заняла сама RSL.
 
 ## server/src/cli
 
@@ -137,7 +138,7 @@
 - **macroEdit** — Процедура целиком в тексте файла: какая это из одноимённых, где она начинается и кончается и годится ли текст, который ставят на её место. Тесты: macro-edit.
 - **main** — Команды грузятся по требованию: check тянет движок диагностики, запросы — свой набор. Тесты: cli-check, cli-query, import-advice, path-spelling, rule-severity-suppression.
 - **mcpServer** — `rsl-plus mcp` — сервер Model Context Protocol на stdin/stdout.
-- **mcpTools** — Инструменты MCP: четыре действия вместо команд со своими ключами. Тесты: cli-answers, cli-project-queries, edit-review, library-queries.
+- **mcpTools** — Инструменты MCP: четыре действия вместо команд со своими ключами. Тесты: cli-answers, cli-project-queries, edit-review, inc-modules, library-queries.
 - **orphanCalls** — Вызовы, которые нельзя приписать объявлению: что о них ответить.
 - **platformModules** — Каталог модулей платформы: только перечень, без состава модулей.
 - **projectCheck** — Проверка файлов с настройками проекта для команд запросов.
@@ -165,7 +166,7 @@
 ## server/src/config
 
 - **projectConfig** — Необязательная настройка проекта: `.rslplus.json` в корне. Тесты: project-config.
-- **projectFiles** — Файлы .mac проекта: один состав для команд, MCP и построения индекса.
+- **projectFiles** — Файлы RSL проекта: один состав для команд, MCP и построения индекса. Тесты: inc-modules.
 - **projectSettingsFile** — Файл настроек проекта `rsl-plus.json`. Тесты: cli-answers.
 - **searchPolicy** — Где искать модули проекта — одно правило на всех. Тесты: search-policy.
 
@@ -186,7 +187,7 @@
 - **lruCache** — Небольшой ограниченный LRU-кэш без фоновых таймеров.
 - **macFile** — Чтение и правка файла .mac в его собственной кодировке. Тесты: macro-edit.
 - **matchLines** — Где строка нынешнего текста стояла в прежнем.
-- **nestedRanges** — Самый внутренний из вложенных участков в этом месте файла. Тесты: nested-ranges.
+- **nestedRanges** — Самый внутренний из вложенных участков в этом месте файла — или все, что его окружают. Тесты: nested-ranges.
 - **readAhead** — Сколько файлов читать разом. Тесты: read-ahead.
 - **rslFiles** — Пути файлов проекта.
 - **savedFile** — Сохранение индексов на диск: одно на все хранилища.
@@ -210,11 +211,11 @@
 - **paths** — Пути к файлам, которые сервер читает в runtime.
 - **performanceLogger** — Опциональный файловый профилировщик крупных операций language server. Тесты: server-services.
 - **referenceGraphWorker** — Подсчёт графа ссылок в отдельном потоке: см. referenceGraphService.
-- **scopeResolver** — Что означает имя: вход к резолверу и его кэш. Тесты: access-chain-types, call-hierarchy-identity, chain-features, class-hierarchy, class-member-diagnostics, completion-import-sources и ещё 46.
+- **scopeResolver** — Что означает имя: вход к резолверу и его кэш. Тесты: access-chain-types, call-hierarchy-identity, chain-features, class-hierarchy, class-member-diagnostics, completion-import-sources и ещё 47.
 - **semanticTokens** — Семантическая подсветка порциями. Тесты: interruptible-work, language-features, performance-regressions, scope-index.
 - **server** — Языковой сервер: запуск, связь служб, события документов.
 - **systemSpecialVariables** — Системные переменные в фигурных скобках: `{curdate}`. Тесты: special-variables.
-- **workspaceIndex** — Индекс проекта в памяти: модели файлов, Import, символы. Тесты: access-chain-types, active-closure-priority, argument-count, auto-import-catalog, builtin-names, call-hierarchy-identity и ещё 117.
+- **workspaceIndex** — Индекс проекта в памяти: модели файлов, Import, символы. Тесты: access-chain-types, active-closure-priority, argument-count, auto-import-catalog, builtin-names, call-hierarchy-identity и ещё 119.
 
 ## server/src/diagnostics
 
@@ -290,7 +291,7 @@
 
 - **codeLensProvider** — Строка над объявлением: сколько раз его используют. Тесты: code-lens.
 - **documentationText** — Текст описания: LSP передаёт его строкой либо объектом MarkupContent.
-- **fileRenameProvider** — Переименование файла: правка Import и имён в строках по проекту. Тесты: catalog-warmup, file-rename-imports, file-rename, rename-safety.
+- **fileRenameProvider** — Переименование файла: правка Import и имён в строках по проекту. Тесты: catalog-warmup, file-rename-imports, file-rename, inc-modules, rename-safety.
 - **hoverFormatter** — Текст всплывающей подсказки об имени. Тесты: extended-language-features, hover-and-quotes, language-features, platform-module-names, provider-parity, scope-index.
 - **inlayHintFeature** — Подсказки типов и имён параметров прямо в коде.
 - **inlayHintProvider** — Выведенный тип переменной рядом с её объявлением. Тесты: language-features-extra.
@@ -315,7 +316,7 @@
 
 ## server/src/features/completion
 
-- **autoImportProvider** — Подсказка имени из неподключённого модуля вместе с его Import. Тесты: completion-stability, interactive-features, organize-imports, project-index-view, scope-resolution.
+- **autoImportProvider** — Подсказка имени из неподключённого модуля вместе с его Import. Тесты: completion-stability, inc-modules, interactive-features, organize-imports, project-index-view, scope-resolution.
 - **completionCandidates** — Единый источник кандидатов Completion. Тесты: completion-import-sources.
 - **completionProvider** — Completion: сбор списка, сеанс открытого списка и разрешение элемента.
 - **completionRanking** — Порядок подсказок под набранное начало имени. Тесты: completion-protocol, completion-stability, completion-type-ranking, interactive-features, performance-regressions, special-variables.
@@ -387,7 +388,8 @@
 - **argumentList** — Аргументы вызова и параметры объявления: одно место на весь плагин.
 - **blockHeader** — Заголовок блока: где кончается заголовок и начинается тело.
 - **importDirective** — Где слово Import начинает директиву, а где это обычное имя.
-- **moduleName** — Имя модуля RSL: разбор написания и приведение к общему виду.
+- **importText** — Как имя модуля пишут в Import: с кавычками или без. Тесты: inc-modules.
+- **moduleName** — Имя модуля RSL: разбор написания и приведение к общему виду. Тесты: inc-modules.
 - **procedureCallbackCatalog** — Описания параметров, в которых стандартная библиотека RSL принимает процедуру, ссылку @Proc или MethodRef, созданный через R2M.
 - **rslLanguageReference** — Единый справочник языка RSL. Тесты: language-reference.
 
@@ -396,9 +398,10 @@
 - **blockParser** — Блоки с телом и END: процедуры, классы, условия, циклы, With, OnError.
 - **classDeclarationHeader** — Заголовок класса: база, имя и параметры.
 - **declarationParser** — Объявления: Import, Var, Array, File и Record, параметры процедур.
+- **editSafety** — Не задела ли правка код рядом с собой. Тесты: refactoring-properties.
 - **expressionParser** — Дешёвые проверки выражения по его токенам.
 - **expressionReader** — Выражение внутри предложения: где оно кончается и что в нём не так.
-- **lexer** — Общий лексер RSL. Тесты: call-site-facts, catalog-warmup, chain-features, class-member-diagnostics, cli-project-queries, declaration-selection-range и ещё 24.
+- **lexer** — Общий лексер RSL. Тесты: call-site-facts, catalog-warmup, chain-features, class-member-diagnostics, cli-project-queries, declaration-selection-range и ещё 25.
 - **outputFormParser** — Печатные формы в квадратных скобках: поля и форматы. Тесты: language-features, syntax-conformance.
 - **parserWords** — Наборы слов, по которым парсер узнаёт предложения и блоки.
 - **statementParser** — Слова, на которых выражение обязано закончиться.
@@ -425,7 +428,7 @@
 - **assignmentInference** — Присваивание, из которого можно вывести тип переменной.
 - **classHierarchy** — Базы класса и поиск члена по ним.
 - **classResolver** — Класс по имени: в файле, в Import, в проекте, среди встроенных.
-- **conditionalRanges** — Блоки, тело которых может не выполниться.
+- **codePlaces** — Где в программе стоит место: в каком макросе, классе и ветке — по дереву разбора.
 - **importContexts** — Полнота Import-контекста зависит от окружения документа целиком.
 - **memberResolver** — Член после точки: класс получателя и сам член.
 - **nameResolver** — Запись кэша разрешения имён: результат и интервал его действительности.

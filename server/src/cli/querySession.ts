@@ -3,6 +3,7 @@ import * as fs from "fs";
 
 import { canonicalPath } from "../core/identity/filePath";
 import { pathListKey } from "../core/identity/uriKey";
+import { isRslFileName } from "../language/moduleName";
 import {
     readRslIndexManifest,
     resolveRslIndexDirectory
@@ -100,7 +101,7 @@ export class RslQuerySession {
             ? direct
             : moduleFile(name, await this.freshCatalog());
 
-        if (!/\.mac$/iu.test(file)) {
+        if (!isRslFileName(file)) {
             throw new QueryError("это не файл .mac: " + name);
         }
 

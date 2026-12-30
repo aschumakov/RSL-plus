@@ -11,7 +11,7 @@ import {
     isRslImportWord,
     startsRslImportDirective
 } from "./language/importDirective";
-import { rslModuleItemName } from "./language/moduleName";
+import { isRslFileName, rslModuleItemName } from "./language/moduleName";
 import {
     cachedSignificantTokens,
     IRslToken,
@@ -314,10 +314,17 @@ export function GetDynamicMacroReferencesFromTokens(
  * переименование файла не имеет права его менять.
  */
 export interface IRslMacroFileReference {
-    /** Значение строки без кавычек, как написано. */
+    /** Значение строки без кавычек. */
     value: string;
-    /** Токен строки: по нему считается точный диапазон правки. */
+    /** То же, как написано: обратная черта пути в нём удвоена. */
+    written: string;
+    /** Место вместе с кавычками; у `"lib" + ".mac"` — всё выражение. */
+    start: number;
+    end: number;
+    /** Строка или первый её кусок. */
     token: IRslToken;
+    /** Само слово ExecMacroFile. */
+    callee: IRslToken;
 }
 
 export function GetMacroFileReferencesFromTokens(
@@ -331,10 +338,18 @@ export function GetMacroFileReferencesFromTokens(
             continue;
         }
 
-        const token = call.arguments[0]?.stringToken;
+        const file = call.arguments[0]?.tokens || [];
+        const written = writtenText(file);
 
-        if (token) {
-            result.push({ value: token.value.trim(), token });
+        if (written !== undefined) {
+            result.push({
+                value: (file.length === 1 ? file[0].value : written).trim(),
+                written,
+                start: file[0].start,
+                end: file[file.length - 1].end,
+                token: file[0],
+                callee: call.nameToken
+            });
         }
     }
 
@@ -346,7 +361,7 @@ export interface IRslMacroFileCall {
     /** Само слово ExecMacroFile. */
     name: IRslToken;
     file: string;
-    macro: IRslMacroFileReference;
+    macro: { value: string; token: IRslToken };
 }
 
 export function GetMacroFileCallsFromTokens(
@@ -401,7 +416,7 @@ export function GetMacroFileReferenceNamesFromTokens(
 
         if (name) {
             result.add(name.toLowerCase());
-        } else if (!written && macro?.stringToken) {
+        } else if (!written && macro && writtenText(macro.tokens)) {
             result.add(RSL_UNKNOWN_FILE_NAME);
         }
     }
@@ -610,7 +625,7 @@ function addImportReference(
         return;
     }
 
-    const value = /\.mac$/i.test(raw) ? raw : raw + ".mac";
+    const value = isRslFileName(raw) ? raw : raw + ".mac";
 
     result.push({
         kind: "import-file",

@@ -23,6 +23,7 @@ import {
     RslImporterNames
 } from "../analysis/imports/importerNames";
 import type { ReferenceIndex } from "../analysis/referenceIndex";
+import { isRslNameTakenByBuiltin } from "../builtins/takenNames";
 import { sameUri, uriKey } from "../core/identity/uriKey";
 import { uriFileName } from "../core/uriFileName";
 import { getDefaults } from "../defaults";
@@ -38,8 +39,13 @@ import {
     type RslScopeResolver
 } from "../scopeResolver";
 import type { RslSymbol } from "../symbols/rslSymbol";
-import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
+import type {
+    IIndexedModule,
+    IIndexedSymbol,
+    WorkspaceIndex
+} from "../workspaceIndex";
 
+const WITH = /\bwith\b/iu;
 /** Сколько файлов смотреть за раз: после каждой порции виден первый отказ. */
 const BATCH = 200;
 
@@ -76,6 +82,12 @@ export async function findRslUsageConflict(
         return undefined;
     }
 
+    if (target.scopes.length === 1 && !target.symbol.isPrivate &&
+        isRslNameTakenByBuiltin(newName)) {
+        return `Имя ${newName} занято встроенной процедурой: без Private ` +
+            "макрос не запустится, «переопределение идентификатора»";
+    }
+
     const check = new RenameCheck(index, resolver, target, edit, newName);
     const early = check.withoutReading();
 
@@ -83,33 +95,34 @@ export async function findRslUsageConflict(
         return early;
     }
 
-    const closed: string[] = [];
+    const isOpen = (uri: string): boolean =>
+        index.getModule(uri)?.isOpen === true;
+    const files = [...check.files()];
+    const beside = check.besidesClass();
 
-    for (const uri of check.files()) {
-        const module = index.getModule(uri);
-
-        if (!module?.isOpen) {
-            closed.push(uri);
-            continue;
-        }
-
-        const conflict = check.conflictIn(module);
+    for (const uri of [...files, ...beside].filter(isOpen)) {
+        const conflict = check.conflictIn(index.getModule(uri)!);
 
         if (conflict) {
             return conflict;
         }
     }
 
+    const closed = files.filter(uri => !isOpen(uri));
+
     const read = async (
         name: string,
-        uris: readonly string[]
+        uris: readonly string[],
+        /** Файл без этого можно не разбирать. */
+        mark = /(?:)/u
     ): Promise<string | undefined> => {
         for (let from = 0; from < uris.length; from += BATCH) {
             for (const { uri, source } of await referenceIndex.findCandidates(
                 normalizeIdentifier(name), uris.slice(from, from + BATCH),
                 isCancelled
             )) {
-                const conflict = isCancelled() ? undefined
+                const conflict = isCancelled() || !mark.test(source)
+                    ? undefined
                     : index.withTransientOpenModule(
                         uri, source, module => check.conflictIn(module)
                     );
@@ -125,7 +138,8 @@ export async function findRslUsageConflict(
 
     return await read(newName, closed) ||
         /* Нового имени в тексте нет, но файл видит его по-другому. */
-        await read(target.symbol.name, check.suspects(closed));
+        await read(target.symbol.name, check.suspects(closed)) ||
+        await read(newName, beside.filter(uri => !isOpen(uri)), WITH);
 }
 
 interface IRenameTarget {
@@ -294,7 +308,87 @@ class RenameCheck {
             }
         }
 
-        return this.ofExisting(module, renamed);
+        return this.ofExisting(module, renamed) || this.ofWith(module, renamed);
+    }
+
+    /**
+     * Файлы, где переименованный член виден без точки: `With (doc) Amount`.
+     * Самого члена в них может и не быть — только обращение с новым именем.
+     */
+    besidesClass(): string[] {
+        return this.heirs.length === 0 ? [] : [...new Set(
+            this.heirs.flatMap(({ uri }) => this.before.allImportersOf(uri))
+        )].filter(uri => !this.edited.has(uriKey(uri)));
+    }
+
+    /**
+     * Внутри With имя без точки — и член объекта, и внешнее имя. Что важнее,
+     * неизвестно, поэтому новому имени там не должно мешать ни то ни другое.
+     */
+    private ofWith(
+        module: IIndexedModule,
+        renamed: ReadonlySet<number>
+    ): string | undefined {
+        if (!this.resolver.hasWith(module)) {
+            return undefined;
+        }
+
+        const { tokens } = module.syntax;
+        const place = tokens.find((token, at) =>
+            token.kind === "identifier" && !isAfterDot(tokens, at) && (
+                renamed.has(token.start)
+                    ? this.isTakenInWith(module, token.start)
+                    : normalizeIdentifier(token.value) === this.wanted &&
+                        this.isCapturedInWith(module, token.start)));
+
+        return place && this.captured(module.uri, place.line);
+    }
+
+    /** Есть ли у переименованного обращения сосед с новым именем. */
+    private isTakenInWith(module: IIndexedModule, offset: number): boolean {
+        const around = this.resolver
+            .withMembersAt(module, offset, this.newName);
+
+        return around !== undefined && (
+            around.isUnknown || around.members.length > 0 ||
+            this.heirs.length > 0 && this.isVisibleAt(module, offset)
+        );
+    }
+
+    /** Достанется ли прежнее обращение ещё и переименованному. */
+    private isCapturedInWith(module: IIndexedModule, offset: number): boolean {
+        const isMember = this.heirs.length > 0;
+        const around = this.resolver.withMembersAt(
+            module, offset, isMember ? this.target.symbol.name : this.newName
+        );
+
+        if (!around || isMember) {
+            return around !== undefined && (around.isUnknown ||
+                around.members.some(member => this.isEdited(member)));
+        }
+
+        const { scopes, uri } = this.target;
+        const isSeen = sameUri(module.uri, uri)
+            ? getScopeChain(module.symbolTree, offset)[scopes.length - 1]?.id ===
+                scopes[scopes.length - 1].id
+            : this.isTopLevel && this.after.sees(module.uri, uri);
+
+        return isSeen && (around.isUnknown || around.members.length > 0) &&
+            !this.isVisibleAt(module, offset);
+    }
+
+    private isVisibleAt(module: IIndexedModule, offset: number): boolean {
+        return this.resolver.resolveName(
+            module.uri, module.symbolTree, this.wanted, offset
+        ) !== undefined;
+    }
+
+    private isEdited({ uri, symbol }: IIndexedSymbol): boolean {
+        const start = this.index.getDefinitionRange(uri, symbol)?.start;
+
+        return start !== undefined && this.edited.get(uriKey(uri))?.some(item =>
+            item.line === start.line && item.character === start.character
+        ) === true;
     }
 
     /** Не стоит ли к переименованному обращению что-то ближе. */

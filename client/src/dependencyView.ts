@@ -85,11 +85,13 @@ class DependencyItem extends TreeItem {
         this.resourceUri = node.uri ? Uri.parse(node.uri) : undefined;
         this.tooltip = node.uri || node.name;
 
-        if (node.uri) {
+        const opened = node.uri || node.pageUri;
+
+        if (opened) {
             this.command = {
                 command: "vscode.open",
                 title: "Открыть",
-                arguments: [Uri.parse(node.uri)]
+                arguments: [Uri.parse(opened)]
             };
         }
     }
@@ -163,7 +165,9 @@ export function registerRslDependencyView(
     const followEditor = (): void => {
         const editor = window.activeTextEditor;
 
-        if (editor?.document.languageId === "rsl") {
+        /* Страница справки — не файл проекта: дерево остаётся прежним. */
+        if (editor?.document.languageId === "rsl" &&
+            editor.document.uri.scheme === "file") {
             provider.setRoot(editor.document.uri.toString());
         }
     };

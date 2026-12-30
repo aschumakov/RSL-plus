@@ -186,7 +186,7 @@ function importers(
                 file: catalog.relative(source),
                 line: (record?.details?.importLines[at] ?? -1) + 1,
                 depth,
-                text: "Import " + path.basename(current, path.extname(current)) +
+                text: "Import " + path.basename(current).replace(/\.mac$/iu, "") +
                     (ambiguous ? "  (одноимённых файлов несколько)" : "")
             });
 

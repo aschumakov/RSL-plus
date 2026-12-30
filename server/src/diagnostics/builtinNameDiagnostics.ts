@@ -4,21 +4,15 @@ import {
     type Diagnostic
 } from "vscode-languageserver";
 
-import { getDefaults } from "../defaults";
-import { normalizeIdentifier } from "../parsing/lexer";
+import { isRslNameTakenByBuiltin } from "../builtins/takenNames";
 import type { IIndexedModule } from "../workspaceIndex";
 import { createOffsetDiagnostic, findObjectNameRange } from "./diagnosticFactory";
 
 /**
  * Публичное имя файла совпало со встроенной процедурой: `var log = "";`.
  *
- * Проверено на интерпретаторе 30.12.2026 на `var log`, `var filename` и
- * `macro GetTime()`: макрос не компилируется — «переопределение
- * идентификатора». С Private то же самое работает, а внутри макроса имя своё.
- * Замер это подтверждает: в rsmacro и базовой поставке десятки таких имён на
- * верхнем уровне, и все, кроме UNSURE, закрытые.
- *
- * Классы и константы не проверены, поэтому о них проверка молчит.
+ * Какие имена заняты — см. builtins/takenNames. Классы и константы на
+ * интерпретаторе не проверены, поэтому о них проверка молчит.
  */
 export const RSL_BUILTIN_REDEFINITION_CODE = "builtin-redefinition";
 
@@ -27,24 +21,12 @@ const DECLARED_KINDS = new Set<number>([
     CompletionItemKind.Function
 ]);
 
-/**
- * Эти имена поставка объявляет открыто: `Mod` — в form5354.mac и
- * clone_br.mac, `ActiveX` — в заглушках rslx.mac. Заняты ли они так же, как
- * остальные, не проверено.
- */
-const UNSURE = new Set(["mod", "activex"]);
-
 export function buildRslBuiltinNameDiagnostics(
     module: IIndexedModule
 ): Diagnostic[] {
-    const builtins = getDefaults();
-
     return module.symbolTree.children.flatMap(symbol => {
-        const builtin = !symbol.isPrivate && DECLARED_KINDS.has(symbol.kind) &&
-            !UNSURE.has(normalizeIdentifier(symbol.name))
-            ? builtins.find(symbol.name) : undefined;
-
-        if (builtin?.kind !== CompletionItemKind.Function) {
+        if (symbol.isPrivate || !DECLARED_KINDS.has(symbol.kind) ||
+            !isRslNameTakenByBuiltin(symbol.name)) {
             return [];
         }
 

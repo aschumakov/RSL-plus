@@ -1,11 +1,12 @@
 import * as fs from "fs";
 import * as path from "path";
 
+import { isRslFileName } from "../language/moduleName";
 import { readRslProjectConfig } from "./projectConfig";
 import { createRslSearchPolicy } from "./searchPolicy";
 
 /**
- * Файлы .mac проекта: один состав для команд, MCP и построения индекса.
+ * Файлы RSL проекта: один состав для команд, MCP и построения индекса.
  *
  * Правило то же, что у обхода в редакторе, — см. searchPolicy: служебные
  * каталоги не обходятся, `.rslplus.json` в корне задаёт корни и исключения.
@@ -31,7 +32,7 @@ export function collectRslMacFiles(root: string): string[] {
         }
 
         for (const entry of entries) {
-            const isMac = !entry.isDirectory() && /\.mac$/iu.test(entry.name);
+            const isMac = !entry.isDirectory() && isRslFileName(entry.name);
 
             if (!entry.isDirectory() && !isMac) {
                 continue;

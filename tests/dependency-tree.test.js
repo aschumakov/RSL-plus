@@ -72,6 +72,12 @@ test("уровень показывает все виды зависимосте
     assert.strictEqual(byName.get("cards"), "ambiguous", "два файла с этим именем");
     assert.strictEqual(byName.get("missing"), "missing");
     assert.strictEqual(byName.get("PsInter"), "platform");
+
+    /* Файла у модуля платформы нет, но страница справки открывается. */
+    const platform = nodes.find(({ name }) => name === "PsInter");
+
+    assert.strictEqual(platform.uri, undefined);
+    assert.match(platform.pageUri, /^rsl-library:.*psinter/iu);
 });
 
 test("раскрывается только то, у чего есть дети", () => {

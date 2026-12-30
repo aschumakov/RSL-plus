@@ -156,6 +156,21 @@ export class RslVariableTypes extends RslResolverPart {
     }
 
     /**
+     * Известен ли тип переменной наверняка: он написан или все присваивания,
+     * которые могли дойти до этого места, дают один и тот же.
+     */
+    isTypeCertainAt(uri: string, tree: RslSymbol, offset: number): boolean {
+        const module = this.index.getModule(uri);
+        const resolved = this.parts.tokens.resolveAt(uri, tree, offset);
+
+        return !module || resolved?.uri !== uri ||
+            !isAssignableObject(resolved.symbol) ||
+            this.declaredTypeOf(module, resolved.symbol, resolved.symbol) !== "" ||
+            this.parts.assignments
+                .isCertainAt(module, tree, resolved.symbol, offset);
+    }
+
+    /**
      * Действующий тип символа: объявленный, а если его нет — из присваивания.
      *
      * Тот же вывод, что и для обращения к членам, но доступный снаружи. Без

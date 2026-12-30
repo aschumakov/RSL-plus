@@ -1065,6 +1065,7 @@ connection.onInitialized(() => {
         buildRslFileRenameEdit(
             {
                 index: workspaceIndex,
+                resolver: scopeResolver,
                 getDocument: uri => documents.get(uri),
                 log: logMessage,
                 warn: message => connection.window.showWarningMessage(message)

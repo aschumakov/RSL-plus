@@ -311,6 +311,34 @@ test("пока состав проекта не обойдён, чужой ка�
     );
 });
 
+test("своя ExecMacroFile получает строку, а не файл", async () => {
+    const call = 'ExecMacroFile("lib.mac", "X")';
+    const rename = source => renameFile(source, "lib.mac", "util.mac");
+
+    for (const source of [
+        `Private Macro ExecMacroFile(s, t)\nEnd;\nMacro Run()\n  ${call};\nEnd;\n`,
+        "Class Doc()\n  Macro ExecMacroFile(s, t)\n  End;\nEnd;\n" +
+            `Macro Run()\n  Var d = Doc();\n  With (d) ${call}; End;\nEnd;\n`
+    ]) {
+        assert.deepStrictEqual(await rename(source), [], source);
+    }
+
+    assert.deepStrictEqual(
+        await rename(`Macro Run()\n  ${call};\nEnd;\n`), ['"util.mac"']
+    );
+});
+
+test("имя файла из кусков строки правится целиком", async () => {
+    for (const written of [
+        '"lib" + ".mac"', '"li" + "b" + ".mac"', '("lib" + ".mac")'
+    ]) {
+        assert.deepStrictEqual(await renameFile(
+            `Macro Run()\n  ExecMacroFile(${written}, "X");\nEnd;\n`,
+            "lib.mac", "util.mac"
+        ), ['"util.mac"'], written);
+    }
+});
+
 test("имя, которое без кавычек не прочтётся, берётся в кавычки", async () => {
     assert.deepStrictEqual(
         await renameFile("Import lib;\n", "lib.mac", "my-lib.mac"),
@@ -568,8 +596,8 @@ test("переименование задевает файлы, в которы�
     });
 
     assert.match(await symbolConflict(user(
-        "Import main;\nMacro Run()\n  Return Abs(1);\nEnd;\n"
-    ), "Abs"), /Abs здесь уже занято/u, "встроенная функция");
+        "Import main;\nMacro Run()\n  Return Mod(1);\nEnd;\n"
+    ), "Mod"), /Mod здесь уже занято/u, "встроенная функция");
     assert.match(await symbolConflict(user(
         "Import main, base;\nClass (Base) Child()\n  Macro Run()\n" +
             "    Return Old();\n  End;\nEnd;\n"
@@ -581,16 +609,16 @@ test("член встроенного класса тоже унаследова
     const file = call => "Macro ^Old()\n  Return 1;\nEnd;\n" + heir +
         `    ${call}();\n  End;\nEnd;\n`;
 
-    assert.match(await symbolConflict({ "main.mac": file("Old") }, "Rewind"),
-        /Rewind здесь уже занято: main\.mac, строка 6/u);
+    assert.match(await symbolConflict({ "main.mac": file("Old") }, "AddFilter"),
+        /AddFilter здесь уже занято: main\.mac, строка 6/u);
     /* Вызов и раньше был методом TBFile и им останется. */
     assert.strictEqual(
-        await symbolConflict({ "main.mac": file("Rewind") }, "Rewind"),
+        await symbolConflict({ "main.mac": file("AddFilter") }, "AddFilter"),
         undefined
     );
     assert.match(await symbolConflict({
         "main.mac": heir.replace("Run", "^Run") + "  End;\nEnd;\n"
-    }, "Rewind"), /Rewind здесь уже занято/u, "метод заменил бы встроенный");
+    }, "AddFilter"), /AddFilter здесь уже занято/u, "метод заменил бы встроенный");
 });
 
 test("приватный метод переименовывается и у наследника в другом файле", async () => {
@@ -625,8 +653,8 @@ test("новое имя перехватило бы уже существующ�
         }, "Calc"],
         ["встроенная функция", {
             "main.mac": "Macro ^Before(x)\n  Return 2;\nEnd;\n" +
-                "Macro Run()\n  Return Before(1) + Abs(-1);\nEnd;\n"
-        }, "Abs"],
+                "Macro Run()\n  Return Before(1) + Mod(7, 2);\nEnd;\n"
+        }, "Mod"],
         ["неявно объявленная переменная", {
             "main.mac": "Macro ^Before()\n  Return 2;\nEnd;\n" +
                 "Macro Run()\n  Save = 1;\n  Return Before() + Save;\nEnd;\n"
@@ -778,7 +806,7 @@ test("встроенный метод базы виден и в закрытом
     ]) {
         const project = { "main.mac": main, ...files };
 
-        for (const newName of ["Rewind", "Next", "GetEQ"]) {
+        for (const newName of ["AddFilter", "Clear", "GetKeyInfo"]) {
             for (const open of [["main.mac"], Object.keys(project)]) {
                 assert.match(
                     await symbolConflict(project, newName, { open }) || "",
@@ -917,6 +945,9 @@ test("закрытую процедуру другой файл зовёт че�
         );
 
         assert.ok(texts["user.mac"].includes('("main", "New")'));
+        assert.match((await inUser(
+            OLD, 'ExecMacroFile(file, "O" + "ld");', { before: "", ...options }
+        )).conflict || "", /ExecMacroFile запускает/u);
 
         /* Файл без Import станет известен только при запуске. */
         for (const main of [OLD, "Private " + OLD]) {
@@ -959,6 +990,183 @@ test("имя внутри With: член объекта", async () => {
         assert.strictEqual((await inUser(
             OLD, "Var Old = 1; With (d) Print(Old); End;", options
         )).conflict, undefined);
+    }
+});
+
+test("внутри With новое имя не сливается с соседним", async () => {
+    const inMain = (text, options) => symbolConflict(
+        { "main.mac": text }, "New", options
+    );
+    const DOC = "Class Doc()\n  Var New = 10;\n  Var Own;\nEnd;\n";
+    const run = body => `Macro Run(any)\n  Var d = Doc(), o = Outer();\n  ${
+        body}\nEnd;\n`;
+    const OUTER = "Class Outer()\n  Var Far;\nEnd;\n";
+
+    for (const text of [
+        /* Внешнее имя получило бы имя поля, метода, поля внешнего With. */
+        DOC + OUTER + "Var ^Old = 20;\n" + run("With (d) Print(New); Print(Old); End;"),
+        "Class Doc()\n  Macro New()\n  End;\nEnd;\n" + OUTER +
+            "Macro ^Old()\nEnd;\n" + run("With (d) New(); Old(); End;"),
+        DOC + OUTER + "Var ^Old = 20;\n" +
+            run("With (d) With (o) Print(Old); End; End;"),
+        DOC + OUTER + "Var ^Old = 20;\n" + run("With (d) Print(New); End; Old = 1;"),
+        DOC + OUTER + run("Var ^Old = 1; With (d) Print(New); End; Old = 2;"),
+        /* Поле внешнего With получило бы имя поля внутреннего — и наоборот. */
+        DOC + "Class Outer()\n  Var ^Old;\nEnd;\n" +
+            run("With (o) With (d) Print(Old, New); End; End;"),
+        DOC + "Class Outer()\n  Var ^Old;\nEnd;\n" +
+            run("With (d) With (o) Print(Old, New); End; End;"),
+        DOC + "Class Outer()\n  Var ^Old;\nEnd;\n" +
+            run("With (d) With (o) Print(New); End; End;"),
+        /* Поле получило бы имя внешней переменной. */
+        "Class Doc()\n  Var ^Old = 10;\nEnd;\n" + OUTER + "Var New = 20;\n" +
+            run("With (d) Print(Old); Print(New); End;"),
+        "Class Doc()\n  Var ^Old = 10;\nEnd;\n" + OUTER + "Var New = 20;\n" +
+            run("With (d) Print(New); End;"),
+        /* Класс объекта неизвестен: такое поле у него может быть. */
+        DOC + OUTER + "Var ^Old = 20;\n" + run("With (any) Print(New); End;")
+    ]) {
+        assert.match(await inMain(text) || "", /./u, text);
+    }
+
+    for (const text of [
+        DOC + OUTER + "Var ^Old = 20;\n" + run("Print(Old); With (o) Print(Old); End;"),
+        DOC + OUTER + "Var ^Old = 20;\n" + run("Print(d.New); With (o) Far = Old; End;"),
+        DOC + "Class Outer()\n  Var ^Old;\nEnd;\n" +
+            run("With (o) Print(Old); End; With (d) Print(New); End;"),
+        /* Местная переменная одного макроса другому не видна. */
+        DOC + OUTER + "Macro One()\n  Var ^Old = 1;\n  Return Old;\nEnd;\n" +
+            run("With (any) Print(New); End; With (d) Print(New); End;")
+    ]) {
+        assert.strictEqual(await inMain(text), undefined, text);
+    }
+
+    /* Файл, где поле видно только через With, а прежнего имени нет вовсе. */
+    for (const options of everyOpen) {
+        const others = {
+            "main.mac": "Class Doc()\n  Var ^Old;\nEnd;\n",
+            "user.mac": "Import main;\nVar New = 1;\nMacro T()\n" +
+                "  Var d = Doc();\n  With (d) Print(New); End;\nEnd;\n"
+        };
+
+        assert.match(await symbolConflict(others, "New", options) || "",
+            /user\.mac, строка 5/u);
+        assert.strictEqual(
+            await symbolConflict(others, "Fresh", options), undefined
+        );
+    }
+});
+
+test("случайные With: F2 не меняет, какие имена на что ссылаются", async () => {
+    let seed = 11;
+    const random = limit => {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+
+        return Math.floor(seed / 65536) % limit;
+    };
+    const NAMES = ["One", "Two", "Six"];
+    let renamed = 0;
+
+    for (let round = 0; round < 120; round++) {
+        const fields = [0, 1].map(() => NAMES.filter(() => random(2) > 0));
+        const globals = NAMES.filter(() => random(2) > 0);
+        const uses = [];
+        const body = (depth, around) => Array.from({ length: 1 + random(2) }, () => {
+            if (depth > 0 && random(3) > 0) {
+                const at = random(2);
+
+                return `With (v${at}) ${body(depth - 1, [at, ...around])} End;`;
+            }
+
+            const name = NAMES[random(3)];
+
+            uses.push({ name, around });
+
+            return `Print(${name});`;
+        }).join(" ");
+        const text = fields.map((names, at) => `Class C${at}()\n${
+            names.map(name => `  Var ${name};\n`).join("")}End;\n`).join("") +
+            globals.map(name => `Var ${name};\n`).join("") +
+            `Macro Run()\n  Var v0 = C0(), v1 = C1();\n  ${body(3, [])}\nEnd;\n`;
+        /* Все, кому имя могло бы достаться. */
+        const ownersOf = (list, { name, around }) => [
+            ...new Set(around.filter(at => list.fields[at].includes(name))),
+            ...(list.globals.includes(name) ? ["global"] : [])
+        ].join();
+        const places = [...text.matchAll(/^ *Var (?=One|Two|Six)/gmu)];
+
+        if (places.length === 0) {
+            continue;
+        }
+
+        const place = places[random(places.length)];
+        const start = place.index + place[0].length;
+        const old = text.slice(start, start + 3);
+        const next = NAMES.filter(name => name !== old)[random(2)];
+        const { conflict, texts } = await renameSymbol({
+            "main.mac": text.slice(0, start) + "^" + text.slice(start)
+        }, next);
+
+        if (conflict) {
+            continue;
+        }
+
+        const after = { fields: [0, 1].map(at => [...texts["main.mac"]
+            .split(`Class C${at}()`)[1].split("End;")[0]
+            .matchAll(/Var (\w+)/gu)].map(item => item[1])),
+        globals: [...texts["main.mac"].matchAll(/^Var (\w+)/gmu)]
+            .map(item => item[1]) };
+        const names = [...texts["main.mac"].matchAll(/Print\((\w+)\)/gu)]
+            .map(item => item[1]);
+
+        renamed++;
+        uses.forEach((use, at) => assert.strictEqual(
+            ownersOf(after, { ...use, name: names[at] }),
+            ownersOf({ fields, globals }, use),
+            `${text}\n${old} -> ${next}, обращение ${at}`
+        ));
+    }
+
+    assert.ok(renamed > 10, `проверено правок: ${renamed}`);
+});
+
+test("открытое имя верхнего уровня не может быть встроенным", async () => {
+    for (const [main, name] of [
+        ["Var ^Old;\n", "Log"], ["Macro ^Old()\nEnd;\n", "GetTime"],
+        ["Const ^Old = 1;\n", "FileName"], ["Class ^Old()\nEnd;\n", "Abs"]
+    ]) {
+        assert.match(await symbolConflict({ "main.mac": main }, name) || "",
+            /занято встроенной процедурой/u, main + name);
+    }
+
+    for (const [main, name] of [
+        ["Private Var ^Old;\n", "Log"], ["Macro ^Old()\nEnd;\n", "Mod"],
+        ["Private Macro ^Old()\nEnd;\n", "GetTime"],
+        ["Macro Run()\n  Var ^Old = 1;\n  Return Old;\nEnd;\n", "Log"],
+        ["Class Doc()\n  Var ^Old;\nEnd;\n", "FileName"]
+    ]) {
+        assert.strictEqual(
+            await symbolConflict({ "main.mac": main }, name), undefined, main
+        );
+    }
+});
+
+test("имя, склеенное из кусков строки, правится целиком", async () => {
+    for (const options of everyOpen) {
+        for (const [body, expected] of [
+            ['ExecMacro("O" + "ld");', 'ExecMacro("New");'],
+            ['ExecMacro("Ol" + "d" + "");', 'ExecMacro("New");'],
+            ['ExecMacro("O" + "l" + "d");', 'ExecMacro("New");'],
+            ['ExecMacroFile("main.mac", "O"+"ld");',
+                'ExecMacroFile("main.mac", "New");'],
+            ['ExecMacroFile("ma" + "in.mac", "Ol" + "d");',
+                'ExecMacroFile("ma" + "in.mac", "New");']
+        ]) {
+            const { conflict, texts } = await inUser(OLD, body, options);
+
+            assert.strictEqual(conflict, undefined, body);
+            assert.ok(texts["user.mac"].includes(expected), texts["user.mac"]);
+        }
     }
 });
 

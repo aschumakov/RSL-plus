@@ -21,6 +21,8 @@ import { cachedSignificantTokens, type IRslToken, lowerBoundTokenIndex } from ".
 import type { RslScopeResolver } from "../../scopeResolver";
 import type { IIndexedModule, WorkspaceIndex } from "../../workspaceIndex";
 import { positionInModule } from "../../core/documentPosition";
+import { isRslFileName } from "../../language/moduleName";
+import { rslImportText } from "../../language/importText";
 
 import { isCallableKind } from "../../symbols/rslSymbol";
 interface ICallContext {
@@ -240,7 +242,7 @@ function buildModuleItems(
         }
 
         let name = index.getImportNameForUri(uri);
-        if (includeExtension && !/\.mac$/i.test(name)) {
+        if (includeExtension && !isRslFileName(name)) {
             name += ".mac";
         }
         const key = name.replace(/\\/g, "/").toLowerCase();
@@ -267,7 +269,7 @@ function buildModuleItems(
             detail: includeExtension
                 ? "RSL-файл для ExecMacroFile"
                 : "Модуль RSL",
-            insertText: name,
+            insertText: includeExtension ? name : rslImportText(name),
             ...(replacement
                 ? { textEdit: TextEdit.replace(replacement, name) }
                 : {})

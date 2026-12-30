@@ -3,7 +3,8 @@
     "command": "cmd",
     "args": ["/d", "/c", "${CLAUDE_PLUGIN_ROOT}\\run.cmd", "lsp\\rsl-lsp.js"],
     "extensionToLanguage": {
-      ".mac": "rsl"
+      ".mac": "rsl",
+      ".inc": "rsl"
     },
     "transport": "stdio",
     "startupTimeout": 30000,

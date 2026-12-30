@@ -136,6 +136,19 @@ test("негодный образец объясняется", () => {
     );
 });
 
+test("повторённый заполнитель — один и тот же код", () => {
+    const found = text => search("Foo($a, $a)", `Macro T()\n  ${text};\nEnd;\n`)
+        .map(({ bindings }) => bindings.a);
+
+    assert.deepStrictEqual(found("Foo(1, 2)"), []);
+    assert.deepStrictEqual(found("Foo(x + 1, x+1)"), ["x + 1"]);
+    assert.deepStrictEqual(found("Foo(1, 1 /*c*/)"), ["1 /*c*/"]);
+
+    assert.match(parseRslStructuralPattern(
+        "Foo($a, $a...)", text => lexRsl(text).tokens
+    ).problem || "", /назовите их по-разному/u);
+});
+
 /** Проект из готовых текстов; чтения с диска в стенде нет. */
 function project(sources) {
     const index = new WorkspaceIndex();

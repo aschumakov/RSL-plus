@@ -29,7 +29,7 @@ const {
     generateOverrideRefactor
 } = require("../server/out/features/codeActions/generateOverride");
 const { test } = require("./helpers/suite");
-const { cpuMillis } = require("./measure");
+const { assertRatio } = require("./measure");
 
 const MAIN = "file:///d:/ref/main.mac";
 
@@ -607,11 +607,10 @@ test("проверка правки не зависит от числа подс
 
     assert.ok(keepsRslSyntax(module, edits.get(2000)));
 
-    const time = count => cpuMillis(() =>
-        keepsRslSyntax(module, edits.get(count)));
+    const check = count => () => keepsRslSyntax(module, edits.get(count));
 
     /* Полный перебор токенов на каждую правку давал здесь ×20. */
-    assert.ok(time(2000) < time(1) * 6);
+    assertRatio(assert, check(1), check(2000), 6, "2000 подстановок");
 });
 
 /* ── Extract Macro ──────────────────────────────────────────────────────── */

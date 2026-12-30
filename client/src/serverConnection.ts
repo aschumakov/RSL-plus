@@ -175,7 +175,7 @@ export function startLanguageClient(context: ExtensionContext): LanguageClient {
     };
 
     const macroFileWatcher =
-        workspace.createFileSystemWatcher("**/*.mac");
+        workspace.createFileSystemWatcher("**/*.{mac,inc}");
     /*
      * .editorconfig тоже наблюдается: из него берётся отступ при
      * форматировании, и правка файла обязана действовать сразу, а не

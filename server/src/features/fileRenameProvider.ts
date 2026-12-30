@@ -11,24 +11,28 @@ import * as path from "path";
 import { TextEdit, type WorkspaceEdit } from "vscode-languageserver";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 
+import { isRslOwnCall } from "../analysis/callSiteResolution";
 import { uriToPath } from "../core/identity/filePath";
 import { decodeRslSourceText } from "../core/textDecoding";
 import {
     GetImportDefinitionTargetsFromTokens,
+    GetMacroFileReferenceNamesFromTokens,
     GetMacroFileReferencesFromTokens,
     type IImportDefinitionTarget,
     type IRslMacroFileReference
 } from "../execMacroDefinition";
-import { isReservedWord } from "../language/rslLanguageReference";
+import { isPlainModuleName, rslImportText } from "../language/importText";
 import { lexRsl, type IRslToken } from "../parsing/lexer";
 import { rangeAtOffsets } from "../core/documentPosition";
 import {
     decodeRslModulePath,
+    isRslFileName,
     normalizeModuleName
 } from "../language/moduleName";
 import { resolveByModuleName } from "../indexing/moduleNames";
 import { sameUri, uriPathKey } from "../core/identity/uriKey";
 import { uriFileName } from "../core/uriFileName";
+import { RslScopeResolver } from "../scopeResolver";
 import type { WorkspaceIndex } from "../workspaceIndex";
 
 /** Текст файла и, если они уже есть, токены и начала строк той же версии. */
@@ -68,6 +72,7 @@ export interface IRslFileRename {
 
 export interface IRslRenameEnvironment {
     index: WorkspaceIndex;
+    resolver?: RslScopeResolver;
     /** Открытые документы: их текст берётся из редактора, а не с диска. */
     getDocument(uri: string): TextDocument | undefined;
     log?(message: string): void;
@@ -92,6 +97,8 @@ export async function buildRslFileRenameEdit(
 ): Promise<WorkspaceEdit | null> {
     const changes: Record<string, TextEdit[]> = {};
     const done: string[] = [];
+    const resolver = environment.resolver ||
+        new RslScopeResolver(environment.index);
 
     for (const rename of renames) {
         const oldName = moduleNameOf(rename.oldUri);
@@ -124,7 +131,11 @@ export async function buildRslFileRenameEdit(
 
             sources.forEach((source, at) => {
                 const edits = source
-                    ? renameEditsIn(source, environment.index, task)
+                    ? renameEditsIn(source, environment.index, task, offset =>
+                        isOwnCallIn(
+                            environment.index, resolver, batch[at],
+                            source.text, offset
+                        ))
                     : [];
 
                 if (edits.length > 0) {
@@ -257,17 +268,24 @@ function candidateUris(
                 break;
             }
         }
+
+        /* Открытый файл правят: `"lib" + ".mac"` каталог ещё не видел. */
+        if (module.isOpen && GetMacroFileReferenceNamesFromTokens(
+            module.lex.tokens
+        ).some(name => names.includes(name))) {
+            result.add(module.uri);
+        }
     }
 
     return [...result].sort();
 }
 
-/** Имя модуля — имя файла без расширения. */
+/** Имя модуля — имя файла без `.mac`; у `.inc` расширение входит в имя. */
 function moduleNameOf(uri: string): string {
     try {
         const name = path.basename(uriToPath(uri));
 
-        return /\.mac$/iu.test(name) ? name.slice(0, -4) : "";
+        return isRslFileName(name) ? name.replace(/\.mac$/iu, "") : "";
     } catch (_error) {
         return "";
     }
@@ -330,7 +348,9 @@ async function readSource(
 function renameEditsIn(
     source: IRenameSource,
     index: WorkspaceIndex,
-    rename: IRenameTask
+    rename: IRenameTask,
+    /** Своя ли это процедура с именем ExecMacroFile. */
+    isOwnCall: (offset: number) => boolean
 ): TextEdit[] {
     /* Готовые токены той же версии, иначе — лексируем сами. */
     const lex = source.tokens && source.lineStarts
@@ -344,9 +364,9 @@ function renameEditsIn(
     for (const reference of GetMacroFileReferencesFromTokens(
         tokens as IRslToken[]
     )) {
-        const edit = fileReferenceEdit(reference, index, rename);
+        const edit = fileReferenceEdit(reference, lineStarts, index, rename);
 
-        if (edit) {
+        if (edit && !isOwnCall(reference.callee.start)) {
             edits.push(edit);
         }
     }
@@ -378,17 +398,6 @@ function renameEditsIn(
     return edits;
 }
 
-/** Имя, которое в Import пишется без кавычек. */
-const PLAIN_NAME = /^[A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]{0,79}$/u;
-
-/**
- * Прочтётся ли имя в Import без кавычек: не только буквы, но и не слово
- * языка — `Import end;` закончил бы файл — и не длиннее предела имени.
- */
-function isPlainName(name: string): boolean {
-    return PLAIN_NAME.test(name) && !isReservedWord(name);
-}
-
 /** Правка имени модуля в директиве Import: кавычки остаются как написаны. */
 function importNameEdit(
     text: string,
@@ -407,35 +416,51 @@ function importNameEdit(
     const quoted = /["']/u.test(text.charAt(target.nameStart - 1));
     /* `Import lib;` → `Import "my-lib.mac";`: без кавычек такое не прочтётся. */
     const needsQuotes = !quoted &&
-        isPlainName(moduleNameOf(rename.oldUri)) &&
-        !isPlainName(moduleNameOf(rename.newUri));
+        isPlainModuleName(moduleNameOf(rename.oldUri)) &&
+        !isPlainModuleName(moduleNameOf(rename.newUri));
 
     return TextEdit.replace(
         rangeAtOffsets(lineStarts, target.nameStart, target.nameEnd),
-        needsQuotes
-            ? "\"" + next.replace(/\.mac$/iu, "") + ".mac\""
-            : next
+        needsQuotes ? rslImportText(next) : next
     );
+}
+
+/**
+ * Своя процедура `Private Macro ExecMacroFile(s, t)` вправе делать со строкой
+ * что угодно: это уже не имя файла.
+ */
+function isOwnCallIn(
+    index: WorkspaceIndex,
+    resolver: RslScopeResolver,
+    uri: string,
+    text: string,
+    offset: number
+): boolean {
+    const known = index.getModule(uri);
+
+    return known?.isOpen && known.source === text
+        ? isRslOwnCall(known, resolver, offset)
+        : index.withTransientOpenModule(uri, text, module =>
+            isRslOwnCall(module, resolver, offset));
 }
 
 /** Правка строковой ссылки на файл. */
 function fileReferenceEdit(
     reference: IRslMacroFileReference,
+    lineStarts: readonly number[],
     index: WorkspaceIndex,
     rename: IRenameTask
 ): TextEdit | undefined {
-    const token = reference.token;
-    const next = renamedReference(token.raw.slice(1, -1), index, rename);
+    const { written, start, end, token } = reference;
+    const next = renamedReference(written, index, rename);
 
+    /* `"lib" + ".mac"` становится одной строкой. */
     return next === undefined
         ? undefined
-        : {
-            range: {
-                start: { line: token.line, character: token.character },
-                end: { line: token.endLine, character: token.endCharacter }
-            },
-            newText: token.raw[0] + next + token.raw[0]
-        };
+        : TextEdit.replace(
+            rangeAtOffsets(lineStarts, start, end),
+            token.raw[0] + next + token.raw[0]
+        );
 }
 
 /**
@@ -463,7 +488,10 @@ function renamedReference(
     }
 
     const at = Math.max(written.lastIndexOf("/"), written.lastIndexOf("\\")) + 1;
-    const extension = /\.mac\s*$/iu.exec(written)?.[0] || "";
+    /* `lib.mac` → `lib.inc`: новое расширение уже в имени. */
+    const extension = oldName !== newName && isRslFileName(newName)
+        ? ""
+        : /\.mac\s*$/iu.exec(written)?.[0] || "";
     const next = movedDirectory(written.slice(0, at), rename) + (
         /* Файл только перенесли: имя остаётся как написано. */
         oldName === newName
@@ -509,7 +537,7 @@ function leadsTo(
     const found = resolveByModuleName(
         written,
         new Map([[
-            moduleNameOf(uri).toLowerCase() + ".mac",
+            normalizeModuleName(moduleNameOf(uri)),
             new Set([uri, ...others])
         ]]),
         item => item

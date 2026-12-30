@@ -77,7 +77,7 @@ import { errorSummary } from "../core/errorText";
  * Версия 15: ExecMacroFile с файлом, который известен только при запуске;
  * строже условия, при которых процедура запускает переданный ей SQL.
  */
-const CACHE_VERSION = 15;
+const CACHE_VERSION = 16;
 const SAVE_DEBOUNCE_MS = 3000;
 
 /**

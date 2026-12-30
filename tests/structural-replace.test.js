@@ -36,6 +36,7 @@ const {
 } = require("../server/out/features/search/structuralReplace");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const lexer = require("../server/out/parsing/lexer");
+const { assertVaried, randomFrom } = require("./helpers/random");
 const { plan: test, runPlanned } = require("./helpers/suite");
 
 /**
@@ -121,12 +122,25 @@ test("заполнитель без аргументов уходит вмест
         ["Bar($a, $rest...)", "Foo(1,)", "Bar(1, )"],
         ["Bar($a, $rest...)", "Foo(, 2)", "Bar(, 2)"],
         /* `//` в аргументе не должен закрыть собой скобку. */
-        ["Bar($a)", "Foo(1 // один\n)", "Bar(1 // один\n)"]
+        ["Bar($a)", "Foo(1 // один\n)", "Bar(1 // один\n)"],
+        ["Bar($a,$rest...)", "Foo(1 // один\n)", "Bar(1 // один\n)"],
+        ["Bar($a,$rest...,5)", "Foo(1 // один\n)", "Bar(1 // один\n,5)"],
+        /* Комментарий шаблона рядом с запятой остаётся, запятая — нет. */
+        ["Bar($a, /*opts*/ $rest...)", "Foo(1)", "Bar(1 /*opts*/)"],
+        ["Bar($a /*x*/, $rest...)", "Foo(1)", "Bar(1 /*x*/)"],
+        ["Bar($a, // opts\n $rest...)", "Foo(1)", "Bar(1 // opts\n)"],
+        ["Bar($rest... /*opts*/, $a)", "Foo(1)", "Bar( /*opts*/$a)"
+            .replace("$a", "1")],
+        ["Bar(/*opts*/ $rest..., $a)", "Foo(1)", "Bar(/*opts*/ 1)"],
+        /* Запятая подставленного текста — своя. */
+        ["Bar($a $rest...)", "Foo(1,)", "Bar(1 )"],
+        /* «//» шаблона не съедает «;» за вызовом. */
+        ["Bar($a) // было Foo", "Foo(1)", "Bar(1) // было Foo\n"]
     ]) {
         const board = stand({ [MAIN]: source + ";\n" });
         const { previews } = await prepareRslStructuralReplace(
             board.environment, {
-                pattern: replacement === "Bar($a)"
+                pattern: !replacement.includes("$rest")
                     ? "Foo($a)" : "Foo($a, $rest...)",
                 replacement
             }
@@ -134,6 +148,75 @@ test("заполнитель без аргументов уходит вмест
 
         assert.strictEqual(previews[0]?.after, expected, replacement);
     }
+});
+
+test("замена, которая задела бы соседний код, не готовится", async () => {
+    for (const [replacement, problem] of [
+        ["Bar($a) /*", /main\.mac \(строка 1\).*соседний код/u],
+        ["Bar($a); End", /ошибка разбора/u],
+        ["Bar($a", /ошибка разбора/u]
+    ]) {
+        const answer = await prepareRslStructuralReplace(
+            stand({ [MAIN]: "x = Foo(1);\nPrint(17);\n" }).environment,
+            { pattern: "Foo($a)", replacement }
+        );
+
+        assert.match(answer.problem || "", problem, replacement);
+        assert.strictEqual(answer.sources.length, 0);
+    }
+});
+
+test("случайные замены не трогают соседей и не теряют аргументов", async () => {
+    const random = randomFrom(20261231);
+    const pick = items => items[random(items.length)];
+    const texts = [];
+    const words = text => lexer.lexRsl(text).tokens
+        .filter(({ kind }) =>
+            !["whitespace", "newline", "comment"].includes(kind))
+        .map(({ raw }) => raw).join(" ");
+
+    for (let round = 0; round < 300; round++) {
+        const note = () => pick(["", "", " ", " /*c*/", " // c\n", "\n"]);
+        const args = Array.from({ length: 1 + random(3) }, (_, at) => pick([
+            String(at), `F(${at}, 2)`, `"a, ${at}"`, `x[${at}]`
+        ]));
+        const call = "Foo(" + args.map(arg =>
+            note() + arg + note()).join(",") + ")";
+        const source = `Print(1); ${call}; Print("после"); // c\n` +
+            `If (${call}) Print(2); End;\n`;
+        const separator = pick([",", ", ", " , ", ", /*t*/ ", " /*t*/,"]);
+        const [replacement, expected] = pick([
+            [`Bar($a${separator}$rest...)`, args],
+            [`Bar($a${separator}$rest...${separator}5)`, [...args, "5"]],
+            [`Bar($rest...${separator}$a)`, [...args.slice(1), args[0]]],
+            [`Bar(7${separator}$rest...)`, ["7", ...args.slice(1)]]
+        ]);
+        const answer = await prepareRslStructuralReplace(
+            stand({ [MAIN]: source }).environment,
+            { pattern: "Foo($a, $rest...)", replacement }
+        );
+        const wanted = `Bar(${expected.join(",")})`;
+
+        texts.push(source + replacement);
+        assert.strictEqual(answer.problem, undefined, source + replacement);
+        assert.strictEqual(answer.previews.length, 2);
+
+        let result = source;
+
+        for (const { range, after } of [...answer.previews].reverse()) {
+            const starts = lexer.lexRsl(source).lineStarts;
+            const at = place => starts[place.line] + place.character;
+
+            result = result.slice(0, at(range.start)) + after +
+                result.slice(at(range.end));
+        }
+
+        assert.strictEqual(words(result), words(
+            `Print(1); ${wanted}; Print("после"); If (${wanted}) Print(2); End;`
+        ), source + "\n" + replacement);
+    }
+
+    assertVaried(texts);
 });
 
 test("объявление процедуры — не её вызов", async () => {
@@ -276,10 +359,12 @@ test("предел замен соблюдается", async () => {
 test("замена не разбирает файл второй раз", async () => {
     /*
      * Совпадения берутся тем же разбором, что и у поиска: второй полный lex
-     * ради того же ответа — это цена, за которую ничего не куплено.
+     * ради того же ответа — это цена, за которую ничего не куплено. Файл, где
+     * есть что менять, разбирают ещё до и после замены: не задела ли она
+     * соседний код.
      */
     const source = "Foo(1);\nFoo(2);\n";
-    const board = stand({ [MAIN]: source });
+    const board = stand({ [MAIN]: source, [OTHER]: "Foo(1, 2);\n" });
     const original = lexer.lexRsl;
     let calls = 0;
 
@@ -300,8 +385,8 @@ test("замена не разбирает файл второй раз", async 
 
     assert.strictEqual(
         calls,
-        2,
-        "один разбор образца и один разбор файла, получено " + calls
+        5,
+        "образец, два файла и проверка правки, получено " + calls
     );
 });
 

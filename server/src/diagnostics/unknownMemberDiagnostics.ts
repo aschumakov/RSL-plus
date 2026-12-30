@@ -376,6 +376,16 @@ export function createRslMemberChecker(
             }
 
             /*
+             * Другой метод кладёт в то же поле другой объект: `Sums` из
+             * inc_orders.mac наследник заполняет своим классом.
+             */
+            if (receiver.kind === "identifier" && !resolver.isTypeCertainAt(
+                module.uri, module.symbolTree, receiver.start
+            )) {
+                return undefined;
+            }
+
+            /*
              * Тип, выведенный по return процедуры, пока служит подсказке,
              * переходу и описанию, но не предупреждению: ошибка вывода
              * дала бы здесь ложную жалобу. Если без вывода тип получателя

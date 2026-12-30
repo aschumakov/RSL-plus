@@ -31,6 +31,7 @@ import type { RslStoredSqlRunner } from "../../symbols/rslSymbol";
 import { UNKNOWN_SQL, type ISqlParameter } from "./sqlBinding";
 import { SqlFlow, withUnknownList, type Walk } from "./sqlCalls";
 import { decideCondition, type Operand } from "./sqlCondition";
+import { rslSqlCode } from "./sqlLexer";
 import { findListLoop, type IsListItem } from "./sqlListLoop";
 import {
     FILLER,
@@ -473,21 +474,25 @@ class RunnerBody extends MarkedBody {
         const [, direction, value] = args;
 
         return value && this.isItem?.(value[0], value[1]) &&
-            this.sendsValue(direction, value)
+            this.sendsValue(direction)
             ? WHOLE_LIST : super.added(args, flow);
     }
 
-    /** Уйдёт ли значение в запрос: `RSDBP_IN`, `one.type`, но не OUT. */
-    private sendsValue(
-        [from, to]: readonly [number, number],
-        value: readonly [number, number]
-    ): boolean {
-        return to > from + 1
-            /* Направление, записанное в самом элементе. */
-            ? this.word(from) === this.word(value[0])
-            : to === from || SENDS_VALUE.test(
-                this.tokens[from].raw.toLowerCase()
-            );
+    /**
+     * Уйдёт ли значение в запрос: `RSDBP_IN` или `one.type` — направление,
+     * записанное в самом SqlParam. `one.direction` и `one.type + 1` могут
+     * оказаться и OUT.
+     */
+    private sendsValue([from, to]: readonly [number, number]): boolean {
+        if (to <= from + 1) {
+            return to === from ||
+                SENDS_VALUE.test(this.tokens[from].raw.toLowerCase());
+        }
+
+        /* Тот же элемент, что и у значения: `p[i].type`, но не `p[0].type`. */
+        return this.word(to - 1) === "type" && this.symbol(to - 2, ".") &&
+            this.word(to - 3) !== "value" &&
+            this.isItem?.(from, to - 2) === true;
     }
 
     /** `addParams(cmd, params)`: в теле он не меняет ни того, ни другого. */
@@ -613,11 +618,17 @@ class ShowingBody extends MarkedBody {
     }
 }
 
-/** Переданный запрос, один раз, и ни одного нового параметра вокруг. */
+/**
+ * Переданный запрос, один раз, и ни одного нового параметра вокруг.
+ *
+ * Внутри комментария или строки — `"select 1 from dual /* " + text` — это уже
+ * не запрос: параметров в нём Oracle не увидит.
+ */
 function isSameQuery(text: string): boolean {
     const [before, after, ...rest] = text.split(TEXT);
 
     return after !== undefined && rest.length === 0 &&
+        rslSqlCode(text).code.includes(TEXT) &&
         ![":", UNKNOWN_SQL].some(mark =>
             before.includes(mark) || after.includes(mark));
 }

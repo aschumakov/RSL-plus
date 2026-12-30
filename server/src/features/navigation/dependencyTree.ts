@@ -14,6 +14,7 @@ import {
     GetImportDefinitionTargetsFromTokens,
     GetMacroFileReferencesFromTokens
 } from "../../execMacroDefinition";
+import { rslLibraryLocation } from "../../builtins/platformPage";
 import { sameUri } from "../../core/identity/uriKey";
 import { rangeInModule } from "../../core/documentPosition";
 import type { Range } from "vscode-languageserver";
@@ -96,7 +97,7 @@ function dependenciesOf(
             continue;
         }
 
-        byKey.set(key, describe(index, item, ancestors));
+        byKey.set(key, describe(environment, item, ancestors));
     }
 
     return [...byKey.values()].sort(byName);
@@ -111,14 +112,20 @@ function dependenciesOf(
  * Import, и панели он важен: раскрывать такой узел пока нечего.
  */
 function describe(
-    index: WorkspaceIndex,
+    { index, platformModules }: IRslDependencyEnvironment,
     item: IRslDirectImport,
     ancestors: ReadonlySet<string>
 ): IRslDependencyNode {
     const name = item.name;
 
     if (item.kind === "platform") {
-        return { name, state: "platform" };
+        return {
+            name,
+            state: "platform",
+            pageUri: platformModules && rslLibraryLocation(
+                platformModules.moduleKey(name)
+            )?.uri
+        };
     }
 
     if (item.kind === "ambiguous") {
@@ -296,10 +303,10 @@ function launchRange(
     module: IIndexedModule,
     wanted: string
 ): Range | undefined {
-    const token = GetMacroFileReferencesFromTokens(module.lex.tokens as never)
-        .find(item => rslModuleBaseName(item.value) === wanted)?.token;
+    const found = GetMacroFileReferencesFromTokens(module.lex.tokens as never)
+        .find(item => rslModuleBaseName(item.value) === wanted);
 
-    return token && rangeInModule(module, token.start, token.end);
+    return found && rangeInModule(module, found.start, found.end);
 }
 
 /**

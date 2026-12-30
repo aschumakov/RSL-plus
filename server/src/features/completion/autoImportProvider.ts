@@ -17,6 +17,8 @@ import {
 
 import type { RslSymbol } from "../../symbols/rslSymbol";
 import { KEYWORDS } from "../../language/rslLanguageReference";
+import { rslImportText } from "../../language/importText";
+import { moduleReferenceKey } from "../../language/moduleName";
 import { normalizeIdentifier, tokenAtOffset } from "../../parsing/lexer";
 import type { RslScopeResolver } from "../../scopeResolver";
 import {
@@ -312,7 +314,7 @@ export function buildRslImportEditForName(
     name: string
 ): TextEdit | undefined {
     if (!name || module.imports.some(item =>
-        normalizeImportName(item) === normalizeImportName(name)
+        moduleReferenceKey(item) === moduleReferenceKey(name)
     )) {
         return undefined;
     }
@@ -348,17 +350,9 @@ function importName(
     const usesBackslash = module.imports.some(item => item.includes("\\"));
     const usesSlash = module.imports.some(item => item.includes("/"));
 
-    if (usesBackslash || (!usesSlash && base.includes("/"))) {
-        return base.replace(/\//g, "\\");
-    }
-
-    return base;
-}
-
-function normalizeImportName(value: string): string {
-    return value
-        .trim()
-        .replace(/\\/g, "/")
-        .replace(/\.mac$/i, "")
-        .toLowerCase();
+    return rslImportText(
+        usesBackslash || (!usesSlash && base.includes("/"))
+            ? base.replace(/\//g, "\\")
+            : base
+    );
 }

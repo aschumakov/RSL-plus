@@ -266,8 +266,19 @@ test("запрос с массивом — тот же, что и без нег�
         ["Var cmd = RsdCommand(Trim(text));", FILL, RUN],
         /* Так устроена ExistsSqlSelect из oralib. */
         ['Return ExecSqlSelect("select 1 from dual where exists (" + text ' +
-            '+ ")", p);']
+            '+ ")", p);'],
+        ['Return ExecSqlSelect("/* сверка */ select q\'[a]\' from (" + text ' +
+            '+ ") -- всё", p);'],
+        ['Return ExecSqlSelect("-- сверка\\n" + text, p);']
     ]);
+    /* Вместо запроса — комментарий, строка или имя в кавычках. */
+    checkAll("text", [
+        ['"select 1 from dual /* " + text + " */"'],
+        ['"select 1 from dual -- " + text'],
+        ['"select q\'[ " + text + " ]\' from dual"'],
+        ['"select \'" + text + "\' from dual"'],
+        ['"select 1 \\"" + text + "\\" from dual"']
+    ].map(([query]) => [`Return ExecSqlSelect(${query}, p);`]));
     checkAll("text", [
         [CMD, "if (p)", 'cmd.CmdText = text + " and x = :x";', FILL, "end;",
             RUN],
@@ -305,9 +316,18 @@ test("параметр OUT значения в запрос не передаё�
     const each = direction => [CMD, "for (Var one, p)",
         `cmd.AddParam(one.name, ${direction}, one.value);`, "end;", RUN];
 
-    checkAll("text", ["RSDBP_OUT", "RSDBP_RETVAL", "2", "way"].map(each));
-    checkAll("parameters", ["RSDBP_IN", "RSDBP_IN_OUT", "null", "one.type"]
-        .map(each));
+    checkAll("text", ["RSDBP_OUT", "RSDBP_RETVAL", "2", "way",
+        /* Не то свойство, другой элемент, выражение. */
+        "one.direction", "one.value", "one", "one.name.type", "two.type",
+        "p[0].type", "one.value.type", "one.type * 0 + RSDBP_OUT", "one.type + 1",
+        "one.type + (RSDBP_OUT - RSDBP_IN)", "RSDBP_IN + 1", "-one.type",
+        "Way(one.type)", "one.type(0)"].map(each));
+    checkAll("parameters", ["RSDBP_IN", "RSDBP_IN_OUT", "null", "one.type",
+        "(one.type)", "One.Type"].map(each));
+    checkAll("text", [[CMD, ...loop("i < p.Size",
+        "cmd.AddParam(p[i].name, p[0].type, p[i].value);", NEXT), RUN]]);
+    checkAll("parameters", [[CMD, ...loop("i < p.Size",
+        "cmd.AddParam(p[i].name, p[i].type, p[i].value);", NEXT), RUN]]);
 });
 
 test("цепочка процедур не растит работу вдвое на каждом шаге", () => {

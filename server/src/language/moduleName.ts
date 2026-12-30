@@ -12,6 +12,20 @@
  */
 
 /**
+ * Файл RSL — это `.mac` и `.inc`.
+ *
+ * В `.inc` поставка держит общие константы: gtconst.inc, dlcnst.inc. Это
+ * такой же макрос, и подключают его строкой с расширением:
+ * `Import "gtconst.inc"`. Без расширения имя означает `.mac`.
+ */
+export function isRslFileName(name: string): boolean {
+    return /\.(?:mac|inc)$/iu.test(name);
+}
+
+/** Те же файлы для наблюдателей и фильтров редактора. */
+export const RSL_FILES_GLOB = "**/*.{mac,inc}";
+
+/**
  * Путь модуля из строкового написания.
  *
  * Обратный слеш в пути значим, а лексер разбирает строку по общим правилам
@@ -95,9 +109,10 @@ export function stripQuotes(value: string): string {
 }
 
 /**
- * Базовое имя модуля: без пути и без расширения, в нижнем регистре.
+ * Базовое имя модуля: без пути и без `.mac`, в нижнем регистре.
  *
- * `sub/lib.mac`, `lib.mac` и `LIB` — один и тот же модуль. Правило
+ * `sub/lib.mac`, `lib.mac` и `LIB` — один и тот же модуль, а `lib.inc` —
+ * другой: его расширение остаётся в имени. Правило
  * общее: по нему сравнивают имена и каталог, и дерево зависимостей, и
  * переименование файла.
  */
@@ -142,7 +157,7 @@ function computeNormalizedModuleName(value: string): string {
         result = result.substring(2);
     }
 
-    return result.endsWith(".mac") ? result : result + ".mac";
+    return isRslFileName(result) ? result : result + ".mac";
 }
 
 /**

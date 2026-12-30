@@ -151,7 +151,9 @@ function registerReplace(
             );
 
             if (prepared?.problem) {
-                channel.appendLine("Не разобрано: " + prepared.problem);
+                channel.appendLine(
+                    "Замена не подготовлена: " + prepared.problem
+                );
 
                 return;
             }

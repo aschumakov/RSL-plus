@@ -104,7 +104,7 @@ export interface IRslCatalogStoreStats {
  * 13: какая процедура передаёт команде массив.
  * 14: ExecMacroFile с неизвестным файлом; строже условия запуска SQL.
  */
-const STORE_VERSION = 14;
+const STORE_VERSION = 15;
 /** Версия корзин: командная строка читает их сама, см. indexing/projectCatalog. */
 export const RSL_CATALOG_STORE_VERSION = STORE_VERSION;
 const DEFAULT_BUCKETS = 32;

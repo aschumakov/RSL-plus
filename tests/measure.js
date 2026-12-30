@@ -16,7 +16,7 @@
  * ×2,0, то ×10,7.
  *
  * Поэтому здесь настенное время — и три условия, которые делают его пригодным.
- * Первое: файлы с такими проверками идут в тихой части прогона, по одному
+ * Первое: файлы, подключающие этот, идут в тихой части прогона, по одному
  * (см. tests/run-all.js). Второе: замер накапливается повторами до величины,
  * заметно большей планировочной дрожи. Третье: размеры меряются вперемешку, а
  * из повторов берётся минимум — помеха может замер только замедлить.
@@ -47,36 +47,6 @@ function elapsed(action, iterations) {
     return Number(process.hrtime.bigint() - started) / 1e6;
 }
 
-/** Суммарное процессорное время iterations вызовов, в миллисекундах. */
-function cpuTotal(action, iterations) {
-    const started = process.cpuUsage();
-
-    for (let index = 0; index < iterations; index++) {
-        action();
-    }
-
-    const spent = process.cpuUsage(started);
-
-    return (spent.user + spent.system) / 1000;
-}
-
-/** Время одного вызова: повторы подбираются автоматически. */
-function cpuMillis(action, minimumSampleMs = MINIMUM_SAMPLE_MS) {
-    action();
-
-    let iterations = 1;
-
-    for (;;) {
-        const total = elapsed(action, iterations);
-
-        if (total >= minimumSampleMs || iterations >= MAXIMUM_ITERATIONS) {
-            return total / iterations;
-        }
-
-        iterations *= 2;
-    }
-}
-
 /**
  * Рост времени линейный, а не квадратичный.
  *
@@ -91,33 +61,39 @@ function assertLinearGrowth(
     largeCount,
     label
 ) {
-    /* Прогрев обоих размеров: дальше замеры сопоставимы. */
-    measure(smallCount);
-    measure(largeCount);
-
-    let iterations = 1;
-    let small = elapsed(() => measure(smallCount), iterations);
-
-    while (small < MINIMUM_SAMPLE_MS && iterations < MAXIMUM_ITERATIONS) {
-        iterations *= 2;
-        small = elapsed(() => measure(smallCount), iterations);
-    }
-
-    let large = elapsed(() => measure(largeCount), iterations);
-
-    /*
-     * Замеры чередуются, а не идут блоками: помеха длится дольше одного
-     * замера и блоками попадала бы целиком в один размер.
-     */
     const factor = largeCount / smallCount;
+
     /*
      * Предел — посередине между линейным ростом и квадратичным: чем дальше
      * разнесены размеры, тем больше помех он прощает. Меньше полуторного
      * запаса не бывает.
      */
-    const limit = factor * Math.max(1.5, Math.sqrt(factor));
+    return assertRatio(
+        assert, () => measure(smallCount), () => measure(largeCount),
+        factor * Math.max(1.5, Math.sqrt(factor)), label
+    );
+}
+
+/** Второе действие медленнее первого не больше чем в limit раз. */
+function assertRatio(assert, first, second, limit, label) {
+    /* Прогрев обоих размеров: дальше замеры сопоставимы. */
+    first();
+    second();
+
+    let iterations = 1;
+    let small = elapsed(first, iterations);
+
+    while (small < MINIMUM_SAMPLE_MS && iterations < MAXIMUM_ITERATIONS) {
+        iterations *= 2;
+        small = elapsed(first, iterations);
+    }
+
+    let large = elapsed(second, iterations);
 
     /*
+     * Замеры чередуются, а не идут блоками: помеха длится дольше одного
+     * замера и блоками попадала бы целиком в один размер.
+     *
      * Не сошлось — меряем дальше: минимум помеху переживёт, а настоящая
      * квадратичность останется при любом числе повторов.
      *
@@ -132,14 +108,8 @@ function assertLinearGrowth(
             round < ROUNDS || (round < ROUNDS * 4 && large >= small * limit);
             round++
         ) {
-            small = Math.min(small, elapsed(
-                () => measure(smallCount),
-                iterations
-            ));
-            large = Math.min(large, elapsed(
-                () => measure(largeCount),
-                iterations
-            ));
+            small = Math.min(small, elapsed(first, iterations));
+            large = Math.min(large, elapsed(second, iterations));
         }
 
         if (small >= MINIMUM_SAMPLE_MS || iterations >= MAXIMUM_ITERATIONS) {
@@ -147,8 +117,8 @@ function assertLinearGrowth(
         }
 
         iterations *= 2;
-        small = elapsed(() => measure(smallCount), iterations);
-        large = elapsed(() => measure(largeCount), iterations);
+        small = elapsed(first, iterations);
+        large = elapsed(second, iterations);
     }
 
     const ratio = large / Math.max(small, 0.001);
@@ -163,4 +133,4 @@ function assertLinearGrowth(
     return { small, large, ratio, iterations };
 }
 
-module.exports = { cpuMillis, cpuTotal, elapsed, assertLinearGrowth };
+module.exports = { elapsed, assertLinearGrowth, assertRatio };

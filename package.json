@@ -41,7 +41,8 @@
                "RSL"
             ],
             "extensions": [
-               ".mac"
+               ".mac",
+               ".inc"
             ],
             "configuration": "./language-configuration.json"
          },

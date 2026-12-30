@@ -160,12 +160,12 @@ export class RslImporterNames {
 
     /** Подключает ли кто-то файл вместе с одним из этих. */
     isBeside(uri: string, files: ReadonlySet<string>): boolean {
-        return this.above(uri).some(item => files.has(uriKey(item)));
+        return this.allImportersOf(uri).some(item => files.has(uriKey(item)));
     }
 
     /** Все файлы, которые кто-то подключает вместе с этим. */
     besides(uri: string): Set<string> {
-        const result = new Set<string>([uri, ...this.above(uri)]);
+        const result = new Set<string>([uri, ...this.allImportersOf(uri)]);
 
         for (const item of result) {
             this.links.of(item).forEach(target => result.add(target));
@@ -178,7 +178,7 @@ export class RslImporterNames {
         uri: string,
         exporters: readonly string[]
     ): IRslOwnership {
-        const above = this.above(uri);
+        const above = this.allImportersOf(uri);
 
         if (above.length === 0) {
             return NO_OWNERS;
@@ -217,7 +217,7 @@ export class RslImporterNames {
     }
 
     /** Кто подключает файл сам или через других: ближние первыми. */
-    private above(uri: string): readonly string[] {
+    allImportersOf(uri: string): readonly string[] {
         return this.links.once("above " + uriKey(uri), () => {
             const result = new Set<string>([uri]);
 

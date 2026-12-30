@@ -421,7 +421,7 @@ test("случайные проекты: обращения ведут туда 
         }
 
         const { start, value } = places[Math.floor(random() * places.length)];
-        const names = [...NAMES, "Next", "Fresh"].filter(name => name !== value);
+        const names = [...NAMES, "Later", "Fresh"].filter(name => name !== value);
         const newName = names[Math.floor(random() * names.length)];
         const { edit, refusal } = await rename(
             files, index, module, start, newName

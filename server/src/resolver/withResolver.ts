@@ -15,6 +15,7 @@ import type { IRslSyntaxNode } from "../parsing/syntaxTree";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule, IIndexedSymbol } from "../workspaceIndex";
 import { readRslAccessChain } from "../analysis/accessChain";
+import { enclosingOf } from "../core/nestedRanges";
 import { RslResolverPart } from "./resolverPart";
 
 /** Тело With и объект, к которому относятся имена внутри. */
@@ -25,41 +26,44 @@ interface IWithBody {
     close: number;
 }
 
-export interface IRslWithMember {
-    member?: IIndexedSymbol;
-    /** Класс объекта неизвестен: такой член у него может быть. */
+export interface IRslWithMembers {
+    /** По одному от каждого объекта, у которого он есть; ближний первым. */
+    members: readonly IIndexedSymbol[];
+    /** Класс одного из объектов неизвестен: такой член у него может быть. */
     isUnknown: boolean;
 }
 
-const NONE: readonly IWithBody[] = [];
+/** Тела With вокруг места, внутреннее первым; undefined — With в файле нет. */
+type BodiesAround = ((offset: number) => readonly IWithBody[]) | undefined;
 
 export class RslWithResolver extends RslResolverPart {
-    private readonly bodies = new WeakMap<object, readonly IWithBody[]>();
+    private readonly bodies = new WeakMap<object, { around: BodiesAround }>();
 
     /** Есть ли в файле With: без него спрашивать об именах незачем. */
     hasBodies(module: IIndexedModule): boolean {
-        return this.bodiesOf(module).length > 0;
+        return this.bodiesOf(module) !== undefined;
     }
 
-    /** Член объекта With под этим именем; undefined — имя не внутри With. */
-    memberAt(
+    /** Члены объектов With под этим именем; undefined — место не внутри With. */
+    membersAt(
         module: IIndexedModule,
         tree: RslSymbol,
         offset: number,
-        name: string
-    ): IRslWithMember | undefined {
-        const around = this.bodiesOf(module).filter(({ start, end }) =>
-            start <= offset && offset < end);
+        name: string,
+        /** Хватит ближайшего: так отвечает переход. */
+        isFirst = false
+    ): IRslWithMembers | undefined {
+        const around = this.bodiesOf(module)?.(offset) || [];
 
         if (around.length === 0) {
             return undefined;
         }
 
         const tokens = this.parts.getTokens(module);
+        const members: IIndexedSymbol[] = [];
         let isUnknown = false;
 
-        /* Внутренний With стоит позже и отвечает первым. */
-        for (const { close } of around.reverse()) {
+        for (const { close } of around) {
             const chain = readRslAccessChain(tokens, close);
             const type = chain.length > 0
                 ? this.parts.members.typeOfChain(module.uri, tree, chain)?.found
@@ -75,18 +79,22 @@ export class RslWithResolver extends RslResolverPart {
             );
 
             if (member) {
-                return { member, isUnknown };
+                members.push(member);
+            }
+
+            if (isFirst && members.length > 0) {
+                break;
             }
         }
 
-        return { isUnknown };
+        return { members, isUnknown };
     }
 
-    private bodiesOf(module: IIndexedModule): readonly IWithBody[] {
+    private bodiesOf(module: IIndexedModule): BodiesAround {
         const known = this.bodies.get(module.syntax);
 
         if (known) {
-            return known;
+            return known.around;
         }
 
         const tokens = this.parts.getTokens(module);
@@ -114,10 +122,10 @@ export class RslWithResolver extends RslResolverPart {
             visit(module.syntax.root);
         }
 
-        const bodies = result.length > 0 ? result : NONE;
+        const around = result.length > 0 ? enclosingOf(result) : undefined;
 
-        this.bodies.set(module.syntax, bodies);
+        this.bodies.set(module.syntax, { around });
 
-        return bodies;
+        return around;
     }
 }

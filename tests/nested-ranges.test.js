@@ -5,7 +5,9 @@
 
 const assert = require("assert");
 
-const { innermostOf } = require("../server/out/core/nestedRanges");
+const { enclosingOf, innermostOf } = require("../server/out/core/nestedRanges");
+const { RslScopeResolver } = require("../server/out/scopeResolver");
+const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { assertLinearGrowth } = require("./measure");
 const { test } = require("./helpers/suite");
 
@@ -39,6 +41,7 @@ test("ответ совпадает с перебором", () => {
     for (let round = 0; round < 300; round++) {
         const ranges = nested(random, 0, 40, 3);
         const at = innermostOf(ranges);
+        const around = enclosingOf(ranges);
 
         for (let offset = -1; offset <= 42; offset++) {
             const sizes = ranges
@@ -50,6 +53,10 @@ test("ответ совпадает с перебором", () => {
                 found && found.end - found.start,
                 sizes.length > 0 ? Math.min(...sizes) : undefined,
                 `${offset} в ${JSON.stringify(ranges)}`
+            );
+            assert.deepStrictEqual(
+                around(offset).map(({ start, end }) => end - start),
+                sizes.sort((left, right) => left - right)
             );
         }
     }
@@ -73,4 +80,18 @@ test("вдвое больше макросов и вопросов — вдво�
             assert.strictEqual(at(number * 10 + 9), undefined);
         }
     }, 5000, 20000, "участки");
+});
+
+test("имена внутри With ищут свой объект, не перебирая все With", () => {
+    assertLinearGrowth(assert, count => {
+        const index = new WorkspaceIndex();
+        const module = index.updateOpenModule("file:///d:/with/main.mac",
+            "Class Doc()\n  Var Amount;\nEnd;\nMacro T()\n  Var d = Doc();\n" +
+            "  With (d) Print(Amount, x); End;\n".repeat(count) + "End;\n", 1);
+        const resolver = new RslScopeResolver(index);
+
+        for (const token of module.syntax.tokens) {
+            assert.ok(!resolver.isDoubtfulInWith(module, token));
+        }
+    }, 500, 4000, "With");
 });

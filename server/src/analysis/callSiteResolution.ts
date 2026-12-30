@@ -6,7 +6,7 @@
  */
 
 import type { IRslCallSite } from "./callSiteFacts";
-import { normalizeIdentifier } from "../parsing/lexer";
+import { lowerBoundTokenIndex, normalizeIdentifier } from "../parsing/lexer";
 import { normalizeModuleName } from "../language/moduleName";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
@@ -62,7 +62,21 @@ export function isRslOwnCall(
     resolver: RslScopeResolver,
     offset: number | undefined
 ): boolean {
-    return offset !== undefined && resolver.resolveAt(
+    if (offset === undefined) {
+        return false;
+    }
+
+    /* Внутри With это может быть и метод объекта. */
+    if (resolver.hasWith(module)) {
+        const { tokens } = module.syntax;
+        const { value } = tokens[lowerBoundTokenIndex(tokens, offset)];
+
+        if (resolver.withMembersAt(module, offset, value)?.members.length) {
+            return true;
+        }
+    }
+
+    return resolver.resolveAt(
         module.uri, module.symbolTree, offset
     )?.uri.startsWith("file:") === true;
 }

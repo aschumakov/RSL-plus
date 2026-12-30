@@ -20,8 +20,8 @@ import {
  *
  *   ExecMacroFile($file, $args...)
  *
- * `$имя` — ровно один аргумент, каким бы длинным он ни был; `$имя...` — все
- * оставшиеся, в том числе ни одного. Всё остальное в образце обязано совпасть
+ * `$имя` — ровно один аргумент, каким бы длинным он ни был; одно имя дважды —
+ * два одинаковых аргумента. `$имя...` — все оставшиеся, в том числе ни одного. Всё остальное в образце обязано совпасть
  * буквально, с точностью до регистра имён — RSL сравнивает их без регистра.
  *
  * Запускается только явной командой. Ни по правке, ни по открытию файла ничего
@@ -108,6 +108,16 @@ export function parseRslStructuralPattern(
         if (!placeholder) {
             args.push({ tokens: group });
             continue;
+        }
+
+        const twin = args.find(item =>
+            item.placeholder === placeholder.placeholder);
+
+        if (twin && placeholder.rest) {
+            return {
+                problem: `Заполнитель $${twin.placeholder} — и один аргумент, ` +
+                    "и все оставшиеся: назовите их по-разному"
+            };
         }
 
         if (placeholder.rest && at !== groups.length - 1) {
@@ -197,6 +207,7 @@ function matchArguments(
     source: string
 ): Record<string, string> | undefined {
     const bindings: Record<string, string> = {};
+    const bound = new Map<string, IRslArgument>();
     const groups = actual.length === 1 && actual[0].tokens.length === 0
         ? []
         : actual;
@@ -229,7 +240,20 @@ function matchArguments(
         }
 
         if (item.placeholder) {
-            bindings[item.placeholder] = textOf(group, source);
+            const text = textOf(group, source);
+            const twin = bound.get(item.placeholder);
+
+            /* `Foo($a, $a)` — это два одинаковых аргумента. */
+            if (twin && !sameTokens(twin.tokens, group.tokens)) {
+                return undefined;
+            }
+
+            /* Из одинаковых переносится тот, что с пояснением. */
+            if (!twin || text.length > bindings[item.placeholder].length) {
+                bindings[item.placeholder] = text;
+            }
+
+            bound.set(item.placeholder, group);
             continue;
         }
 

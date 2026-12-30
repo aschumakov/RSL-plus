@@ -4,6 +4,7 @@ import * as path from "path";
 import { canonicalPath } from "../core/identity/filePath";
 import { filePathKey } from "../core/identity/uriKey";
 import { isInsideRslRoot } from "../core/rslFiles";
+import { isRslFileName } from "../language/moduleName";
 import { readEditorLibraryPaths } from "../core/editorSettingsFile";
 import { readRslProjectSettings } from "../config/projectSettingsFile";
 import { RSL_CHECK_EXIT } from "./cliOutput";
@@ -368,7 +369,7 @@ export function folderScope(
         return library;
     }
 
-    if (/\.mac$/iu.test(folder)) {
+    if (isRslFileName(folder)) {
         const file = catalog.relative(moduleFile(
             catalog.relative(canonicalPath(catalog.contextRoot, folder)), catalog
         ));
@@ -431,7 +432,7 @@ export function moduleFile(name: string, catalog: RslCliCatalog): string {
     const modules = path.posix.dirname(wanted) === "."
         ? named
         : named.filter(file => file.replace(/\\/gu, "/").toLowerCase().endsWith(
-            "/" + (wanted.endsWith(".mac") ? wanted : wanted + ".mac")
+            "/" + (isRslFileName(wanted) ? wanted : wanted + ".mac")
         ));
 
     if (modules.length === 1) {

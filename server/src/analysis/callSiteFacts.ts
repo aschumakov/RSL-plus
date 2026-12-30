@@ -192,19 +192,25 @@ export function countCallArguments(
     return args.length === 1 && args[0].length === 0 ? 0 : args.length;
 }
 
-/** Строковый литерал, если аргумент — ровно он и ничего больше. */
-function literalOf(argument: readonly IRslToken[]): IRslToken | undefined {
-    /*
-     * Ровно один токен, и это строка. `prefix + name` сюда не попадает
-     * намеренно: значение такого аргумента известно только во время
-     * выполнения.
-     */
-    return argument.length === 1 && argument[0].kind === "string"
-        ? argument[0]
-        : undefined;
+/**
+ * Имя строкой и его место между крайними кавычками: `"Old"`, `"O" + "ld"`.
+ *
+ * Правка этого места целиком даёт одну строку. `prefix + name` сюда не
+ * попадает намеренно: значение такого аргумента известно только при запуске.
+ */
+function literalOf(
+    argument: readonly IRslToken[]
+): { text: string; start: number; end: number } | undefined {
+    const text = writtenText(argument);
+
+    return text === undefined ? undefined : {
+        text,
+        start: argument[0].start + 1,
+        end: argument[argument.length - 1].end - 1
+    };
 }
 
-/** Имя файла строкой; `"lib" + ".mac"` — та же строка из кусков. */
+/** Текст, известный без запуска: `"lib" + ".mac"` — строка из кусков. */
 export function writtenText(argument: readonly IRslToken[]): string | undefined {
     return argument.length % 2 === 1 && argument.every((token, at) =>
         at % 2 === 0
@@ -253,9 +259,9 @@ function appendDynamicCall(
 
         result.push({
             kind,
-            targetName: literalText(name),
-            start: name.start + 1,
-            end: name.end - 1,
+            targetName: name.text,
+            start: name.start,
+            end: name.end,
             receiverOffset: rslReceiverOffset(args[0]),
             calleeOffset: tokens[index].start,
             staticallyResolvable: true
@@ -284,9 +290,9 @@ function appendDynamicCall(
 
     result.push({
         kind,
-        targetName: literalText(name),
-        start: name.start + 1,
-        end: name.end - 1,
+        targetName: name.text,
+        start: name.start,
+        end: name.end,
         moduleName,
         isModuleUnknown: isFileCall && !moduleName?.trim(),
         calleeOffset: tokens[index].start,
@@ -313,27 +319,15 @@ function appendCallbackNames(
             continue;
         }
 
-        const argument = args[at];
+        const written = literalOf(args[at]);
 
-        if (argument.length !== 1) {
-            /*
-             * Собранное на ходу имя не угадывается: значение появляется
-             * только во время выполнения.
-             */
-            continue;
-        }
-
-        const token = argument[0];
-
-        if (token.kind === "string") {
-            const name = literalText(token).trim();
-
-            if (name) {
+        if (written) {
+            if (written.text.trim()) {
                 result.push({
                     kind: "callback",
-                    targetName: name,
-                    start: token.start + 1,
-                    end: token.end - 1,
+                    targetName: written.text.trim(),
+                    start: written.start,
+                    end: written.end,
                     calleeOffset: tokens[index].start,
                     staticallyResolvable: true
                 });
@@ -341,6 +335,16 @@ function appendCallbackNames(
 
             continue;
         }
+
+        if (args[at].length !== 1) {
+            /*
+             * Собранное на ходу имя не угадывается: значение появляется
+             * только во время выполнения.
+             */
+            continue;
+        }
+
+        const token = args[at][0];
 
         /*
          * Ссылка на процедуру: `Sort(@Compare, ...)`. Сам идентификатор в

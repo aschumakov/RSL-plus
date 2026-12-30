@@ -13,6 +13,7 @@ import {
 import * as fs from "fs";
 import * as path from "path";
 import { filePathKey } from "../core/identity/uriKey";
+import { isRslFileName } from "../language/moduleName";
 
 import type { InitializeParams, WorkspaceFolder } from "vscode-languageserver/node";
 import type { PerformanceLogger } from "../performanceLogger";
@@ -259,7 +260,7 @@ export class WorkspaceFileDiscoveryService {
                      */
                     if (entry.isDirectory()) {
                         directories.push(full);
-                    } else if (entry.isFile() && /\.mac$/i.test(entry.name)) {
+                    } else if (entry.isFile() && isRslFileName(entry.name)) {
                         files.push(pathToUri(full));
                     }
                 }

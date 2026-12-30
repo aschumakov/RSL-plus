@@ -4,6 +4,7 @@ import * as path from "path";
 import { pathToUri } from "../core/identity/filePath";
 import { isExcludedRslDirectory } from "./workspaceModuleResolver";
 import { filePathKey, uriKey, type UriKey } from "../core/identity/uriKey";
+import { isRslFileName } from "../language/moduleName";
 import { normalizeModuleName } from "./moduleNames";
 import { createWorkSlice } from "../core/timeSlice";
 
@@ -393,7 +394,7 @@ export class RslLibraryModuleIndex {
 
             for (const entry of entries) {
                 if (entry.isFile()) {
-                    if (/\.mac$/iu.test(entry.name)) {
+                    if (isRslFileName(entry.name)) {
                         addName(byName, current, entry.name);
                     }
                 } else if (
@@ -531,7 +532,7 @@ function collectNames(
 
     for (const entry of entries) {
         if (entry.isFile()) {
-            if (!/\.mac$/iu.test(entry.name)) {
+            if (!isRslFileName(entry.name)) {
                 continue;
             }
 

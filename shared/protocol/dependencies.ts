@@ -22,6 +22,8 @@ export interface IRslDependencyNode {
     name: string;
     /** Файл, если имя разрешилось однозначно. */
     uri?: string;
+    /** Страница справки: у модуля платформы файла в проекте нет. */
+    pageUri?: string;
     state: RslDependencyState;
     /**
      * Узел уже встречался выше по ветке.

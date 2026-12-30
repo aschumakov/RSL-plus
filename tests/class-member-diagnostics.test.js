@@ -913,3 +913,47 @@ test("пустая ветка с «;» предупреждения не даё�
         "пустая ветка — законная запись"
     );
 });
+
+/*
+ * retail/inc_orders.mac: `Sums` заполняет предок, а в `Edit` наследник кладёт
+ * туда объект своего класса. Порядок строк ничего не говорит о порядке вызовов.
+ */
+test("тип поля и переменной файла — по всем присваиваниям, а не по ближнему", () => {
+    const classes = [
+        "Class A()", "  Macro OnlyA()", "  End;", "End;",
+        "Class B()", "  Macro OnlyB()", "  End;", "End;"
+    ];
+    const macro = (name, ...body) => [`Macro ${name}(c)`, ...body, "End;"];
+    const base = ["Class Base()", "Var S;", ...macro("Init", "S = A();")];
+    const kid = ["End;", "Class (Base) Kid()"];
+    const cases = [
+        ["наследник кладёт своё", 0, [...base, ...kid,
+            ...macro("Run", "S.OnlyB();"),
+            ...macro("Edit", "this.S = B();"), "End;"]],
+        ["переменная файла", 0, ["Var S;", ...macro("Init", "S = A();"),
+            ...macro("Run", "S.OnlyB();"), ...macro("Edit", "S = B();")]],
+        ["начальное значение поля", 0, ["Class Base()", "Var S = A();",
+            ...macro("Run", "S.OnlyB();"),
+            ...macro("Edit", "S = B();"), "End;"]],
+        ["второй круг цикла", 0, macro("Run", "Var x;", "x = A();",
+            "While (c)", "x.OnlyB();", "x = B();", "End;")],
+        ["условие ELIF", 0, macro("Run", "Var x = A();", "If (c)", "c = 1;",
+            "Elif (x = B())", "c = 2;", "End;", "x.OnlyB();")],
+        ["тип один", 1, [...base, ...kid, ...macro("Run", "S.OnlyB();"),
+            ...macro("Done", "S = null;"), "End;"]],
+        ["присвоено строкой выше", 1, ["Var S;", ...macro("Edit", "S = B();"),
+            ...macro("Run", "S = A();", "S.OnlyB();")]],
+        ["присвоено в начале круга", 1, macro("Run", "Var x;", "While (c)",
+            "x = A();", "x.OnlyB();", "x = B();", "End;")],
+        ["другая ветка сюда не доходит", 1, macro("Run", "Var x;", "If (c)",
+            "x = B();", "Else", "x = A();", "x.OnlyB();", "End;")]
+    ];
+
+    for (const [label, expected, lines] of cases) {
+        const { diagnostics } = diagnose([...classes, ...lines, ""].join("\n"));
+
+        assert.strictEqual(
+            codes(diagnostics, "unknown-member").length, expected, label
+        );
+    }
+});

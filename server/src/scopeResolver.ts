@@ -25,6 +25,7 @@ import type { IRslValueType } from "./resolver/memberResolver";
 import type { IResolvedSymbol, IRslFastClass } from "./resolver/resolvedSymbol";
 import { RslResolverParts } from "./resolver/resolverParts";
 import { ACCEPT_ANY } from "./resolver/scopeLookup";
+import type { IRslWithMembers } from "./resolver/withResolver";
 import { normalizeReferenceIdentifier, type IRslToken } from "./parsing/lexer";
 import type { RslSymbol } from "./symbols/rslSymbol";
 import type {
@@ -183,10 +184,9 @@ export class RslScopeResolver {
      */
     isDoubtfulInWith(module: IIndexedModule, token: IRslToken): boolean {
         const { symbolTree, uri } = module;
-        const found = this.parts.withs
-            .memberAt(module, symbolTree, token.start, token.value);
+        const found = this.withMembersAt(module, token.start, token.value);
 
-        if (!found || !found.isUnknown && !found.member) {
+        if (!found || !found.isUnknown && found.members.length === 0) {
             return false;
         }
 
@@ -199,7 +199,16 @@ export class RslScopeResolver {
             /* `Var total;` внутри With — само объявление, а не обращение. */
             ? outer.uri !== uri ||
                 outer.symbol.selectionRange.start !== token.start
-            : found.isUnknown;
+            /* Член есть у обоих объектов: чей он, документация не говорит. */
+            : found.isUnknown || found.members.length > 1;
+    }
+
+    /** Члены объектов всех With вокруг места; undefined — With вокруг нет. */
+    withMembersAt(
+        module: IIndexedModule, offset: number, name: string
+    ): IRslWithMembers | undefined {
+        return this.parts.withs
+            .membersAt(module, module.symbolTree, offset, name);
     }
 
     /** Тип того, что стоит слева от точки: см. readRslAccessChain. */
@@ -322,6 +331,11 @@ export class RslScopeResolver {
     /** Включён ли вывод типа результата по return. */
     get returnInferenceEnabled(): boolean {
         return this.parts.returns.returnInferenceEnabled;
+    }
+
+    /** Не мог ли в переменной здесь оказаться и объект другого класса. */
+    isTypeCertainAt(uri: string, tree: RslSymbol, offset: number): boolean {
+        return this.parts.variables.isTypeCertainAt(uri, tree, offset);
     }
 
     /** Выполнить без вывода типа результата по return. */
