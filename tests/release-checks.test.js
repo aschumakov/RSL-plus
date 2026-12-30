@@ -522,10 +522,12 @@ test("ошибки запроса видны при любом запуске", 
         [`  Var cmd = RsdCommand(${sql});`, "  cmd.Execute;"],
         [`  RsdCommand(${sql}).Execute();`],
         [`  RsdCommand(con, ${sql}).Execute;`],
-        [`  Var rs = RsdRecordset(${sql});`],
-        [`  Var rs = TRsbDataSet(${sql});`],
-        [`  Var rs = RsdRecordset(RsdCommand(${sql}));`],
-        [`  Var cmd = RsdCommand(${sql});`, "  Var rs = RsdRecordset(cmd);"]
+        /* Набор выполняет запрос, когда его читают. */
+        [`  Var rs = RsdRecordset(${sql});`, "  rs.MoveNext;"],
+        [`  Var rs = TRsbDataSet(${sql});`, "  rs.Next;"],
+        [`  Var rs = RsdRecordset(RsdCommand(${sql}));`, "  rs.Open();"],
+        [`  Var cmd = RsdCommand(${sql});`, "  Var rs = RsdRecordset(cmd);",
+            "  rs.MoveNext;"]
     ];
 
     for (const [sql, code] of [

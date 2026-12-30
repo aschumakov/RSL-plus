@@ -215,6 +215,13 @@ test("jsonl: номер замечания не зависит от правок
         const kept = new Set(after.map(item => item.fingerprint));
 
         assert.deepStrictEqual(ids.filter(id => !kept.has(id)), []);
+
+        /* Такие же строки в новом макросе номеров прежних не занимают. */
+        const twins = diagnostics(["Macro Twin()", ...body.slice(1), ...body])
+            .filter(item => item.start.line > body.length)
+            .map(item => item.fingerprint);
+
+        assert.deepStrictEqual(twins, ids);
     } finally {
         await fs.promises.rm(project, {
             recursive: true, force: true, maxRetries: 20, retryDelay: 25

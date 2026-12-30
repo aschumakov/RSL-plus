@@ -49,6 +49,8 @@ export interface IRslStructuralMatch {
     end: number;
     /** Что попало в заполнители: имя -> текст аргумента. */
     bindings: Record<string, string>;
+    /** Заполнитель `$имя...`, которому не досталось ни одного аргумента. */
+    absent?: string;
 }
 
 export interface IRslPatternResult {
@@ -145,7 +147,10 @@ export function findRslStructuralMatches(
 
         if (
             token.kind !== "identifier" ||
-            normalizeIdentifier(token.value) !== wanted
+            normalizeIdentifier(token.value) !== wanted ||
+            /* `Macro Foo(a)` — объявление, а не вызов. */
+            tokens[index - 1]?.kind === "identifier" && ["macro", "class"]
+                .includes(normalizeIdentifier(tokens[index - 1].value))
         ) {
             continue;
         }
@@ -169,11 +174,16 @@ export function findRslStructuralMatches(
         }
 
         const last = tokens[matchingParenIndex(tokens, index + 1)];
+        const rest = pattern.arguments.at(-1);
+        const count = groups.length === 1 && groups[0].tokens.length === 0
+            ? 0 : groups.length;
 
         result.push({
             start: token.start,
             end: last ? last.end : token.end,
-            bindings
+            bindings,
+            ...rest?.rest && count < pattern.arguments.length
+                ? { absent: rest.placeholder } : {}
         });
     }
 

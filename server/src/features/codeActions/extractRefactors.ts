@@ -29,6 +29,7 @@ import {
 import {
     lineIndent,
     enclosingRslProcedure,
+    enclosingRslWith,
     isWholeRslExpression,
     rslNamesInUse,
     rslReferencesTo,
@@ -253,6 +254,20 @@ function prepareExtractVariable(
 
     const first = lowerBoundTokenIndex(module.syntax.tokens, start);
 
+    /*
+     * `Print(a);` — вызов ради действия: от него осталось бы `value;`.
+     * Внутри With новое имя может оказаться именем члена его объекта.
+     */
+    if (
+        rslTokensIn(module.syntax.tokens, statement.start, statement.end)
+            .every(token => token.start >= start && token.end <= end ||
+                isSymbolToken(token, "(") || isSymbolToken(token, ")") ||
+                isSymbolToken(token, ";")) ||
+        enclosingRslWith(module, statement.start, statement.end)
+    ) {
+        return undefined;
+    }
+
     if (
         !isWholeRslExpression(
             module.syntax.tokens,
@@ -281,6 +296,9 @@ function prepareExtractVariable(
  * `Var tmp = 1, other = tmp + b`, — выполнить вызов, который что-то меняет,
  * прочитать то, что меняет само выражение, или решить, считать ли его вовсе:
  * `b != 0 and a / b > 1`.
+ *
+ * В `list[i] = v` RSL считает сначала `v`, а потом `i` (проверено на
+ * интерпретаторе 30.12.2026).
  */
 function isSameBefore(
     { module, index }: IRslRefactorContext,
@@ -308,23 +326,43 @@ function isSameBefore(
         [...names].every(name => effects.isLocal(procedure, name));
     const changes = effects.changesOf(at, last);
     const read = new Set<string>();
+    const begin = lowerBoundTokenIndex(tokens, from);
+    const equals = assignmentIndex(tokens, begin);
+    /* Место `list[i]` считается после значения, а не до него. */
+    const isIndexLater = equals > 0 && equals < at &&
+        isSymbolToken(tokens[begin + 1], "[") &&
+        closingIndex(tokens, begin + 1) === equals - 1;
     /*
-     * Куда присваивают — `doc.Cells(1, 2).Value = …` — считается отдельно от
-     * значения: вызовы там ему не предшествуют.
+     * Про вызов слева — `doc.Cells(1, 2).Value = …` — порядок не известен.
+     * Это важно, если значение само меняет то, от чего зависит место:
+     * `doc.Cells(Next(), 2).Value = Reset()`. Метод чужого объекта переменных
+     * файла не трогает.
      */
     let started = false;
+    let isTargetTraced = false;
+    const targetReads = new Set<string>();
     let traced = false;
     /* Слева есть то, что может остановить программу раньше значения. */
     let fails = false;
     /* По открытым скобкам: где стоит скобка и было ли в ней and или or. */
     const levels = [{ open: -1, choice: false }];
+    const earlier = indexesBetween(isIndexLater ? equals + 1 : begin, at);
 
-    for (
-        let current = lowerBoundTokenIndex(tokens, from);
-        current < at;
-        current++
-    ) {
+    if (equals > at) {
+        /* Выделено слева: всё значение справа посчитают раньше. */
+        earlier.unshift(...indexesBetween(
+            equals + 1, statementEndIndex(tokens, equals)
+        ));
+    }
+
+    for (const current of earlier) {
         const token = tokens[current];
+
+        if (current === begin) {
+            /* `and` в значении справа на выделенное слева не влияет. */
+            levels[0].choice = false;
+        }
+
         const word = token.kind === "identifier"
             ? normalizeIdentifier(token.value)
             : "";
@@ -336,6 +374,10 @@ function isSameBefore(
 
             fails ||= closed !== undefined && closed.open > 0 &&
                 effects.mayFail(closed.open - 1, closed.open - 1);
+
+            isTargetTraced ||= !started && closed !== undefined &&
+                isSymbolToken(tokens[closed.open], "(") &&
+                effects.leavesTrace(closed.open - 1, true);
 
             if (!steady && closed && isSymbolToken(tokens[closed.open], "(") &&
                 effects.leavesTrace(closed.open - 1, pure)) {
@@ -365,6 +407,10 @@ function isSameBefore(
 
         if (isReadName(tokens, current)) {
             read.add(word);
+
+            if (!started && levels.length > 1) {
+                targetReads.add(word);
+            }
         }
 
         /* Имя вызова не в счёт: вызов выполнится на закрывающей скобке. */
@@ -372,14 +418,68 @@ function isSameBefore(
             effects.mayFail(current, current);
     }
 
-    if (traced || fails && changes.traced ||
-        isReadChanged(effects, procedure, changes, read)) {
+    if (traced || (fails || isTargetTraced) && changes.traced ||
+        isReadChanged(effects, procedure, changes, read) ||
+        isReadChanged(effects, procedure, changes, targetReads)) {
         return false;
     }
 
     /* `a != null and a + 1 > 2`: условие слева проверяет ту же переменную. */
     return !levels.some(({ choice }) => choice) ||
         pure && ![...names].some(name => read.has(name));
+}
+
+/** Номера от первого до последнего, не включая его. */
+function indexesBetween(from: number, to: number): number[] {
+    return Array.from({ length: Math.max(0, to - from) }, (_, at) => from + at);
+}
+
+/** Где кончается оператор: его `;` или конец файла. */
+function statementEndIndex(tokens: readonly IRslToken[], from: number): number {
+    let at = from;
+
+    while (at < tokens.length && !isSemicolon(tokens[at])) {
+        at++;
+    }
+
+    return at;
+}
+
+/** Знак `=` присваивания; -1 — оператор не присваивает или объявляет. */
+function assignmentIndex(tokens: readonly IRslToken[], begin: number): number {
+    if (RSL_STATEMENT_WORDS.has(normalizeIdentifier(tokens[begin].value))) {
+        return -1;
+    }
+
+    const end = statementEndIndex(tokens, begin);
+
+    for (let at = begin; at < end; at++) {
+        if (isSymbolToken(tokens[at], "(") || isSymbolToken(tokens[at], "[")) {
+            at = closingIndex(tokens, at);
+        } else if (isSymbolToken(tokens[at], "=")) {
+            return at;
+        }
+    }
+
+    return -1;
+}
+
+/** Парная скобка; непарная тянется до конца файла. */
+function closingIndex(tokens: readonly IRslToken[], open: number): number {
+    let depth = 0;
+
+    for (let at = open; at < tokens.length; at++) {
+        if (isSymbolToken(tokens[at], "(") || isSymbolToken(tokens[at], "[")) {
+            depth++;
+        } else if (
+            (isSymbolToken(tokens[at], ")") || isSymbolToken(tokens[at], "]")) &&
+            --depth === 0
+        ) {
+            return at;
+        }
+    }
+
+    return tokens.length;
 }
 
 /** Имя переменной или поле, которое здесь читают. */
@@ -505,6 +605,13 @@ function prepareInlineVariable(
     );
 
     if (valueTokens.length === 0 || !looksLikeExpression(valueTokens)) {
+        return undefined;
+    }
+
+    /* Внутри With те же имена могут быть уже членами его объекта. */
+    if (valueNames(valueTokens).size > 0 && references.some(index =>
+        enclosingRslWith(module, tokens[index].start) !==
+            enclosingRslWith(module, declaration.statement.start))) {
         return undefined;
     }
 

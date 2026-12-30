@@ -12,7 +12,7 @@ import {
     collectRslCallSites,
     type IRslCallSite
 } from "../analysis/callSiteFacts";
-import { unseenNameOf } from "../analysis/callSiteResolution";
+import { isRslOwnCall, unseenNameOf } from "../analysis/callSiteResolution";
 import { findRslClassMember } from "../analysis/fastClassChain";
 import {
     RslClassTree,
@@ -432,7 +432,8 @@ class RenameCheck {
             item.kind !== "call" && item.kind !== "method" &&
             unseenNameOf(item) !== undefined &&
             normalizeIdentifier(item.targetName) === this.wanted &&
-            !renamed.has(item.start));
+            !renamed.has(item.start) &&
+            !isRslOwnCall(module, this.resolver, item.calleeOffset));
 
         return site && this.captured(
             module.uri,

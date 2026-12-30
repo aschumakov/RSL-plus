@@ -12,7 +12,7 @@
 - **extension** — Точка входа расширения. Тесты: extension-activation.
 - **macroList** — Команда «Показать список макросов» и счётчик в строке состояния.
 - **qualityHtml** — Страница отчёта о качестве кода. Тесты: quality-report.
-- **qualityView** — Отчёт о качестве кода во вкладке рядом с файлом.
+- **qualityView** — Отчёт о качестве кода во вкладке рядом с файлом. Тесты: quality-view.
 - **rslBlockText** — Текст, которым закрывается блок RSL. Тесты: smart-enter.
 - **rslRequests** — Свой запрос к серверу: параметры и ответ — по общему договору.
 - **serverConnection** — Создаёт клиент и запускает сервер; готовности не ждёт.
@@ -131,6 +131,7 @@
 - **hiddenNumbers** — Номера счетов, ИИН и БИН в ответах команд: по настройке их не показывают.
 - **lazyModules** — Модули, которые грузятся, только когда нужны.
 - **lostCalls** — Вызовы удалённой или закрытой процедуры, о которых граф ссылок молчит.
+- **macroEdit** — Процедура целиком в тексте файла: какая это из одноимённых, где она начинается и кончается и годится ли текст, который ставят на её место. Тесты: macro-edit.
 - **main** — Команды грузятся по требованию: check тянет движок диагностики, запросы — свой набор. Тесты: cli-check, cli-query, import-advice, path-spelling, rule-severity-suppression.
 - **mcpServer** — `rsl-plus mcp` — сервер Model Context Protocol на stdin/stdout.
 - **mcpTools** — Инструменты MCP: четыре действия вместо команд со своими ключами. Тесты: cli-answers, cli-project-queries, edit-review, library-queries.
@@ -181,8 +182,9 @@
 - **indexDirectory** — Каталог индекса проекта: где сервер хранит состав проекта между запусками. Тесты: import-advice, index-directory.
 - **interactiveActivityGate** — Окно тишины после действия пользователя. Тесты: interactive-gate.
 - **lruCache** — Небольшой ограниченный LRU-кэш без фоновых таймеров.
-- **macFile** — Чтение и правка файла .mac в его собственной кодировке.
+- **macFile** — Чтение и правка файла .mac в его собственной кодировке. Тесты: macro-edit.
 - **matchLines** — Где строка нынешнего текста стояла в прежнем.
+- **nestedRanges** — Самый внутренний из вложенных участков в этом месте файла. Тесты: nested-ranges.
 - **readAhead** — Сколько файлов читать разом. Тесты: read-ahead.
 - **rslFiles** — Пути файлов проекта.
 - **savedFile** — Сохранение индексов на диск: одно на все хранилища.
@@ -210,15 +212,16 @@
 - **semanticTokens** — Семантическая подсветка порциями. Тесты: interruptible-work, language-features, performance-regressions, scope-index.
 - **server** — Языковой сервер: запуск, связь служб, события документов.
 - **systemSpecialVariables** — Системные переменные в фигурных скобках: `{curdate}`. Тесты: special-variables.
-- **workspaceIndex** — Индекс проекта в памяти: модели файлов, Import, символы. Тесты: access-chain-types, active-closure-priority, argument-count, auto-import-catalog, call-hierarchy-identity, catalog-store и ещё 115.
+- **workspaceIndex** — Индекс проекта в памяти: модели файлов, Import, символы. Тесты: access-chain-types, active-closure-priority, argument-count, auto-import-catalog, builtin-names, call-hierarchy-identity и ещё 116.
 
 ## server/src/diagnostics
 
+- **builtinNameDiagnostics** — Публичное имя файла совпало со встроенной процедурой: `var log = "";`.
 - **conditionAssignmentDiagnostics** — Присваивание в условии `if` и `elif`. Тесты: condition-assignment.
 - **conflictingImportDiagnostics** — Две одноимённые функции сошлись в одном файле через его Import.
 - **cyclicImportDiagnostics** — Файлы, которые подключают друг друга по кругу. Тесты: language-features.
 - **declarationChecks** — Объявления и их использование.
-- **diagnosticEngine** — Двухфазный реестр диагностик. Тесты: argument-count, diagnostic-visibility, diagnostics-cache-lanes, diagnostics-limit-cache, diagnostics, execution-flow и ещё 9.
+- **diagnosticEngine** — Двухфазный реестр диагностик. Тесты: argument-count, builtin-names, diagnostic-visibility, diagnostics-cache-lanes, diagnostics-limit-cache, diagnostics и ещё 10.
 - **diagnosticFactory** — Создание LSP-диагностик и общие опоры проверок.
 - **diagnosticOrder** — Сколько сообщений расчёт вправе найти, прежде чем остановиться.
 - **diagnosticPostProcessor** — Правила, зависящие от особенностей RS-Bank, но не от общей грамматики RSL. Тесты: quick-fix-extended.
@@ -405,7 +408,7 @@
 
 - **complexity** — Сложность кода для читателя.
 - **extractionAdvice** — Цельные блоки, которые можно вынести в процедуру.
-- **fingerprint** — Постоянные номера замечаний: по ним отчёты сравнивают между собой.
+- **fingerprint** — Постоянные номера замечаний: по ним отчёты сравнивают между собой. Тесты: quality-report.
 - **hiddenStrings** — Отчёт без значений строк.
 - **namelessValues** — Значения, которые просятся в константы: `== "EURIKZKA"`, `key == 27`.
 - **problemFindings** — Сообщения Problems в отчёте о качестве.
@@ -433,6 +436,7 @@
 - **tokenLookup** — Поиск по лексемам файла.
 - **tokenResolver** — Что означает имя в этом месте файла: вход для перехода и подсветки.
 - **variableTypes** — Тип переменной: написанный, из инициализатора, из присваивания.
+- **withResolver** — Имена внутри With: `With (panel) Width = 800; End;` — это panel.Width.
 
 ## server/src/services
 

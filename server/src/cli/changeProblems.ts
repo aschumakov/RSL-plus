@@ -2,6 +2,7 @@ import * as fs from "fs";
 import type { Diagnostic } from "vscode-languageserver";
 
 import { canonicalPath } from "../core/identity/filePath";
+import { innermostOf } from "../core/nestedRanges";
 import { decodeRslSourceText } from "../core/textDecoding";
 import { rslOwnedDeclarations } from "../analysis/declarationPath";
 import { readDeclarationsOf, type RslCliCatalog } from "../indexing/projectCatalog";
@@ -59,18 +60,16 @@ function placed(
                 end: declaration.end
             }));
     const starts = lineStarts(source);
+    const unitAt = innermostOf(units);
 
     return {
         owners: new Set(units.map(unit => unit.name)),
         problems: found.map(diagnostic => {
             const { start } = diagnostic.range;
-            const offset = starts[start.line] + start.character;
 
             return {
                 diagnostic,
-                /* Вложенные идут после объемлющих: последняя — самая узкая. */
-                owner: units.filter(unit =>
-                    unit.start <= offset && offset < unit.end).pop()?.name ?? "",
+                owner: unitAt(starts[start.line] + start.character)?.name ?? "",
                 key: [
                     diagnostic.code,
                     diagnostic.severity,

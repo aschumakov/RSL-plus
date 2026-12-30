@@ -1,6 +1,9 @@
 import type { CompletionItemKind } from "vscode-languageserver";
 
-import { GetMacroFileReferenceNamesFromTokens } from "../execMacroDefinition";
+import {
+    GetMacroFileReferenceNamesFromTokens,
+    RSL_UNKNOWN_FILE_NAME
+} from "../execMacroDefinition";
 import { normalizeIdentifier } from "../parsing/lexer";
 import { moduleBaseNameOfUri, sameUri, uriKey } from "../core/identity/uriKey";
 import { rslSymbolRef, type IRslSymbolRef } from "../symbols/symbolRef";
@@ -369,7 +372,10 @@ export class RslProjectIndexView {
         workspaceUris: readonly string[]
     ): string[] {
         const { catalog } = this.index;
-        const result = new Set([...narrowed, ...this.launchersOf(declarationUri)]);
+        const result = new Set([
+            ...narrowed, ...this.launchersOf(declarationUri),
+            ...this.naming([RSL_UNKNOWN_FILE_NAME])
+        ]);
 
         for (const uri of workspaceUris) {
             if (!catalog.hasFileReferences(uri)) {
@@ -380,12 +386,30 @@ export class RslProjectIndexView {
         return [...result];
     }
 
+    /**
+     * Может ли файл запускать кто-то другой. Файл, чьих строковых ссылок
+     * каталог ещё не прочитал, — тоже ответ «может».
+     */
+    isLaunched(uri: string): boolean {
+        const { catalog } = this.index;
+
+        return [
+            ...this.launchersOf(uri), ...this.naming([RSL_UNKNOWN_FILE_NAME])
+        ].some(item => !sameUri(item, uri)) ||
+            this.index.getWorkspaceFileUris().some(item =>
+                !sameUri(item, uri) && !catalog.hasFileReferences(item));
+    }
+
     /** Кто запускает файл строкой: `ExecMacroFile("имя", …)`. */
     launchersOf(uri: string): string[] {
         const name = moduleBaseNameOfUri(uri);
 
         /* В строке имя пишут и с расширением, и без него. */
-        const written = [name, name + ".mac"];
+        return this.naming([name, name + ".mac"]).sort(compareUri);
+    }
+
+    /** Файлы, где одно из этих имён стоит первым в ExecMacroFile. */
+    private naming(written: readonly string[]): string[] {
         const result = new Set(written.flatMap(item =>
             this.index.catalog.modulesMentioningFile(item)));
 
@@ -402,7 +426,7 @@ export class RslProjectIndexView {
             }
         }
 
-        return [...result].sort(compareUri);
+        return [...result];
     }
 
     /**

@@ -11,6 +11,7 @@ const path = require("path");
 const { createSqlCallScan } = require("../server/out/analysis/sql/sqlCalls");
 const { runRslCheck } = require("../server/out/cli/checkCommand");
 const { lexRsl, syntaxTokens } = require("../server/out/parsing/lexer");
+const { assertLinearGrowth } = require("./measure");
 const { test } = require("./helpers/suite");
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-plus-command-"));
@@ -30,7 +31,8 @@ function found(lines) {
     });
 
     return out
-        .filter(({ code }) => /^sql-(?:parameter|syntax)/u.test(code || ""))
+        .filter(({ code }) =>
+            /^sql-(?:parameter|syntax|without)/u.test(code || ""))
         .map(({ code, start }) =>
             `${code.replace(/^sql-(?:parameter-)?/u, "")}:${start.line - 1}`)
         .join(" ");
@@ -191,34 +193,64 @@ test("тысячи наборов по одной команде — за лин
         "cmd = RsdCommand(sql); x = RsdRecordset(cmd);",
         "if (x) return 1; end; x = RsdRecordset(cmd);"
     ]) {
-        const timeOf = count => {
-            const tokens = syntaxTokens(lexRsl(
+        const tokensOf = new Map([1000, 4000].map(count => [
+            count,
+            syntaxTokens(lexRsl(
                 'Macro R(x)\nVar sql = "select 1 from dual";\n' +
                     "Var cmd = RsdCommand(sql);\n" +
                     (line + "\n").repeat(count) + "End;"
-            ).tokens);
-            let best = Infinity;
+            ).tokens)
+        ]));
 
-            for (let run = 0; run < 5; run++) {
-                const start = process.hrtime.bigint();
-                const scan = createSqlCallScan(tokens);
+        assertLinearGrowth(assert, count => {
+            const scan = createSqlCallScan(tokensOf.get(count));
 
-                while (scan.step());
+            while (scan.step());
 
-                best = Math.min(best, Number(process.hrtime.bigint() - start));
-                assert.strictEqual(
-                    new Set(scan.calls.map(({ token }) => token.start)).size,
-                    count
-                );
-            }
-
-            return best;
-        };
-
-        timeOf(200);
-
-        const ratio = timeOf(4000) / timeOf(1000);
-
-        assert.ok(ratio < 9, `${line}: рост в ${ratio.toFixed(1)} раза`);
+            assert.strictEqual(
+                new Set(scan.calls.map(({ token }) => token.start)).size, count
+            );
+        }, 1000, 4000, line);
     }
 });
+
+const LIST = ["Var p = TArray(), copy;", 'p[0] = SqlParam("a", 1);'];
+const MORE = 'p[p.Size] = SqlParam("b", 2);';
+const SEND = 'ExecSql("select :a, :b from dual", copy);';
+
+test("массив под двумя именами меняют под любым из них", () => checkAll([
+    ["missing:4", ...LIST, "copy = p;", SEND],
+    ["", ...LIST, "copy = p;", MORE, SEND],
+    ["", ...LIST, "copy = p;", "Fill(p);", SEND],
+    ["", ...LIST, "copy = p;", "if (flag)", MORE, "end;", SEND],
+    ["", ...LIST, "copy = p;", "Var third = p;", 'third[1] = 1;', SEND],
+    ["", ...LIST, "while (flag)", "if (id)", SEND, "end;", MORE,
+        "copy = p;", "end;"]
+]));
+
+const LOST = 'Var rs = RsdRecordset("select a, from dual");';
+
+test("об ошибке в тексте говорят, только если запрос уйдёт", () => checkAll([
+    ["", LOST],
+    ["", LOST, "rs.Close();"],
+    ["", LOST, "rs = null;"],
+    ["", LOST, "if (false)", "rs.Open();", "end;"],
+    ["", 'Var cmd = RsdCommand("select a, from dual");', OPEN],
+    ["", 'Var rs = RsdRecordset("delete from doc_dbt");'],
+    ["without-where:1", 'Var rs = RsdRecordset("delete from doc_dbt");',
+        "rs.Open();"],
+    ["syntax:1", LOST, "rs.Open();"],
+    ["syntax:1", LOST, "if (flag)", "Return 0;", "end;", "rs.Open();"],
+    /* Прочесть могут и там, где этого не видно. */
+    ["syntax:1", LOST, "Return rs;"],
+    ["syntax:1", LOST, "Show(rs);"],
+    ["syntax:1", LOST, "Println(rs(0));"],
+    ["syntax:1", LOST, "id.rs = rs;"],
+    ["syntax:1", 'id.rs = RsdRecordset("select a, from dual");'],
+    ["syntax:1", LOST, "for (Var row, rs)", "Println(row);", "end;"],
+    ["syntax:2", 'Var cmd = RsdCommand("select a, from dual");', OPEN,
+        "Return cmd;"],
+    ["syntax:1", LOST, "Macro In()", "rs.Open();", "End;", "In();"],
+    ["syntax:1", LOST, "OnError(e)", "rs.MoveNext();"],
+    ["syntax:1", LOST.replace(";", ", found = rs.MoveNext;")]
+]));

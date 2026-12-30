@@ -58,7 +58,7 @@ const TOOLS = [
 const PROGRAMS = 2500;
 /** Процедуры, которые меняют аргумент, общую переменную или ничего. */
 const HEAD = [
-    "Var common = 3;",
+    "Var common = 3;", "Var list;",
     "Macro Fill(p)", "  SetParm(0, 7);", "End;",
     "Macro Change(p:@Integer)", "  p = p + 8;", "End;",
     "Macro Take(p)", "  SetParm(0, p + 1);", "  Return p;", "End;",
@@ -213,9 +213,9 @@ function program(random) {
         }
 
         switch (kind) {
-            case 3: return `${indent}` +
-                pick(names.filter(name => !name.includes("."))) +
-                ` = ${text(2)};\n`;
+            case 3: return `${indent}` + (random(3)
+                ? pick(names.filter(name => !name.includes(".")))
+                : `list[${text(2)}]`) + ` = ${text(2)};\n`;
             case 4:
             case 5: {
                 const name = pick(writers);

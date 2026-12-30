@@ -9,7 +9,7 @@
 import type { Range } from "vscode-languageserver";
 
 import { isSymbolToken, type IRslToken } from "../parsing/lexer";
-import { rangeInModule } from "../core/documentPosition";
+import { rangeInModule, startsWithin } from "../core/documentPosition";
 import type { IRslSyntaxNode } from "../parsing/syntaxParser";
 import type {
     IRslTransactionWait
@@ -311,7 +311,8 @@ function lineEnd(source: string, from: number): number {
  */
 export function findCommentedCode(
     module: IIndexedModule,
-    within: Range
+    /** Макрос или класс; нет — весь файл. */
+    within: Range | undefined
 ): IRslQualityFinding[] {
     const found: Array<{ range: Range; count: number }> = [];
     let run: IRslToken[] = [];
@@ -325,10 +326,7 @@ export function findCommentedCode(
     const add = (start: number, end: number, count: number): void => {
         const range = rangeInModule(module, start, end);
 
-        if (
-            within.start.line <= range.start.line &&
-            range.end.line <= within.end.line
-        ) {
+        if (!within || startsWithin(within, range)) {
             found.push({ range, count });
         }
     };

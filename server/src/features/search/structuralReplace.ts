@@ -216,17 +216,38 @@ export function parseRslReplacementTemplate(
 /** Текст замены для одного совпадения. */
 export function applyRslReplacementTemplate(
     template: IRslReplacementTemplate,
-    bindings: Record<string, string>
+    bindings: Record<string, string>,
+    /** Заполнитель без единого аргумента: уходит вместе со своей запятой. */
+    absent?: string
 ): string {
     let result = "";
+    let isCommaLeft = false;
 
-    for (const part of template.parts) {
-        result += part.placeholder !== undefined
-            ? bindings[part.placeholder] ?? ""
-            : part.text ?? "";
+    for (const { placeholder, text = "" } of template.parts) {
+        if (placeholder === undefined) {
+            result += isCommaLeft ? text.replace(/^\s*,\s*/u, "") : text;
+            isCommaLeft = false;
+        } else if (placeholder === absent) {
+            const before = result.replace(/\s*,\s*$/u, "");
+
+            /* Перед первым аргументом запятой нет: лишняя — следующая. */
+            isCommaLeft = before === result;
+            result = before;
+        } else {
+            result += closed(bindings[placeholder] ?? "");
+            isCommaLeft = false;
+        }
     }
 
     return result;
+}
+
+/** `a // пояснение` закомментировал бы скобку, которая стоит следом. */
+function closed(value: string): string {
+    return value.includes("//") &&
+        lexRsl(value).tokens.at(-1)?.raw.startsWith("//")
+        ? value + "\n"
+        : value;
 }
 
 /**
@@ -304,7 +325,8 @@ export async function prepareRslStructuralReplace(
 
                 const after = applyRslReplacementTemplate(
                     template.template!,
-                    match.bindings
+                    match.bindings,
+                    match.absent
                 );
                 const before = file.source.slice(match.start, match.end);
 

@@ -25,8 +25,13 @@ import type { IRslValueType } from "./resolver/memberResolver";
 import type { IResolvedSymbol, IRslFastClass } from "./resolver/resolvedSymbol";
 import { RslResolverParts } from "./resolver/resolverParts";
 import { ACCEPT_ANY } from "./resolver/scopeLookup";
+import { normalizeReferenceIdentifier, type IRslToken } from "./parsing/lexer";
 import type { RslSymbol } from "./symbols/rslSymbol";
-import type { IIndexedSymbol, WorkspaceIndex } from "./workspaceIndex";
+import type {
+    IIndexedModule,
+    IIndexedSymbol,
+    WorkspaceIndex
+} from "./workspaceIndex";
 
 export {
     RSL_BUILTIN_URI,
@@ -165,6 +170,36 @@ export class RslScopeResolver {
             receiverOffset,
             memberName
         );
+    }
+
+    /** Есть ли в файле With: см. isDoubtfulInWith. */
+    hasWith(module: IIndexedModule): boolean {
+        return this.parts.withs.hasBodies(module);
+    }
+
+    /**
+     * Имя без точки внутри With, о котором нельзя сказать, чьё оно: и у
+     * объекта, и снаружи есть такое, или класс объекта неизвестен.
+     */
+    isDoubtfulInWith(module: IIndexedModule, token: IRslToken): boolean {
+        const { symbolTree, uri } = module;
+        const found = this.parts.withs
+            .memberAt(module, symbolTree, token.start, token.value);
+
+        if (!found || !found.isUnknown && !found.member) {
+            return false;
+        }
+
+        const outer = this.parts.names.resolveName(
+            uri, symbolTree, normalizeReferenceIdentifier(token.value),
+            token.start
+        );
+
+        return outer
+            /* `Var total;` внутри With — само объявление, а не обращение. */
+            ? outer.uri !== uri ||
+                outer.symbol.selectionRange.start !== token.start
+            : found.isUnknown;
     }
 
     /** Тип того, что стоит слева от точки: см. readRslAccessChain. */

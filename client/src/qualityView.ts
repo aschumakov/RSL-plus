@@ -72,6 +72,8 @@ class QualityView implements Disposable {
     /** Начало макроса или класса; нет — отчёт о файле. */
     private block: IRslPosition | undefined;
     private stale = false;
+    /** Номер последнего запроса: ответы приходят и не по порядку. */
+    private lastRequest = 0;
     /** Участки, открытые в сравнении: живут, пока оно открыто. */
     private readonly fragments = new Map<string, string>();
     private nextFragment = 0;
@@ -152,6 +154,7 @@ class QualityView implements Disposable {
         }
 
         const version = document.version;
+        const request = ++this.lastRequest;
         let answer: IRslQualityAnswer | null;
 
         try {
@@ -170,8 +173,18 @@ class QualityView implements Disposable {
             );
         } catch (error) {
             console.error("RSL: quality report failed", error);
+
+            if (request !== this.lastRequest) {
+                return;
+            }
+
             window.showErrorMessage("Не удалось проанализировать код RSL");
 
+            return;
+        }
+
+        /* Пока считался этот отчёт, попросили другой: он и нужен. */
+        if (request !== this.lastRequest) {
             return;
         }
 

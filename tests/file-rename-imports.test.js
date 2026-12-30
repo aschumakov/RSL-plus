@@ -120,6 +120,18 @@ test("несколько имён в одной директиве", async () =>
     );
 });
 
+test("ExecMacroFile без расширения, с путём и в скобках", async () => {
+    for (const written of ['"lib"', '("lib")', '(("lib.mac"))']) {
+        const source =
+            `Macro Run()\n  return ExecMacroFile(${written}, "Go");\nEnd;\n`;
+
+        assert.strictEqual(
+            (await renameWith(source)).text,
+            source.replace("lib", "other"), written
+        );
+    }
+});
+
 test("ExecMacroFile", async () => {
     const source = 'Macro Run()\n  return ExecMacroFile("lib.mac", "Go");\nEnd;\n';
 

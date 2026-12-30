@@ -28,15 +28,29 @@ export const sqlRunnerAt = (
     { value, start }: IRslToken,
     index?: WorkspaceIndex
 ): RslSqlRunner | undefined =>
-    runnerOf(module, normalizeIdentifier(value), start, index, []);
+    runnerOf(module, normalizeIdentifier(value), start, index, {
+        runners: new Map(), fillers: new Map()
+    });
+
+/**
+ * Что уже выяснили за один вопрос.
+ *
+ * Процедуры зовут и друг друга, и по нескольку раз одни и те же: без записей
+ * обход рос бы вдвое с каждым шагом цепочки. Пока процедура не разобрана, за
+ * неё отвечает её собственное тело, а решает всё равно та, с которой начали:
+ * до неё доходит ответ каждой.
+ */
+interface IAsked {
+    runners: Map<RslSymbol, RslSqlRunner | undefined>;
+    fillers: Map<RslSymbol, boolean>;
+}
 
 function runnerOf(
     module: IIndexedModule,
     name: string,
     offset: number,
     index: WorkspaceIndex | undefined,
-    /** Через какие объявления сюда пришли: процедуры зовут и друг друга. */
-    path: readonly RslSymbol[]
+    asked: IAsked
 ): RslSqlRunner | undefined {
     if (!mayRunSql(name)) {
         return undefined;
@@ -56,28 +70,30 @@ function runnerOf(
         return undefined;
     }
 
-    if (path.includes(symbol)) {
-        return runner;
+    if (asked.runners.has(symbol)) {
+        return asked.runners.get(symbol);
     }
+
+    asked.runners.set(symbol, runner);
 
     /* Текст отдают дальше: `ExecSql` зовёт `ExecSqlSelect` своего файла. */
     const inside = placeIn(found, module, index);
     const answers = runners.map(other => !other
         ? runner
         : inside
-            ? runnerOf(
-                inside.module, other, inside.offset, index, [...path, symbol]
-            )
+            ? runnerOf(inside.module, other, inside.offset, index, asked)
             : sqlRunnerByName(other));
-
-    return runner === "parameters" &&
+    const answer = runner === "parameters" &&
         answers.every(answer => answer === "parameters") &&
         fillers.every(filler =>
-            fillsCommand(inside, filler, index, [symbol]))
+            fillsCommand(inside, filler, index, asked.fillers))
         ? "parameters"
         : answers.some(answer => answer && answer !== "handed")
             ? "text"
             : answers.find(answer => answer);
+
+    asked.runners.set(symbol, answer);
+    return answer;
 }
 
 interface IPlaceInside {
@@ -105,7 +121,7 @@ function fillsCommand(
     place: IPlaceInside | undefined,
     name: string,
     index: WorkspaceIndex | undefined,
-    path: readonly RslSymbol[]
+    asked: IAsked["fillers"]
 ): boolean {
     const found = place &&
         projectDeclaration(place.module, name, place.offset, index);
@@ -114,13 +130,22 @@ function fillsCommand(
         return true;
     }
 
-    const { answer, fillers } = storedIn(found.symbol);
+    const { symbol } = found;
+    const known = asked.get(symbol);
 
-    return answer === "fills" && !path.includes(found.symbol) &&
-        fillers.every(filler => fillsCommand(
-            placeIn(found, place.module, index), filler, index,
-            [...path, found.symbol]
-        ));
+    if (known !== undefined) {
+        return known;
+    }
+
+    /* Зовёт сама себя — отдаёт массив не один раз. */
+    asked.set(symbol, false);
+
+    const { answer, fillers } = storedIn(symbol);
+    const isFilled = answer === "fills" && fillers.every(filler =>
+        fillsCommand(placeIn(found, place.module, index), filler, index, asked));
+
+    asked.set(symbol, isFilled);
+    return isFilled;
 }
 
 /** Разобрать RslStoredSqlRunner. */

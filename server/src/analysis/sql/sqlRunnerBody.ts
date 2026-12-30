@@ -13,6 +13,9 @@
  *
  * Связать массив — значит отдать его команде целиком, по порядку и один раз.
  * Доказанных способов два: `addParams(cmd, params)` и цикл из sqlListLoop.
+ * Значения при этом те, что передали, а запрос — тот же, что и без массива:
+ * обернуть его в `select 1 from dual where exists (…)` можно, добавить своё
+ * `:имя` или дописать, глядя на массив, — нет.
  * Условия считаются для переданного непустого массива: ветка `params == null`
  * тогда не выполняется.
  */
@@ -25,8 +28,8 @@ import { wordOf } from "../codeUnits";
 import { PURE_CALLS } from "../pureCalls";
 import { soundsLikeShowing } from "../shownText";
 import type { RslStoredSqlRunner } from "../../symbols/rslSymbol";
-import type { ISqlParameter } from "./sqlBinding";
-import { SqlFlow, type Walk } from "./sqlCalls";
+import { UNKNOWN_SQL, type ISqlParameter } from "./sqlBinding";
+import { SqlFlow, withUnknownList, type Walk } from "./sqlCalls";
 import { decideCondition, type Operand } from "./sqlCondition";
 import { findListLoop, type IsListItem } from "./sqlListLoop";
 import {
@@ -43,6 +46,7 @@ import {
     always,
     commandOf,
     NO_PARAMETERS,
+    UNKNOWN,
     withParameter,
     type ICommand,
     type IFlow,
@@ -58,6 +62,11 @@ const LIST = "\u0003";
 const SIZE = "\u0004";
 /** Весь массив вместо параметров, которые в нём лежат. */
 const WHOLE_LIST: ISqlParameter = { value: LIST };
+
+/** Возвращают тот же запрос, что получили. */
+const KEEPS_TEXT = new Set(["trim", "ltrim", "rtrim", "string"]);
+/** Направления, при которых значение параметра уходит в запрос. */
+const SENDS_VALUE = /^(?:|null|1|3|\w*rsdbp_in(?:_?out)?)$/u;
 
 /** `file.WriteLn(text)`. */
 const WRITES = /write|print/u;
@@ -225,6 +234,10 @@ class RunnerBody extends MarkedBody {
     private isItem: IsListItem | undefined;
     /** Начало такого цикла. */
     private listLoop = -1;
+    /** Переменные, в которых бывал элемент массива: `one = params[0]`. */
+    private readonly items = new Set<string>();
+    /** Выше уже спрашивали о массиве: дальше запрос зависит и от него. */
+    private isBranched = false;
 
     get answer(): RslSqlRunner | "fills" | undefined {
         return !this.runs
@@ -264,9 +277,70 @@ class RunnerBody extends MarkedBody {
 
         if (!flow.dead && hasText(texts)) {
             this.isLaunched = true;
-            /* Текст, вставленный дважды, ждёт и параметры дважды. */
-            this.isUnbound ||= !isWhole(lists) || texts.some(({ value }) =>
-                value.split(TEXT).length !== 2);
+            this.isUnbound ||= !isWhole(lists) ||
+                !texts.every(({ value }) => isSameQuery(value));
+        }
+    }
+
+    /** После `addParams(cmd, params)` значение задают сами. */
+    protected override withValue(command: ICommand): ICommand {
+        return withUnknownList(command);
+    }
+
+    protected override assign(
+        span: readonly [number, number], flow: IFlow, declared: boolean
+    ): void {
+        const [from, to] = span;
+        const name = this.word(from);
+        const equals = this.find("=", from, to);
+
+        if (equals > from + 1 && !this.symbol(from + 1, ":")) {
+            /* `one.value = 5` меняет и сам массив. */
+            if (this.items.has(name)) {
+                this.forgetLists(flow);
+            }
+        } else if (equals > 0 && this.isItemAt([equals + 1, to], flow)) {
+            this.items.add(name);
+        }
+
+        super.assign(span, flow, declared);
+    }
+
+    /** `params[0]`, `params.value(i)` или переменная с таким элементом. */
+    private isItemAt(
+        [from, to]: readonly [number, number], flow: IFlow
+    ): boolean {
+        const name = this.word(from);
+
+        if (to === from + 1) {
+            return this.items.has(name);
+        }
+
+        const open = this.symbol(from + 1, ".") &&
+            this.word(from + 2) === "value" ? from + 3 : from + 1;
+
+        return isList(flow.values.get(name)) && (this.symbol(open, "(")
+            ? matchingParenIndex(this.tokens, open) === to - 1
+            : this.symbol(open, "[") &&
+                this.find("]", open + 1, to) === to - 1);
+    }
+
+    /** Значения в массиве теперь могут быть другими. */
+    private forgetLists(flow: IFlow): void {
+        for (const [name, value] of flow.values) {
+            if (value.kind === "list") {
+                flow.values.delete(name);
+            }
+        }
+    }
+
+    protected override share(
+        span: readonly [number, number], flow: IFlow
+    ): void {
+        super.share(span, flow);
+
+        if (this.isItemAt(span, flow)) {
+            this.forgetLists(flow);
         }
     }
 
@@ -278,6 +352,18 @@ class RunnerBody extends MarkedBody {
 
         this.isItem = found;
         this.listLoop = found ? from : -1;
+
+        /* `for (Var one, params)`. */
+        if (this.symbol(from + 1, "(")) {
+            const [item, list, ...rest] = this.split(
+                from + 2, matchingParenIndex(this.tokens, from + 1)
+            );
+
+            if (list && rest.length === 0 &&
+                isList(start.values.get(this.word(list[0])))) {
+                this.items.add(this.word(item[1] - 1));
+            }
+        }
 
         const place = yield* super.loop(from, start);
 
@@ -333,8 +419,20 @@ class RunnerBody extends MarkedBody {
     protected override decide(
         from: number, to: number, flow: IFlow
     ): boolean | undefined {
-        return decideCondition(this.tokens, from, to, (first, last) =>
-            this.known(first, last, flow));
+        return decideCondition(this.tokens, from, to, (first, last) => {
+            const operand = this.known(first, last, flow);
+
+            this.isBranched ||= operand === "list" || operand === "size";
+            return operand;
+        });
+    }
+
+    protected override text(from: number, to: number, flow: IFlow): Texts {
+        const texts = super.text(from, to, flow);
+
+        return this.isBranched && to > from + 1 &&
+            texts.some(({ value }) => value !== TEXT && value.includes(TEXT))
+            ? [...texts, ...UNKNOWN] : texts;
     }
 
     private knownOf(name: string, flow: IFlow): Operand {
@@ -372,10 +470,24 @@ class RunnerBody extends MarkedBody {
     protected override added(
         args: readonly (readonly [number, number])[], flow: IFlow
     ): ISqlParameter {
-        const value = args[2];
+        const [, direction, value] = args;
 
-        return value && this.isItem?.(value[0], value[1])
+        return value && this.isItem?.(value[0], value[1]) &&
+            this.sendsValue(direction, value)
             ? WHOLE_LIST : super.added(args, flow);
+    }
+
+    /** Уйдёт ли значение в запрос: `RSDBP_IN`, `one.type`, но не OUT. */
+    private sendsValue(
+        [from, to]: readonly [number, number],
+        value: readonly [number, number]
+    ): boolean {
+        return to > from + 1
+            /* Направление, записанное в самом элементе. */
+            ? this.word(from) === this.word(value[0])
+            : to === from || SENDS_VALUE.test(
+                this.tokens[from].raw.toLowerCase()
+            );
     }
 
     /** `addParams(cmd, params)`: в теле он не меняет ни того, ни другого. */
@@ -387,6 +499,14 @@ class RunnerBody extends MarkedBody {
             !isList(flow.values.get(this.word(list[0]))) ||
             this.isItem || this.symbol(from - 3, ".") ||
             !mayFillCommand(name)) {
+            /* `Fix(one)` и `Fix(@one.value)` вправе поменять элемент. */
+            if (!PURE_CALLS.has(name) && this.split(from, to).some(span =>
+                this.isItemAt(span, flow) || this.symbol(span[0], "@") && (
+                    this.items.has(this.word(span[0] + 1)) ||
+                    isList(flow.values.get(this.word(span[0] + 1)))))) {
+                this.forgetLists(flow);
+            }
+
             super.passed(from, to, flow);
             return;
         }
@@ -415,8 +535,13 @@ class RunnerBody extends MarkedBody {
             return value?.kind === "text" && hasText(value.texts) ? TEXT : [];
         });
 
-        return marks.length > 0
-            ? always(marks.join("")) : super.computed(from, to, flow);
+        return marks.length === 0
+            ? super.computed(from, to, flow)
+            : KEEPS_TEXT.has(this.word(from)) &&
+                this.symbol(from + 1, "(") && to === from + 4
+                ? always(marks[0])
+                /* `StrSubst(text, …)`: запрос уже другой. */
+                : [...always(marks.join("")), ...UNKNOWN];
     }
 }
 
@@ -486,6 +611,15 @@ class ShowingBody extends MarkedBody {
             ? this.text(from + 2, from + 3, flow)
             : super.computed(from, to, flow);
     }
+}
+
+/** Переданный запрос, один раз, и ни одного нового параметра вокруг. */
+function isSameQuery(text: string): boolean {
+    const [before, after, ...rest] = text.split(TEXT);
+
+    return after !== undefined && rest.length === 0 &&
+        ![":", UNKNOWN_SQL].some(mark =>
+            before.includes(mark) || after.includes(mark));
 }
 
 const hasText = (texts: Texts): boolean =>

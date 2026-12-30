@@ -10,6 +10,7 @@ import type {
 import type { RslProjectAnalysis } from "../application/projectAnalysis";
 import type { RslReferenceGraph } from "../analysis/referenceGraph";
 import type { IChangedFile } from "./changedFiles";
+import { splitRslParameters } from "../language/argumentList";
 import { signature } from "./declarations";
 import {
     FILES_READ,
@@ -406,10 +407,20 @@ export class RslRelations {
         return this.changedProcedures([{ file, before }], true).lines;
     }
 
+    /**
+     * То же, но лишь оставшееся: вызовы без объявления, доставшиеся другому
+     * и с прежним числом аргументов.
+     */
+    openSignatures(file: string, before: string): string[] {
+        return this.changedProcedures([{ file, before }], true, true).lines;
+    }
+
     private changedProcedures(
         changed: readonly IChangedFile[],
         /** Тело чужих вызовов не ломает. */
-        onlySignatures: boolean
+        onlySignatures: boolean,
+        /** Только вызовы, которые ещё не поправили. */
+        onlyOpen = false
     ): { count: number; lines: string[] } {
         const { catalog } = this.context;
         const lines: string[] = [];
@@ -455,6 +466,23 @@ export class RslRelations {
                 const place = this.placeAt(file, item.declaration.selectionStart);
                 const calls = place ? this.callsOf([place]) : [];
                 const line = item.declaration.startLine + 1;
+
+                if (onlyOpen) {
+                    const given = splitRslParameters(
+                        item.declaration.parameterText || ""
+                    ).length;
+
+                    if (was && calls.some(({ args }) =>
+                        args >= 0 && args !== given)) {
+                        lines.push(
+                            `${name}:${line}  ${title}  // было: ${before}`,
+                            "  передают параметров: " + countArguments(calls)
+                        );
+                    }
+
+                    continue;
+                }
+
                 const foreign = calls.filter(call =>
                     uriKey(call.uri) !== uriKey(pathToUri(file)));
 
@@ -508,13 +536,17 @@ export class RslRelations {
             }
         }
 
-        return { count, lines: [...lines, ...this.lostCalls(lost, changed)] };
+        return {
+            count,
+            lines: [...lines, ...this.lostCalls(lost, changed, onlyOpen)]
+        };
     }
 
     /** Что стало с вызовами удалённого и закрытого. */
     private lostCalls(
         lost: readonly ILost[],
-        changed: readonly IChangedFile[]
+        changed: readonly IChangedFile[],
+        onlyOpen: boolean
     ): string[] {
         const lines: string[] = [];
         const clean = new Map<string, string[]>();
@@ -568,7 +600,7 @@ export class RslRelations {
                             : "  // удалена: ") + item.was,
                     ...details.map(line => "  " + line)
                 );
-            } else if (!item.isHidden) {
+            } else if (!item.isHidden && !onlyOpen) {
                 /* Закрытая уже названа строкой «было». */
                 clean.set(name, [
                     ...(clean.get(name) || []),

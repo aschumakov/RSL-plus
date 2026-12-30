@@ -72,13 +72,14 @@ export function createSqlParameterStage(
             for (; checked < scan.calls.length; checked++) {
                 const call = scan.calls[checked];
                 const problem = problemOf(call);
-                const table = wholeTableOf(call);
+                /* Набор создали и не читали: в базу запрос не уйдёт. */
+                const table = call.isUnread ? undefined : wholeTableOf(call);
 
                 if (problem && isNew(call, "parameters")) {
                     result.push(describe(call, problem));
                 }
 
-                const mistake = mistakeOf(call);
+                const mistake = call.isUnread ? undefined : mistakeOf(call);
                 const text = call.texts[0];
 
                 /* Один запрос запускают в нескольких местах: ошибка одна. */

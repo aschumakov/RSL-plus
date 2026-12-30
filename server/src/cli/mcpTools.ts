@@ -6,20 +6,16 @@ import { errorMessage } from "../core/errorText";
 import { canonicalPath } from "../core/identity/filePath";
 import { relativeRslPath } from "../core/rslFiles";
 import { decodeRslSourceText } from "../core/textDecoding";
-import type { IRslDeclarationDescriptor } from "../analysis/declarationExtractor";
 import {
     createRslMacFile,
     editRslMacFile,
     loadRslMacFile,
     type IRslMacFile
 } from "../core/macFile";
-import { isRslOwner, splitRslDottedName } from "../analysis/declarationPath";
-import { normalizeIdentifier } from "../parsing/lexer";
 import { runRslCheck } from "./checkCommand";
-import { flatten } from "./commands/definitions";
 import { RslEditReview } from "./editReview";
-import { readDeclarationsOf, readFullDeclarations } from "../indexing/projectCatalog";
 import { hidesNumbers } from "./hiddenNumbers";
+import { findRslUnit, replaceRslMacro } from "./macroEdit";
 import { RslQuerySession } from "./querySession";
 
 /**
@@ -451,11 +447,7 @@ export class RslMcpTools {
         let to = optionalNumber(args, "to");
 
         if (macro) {
-            const found = findMacro(
-                readFullDeclarations(file)?.declarations || [],
-                macro,
-                true
-            );
+            const found = findRslUnit(loaded.text, macro, false);
 
             if (!found) {
                 throw new Error(
@@ -463,7 +455,6 @@ export class RslMcpTools {
                 );
             }
 
-            /* startLine и endLine — строки имени, а нужна вся процедура. */
             const lineAt = (offset: number): number =>
                 loaded.text.slice(0, offset).split("\n").length;
 
@@ -493,10 +484,15 @@ export class RslMcpTools {
     private async edit(args: ToolArguments): Promise<string[]> {
         const name = text(args, "file");
         const macro = optionalText(args, "macro");
-        const old = args.old === undefined && !macro
-            ? ""
-            : macro ? "" : text(args, "old", true);
+        const old = args.old === undefined ? "" : text(args, "old", true);
         const next = text(args, "new", true);
+
+        if (old && macro) {
+            throw new Error(
+                "нужно что-то одно: macro заменяет процедуру целиком, old — " +
+                "только этот текст. Файл не изменён"
+            );
+        }
 
         /* Скрытый номер в правке стёр бы настоящий. */
         if ((old + next).includes(HIDDEN_NUMBER)) {
@@ -531,10 +527,11 @@ export class RslMcpTools {
 
         const result = editRslMacFile(file, {
             old,
-            new: macro ? wholeMacro(next) : next,
+            new: next,
             count: macro ? undefined : optionalNumber(args, "count"),
             place: macro
-                ? source => macroPlace(source, macro, this.relative(file), next)
+                ? source =>
+                    replaceRslMacro(source, macro, this.relative(file), next)
                 : undefined
         });
 
@@ -612,75 +609,6 @@ function describeEncoding(file: IRslMacFile): string {
     const name = { cp866: "CP866", utf8: "UTF-8 с BOM", utf16: "UTF-16" };
 
     return name[file.encoding] + " " + (file.eol === "\n" ? "LF" : "CRLF");
-}
-
-/** Новый текст процедуры: от её начала, без пустых краёв. */
-function wholeMacro(value: string): string {
-    const trimmed = value.trim();
-
-    /* Обрывок вместо процедуры молча стёр бы остальное её тело. */
-    if (
-        !/^(?:\s|\/\/[^\n]*|\/\*[^]*?\*\/)*(?:private\s+|local\s+)?macro\s/iu
-            .test(trimmed) ||
-        !/\bend\s*;?\s*(?:\/\/[^\n]*|\/\*[^]*?\*\/|\s)*$/iu.test(trimmed)
-    ) {
-        throw new Error(
-            "с macro параметр new — процедура целиком, от Macro до End. " +
-            "Файл не изменён"
-        );
-    }
-
-    return trimmed;
-}
-
-/** Где в файле стоит процедура: с private перед ней и «;» после End. */
-function macroPlace(
-    source: string,
-    name: string,
-    file: string,
-    next: string
-): { start: number; end: number } {
-    const found = findMacro(readDeclarationsOf(source)?.declarations || [], name);
-
-    if (!found) {
-        throw new Error("в " + file + " нет процедуры " + name + ". Файл не изменён");
-    }
-
-    const modifier = /(?:private|local)\s+$/iu
-        .exec(source.slice(0, found.start));
-    const semicolon = /^\s*;/u.exec(source.slice(found.end));
-    /* Забытое в новом тексте private остаётся, как и «;» в файле. */
-    const named = /^(?:\s|\/\/[^\n]*|\/\*[^]*?\*\/)*(?:private|local)\s/iu.test(next);
-    const closed = /;\s*(?:(?:\/\/[^\n]*|\/\*[^]*?\*\/)\s*)?$/u.test(next.trim());
-
-    /* Комментарий после End есть и в новом тексте: прежний заменяется. */
-    const tail = /;?[^\S\n]*(?:\/\/|\/\*)[^\n]*$/u.test(next.trim().split("\n").pop() || "")
-        ? /^[^\S\n]*(?:\/\/[^\r\n]*|\/\*[^\r\n]*\*\/)/u.exec(
-            source.slice(found.end + (semicolon ? semicolon[0].length : 0))
-        )
-        : null;
-
-    return {
-        start: found.start - (modifier && named ? modifier[0].length : 0),
-        end: found.end + (semicolon && closed ? semicolon[0].length : 0) +
-            (tail && closed ? tail[0].length : 0)
-    };
-}
-
-/** Процедура по имени или «Класс.Метод», на любой глубине; можно и класс. */
-function findMacro(
-    declarations: readonly IRslDeclarationDescriptor[],
-    name: string,
-    orClass = false
-): IRslDeclarationDescriptor | undefined {
-    const wanted = splitRslDottedName(name);
-
-    return flatten(declarations).find(({ declaration, path: full }) =>
-        (declaration.kind === "macro" ||
-            orClass && declaration.kind === "class") &&
-        normalizeIdentifier(declaration.name) === wanted.name &&
-        isRslOwner(full.slice(0, -declaration.name.length - 1), wanted)
-    )?.declaration;
 }
 
 function numbered(lines: readonly string[], from: number, to: number): string[] {

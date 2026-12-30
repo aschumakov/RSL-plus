@@ -26,6 +26,7 @@ const {
     formatRslQualityText,
     reportSource
 } = require("../server/out/quality/qualityText");
+const { fingerprintFindings } = require("../server/out/quality/fingerprint");
 const { buildRslDiagnostics } = require("../server/out/diagnostics");
 const {
     extractMacroRefactor
@@ -685,6 +686,60 @@ end;`);
                 .length,
             0
         );
+    });
+
+    await test("отчёт о макросе не берёт чужого с той же строки", async () => {
+        const at = (start, end) => ({
+            start: { line: 0, character: start },
+            end: { line: 0, character: end }
+        });
+        const old = "/*\n" + "  x = Call(y);\n".repeat(6) + "*/";
+        const source = "Macro A() x = 1; end; Macro B() y = 2; end; " + old;
+        const problems = ["x", "y"].map(name => ({
+            code: "unknown-variable", severity: 2, message: name,
+            range: at(source.indexOf(name + " ="), source.indexOf(name + " =") + 1)
+        }));
+        const found = async unitName => (await analyze(
+            source, {}, { problems, unitName }
+        )).findings.map(({ rule, message, unit }) =>
+            [rule === "problem" ? message : rule, unit]);
+
+        assert.deepStrictEqual(await found("A"), [["x", 0]]);
+        assert.deepStrictEqual(await found("B"), [["y", 0]]);
+        /* В отчёте о файле у каждого замечания свой макрос. */
+        assert.deepStrictEqual(await found(undefined), [
+            ["x", 0], ["y", 1], ["commented-code", undefined]
+        ]);
+    });
+
+    await test("номера макроса те же, что в отчёте о файле", async () => {
+        const body = name => `Macro ${name}(q)\n  q = 1;\n  q = 1;\nend;\n`;
+        const module = source => createOpenModuleModel(source);
+        const idsOf = (source, name) => {
+            const from = source.indexOf(`Macro ${name}(`);
+            const lineOf = source.slice(0, from).split("\n").length - 1;
+
+            return (lines, all) => fingerprintFindings(
+                "a.mac", module(source), all.map(line => ({
+                    rule: "x", range: {
+                        start: { line, character: 2 },
+                        end: { line, character: 7 }
+                    }
+                }))
+            ).filter((_, at) => lines.includes(all[at] - lineOf));
+        };
+        const alone = idsOf(body("B"), "B")([1, 2], [1, 2]);
+        const beside = idsOf(body("A") + body("B"), "B")([1, 2], [1, 2, 5, 6]);
+
+        assert.deepStrictEqual(beside, alone);
+        assert.strictEqual(new Set(alone).size, 2);
+        assert.strictEqual(new Set(fingerprintFindings(
+            "a.mac", module(body("A") + body("B")), [1, 5].map(line => ({
+                rule: "x", range: {
+                    start: { line, character: 2 }, end: { line, character: 7 }
+                }
+            }))
+        )).size, 2);
     });
 
     await test("блок под курсором: метод, класс и пустое место", async () => {

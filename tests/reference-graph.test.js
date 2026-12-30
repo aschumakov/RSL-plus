@@ -20,6 +20,7 @@ const { RslReferenceGraph } = out("analysis/referenceGraph");
 const { RslReferenceGraphService } = out("application/referenceGraphService");
 const { buildRslReferenceGraph } = out("application/referenceGraphBuilder");
 const { ReferenceIndex } = out("analysis/referenceIndex");
+const { findRslReferencesInWorkspace } = out("analysis/references");
 const { RslReferenceShardStore } = out("analysis/referenceShards");
 const { RslCatalogStore } = out("indexing/catalogStore");
 const { RslQuerySession } = out("cli/querySession");
@@ -116,6 +117,46 @@ test("граф отвечает то же, что прямой поиск, и х
     assert.deepStrictEqual(
         graph.linksFrom(uriOf("middle.mac")).map(link => link.symbolId),
         ["module/3:helper"]
+    );
+});
+
+test("граф помнит и места, о которых наверняка не сказать", async () => {
+    reset();
+    write("runs.mac", "Macro Runs(file)",
+        '  ExecMacroFile(file, "Helper");', "End;");
+    write("inside.mac", "Import base;", "Macro Inside(panel)",
+        "  With (panel) Helper(1); End;", "End;");
+
+    const session = new RslQuerySession(PROJECT);
+
+    await build(session);
+
+    const catalog = await session.freshCatalog();
+    const graph = await session.references.openGraph();
+    const place = catalog.record(at("base.mac")).declarations
+        .find(({ name }) => name === "Helper").selectionStart;
+    const doubtsOf = async shards => {
+        const analysis = session.references.project();
+        const doubts = new Map();
+
+        analysis.openRequested(at("base.mac"));
+        await findRslReferencesInWorkspace(
+            analysis.index, analysis.resolver, new ReferenceIndex(),
+            uriOf("base.mac"), place, true, () => false, shards, doubts
+        );
+
+        return [...doubts].map(([uri, doubt]) =>
+            `${path.basename(uri)}: ${doubt}`).sort();
+    };
+
+    assert.ok(graph);
+    assert.deepStrictEqual(
+        await doubtsOf(session.references.shards),
+        ["inside.mac: with", "runs.mac: file"]
+    );
+    assert.deepStrictEqual(
+        await doubtsOf(new RslReferenceShardStore()),
+        ["inside.mac: with", "runs.mac: file"]
     );
 });
 

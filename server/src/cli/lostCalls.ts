@@ -18,14 +18,14 @@ import { matchLines } from "../core/matchLines";
 import { decodeRslSourceText } from "../core/textDecoding";
 import { collectRslCallSites } from "../analysis/callSiteFacts";
 import {
-    findMissingMacroTargets,
-    isOwnMacroFileCall
+    findMissingMacroTargets
 } from "../analysis/macroFileTargets";
 import {
     RSL_UNSEEN,
     unpackRslGraphLinks,
     type IRslGraphTarget
 } from "../analysis/referenceGraph";
+import { isRslOwnCall } from "../analysis/callSiteResolution";
 import { GetMacroFileCallsFromTokens } from "../execMacroDefinition";
 import type { ModuleResolution } from "../indexing/indexTypes";
 import { normalizeModuleName } from "../language/moduleName";
@@ -151,7 +151,9 @@ export function lostMacroFileCalls(
 
                     const { missing, moved, unknown } = result.get(item)!;
 
-                    if (isOwnMacroFileCall(module, project.resolver, call.name)) {
+                    if (isRslOwnCall(
+                        module, project.resolver, call.name.start
+                    )) {
                         unknown.push(place);
                     } else if (
                         target.kind === "missing" ||

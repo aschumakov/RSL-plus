@@ -137,8 +137,9 @@ export interface IRslReferenceShardStats {
  * 8: члены после вызова и скобок, методы в R2M.
  * 10: ссылки на функции библиотек.
  * 11: каталоги библиотек, с которыми ссылки посчитаны.
+ * 12: имена внутри With; ExecMacroFile с неизвестным файлом.
  */
-const SHARD_VERSION = 11;
+const SHARD_VERSION = 12;
 const DEFAULT_BUCKETS = 64;
 const SAVE_DEBOUNCE_MS = 3000;
 

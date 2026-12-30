@@ -6,7 +6,7 @@
  * Нарочно не пользуется разбором плагина: общая ошибка в приоритете операций
  * осталась бы незамеченной. Знает Var, присваивание, IF, WHILE, RETURN,
  * вызовы — и без скобок, — SetParm, параметры по ссылке, вложенные
- * процедуры, поля класса, объекты с методами и MsgBox.
+ * процедуры, поля класса, объекты с методами, запись по индексу и MsgBox.
  *
  * Деление на ноль — ответ программы, он возвращается в поле error. Любая
  * другая ошибка — самого вычислителя: она летит наружу, иначе тест молча
@@ -213,6 +213,13 @@ function parse(source) {
             }
             default: {
                 const target = expression(PRIORITY["+"]);
+                let place;
+
+                if (peek() === "[") {
+                    take();
+                    place = expression();
+                    take("]");
+                }
 
                 if (peek() !== "=") {
                     take(";");
@@ -226,7 +233,7 @@ function parse(source) {
 
                 take(";");
 
-                return { kind: "set", name: target.name, value };
+                return { kind: "set", name: target.name, place, value };
             }
         }
     }
@@ -469,7 +476,11 @@ function run(source, macro, args, { lazy = true, imported = "" } = {}) {
                 const value = evaluate(node.value, scope);
                 const cell = cellOf(scope, node.name);
 
-                if (cell) {
+                if (node.place) {
+                    /* Индекс — после значения: так считает и сам RSL. */
+                    calls.push(node.name + "[" + evaluate(node.place, scope) +
+                        "]=" + value);
+                } else if (cell) {
                     cell.value = value;
                 } else {
                     scope.cells.set(node.name, { value });

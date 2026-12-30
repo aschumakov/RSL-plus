@@ -31,6 +31,7 @@ export const RSL_KNOWN_DIAGNOSTIC_CODES: readonly string[] = [
     "ambiguous-reference",
     "assignment-to-constant",
     "branch-without-if",
+    "builtin-redefinition",
     "class-parameter-in-method",
     "constant-condition",
     "cyclic-import",

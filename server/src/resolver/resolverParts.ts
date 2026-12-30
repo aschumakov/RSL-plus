@@ -13,6 +13,7 @@ import { RslReturnTypeInference } from "./returnTypeInference";
 import { RslScopeCompletions } from "./scopeCompletions";
 import { RslTokenResolver } from "./tokenResolver";
 import { RslVariableTypes } from "./variableTypes";
+import { RslWithResolver } from "./withResolver";
 
 /**
  * Части одного резолвера и то, что у них общее.
@@ -36,6 +37,7 @@ export class RslResolverParts {
     readonly returns: RslReturnTypeInference;
     readonly variables: RslVariableTypes;
     readonly completions: RslScopeCompletions;
+    readonly withs: RslWithResolver;
 
     private tokensByModule = new WeakMap<IIndexedModule, IRslToken[]>();
 
@@ -68,6 +70,7 @@ export class RslResolverParts {
         this.returns = new RslReturnTypeInference(this);
         this.variables = new RslVariableTypes(this);
         this.completions = new RslScopeCompletions(this);
+        this.withs = new RslWithResolver(this);
     }
 
     getTokens(module: IIndexedModule): IRslToken[] {

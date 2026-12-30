@@ -29,8 +29,8 @@ export interface IRslMacEdit {
     new: string;
     /** Сколько раз old обязан встретиться; по умолчанию один. */
     count?: number;
-    /** Место вместо old: например, процедура целиком. */
-    place?: (text: string) => { start: number; end: number };
+    /** Место вместо old: например, процедура целиком; text — вместо new. */
+    place?: (text: string) => { start: number; end: number; text: string };
 }
 
 export interface IRslMacEditResult {
@@ -160,8 +160,8 @@ export function editRslMacFile(
     const fit = (value: string): string =>
         value.replace(/\r?\n/gu, () => file.eol);
     const oldText = fit(edit.old);
-    const newText = fit(edit.new);
     const place = edit.place?.(file.text);
+    const newText = fit(place?.text ?? edit.new);
     const parts = place
         ? [file.text.slice(0, place.start), file.text.slice(place.end)]
         : file.text.split(oldText);
@@ -208,11 +208,23 @@ export function createRslMacFile(path: string, text: string): IRslMacFile {
 }
 
 function writeAtomically(path: string, bytes: Buffer): void {
-    const temporary = path + ".rsl-plus." + process.pid + ".tmp";
+    /* По ссылке меняется сам файл, а не ссылка на него. */
+    const target = fs.realpathSync(path);
+    const temporary = target + ".rsl-plus." + process.pid + ".tmp";
+    const { mode } = fs.statSync(target);
+
+    /* Переименование заменило бы и файл, который запрещено менять. */
+    try {
+        fs.accessSync(target, fs.constants.W_OK);
+    } catch (_error) {
+        throw new Error("файл доступен только для чтения. Файл не изменён");
+    }
 
     try {
         fs.writeFileSync(temporary, bytes);
-        fs.renameSync(temporary, path);
+        /* Права — прежние: у нового файла они были бы по умолчанию. */
+        fs.chmodSync(temporary, mode);
+        fs.renameSync(temporary, target);
     } catch (error) {
         fs.rmSync(temporary, { force: true });
         throw error;

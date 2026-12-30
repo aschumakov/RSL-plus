@@ -6,9 +6,13 @@
  */
 
 import { rslChainOf } from "./accessChain";
-import { splitRslArguments } from "../language/argumentList";
+import {
+    splitRslArguments,
+    withoutOuterParens
+} from "../language/argumentList";
 import {
     cachedSignificantTokens,
+    isAfterDot,
     normalizeIdentifier,
     type IRslToken
 } from "../parsing/lexer";
@@ -49,6 +53,10 @@ export interface IRslCallSite {
      * называет файл. У обычного вызова модуля нет — его решает Import.
      */
     moduleName?: string;
+    /** `ExecMacroFile(file, "Run")`: какой это файл, видно при запуске. */
+    isModuleUnknown?: boolean;
+    /** Где названа сама ExecMacro, R2M или Sort: она бывает и своей. */
+    calleeOffset?: number;
     /** Последнее слово получателя: `obj` в `R2M(obj, "Method")`. */
     receiverOffset?: number;
     /**
@@ -100,21 +108,21 @@ export function collectRslCallSites(
 
         const word = normalizeIdentifier(token.value);
         const dynamic = DYNAMIC_KINDS.get(word);
+        const isMember = isAfterDot(tokens, index);
 
-        if (dynamic) {
+        /* `d.ExecMacro("Old")` — метод объекта, и строка его, а не имя. */
+        if (dynamic && !isMember) {
             appendDynamicCall(tokens, index, dynamic, result);
             continue;
         }
 
-        const callback = getProcedureCallbackSpec(word);
+        const callback = !dynamic && getProcedureCallbackSpec(word);
 
         if (callback) {
             appendCallbackNames(tokens, index, result);
         }
 
-        const dot = tokens[index - 1];
-
-        if (dot?.kind === "symbol" && dot.raw === ".") {
+        if (isMember) {
             result.push({
                 kind: "method",
                 targetName: token.value,
@@ -169,9 +177,9 @@ function opensCall(tokens: readonly IRslToken[], index: number): boolean {
 function argumentTokens(
     tokens: readonly IRslToken[],
     openIndex: number
-): IRslToken[][] {
+): (readonly IRslToken[])[] {
     return splitRslArguments(tokens, openIndex).arguments
-        .map(item => item.tokens);
+        .map(item => withoutOuterParens(item.tokens));
 }
 
 /** Сколько аргументов в скобках, открытых на openIndex. */
@@ -193,6 +201,17 @@ function literalOf(argument: readonly IRslToken[]): IRslToken | undefined {
      */
     return argument.length === 1 && argument[0].kind === "string"
         ? argument[0]
+        : undefined;
+}
+
+/** Имя файла строкой; `"lib" + ".mac"` — та же строка из кусков. */
+export function writtenText(argument: readonly IRslToken[]): string | undefined {
+    return argument.length % 2 === 1 && argument.every((token, at) =>
+        at % 2 === 0
+            ? token.kind === "string"
+            : token.kind === "symbol" && token.raw === "+")
+        ? argument.filter(({ kind }) => kind === "string")
+            .map(literalText).join("")
         : undefined;
 }
 
@@ -238,6 +257,7 @@ function appendDynamicCall(
             start: name.start + 1,
             end: name.end - 1,
             receiverOffset: rslReceiverOffset(args[0]),
+            calleeOffset: tokens[index].start,
             staticallyResolvable: true
         });
 
@@ -260,14 +280,16 @@ function appendDynamicCall(
         return;
     }
 
-    const moduleToken = isFileCall ? literalOf(args[0]) : undefined;
+    const moduleName = isFileCall ? writtenText(args[0]) : undefined;
 
     result.push({
         kind,
         targetName: literalText(name),
         start: name.start + 1,
         end: name.end - 1,
-        moduleName: moduleToken ? literalText(moduleToken) : undefined,
+        moduleName,
+        isModuleUnknown: isFileCall && !moduleName?.trim(),
+        calleeOffset: tokens[index].start,
         staticallyResolvable: true,
         argumentCount: args.length - nameIndex - 1
     });
@@ -312,6 +334,7 @@ function appendCallbackNames(
                     targetName: name,
                     start: token.start + 1,
                     end: token.end - 1,
+                    calleeOffset: tokens[index].start,
                     staticallyResolvable: true
                 });
             }
@@ -329,6 +352,7 @@ function appendCallbackNames(
                 targetName: token.value.trim(),
                 start: token.start,
                 end: token.end,
+                calleeOffset: tokens[index].start,
                 staticallyResolvable: true
             });
         }

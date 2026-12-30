@@ -6,7 +6,7 @@ import {
     tokenAtOffset
 } from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
-import type { IIndexedModule } from "../workspaceIndex";
+import type { IIndexedModule, IIndexedSymbol } from "../workspaceIndex";
 import type { IResolvedSymbol } from "./resolvedSymbol";
 import { RslResolverPart } from "./resolverPart";
 import { findTokenIndex } from "./tokenLookup";
@@ -146,7 +146,12 @@ export class RslTokenResolver extends RslResolverPart {
                 : undefined;
         }
 
-        const resolved = this.parts.names.resolveName(uri, tree, referenceName, offset);
+        const module = this.index.getModule(uri);
+        const resolved: IIndexedSymbol | undefined =
+            this.parts.names.resolveName(uri, tree, referenceName, offset) ||
+            /* `With (panel) Width = 800; End;` — член panel. */
+            module && this.parts.withs
+                .memberAt(module, tree, token.start, token.value)?.member;
 
         if (!resolved) {
             return undefined;

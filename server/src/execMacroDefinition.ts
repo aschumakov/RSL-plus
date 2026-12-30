@@ -5,7 +5,8 @@
  * ведёт. Отсюда же берут список Import файла.
  */
 
-import { rslReceiverOffset } from "./analysis/callSiteFacts";
+import { rslReceiverOffset, writtenText } from "./analysis/callSiteFacts";
+import { withoutOuterParens } from "./language/argumentList";
 import {
     isRslImportWord,
     startsRslImportDirective
@@ -68,7 +69,7 @@ export interface IImportDefinitionTarget {
 }
 
 interface ICallArgument {
-    tokens: IRslToken[];
+    tokens: readonly IRslToken[];
     stringToken?: IRslToken;
 }
 
@@ -190,8 +191,9 @@ export function GetProcedureReferenceTargetFromTokens(
     offset: number
 ): IProcedureReferenceTarget | undefined {
     const tokens = cachedSignificantTokens(sourceTokens);
-    const calls = findCalls(tokens, name =>
-        name === "r2m" || !!getProcedureCallbackSpec(name)
+    const calls = findCalls(tokens, (name, at) =>
+        name === "r2m" && !isAfterDot(tokens, at) ||
+        !DYNAMIC_CALLS[name] && !!getProcedureCallbackSpec(name)
     ).sort((left, right) =>
         (left.closeIndex - left.openIndex) -
         (right.closeIndex - right.openIndex)
@@ -370,6 +372,12 @@ export function GetMacroFileCallsFromTokens(
 }
 
 /**
+ * Вместо имени файла в `ExecMacroFile(file, "Run")`: какой это файл, станет
+ * известно при запуске, а процедуру найти можно и сейчас.
+ */
+export const RSL_UNKNOWN_FILE_NAME = "*";
+
+/**
  * Имена файлов, на которые файл ссылается строкой.
  *
  * Только имя файла, в нижнем регистре и без пути: каталогу нужен ключ поиска,
@@ -380,12 +388,21 @@ export function GetMacroFileReferenceNamesFromTokens(
 ): string[] {
     const result = new Set<string>();
 
-    for (const reference of GetMacroFileReferencesFromTokens(sourceTokens)) {
-        const normalized = reference.value.split("\\").join("/");
+    for (const call of findDynamicCalls(cachedSignificantTokens(sourceTokens))) {
+        const [file, macro] = call.arguments;
+
+        if (call.name !== "execmacrofile" || !file) {
+            continue;
+        }
+
+        const written = writtenText(file.tokens)?.trim();
+        const normalized = (written || "").split("\\").join("/");
         const name = normalized.slice(normalized.lastIndexOf("/") + 1);
 
         if (name) {
             result.add(name.toLowerCase());
+        } else if (!written && macro?.stringToken) {
+            result.add(RSL_UNKNOWN_FILE_NAME);
         }
     }
 
@@ -722,7 +739,9 @@ function parseCallArguments(
     return undefined;
 }
 
-function createArgument(tokens: IRslToken[]): ICallArgument {
+function createArgument(written: readonly IRslToken[]): ICallArgument {
+    const tokens = withoutOuterParens(written);
+
     return {
         tokens,
         stringToken:

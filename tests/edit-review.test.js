@@ -112,13 +112,25 @@ test("смена параметров и удаление называют чу�
     /* Тело чужих вызовов не ломает. */
     const body = await edit("base.mac", "return a + b;", "return a + b + c;");
 
-    assert.doesNotMatch(body, /зовут|было:/u);
+    assert.doesNotMatch(body, /зовут/u);
+    /* А о вызове с прежним числом аргументов напоминает и следующая правка. */
+    assert.match(body, /# осталось с прошлых правок\nbase\.mac:1 {2}macro Helper\(a, b, c\) {2}\/\/ было: macro Helper\(a, b\)\n {2}передают параметров: 2 — мест 1$/u);
 
     const removed = await tools.call("rsl_edit", {
         file: "base.mac", macro: "Rest", new: "Macro Rest2(a)\n    return a;\nEnd;"
     });
 
     assert.match(removed, /удалена: macro Rest\(a\)\n {2}остались вызовы без объявления: 1: main\.mac:5/u);
+
+    const later = await edit("base.mac", "return a;", "return a + 1;");
+
+    assert.match(later, /с прошлых правок\n[^]*Helper\(a, b, c\)[^]*удалена: macro Rest\(a\)\n {2}остались вызовы без объявления: 1: main\.mac:5/u);
+
+    /* Вызовы поправили — напоминать не о чем. */
+    await edit("main.mac", "Helper(1, 2) + Rest(4)", "Helper(1, 2, 3)");
+    assert.doesNotMatch(
+        await edit("base.mac", "return a + 1;", "return a;"), /прошлых правок/u
+    );
 });
 
 test("такое же предупреждение в другой процедуре — новое", async () => {

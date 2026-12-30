@@ -259,3 +259,75 @@ test("запрос отдают дальше", () => {
     checkAll("handed", [["Return Db.Run(text, p);"], ["Return RunIt(text);"]]);
     checkAll(undefined, [["MsgBox(text);"], ["file.WriteLn(text);"]]);
 });
+
+test("запрос с массивом — тот же, что и без него", () => {
+    checkAll("parameters", [
+        [CMD, FILL, RUN],
+        ["Var cmd = RsdCommand(Trim(text));", FILL, RUN],
+        /* Так устроена ExistsSqlSelect из oralib. */
+        ['Return ExecSqlSelect("select 1 from dual where exists (" + text ' +
+            '+ ")", p);']
+    ]);
+    checkAll("text", [
+        [CMD, "if (p)", 'cmd.CmdText = text + " and x = :x";', FILL, "end;",
+            RUN],
+        ['Var cmd = RsdCommand(text + " and x = :x");', FILL, RUN],
+        ["Var cmd = RsdCommand(text + tail);", FILL, RUN],
+        ['Var cmd = RsdCommand(StrSubst(text, ":a", ":b"));', FILL, RUN],
+        ["Var cmd;", "if (p)", 'cmd = RsdCommand(text + " and 1 = 0");', FILL,
+            "else", CMD.slice(4), "end;", RUN],
+        ["if (not p)", "Return ExecSqlSelect(text);", "end;",
+            'Var cmd = RsdCommand(text + " and 1 = 0");', FILL, RUN]
+    ]);
+});
+
+test("значения параметров меняет и сама процедура", () => {
+    checkAll("text", [
+        [CMD, FILL, 'cmd.Value(0) = "Y";', RUN],
+        [CMD, FILL, 'cmd.Param("a").Value = "Y";', RUN],
+        [CMD, "Var one = p.Value(0);", "one.Value = 1;", FILL, RUN],
+        [CMD, "Var one = p[0], two = one;", "two.Value = 1;", FILL, RUN],
+        [CMD, "Var one = p[0];", "Fix(one);", FILL, RUN],
+        [CMD, "Fix(p[0]);", FILL, RUN],
+        [CMD, "Fix(@p[0].value);", FILL, RUN],
+        [CMD, "with (p[0])", "Value = 1;", "end;", FILL, RUN],
+        [CMD, "for (Var one, p)", "one.Value = Trim(one.Value);", "end;",
+            FILL, RUN]
+    ]);
+    checkAll("parameters", [
+        [CMD, FILL, RUN, 'cmd.Value(0) = "Y";'],
+        [CMD, "Var one = p[0];", "Println(one.name, p[1].name);", FILL, RUN],
+        [CMD, FILL, RUN, "Var one = p[0];", "one.Value = cmd.Value(0);"]
+    ]);
+});
+
+test("параметр OUT значения в запрос не передаёт", () => {
+    const each = direction => [CMD, "for (Var one, p)",
+        `cmd.AddParam(one.name, ${direction}, one.value);`, "end;", RUN];
+
+    checkAll("text", ["RSDBP_OUT", "RSDBP_RETVAL", "2", "way"].map(each));
+    checkAll("parameters", ["RSDBP_IN", "RSDBP_IN_OUT", "null", "one.type"]
+        .map(each));
+});
+
+test("цепочка процедур не растит работу вдвое на каждом шаге", () => {
+    const chain = (name, last) => Array.from({ length: 40 }, (_, at) =>
+        macro(name + at, `${name}${at + 1}(cmd, p);`,
+            `if (false) ${name}${at + 1}(cmd, p); end;`)).join("") +
+        macro(name + 40, ...last);
+    /* В ветке, которая не выполнится, второй вызов в список не попадёт. */
+    const both = Array.from({ length: 40 }, (_, at) => macro(
+        `addParams${at}`, "if (flag)", `addParams${at + 1}(cmd, p);`,
+        "else", `setParams${at + 1}(cmd, p);`, "end;"
+    ) + macro(
+        `setParams${at}`, "if (flag)", `setParams${at + 1}(cmd, p);`,
+        "else", `addParams${at + 1}(cmd, p);`, "end;"
+    )).join("");
+    const body = [CMD, "addParams0(cmd, p);", RUN];
+
+    assert.strictEqual(answerOf(body, chain("addParams", EACH)), "parameters");
+    assert.strictEqual(answerOf(body, both + macro("addParams40", ...EACH) +
+        macro("setParams40", ...EACH)), "parameters");
+    assert.strictEqual(answerOf(body, both + macro("addParams40", ...EACH) +
+        macro("setParams40", ...BACK)), "text");
+});

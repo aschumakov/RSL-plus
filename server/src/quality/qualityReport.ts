@@ -5,7 +5,8 @@ import { readRslSuppression } from "../diagnostics/suppression";
 import {
     findTransactionWaits
 } from "../analysis/transactions";
-import { rangeInModule } from "../core/documentPosition";
+import { offsetInModule, rangeInModule } from "../core/documentPosition";
+import { innermostOf } from "../core/nestedRanges";
 import type { IRslToken } from "../parsing/lexer";
 import type { IRslSyntaxNode } from "../parsing/syntaxParser";
 import { uriFileName } from "../core/uriFileName";
@@ -120,6 +121,8 @@ export async function buildRslQualityReport(
     const waitsOf = findTransactionWaits(module, request.index);
     const { isSuppressed } = readRslSuppression(module.lex.tokens);
     const units: IRslQualityUnitRow[] = [];
+    /** Где в файле каждая строка таблицы. */
+    const places: { start: number; end: number; at: number }[] = [];
     const findings: IRslQualityFinding[] = [];
     let complexity: IRslComplexityRow[] | undefined;
 
@@ -152,6 +155,9 @@ export async function buildRslQualityReport(
             measured.row.complexity > 0
         ) {
             measured.findings.forEach(item => { item.unit = units.length; });
+            places.push({
+                start: unit.node.start, end: unit.node.end, at: units.length
+            });
             units.push(measured.row);
             findings.push(...measured.findings);
         }
@@ -168,11 +174,15 @@ export async function buildRslQualityReport(
     }
 
     const range = rangeInModule(module, root.start, root.end);
-    const unitOf = unitsByLine(units);
+    /* Вокруг блока чужой код, а у файла — только начало и конец текста. */
+    const within = root === whole ? undefined : range;
+    const rowAt = innermostOf(places, true);
+    const unitOf = ({ range: { start } }: { range: Range }): number =>
+        rowAt(offsetInModule(module, start))?.at ?? -1;
 
     for (const finding of [
         ...describeRepeats(module, root),
-        ...describeProblems(module, problems, range),
+        ...describeProblems(module, problems, within),
         ...(limits.repeatedValues > 0
             ? findNamelessValues(
                 module,
@@ -180,21 +190,19 @@ export async function buildRslQualityReport(
                 limits.repeatedValues
             )
             : []),
-        ...findCommentedCode(module, range)
+        ...findCommentedCode(module, within)
     ]) {
         /* Группа сообщений из разных макросов ни к одному не относится. */
-        const places = new Set(
+        const owners = new Set(
             finding.rule === "repeat" || !finding.details
-                ? [unitOf(finding.range.start.line)]
-                : finding.details.map(detail =>
-                    unitOf(detail.range.start.line))
+                ? [unitOf(finding)] : finding.details.map(unitOf)
         );
-        const [at] = places;
+        const [at] = owners;
 
         findings.push({
             ...finding,
             /* Константа нужна всему файлу, а не макросу первой строки. */
-            unit: places.size > 1 || at < 0 ||
+            unit: owners.size > 1 || at < 0 ||
                 (finding.rule === "constant" && units.length > 1)
                 ? undefined
                 : at
@@ -561,25 +569,4 @@ function describeRepeats(
             compare: [range, other] as [typeof range, typeof range]
         }];
     });
-}
-
-/**
- * По строке файла — самая внутренняя строка таблицы.
- *
- * Таблица идёт по порядку кода, вложенное — после внешнего: достаточно один
- * раз разложить её по строкам, и вопрос о каждом замечании стоит обращения к
- * массиву, а не обхода всех макросов.
- */
-function unitsByLine(
-    units: readonly IRslQualityUnitRow[]
-): (line: number) => number {
-    const owners: number[] = [];
-
-    units.forEach(({ range }, at) => {
-        for (let line = range.start.line; line <= range.end.line; line++) {
-            owners[line] = at;
-        }
-    });
-
-    return line => owners[line] ?? -1;
 }

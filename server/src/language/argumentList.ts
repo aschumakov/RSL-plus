@@ -1,4 +1,8 @@
-import type { IRslToken } from "../parsing/lexer";
+import {
+    isSymbolToken,
+    matchingParenIndex,
+    type IRslToken
+} from "../parsing/lexer";
 
 /*
  * Аргументы вызова и параметры объявления: одно место на весь плагин.
@@ -82,6 +86,22 @@ export function splitRslArguments(
     }
 
     return { arguments: result, closed: false };
+}
+
+/** Скобки вокруг всего аргумента значения не меняют: `Run(("Old"))`. */
+export function withoutOuterParens(
+    tokens: readonly IRslToken[]
+): readonly IRslToken[] {
+    let result = tokens;
+
+    while (
+        result.length > 2 && isSymbolToken(result[0], "(") &&
+        matchingParenIndex(result, 0) === result.length - 1
+    ) {
+        result = result.slice(1, -1);
+    }
+
+    return result;
 }
 
 /**

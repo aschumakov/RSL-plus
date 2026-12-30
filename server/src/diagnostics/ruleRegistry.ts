@@ -193,6 +193,17 @@ export const RSL_DIAGNOSTIC_RULES: readonly IRslDiagnosticRule[] = [
         produces: true
     },
     {
+        /* `var log` в файле: имя занято встроенной процедурой. */
+        id: "builtinNames",
+        phase: "local",
+        settings: [],
+        requires: [],
+        depends: TEXT_ONLY,
+        cache: "none",
+        resumable: false,
+        produces: true
+    },
+    {
         id: "limits",
         phase: "local",
         settings: [],

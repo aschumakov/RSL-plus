@@ -7,6 +7,7 @@ import { buildRslEncodingDiagnostics } from "./encodingDiagnostics";
 import { addBasicImportDiagnostics } from "./importChecks";
 import { createImportReferenceStage } from "./importReferenceStage";
 import type { IRslLocalPlanContext } from "./localPlanContext";
+import { buildRslBuiltinNameDiagnostics } from "./builtinNameDiagnostics";
 import { buildRslPasswordDiagnostics } from "./passwordDiagnostics";
 import { createSqlParameterStage } from "./sqlParameterDiagnostics";
 import {
@@ -106,6 +107,13 @@ export function rslTextStages({
             true,
             () => {
                 result.push(...buildRslPasswordDiagnostics(module));
+            }
+        ],
+        [
+            "builtinNames",
+            true,
+            () => {
+                result.push(...buildRslBuiltinNameDiagnostics(module));
             }
         ],
         /*

@@ -12,10 +12,59 @@ import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 
 import { isCallableKind, type RslSymbol } from "../symbols/rslSymbol";
+import { RSL_ANY_FILE, RSL_UNSEEN } from "./referenceGraph";
+
 /** Куда ведёт место вызова. */
 export interface IRslCallTarget {
     uri: string;
     symbol: RslSymbol;
+}
+
+/** Имя, чьё объявление решают не здесь: см. RSL_UNSEEN и RSL_ANY_FILE. */
+export interface IRslNamedTarget {
+    uri: typeof RSL_UNSEEN | typeof RSL_ANY_FILE;
+    name: string;
+}
+
+/**
+ * Куда ведёт имя в строке: к объявлению или к имени, о котором файл сам
+ * ответить не может. undefined — это просто строка.
+ *
+ * Один ответ для графа, записей о ссылках и F2.
+ */
+export function rslStringCallLink(
+    index: WorkspaceIndex,
+    resolver: RslScopeResolver,
+    module: IIndexedModule,
+    site: IRslCallSite
+): IRslCallTarget | IRslNamedTarget | undefined {
+    const found = resolveRslStringCallSite(index, resolver, module, site);
+
+    if (found) {
+        return found;
+    }
+
+    const uri = site.isModuleUnknown
+        ? RSL_ANY_FILE
+        : unseenNameOf(site) !== undefined ? RSL_UNSEEN : undefined;
+
+    return uri && !isRslOwnCall(module, resolver, site.calleeOffset)
+        ? { uri, name: site.targetName }
+        : undefined;
+}
+
+/**
+ * Зовут ли здесь свою процедуру или свой метод с именем библиотечного —
+ * ExecMacro, Sort: что они делают со строкой, неизвестно.
+ */
+export function isRslOwnCall(
+    module: IIndexedModule,
+    resolver: RslScopeResolver,
+    offset: number | undefined
+): boolean {
+    return offset !== undefined && resolver.resolveAt(
+        module.uri, module.symbolTree, offset
+    )?.uri.startsWith("file:") === true;
 }
 
 /**
@@ -41,7 +90,10 @@ export function resolveRslStringCallSite(
 
     const wanted = normalizeIdentifier(site.targetName);
 
-    if (!wanted) {
+    if (
+        !wanted || site.isModuleUnknown ||
+        isRslOwnCall(module, resolver, site.calleeOffset)
+    ) {
         return undefined;
     }
 
@@ -84,7 +136,8 @@ export function resolveRslStringCallSite(
 
 /** Имя без модуля и объекта, если его надо искать у подключившего файла. */
 export function unseenNameOf(site: IRslCallSite): string | undefined {
-    return site.staticallyResolvable && !site.moduleName && site.kind !== "r2m"
+    return site.staticallyResolvable && !site.moduleName &&
+        !site.isModuleUnknown && site.kind !== "r2m"
         ? site.targetName
         : undefined;
 }

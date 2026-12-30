@@ -6,6 +6,7 @@ import {
     type IRslToken
 } from "../parsing/lexer";
 import { clip } from "../core/accountNumbers";
+import { innermostOf, type InnermostAt } from "../core/nestedRanges";
 import type { IRslSyntaxNode } from "../parsing/syntaxParser";
 import type { IIndexedModule } from "../workspaceIndex";
 
@@ -158,21 +159,24 @@ export function isUnitNode(node: IRslSyntaxNode): boolean {
     return node.kind === "MacroDeclaration" || node.kind === "ClassDeclaration";
 }
 
+const unitAtByRoot = new WeakMap<
+    IRslSyntaxNode,
+    InnermostAt<IRslSyntaxNode>
+>();
+
 /** Самый внутренний макрос или класс под курсором. */
 export function unitNodeAt(
     root: IRslSyntaxNode,
     offset: number
 ): IRslSyntaxNode | undefined {
-    let found: IRslSyntaxNode | undefined;
-    let scope = scopesOf(root).get(root);
+    let unitAt = unitAtByRoot.get(root);
 
-    while (scope) {
-        scope = scope.children.find(({ node }) =>
-            node.start <= offset && offset <= node.end);
-        found = scope?.node || found;
+    if (!unitAt) {
+        unitAt = innermostOf(collectUnitNodes(root), true);
+        unitAtByRoot.set(root, unitAt);
     }
 
-    return found;
+    return unitAt(offset);
 }
 
 /** Этот макрос или класс и всё, во что он вложен, вплоть до файла. */

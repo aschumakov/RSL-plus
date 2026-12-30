@@ -207,6 +207,37 @@ export function rslStatementAround(
     return undefined;
 }
 
+/**
+ * Тело With, внутри которого стоит участок; сам With целиком — не внутри.
+ *
+ * `Old` в теле With бывает членом его объекта. Тот же текст за пределами With
+ * значит уже другое, поэтому переносить его через эту границу нельзя.
+ */
+export function enclosingRslWith(
+    module: IIndexedModule,
+    start: number,
+    end = start
+): IRslSyntaxNode | undefined {
+    let found: IRslSyntaxNode | undefined;
+    let nodes: readonly IRslSyntaxNode[] = module.syntax.root.children;
+
+    for (;;) {
+        const around = nodes.find(node =>
+            node.start <= start && end <= node.end &&
+            (node.start < start || end < node.end));
+
+        if (!around) {
+            return found;
+        }
+
+        if (around.kind === "WithStatement" && around.start < start) {
+            found = around;
+        }
+
+        nodes = around.children;
+    }
+}
+
 /** Отступ строки, в которой лежит смещение. */
 export function lineIndent(module: IIndexedModule, offset: number): string {
     const source = module.source;

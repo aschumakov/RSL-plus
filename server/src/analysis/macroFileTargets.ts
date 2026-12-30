@@ -22,6 +22,7 @@ import {
     extractCompactDeclarations,
     type IRslDeclarationDescriptor
 } from "./declarationExtractor";
+import { isRslOwnCall } from "./callSiteResolution";
 import { RslImportLinks } from "./imports/importLinks";
 
 export interface IMissingMacroTarget extends IRslMacroFileCall {
@@ -105,7 +106,7 @@ export function findMissingMacroTargets(
 
     return calls.flatMap(call => {
         /* `"GetDealID(i)"` — не имя: что с ним сделает вызов, неизвестно. */
-        if (!PLAIN_NAME.test(call.macro.value) || isOwnMacroFileCall(module, resolver, call.name)) {
+        if (!PLAIN_NAME.test(call.macro.value) || isRslOwnCall(module, resolver, call.name.start)) {
             return [];
         }
 
@@ -116,20 +117,6 @@ export function findMissingMacroTargets(
             ? [{ ...call, uri: target.value }]
             : [];
     });
-}
-
-/**
- * Зовут ли здесь свою процедуру с именем ExecMacroFile: что она делает со
- * строками, неизвестно.
- */
-export function isOwnMacroFileCall(
-    module: IIndexedModule,
-    resolver: RslScopeResolver,
-    name: IRslToken
-): boolean {
-    return resolver.resolveName(
-        module.uri, module.symbolTree, name.value, name.start
-    )?.uri.startsWith("file:") === true;
 }
 
 interface IFileMacros {

@@ -107,6 +107,44 @@ test("пустой шаблон и доллар без имени не прин�
     assert.ok(parseRslReplacementTemplate("Foo($)").problem);
 });
 
+test("заполнитель без аргументов уходит вместе с запятой", async () => {
+    for (const [replacement, source, expected] of [
+        ["Bar($a, $rest...)", "Foo(1)", "Bar(1)"],
+        ["Bar($a,$rest...,5)", "Foo(1)", "Bar(1,5)"],
+        ["Bar($rest...,$a)", "Foo(1)", "Bar(1)"],
+        ["Bar($rest...)", "Foo(1)", "Bar()"],
+        ["Bar(Baz($rest...), $a)", "Foo(1)", "Bar(Baz(), 1)"],
+        ["Bar($rest..., $rest..., $a)", "Foo(1)", "Bar(1)"],
+        ["Bar($a, $rest...)", "Foo(1, 2, 3)", "Bar(1, 2, 3)"],
+        ["Bar($rest..., $a)", "Foo(1, 2, 3)", "Bar(2, 3, 1)"],
+        /* Пропущенный аргумент — тоже аргумент. */
+        ["Bar($a, $rest...)", "Foo(1,)", "Bar(1, )"],
+        ["Bar($a, $rest...)", "Foo(, 2)", "Bar(, 2)"],
+        /* `//` в аргументе не должен закрыть собой скобку. */
+        ["Bar($a)", "Foo(1 // один\n)", "Bar(1 // один\n)"]
+    ]) {
+        const board = stand({ [MAIN]: source + ";\n" });
+        const { previews } = await prepareRslStructuralReplace(
+            board.environment, {
+                pattern: replacement === "Bar($a)"
+                    ? "Foo($a)" : "Foo($a, $rest...)",
+                replacement
+            }
+        );
+
+        assert.strictEqual(previews[0]?.after, expected, replacement);
+    }
+});
+
+test("объявление процедуры — не её вызов", async () => {
+    const board = stand({ [MAIN]: "Macro Foo(a)\nEnd;\nFoo(1);\n" });
+    const { previews } = await prepareRslStructuralReplace(board.environment, {
+        pattern: "Foo($a)", replacement: "Bar($a)"
+    });
+
+    assert.deepStrictEqual(previews.map(item => item.before), ["Foo(1)"]);
+});
+
 test("заполнитель, которого нет в образце, не принимается", async () => {
     /*
      * Молча подставить пустоту нельзя: это тихо испортило бы код во всех

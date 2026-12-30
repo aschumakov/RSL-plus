@@ -20,10 +20,15 @@ import type { Diagnostic } from "vscode-languageserver";
 import { rangeInModule } from "../core/documentPosition";
 import { uriKey } from "../core/identity/uriKey";
 import { decodeRslSourceText, isRslBinaryText } from "../core/textDecoding";
-import { cachedSignificantTokens, normalizeReferenceIdentifier } from "../parsing/lexer";
+import { isRslKeyword } from "../language/rslLanguageReference";
+import {
+    cachedSignificantTokens,
+    isAfterDot,
+    normalizeReferenceIdentifier
+} from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import { collectRslCallSites, countCallArguments } from "../analysis/callSiteFacts";
-import { resolveRslStringCallSite, unseenNameOf } from "../analysis/callSiteResolution";
+import { rslStringCallLink } from "../analysis/callSiteResolution";
 import {
     isRslImporterNamePlace,
     RslImporterNames
@@ -31,6 +36,7 @@ import {
 import { RslProjectLinks } from "../analysis/projectLinks";
 import {
     packRslGraphPlace,
+    RSL_IN_WITH,
     RSL_UNSEEN,
     type IRslGraphLinks,
     type RslReferenceGraph
@@ -445,8 +451,9 @@ export class RslProjectAnalysis {
         this.index.withTransientOpenModule(uri, source, module => {
             const tokens = cachedSignificantTokens(module.syntax.tokens);
             const add = (
-                /* Строка — имя, которого файл сам не видит. */
-                target: { uri: string; symbol: RslSymbol } | string | undefined,
+                /* Имя без объявления — см. RSL_UNSEEN и соседей. */
+                target: { uri: string; symbol: RslSymbol } |
+                    { uri: string; name: string } | undefined,
                 place: { line: number; character: number },
                 length: number,
                 start: number,
@@ -456,10 +463,10 @@ export class RslProjectAnalysis {
                     return;
                 }
 
-                const unseen = typeof target === "string";
-                const targetUri = unseen ? RSL_UNSEEN : target.uri;
+                const name = "name" in target ? target.name : undefined;
+                const targetUri = target.uri;
 
-                if (!unseen && !targetUri.startsWith("file:")) {
+                if (name === undefined && !targetUri.startsWith("file:")) {
                     return;
                 }
 
@@ -468,7 +475,7 @@ export class RslProjectAnalysis {
                  * этих ссылок цепочка «кого заденет» обрывалась бы на каждой
                  * процедуре, которую зовут из своего же файла.
                  */
-                if (!unseen && uriKey(targetUri) === own) {
+                if ("symbol" in target && uriKey(targetUri) === own) {
                     const { kind, selectionRange } = target.symbol;
 
                     if (
@@ -483,9 +490,9 @@ export class RslProjectAnalysis {
 
                 result.data.push(
                     numberOf(uris, result.uris, targetUri),
-                    numberOf(ids, result.ids, unseen
-                        ? normalizeReferenceIdentifier(target)
-                        : target.symbol.id),
+                    numberOf(ids, result.ids, "symbol" in target
+                        ? target.symbol.id
+                        : normalizeReferenceIdentifier(target.name)),
                     numberOf(
                         ids, result.ids, enclosingId(module.symbolTree, start)
                     ),
@@ -494,6 +501,8 @@ export class RslProjectAnalysis {
                     args
                 );
             };
+
+            const hasWith = this.resolver.hasWith(module);
 
             for (let at = 0; at < tokens.length; at++) {
                 const token = tokens[at];
@@ -507,28 +516,39 @@ export class RslProjectAnalysis {
                     uri, module.symbolTree, token.start
                 );
 
-                if (!target && !isRslImporterNamePlace(tokens, at)) {
+                const isDoubtful = hasWith && !isRslKeyword(token.value) &&
+                    !isAfterDot(tokens, at) &&
+                    this.resolver.isDoubtfulInWith(module, token);
+                const isNamed =
+                    !!target || isRslImporterNamePlace(tokens, at);
+
+                if (!isNamed && !isDoubtful) {
                     continue;
                 }
 
-                add(
-                    target || token.value,
-                    token,
-                    token.endCharacter - token.character,
-                    token.start,
-                    next?.kind === "symbol" && next.raw === "("
-                        ? countCallArguments(tokens, at + 1)
-                        : -1
+                const args = next?.kind === "symbol" && next.raw === "("
+                    ? countCallArguments(tokens, at + 1)
+                    : -1;
+                const link = (to: Parameters<typeof add>[0]): void => add(
+                    to, token, token.endCharacter - token.character,
+                    token.start, args
                 );
+
+                if (isNamed) {
+                    link(target || { uri: RSL_UNSEEN, name: token.value });
+                }
+
+                if (isDoubtful) {
+                    link({ uri: RSL_IN_WITH, name: token.value });
+                }
             }
 
             for (const site of collectRslCallSites(module.syntax.tokens)) {
                 if (site.kind !== "call" && site.kind !== "method") {
                     add(
-                        resolveRslStringCallSite(
+                        rslStringCallLink(
                             this.index, this.resolver, module, site
-                        ) ||
-                            unseenNameOf(site),
+                        ),
                         rangeInModule(module, site.start, site.end).start,
                         site.end - site.start,
                         site.start,

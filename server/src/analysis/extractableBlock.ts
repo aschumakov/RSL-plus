@@ -21,6 +21,7 @@ import { isCallableKind, type RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 import {
     enclosingRslProcedure,
+    enclosingRslWith,
     lineIndent,
     rslTokensIn,
     startsRslLine
@@ -42,6 +43,7 @@ import {
  *   в выделении есть GetParm, SetParm или ParmCount: они работают с
  *   параметрами той процедуры, в которой стоят;
  *   выделение зовёт процедуру, вложенную в эту: снаружи её не видно;
+ *   выделение лежит внутри With: имена в нём бывают членами объекта;
  *   выделение не начинается со своей строки.
  *
  * Переменные, которые выделение читает, становятся параметрами. Если оно
@@ -132,7 +134,8 @@ export function prepareExtractMacro(
         !startsRslLine(module, bounds.start) ||
         /* Выделение обязано лежать в теле процедуры целиком. */
         bounds.start <= procedure.range.start ||
-        bounds.end >= procedure.range.end
+        bounds.end >= procedure.range.end ||
+        enclosingRslWith(module, bounds.start, bounds.end)
     ) {
         return undefined;
     }

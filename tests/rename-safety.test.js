@@ -827,6 +827,141 @@ test("вызов по строке не становится неоднозна�
     }
 });
 
+const inUser = async (main, body, { before = "Import main;\n", ...options } = {}) =>
+    renameSymbol({
+        "main.mac": main,
+        "user.mac": `${before}Macro T(d, file)\n  ${body}\nEnd;\n`
+    }, "New", options);
+const OLD = "Macro ^Old()\nEnd;\n";
+const everyOpen = [{}, { open: ["main.mac", "user.mac"] }];
+
+test("строка для своей ExecMacro — данные, а не имя", async () => {
+    for (const [before, body] of [
+        ["Import main;\n", 'd.ExecMacro("Old");'],
+        ["Import main;\n", 'd.ExecMacro2("Old"); d.R2M(d, "Old");'],
+        ["Import main;\n", 'd.ExecMacroFile("main", "Old");'],
+        ["Import main;\nMacro ExecMacro(s)\nEnd;\n", 'ExecMacro("Old");'],
+        ["Import main;\nMacro ExecMacro2(s)\nEnd;\n", 'ExecMacro2("Old");'],
+        ["Import main;\nMacro ExecMacroFile(f, s)\nEnd;\n",
+            'ExecMacroFile("main.mac", "Old"); ExecMacroFile(file, "Old");'],
+        ["Import main;\nMacro RunDialog(a, s)\nEnd;\n", 'RunDialog(1, "Old");']
+    ]) {
+        for (const options of everyOpen) {
+            const { conflict, texts } =
+                await inUser(OLD, body, { before, ...options });
+
+            assert.strictEqual(conflict, undefined, body);
+            assert.ok(texts["user.mac"].includes(body), texts["user.mac"]);
+        }
+    }
+
+    /* И занятое имя в такой строке правке не мешает. */
+    assert.strictEqual(
+        (await inUser(OLD, 'd.ExecMacro("New");')).conflict, undefined
+    );
+});
+
+test("скобки вокруг имени строки и имя файла из кусков", async () => {
+    for (const options of everyOpen) {
+        for (const body of [
+            'ExecMacro(("Old"));', 'ExecMacro2((("Old")), 1);',
+            'ExecMacroFile(("main.mac"), ("Old"));',
+            'ExecMacroFile("ma" + "in" + ".mac", "Old");',
+            'RunDialog(1, ("Old"));'
+        ]) {
+            const { conflict, texts } = await inUser(OLD, body, options);
+
+            assert.strictEqual(conflict, undefined, body);
+            assert.ok(
+                texts["user.mac"].includes(body.replace("Old", "New")), body
+            );
+        }
+
+        const { texts } = await inUser(
+            "Class Doc()\n  Macro ^Old()\n  End;\nEnd;\n",
+            'Var x = Doc(); R2M((x), ("Old"));', options
+        );
+
+        assert.ok(texts["user.mac"].includes('R2M((x), ("New"))'));
+    }
+});
+
+test("файл ExecMacroFile неизвестен — F2 отказывает", async () => {
+    for (const body of [
+        'ExecMacroFile(file, "Old");', 'ExecMacroFile("main" + file, "Old");',
+        'ExecMacroFile(d.Get(), ("Old"));'
+    ]) {
+        for (const options of everyOpen) {
+            assert.match(
+                (await inUser(OLD, body, options)).conflict || "",
+                /ExecMacroFile запускает Old в user\.mac из файла/u, body
+            );
+        }
+
+        /* Свою процедуру с этим именем такой вызов тоже может не звать. */
+        assert.match((await renameSymbol({
+            "main.mac": `${OLD}Macro T(d, file)\n  ${body}\nEnd;\n`
+        }, "New")).conflict || "", /ExecMacroFile запускает/u);
+        /* Метод и переменную ExecMacroFile не запускает. */
+        assert.strictEqual((await inUser(
+            "Class Doc()\n  Macro ^Old()\n  End;\nEnd;\n", body
+        )).conflict, undefined);
+    }
+});
+
+test("закрытую процедуру другой файл зовёт через ExecMacroFile", async () => {
+    for (const options of everyOpen) {
+        const { texts } = await inUser(
+            "Private " + OLD, 'ExecMacroFile("main", "Old");',
+            { before: "", ...options }
+        );
+
+        assert.ok(texts["user.mac"].includes('("main", "New")'));
+
+        /* Файл без Import станет известен только при запуске. */
+        for (const main of [OLD, "Private " + OLD]) {
+            assert.match((await inUser(
+                main, 'ExecMacroFile(file, "Old");', { before: "", ...options }
+            )).conflict || "", /ExecMacroFile запускает/u, main);
+        }
+    }
+});
+
+test("имя внутри With: член объекта", async () => {
+    const doc = "Class Doc()\n  Var ^Old;\nEnd;\n";
+    const inWith = "Var x = Doc(), y; With (x) y = Old; Old = 1; End;";
+
+    for (const options of everyOpen) {
+        const { conflict, texts } = await inUser(doc, inWith, options);
+
+        assert.strictEqual(conflict, undefined);
+        assert.ok(texts["user.mac"].includes("y = New; New = 1;"));
+
+        /* Класс известен, такого члена нет — имя внешнее. */
+        assert.ok((await inUser(
+            OLD + "Class Doc()\nEnd;\n", "Var x = Doc(); With (x) Old(); End;",
+            options
+        )).texts["user.mac"].includes("New(); End;"));
+
+        for (const [main, body] of [
+            /* Есть и там, и там: чьё важнее, не известно. */
+            [doc, "Var Old; " + inWith],
+            [OLD + "Class Doc()\n  Var Old;\nEnd;\n", inWith],
+            /* Класс объекта неизвестен. */
+            [OLD, "With (d) Old(); End;"],
+            [doc, "With (d) Old = 1; End;"]
+        ]) {
+            assert.match((await inUser(main, body, options)).conflict || "",
+                /Old в user\.mac стоит внутри With/u, main + body);
+        }
+
+        /* Чужая переменная внутри With правке не мешает. */
+        assert.strictEqual((await inUser(
+            OLD, "Var Old = 1; With (d) Print(Old); End;", options
+        )).conflict, undefined);
+    }
+});
+
 test("вызовы файла собираются раз, сколько бы в нём ни было правок", async () => {
     const collect = callSiteFacts.collectRslCallSites;
     let passes = 0;

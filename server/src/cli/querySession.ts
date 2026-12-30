@@ -159,10 +159,21 @@ export class RslQuerySession {
      *
      * Правка тела чужих вызовов не ломает: граф ради неё не открывается.
      */
-    async changedSignatures(file: string, before: string): Promise<string[]> {
+    async changedSignatures(
+        file: string,
+        /** Текст до последней правки. */
+        before: string,
+        /** Текст до первой правки сессии. */
+        first = before
+    ): Promise<string[]> {
         const catalog = await this.freshCatalog();
 
-        if (!lazy.relations().hasChangedSignatures(file, before, catalog)) {
+        const isChanged = (text: string): boolean =>
+            lazy.relations().hasChangedSignatures(file, text, catalog);
+        const isNow = isChanged(before);
+        const isEarlier = first !== before && isChanged(first);
+
+        if (!isNow && !isEarlier) {
             return [];
         }
 
@@ -171,7 +182,19 @@ export class RslQuerySession {
                 this,
                 catalog,
                 this.references,
-                relations => relations.changedSignatures(file, before)
+                relations => {
+                    const now = isNow
+                        ? relations.changedSignatures(file, before) : [];
+                    const earlier = isEarlier
+                        ? newGroups(relations.openSignatures(file, first), now)
+                        : [];
+
+                    return [
+                        ...now,
+                        ...earlier.length > 0
+                            ? ["# осталось с прошлых правок", ...earlier] : []
+                    ];
+                }
             );
         } catch (error) {
             if (!(error instanceof GraphMissingError)) {
@@ -295,4 +318,22 @@ export class RslQuerySession {
 /** Номер каталога на диске; undefined — его нет. */
 function directoryId(directory: string): bigint | undefined {
     return fs.statSync(directory, { bigint: true, throwIfNoEntry: false })?.ino;
+}
+
+/** Записи — строка и её подробности с отступом, — которых ещё не было. */
+function newGroups(
+    lines: readonly string[], known: readonly string[]
+): string[] {
+    /* «Было» от разных правок разное, а процедура одна. */
+    const keyOf = (line: string): string => line.replace(/ {2}\/\/ было: .*/u, "");
+    const told = new Set(known.map(keyOf));
+    let isNew = false;
+
+    return lines.filter(line => {
+        if (!line.startsWith(" ")) {
+            isNew = !told.has(keyOf(line));
+        }
+
+        return isNew;
+    });
 }

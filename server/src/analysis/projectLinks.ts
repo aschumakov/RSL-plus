@@ -28,7 +28,7 @@ export class RslProjectLinks {
         uri: string,
         symbolId: string,
         /** Сюда — файлы, где имя ведёт к цели не наверняка. */
-        uncertain?: Set<string>
+        uncertain?: Map<string, "importers" | "file" | "with">
     ): IRslGraphLink[] {
         const name = TOP_LEVEL.exec(symbolId)?.[1];
 
@@ -44,7 +44,7 @@ export class RslProjectLinks {
                         uncertain &&
                         !this.names.leadsOnlyTo(link.uri, name!, uri)
                     ) {
-                        uncertain.add(link.uri);
+                        uncertain.set(link.uri, "importers");
                     }
 
                     return true;

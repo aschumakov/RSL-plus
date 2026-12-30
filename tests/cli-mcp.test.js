@@ -385,6 +385,9 @@ test("отказ не меняет файл", async () => {
         /Похожие строки:\n3\t    return a;$/u
     );
     await refused({ file: "base", old: "a", new: "x" }, /ожидалось 1/u);
+    await refused({
+        file: "base", old: "нет", macro: "Helper", new: "Macro Helper()\nEnd;"
+    }, /что-то одно/u);
     await refused({ file: "base", old: "Привет", new: "日" }, /CP866/u);
     await refused({ file: "lib/base.mac", old: "", new: "x" }, /old пуст/u);
     await refused({ file: "notes.txt", old: "не", new: "x" }, /не файл \.mac/u);

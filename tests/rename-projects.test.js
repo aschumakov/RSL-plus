@@ -247,7 +247,8 @@ function linesOf(files) {
 
         return !target && shared.length > 1
             ? "неоднозначно"
-            : found && (!found.isPrivate || target === file)
+            /* ExecMacroFile запускает и закрытую процедуру. */
+            : found && (!found.isPrivate || module || target === file)
                 ? found.place : "";
     };
 

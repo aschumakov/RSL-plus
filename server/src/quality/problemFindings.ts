@@ -1,5 +1,6 @@
 import type { Diagnostic, Range } from "vscode-languageserver";
 
+import { startsWithin } from "../core/documentPosition";
 import type { IIndexedModule } from "../workspaceIndex";
 import { excerpt } from "../analysis/codeUnits";
 import type { IRslQualityFinding, RslQualityLevel } from "./qualityTypes";
@@ -59,7 +60,8 @@ const NAMED: Record<string, string> = {
 export function describeProblems(
     module: IIndexedModule,
     problems: readonly Diagnostic[],
-    within: Range
+    /** Макрос или класс; нет — весь файл. */
+    within: Range | undefined
 ): IRslQualityFinding[] {
     const groups = new Map<string, Diagnostic[]>();
 
@@ -67,8 +69,7 @@ export function describeProblems(
         if (
             /* О вклеенных в SQL значениях отчёт говорит сам и подробнее. */
             problem.code === "sql-value" ||
-            problem.range.start.line < within.start.line ||
-            problem.range.start.line > within.end.line
+            within && !startsWithin(within, problem.range)
         ) {
             continue;
         }

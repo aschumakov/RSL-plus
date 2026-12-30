@@ -57,7 +57,9 @@ export class RslEditReview {
                     ...lines,
                     ...previous === undefined
                         ? []
-                        : await this.session.changedSignatures(file, previous)
+                        : await this.session.changedSignatures(
+                            file, previous, before
+                        )
                 ];
             });
         } catch (error) {

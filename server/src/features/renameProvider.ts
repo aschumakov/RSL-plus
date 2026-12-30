@@ -7,7 +7,10 @@
 
 import type { Range, WorkspaceEdit } from "vscode-languageserver";
 
-import { findRslReferencesInWorkspace } from "../analysis/references";
+import {
+    findRslReferencesInWorkspace,
+    type RslReferenceDoubts
+} from "../analysis/references";
 import type { ReferenceIndex } from "../analysis/referenceIndex";
 import type {
     RslReferenceShardStore
@@ -78,7 +81,7 @@ export async function buildRslRenameEdit(
     ) {
         return null;
     }
-    const uncertain = new Set<string>();
+    const uncertain: RslReferenceDoubts = new Map();
     const locations = await findRslReferencesInWorkspace(
         index,
         resolver,
@@ -101,14 +104,19 @@ export async function buildRslRenameEdit(
          * такой вызов, правка сломала бы второй запуск. То же со строкой
          * `ExecMacro("Calc")`, когда подключены два модуля с Calc.
          */
-        const [first] = [...uncertain].sort();
+        const [[uri, doubt]] = [...uncertain].sort();
+        const place = `${target.symbol.name} в ${uriFileName(uri)}`;
 
-        throw new RslRenameRefusal(
-            `Вызов ${target.symbol.name} в ${uriFileName(first)} может ` +
+        throw new RslRenameRefusal(doubt === "importers"
+            ? `Вызов ${place} может ` +
                 "вести и к одноимённой процедуре другого модуля: подключены " +
                 "оба, файл подключают из разных мест или подключающих " +
                 "слишком много, чтобы проверить всех"
-        );
+            : doubt === "file"
+                ? `ExecMacroFile запускает ${place} из файла, чьё имя ` +
+                    "известно только при запуске: возможно, эту процедуру"
+                : `${place} стоит внутри With: это может быть и член ` +
+                    "объекта With, и внешнее имя");
     }
     const changes: NonNullable<WorkspaceEdit["changes"]> = {};
     for (const location of locations) {

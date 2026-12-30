@@ -138,6 +138,21 @@ export function rangeInModule(
     return rangeAtOffsets(module.lex.lineStarts, start, end);
 }
 
+/**
+ * Начинается ли этот участок внутри того.
+ *
+ * По местам, а не по строкам: на строке с END бывает и соседний макрос.
+ */
+export function startsWithin(outer: Range, { start, end }: Range): boolean {
+    const compare = (left: Position, right: Position): number =>
+        left.line - right.line || left.character - right.character;
+
+    return compare(outer.start, start) <= 0 && (
+        compare(start, outer.end) < 0 ||
+        /* «Нет END» стоит сразу за последним знаком и ничего не занимает. */
+        compare(start, outer.end) === 0 && compare(start, end) === 0);
+}
+
 /** Конец текста строки: до "\r\n" или "\n", а не до начала следующей. */
 function lineTextEnd(
     lineStarts: readonly number[],

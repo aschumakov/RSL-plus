@@ -50,7 +50,7 @@ const LIB_SOURCE = "Macro Helper(value)\n  return value;\nEnd;\n";
 const FIRST_SOURCE = [
     "Import lib;",
     "",
-    "Macro Run()",
+    "Macro Start()",
     "  return Helper(1);",
     "End;",
     ""
@@ -163,7 +163,7 @@ const SHOWN_SECOND = "file:///d:/lanes/shown-second.mac";
 const SHOWN_FIRST_SOURCE = [
     "Import lib;",
     "",
-    "Macro Run()",
+    "Macro Start()",
     "  Var ok = RSBParty;",
     "  return ok;",
     "End;",

@@ -221,11 +221,11 @@ function candidateUris(
         environment.index.catalog.importersByBaseName(oldName)
             .flatMap(([, uris]) => uris)
     );
-    const fileName = oldName.toLowerCase() + ".mac";
+    /* В строке имя пишут и с расширением, и без него. */
+    const names = [oldName.toLowerCase(), oldName.toLowerCase() + ".mac"];
 
-    for (const uri of environment.index.catalog.modulesMentioningFile(
-        fileName
-    )) {
+    for (const uri of names.flatMap(name =>
+        environment.index.catalog.modulesMentioningFile(name))) {
         result.add(uri);
     }
 
@@ -252,7 +252,7 @@ function candidateUris(
                 written.lastIndexOf("\\")
             );
 
-            if (written.slice(separator + 1) === fileName) {
+            if (names.includes(written.slice(separator + 1))) {
                 result.add(module.uri);
                 break;
             }

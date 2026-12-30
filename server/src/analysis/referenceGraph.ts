@@ -147,8 +147,9 @@ const LINK_FIELDS = 6;
  * 7: члены после вызова и скобок, методы в R2M.
  * 9: ссылки на функции библиотек.
  * 10: сами модули библиотек — чтобы заметить обновление поставки.
+ * 11: имена внутри With; ExecMacroFile с неизвестным файлом.
  */
-const GRAPH_VERSION = 10;
+const GRAPH_VERSION = 11;
 /**
  * Цель имени, которого нет ни в файле, ни в его Import.
  *
@@ -156,6 +157,10 @@ const GRAPH_VERSION = 10;
  * само имя: чьё оно, зависит от чужих Import, и решается при вопросе.
  */
 export const RSL_UNSEEN = "unseen:";
+/** Процедура из ExecMacroFile, чей файл станет известен только при запуске. */
+export const RSL_ANY_FILE = "any-file:";
+/** Имя внутри With, о котором не сказать, член ли это объекта. */
+export const RSL_IN_WITH = "in-with:";
 const DEFAULT_BUCKETS = 64;
 const MANIFEST = "graph.json";
 const LIBRARY = "library.json";
@@ -688,6 +693,13 @@ export class RslReferenceGraph {
     /** Где встречается имя, которого сам файл не видит: см. RSL_UNSEEN. */
     unseenLinks(name: string): IRslGraphLink[] {
         return this.linksBetween(RSL_UNSEEN, name);
+    }
+
+    /** Где имя, может быть, ведёт к нужному объявлению, а может, и нет. */
+    doubtfulLinks(
+        name: string, kind: typeof RSL_ANY_FILE | typeof RSL_IN_WITH
+    ): IRslGraphLink[] {
+        return this.linksBetween(kind, name);
     }
 
     private linksBetween(uri: string, symbolId: string): IRslGraphLink[] {

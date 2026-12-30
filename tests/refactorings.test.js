@@ -49,7 +49,9 @@ function apply(refactorId, marked, options = {}) {
     const start = marked.indexOf("[");
     const withoutStart = marked.replace("[", "");
     const end = withoutStart.indexOf("]");
-    const source = withoutStart.replace("]", "");
+    /* ‹ › — квадратные скобки самой программы: [ ] заняты выделением. */
+    const source = withoutStart.replace("]", "")
+        .replace(/‹/gu, "[").replace(/›/gu, "]");
 
     assert.ok(start >= 0 && end >= 0, "выделение обязано быть размечено");
 
@@ -408,6 +410,13 @@ for (const [name, head, body, expected] of [
         "  Var [x] = Create;\n  Return x + x;\n", null],
     ["вызов без скобок один раз", "Macro Create\n  Return 1;\nEnd;\n",
         "  Var [x] = Create;\n  Return x;\n", "  Return Create;\n"],
+    ["индекс посчитают после значения: вызов", "Var common;\n",
+        "  Var [x] = Alien(1);\n  b‹x› = common;\n", null],
+    ["индекс посчитают после значения: переменная", "",
+        "  Var [x] = b;\n  b‹x› = Alien(@b);\n", null],
+    ["индекс от значения не зависит", "",
+        "  Var [x] = b + 1;\n  b‹x› = Alien(2);\n",
+        "  b[(b + 1)] = Alien(2);\n"],
     ["вызов без скобок меняет общую", "Var common;\nMacro Reset\n" +
         "  common = 2;\nEnd;\n",
     "  Var [x] = common, y;\n  y = Reset;\n  Return x;\n", null]
@@ -432,6 +441,36 @@ for (const [name, body, expected] of [
     ["вызовы слева от присваивания",
         "  b.Cells(1, 2).Value = [Alien(1)] + 1;\n",
         "  Var value = Alien(1);\n  b.Cells(1, 2).Value = value + 1;\n"],
+    ["вызов в индексе слева и вызов справа",
+        "  b‹Alien(1)› = [Alien(2)] + 1;\n",
+        "  Var value = Alien(2);\n  b[Alien(1)] = value + 1;\n"],
+    ["вызов в аргументе слева и вызов справа",
+        "  b.Cells(Alien(1), 2).Value = [Alien(2)] + 1;\n", null],
+    ["вызов справа меняет индекс слева",
+        "  b‹common› = [Alien(2)] + 1;\n",
+        "  Var value = Alien(2);\n  b[common] = value + 1;\n"],
+    /* RSL считает сначала значение справа, потом индекс слева. */
+    ["индекс обогнал бы вызов справа",
+        "  b‹[1 / b] + 1› = Alien(1);\n", null],
+    ["индекс обогнал бы вызов, который его меняет",
+        "  b‹([common + 1]) * 2› = Alien(1);\n", null],
+    ["индекс от значения не зависит",
+        "  b‹([b + 1]) * 2› = Alien(1);\n",
+        "  Var value = b + 1;\n  b[(value) * 2] = Alien(1);\n"],
+    ["and в значении на индекс не влияет",
+        "  b‹([b + 1]) * 2› = b and 1;\n",
+        "  Var value = b + 1;\n  b[(value) * 2] = b and 1;\n"],
+    ["индекс слева местный", "  b‹b› = [Alien(2)] + 1;\n",
+        "  Var value = Alien(2);\n  b[b] = value + 1;\n"],
+    ["вызов слева, а справа только чтение",
+        "  b‹Alien(1)› = ([b + 1]) * 2;\n",
+        "  Var value = b + 1;\n  b[Alien(1)] = (value) * 2;\n"],
+    ["вызов ради действия", "  [Print(a)];\n", null],
+    ["вызов ради действия в скобках", "  ([Print(a)]);\n", null],
+    ["часть вызова ради действия", "  Print([a + 1]);\n",
+        "  Var value = a + 1;\n  Print(value);\n"],
+    ["внутри With", "  With (b)\n    x = [Field + 1] * 2;\n  End;\n", null],
+    ["объект With", "  With (Get([a + 1]))\n    x = 1;\n  End;\n", null],
     ["метод чужого объекта", "  b.Find(1).Add([String(common)] + \"\");\n",
         "  Var value = String(common);\n  b.Find(1).Add(value + \"\");\n"],
     ["кусок чужого произведения", "  b = 2 * [3 + 4];\n", null],
@@ -463,6 +502,31 @@ for (const [name, body, expected] of [
         "extractVariable",
         "Var common = 1;\nMacro Run(b)\n" + body + "End;\n",
         expected && "Var common = 1;\nMacro Run(b)\n" + expected + "End;\n"
+    );
+}
+
+/* Внутри With имя бывает членом объекта: через его границу не переносят. */
+for (const [name, refactor, body, expected] of [
+    ["процедура из With", "extractMacro",
+        "  With (b)\n[    Old = 1;\n    Print(Old);]\n  End;\n", null],
+    ["процедура из блока внутри With", "extractMacro",
+        "  With (b)\n    If (Old)\n[      Old = 1;]\n    End;\n  End;\n", null],
+    ["With целиком", "extractMacro",
+        "[  With (b)\n    Old = 1;\n  End;]\n",
+        "  Extracted(b);\nEnd;\n\nPrivate Macro Extracted(b)\n" +
+            "  With (b)\n    Old = 1;\n  End;\n"],
+    ["подстановка внутрь With", "inlineVariable",
+        "  Var [x] = b;\n  With (Doc())\n    Print(x);\n  End;\n", null],
+    ["подстановка числа внутрь With", "inlineVariable",
+        "  Var [x] = 5;\n  With (Doc())\n    Print(x);\n  End;\n",
+        "  With (Doc())\n    Print(5);\n  End;\n"],
+    ["подстановка внутри одного With", "inlineVariable",
+        "  With (b)\n    Var [x] = b;\n    Print(x);\n  End;\n",
+        "  With (b)\n    Print(b);\n  End;\n"]
+]) {
+    check(
+        "With: " + name, refactor, "Macro Run(b)\n" + body + "End;\n",
+        expected && "Macro Run(b)\n" + expected + "End;\n"
     );
 }
 
