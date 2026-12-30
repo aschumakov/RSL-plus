@@ -30,8 +30,6 @@ export interface IPlatformModuleText {
     summary?: string;
     /** Пример кода. */
     example?: string;
-    /** Классы модуля, описанные в стандартной библиотеке. */
-    standardClasses?: readonly string[];
     classes?: readonly IPlatformModuleClass[];
     procedures?: readonly IPlatformModuleProcedure[];
     constants?: readonly IPlatformModuleConstant[];
@@ -338,10 +336,8 @@ function moduleLines(
     const line = (head: string, note: string): string =>
         "  " + head + (note ? " — " + oneLine(note, 140) : "");
 
-    section("Классы, члены — по имени класса", [
-        ...(body.standardClasses || []),
-        ...(body.classes || []).map(item => line(item.name, item.summary))
-    ].map(item => "  " + item.trim()));
+    section("Классы, члены — по имени класса", (body.classes || []).map(item =>
+        line(item.name, item.summary)));
     section("Процедуры", (body.procedures || []).map(item =>
         line(item.signature, item.description)));
     section("Переменные", (body.variables || []).map(item =>

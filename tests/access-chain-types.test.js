@@ -223,6 +223,31 @@ test("не цепочка — не цепочка", async () => {
     );
 });
 
+test("скобка заголовка цепочку не начинает", () => {
+    const chainOf = source => {
+        const { tokens } = new WorkspaceIndex()
+            .updateOpenModule(URI, source, 1).syntax;
+
+        return readRslAccessChain(tokens, tokens.findLastIndex(
+            token => token.raw === "."
+        )).map(item => item.name + (item.call ? "()" : "")).join(".");
+    };
+
+    for (const [expected, source] of [
+        ["S", "Macro M(p)\nIf (p)\n(S).Go();\nEnd;\nEnd;\n"],
+        ["S", "Macro M(p)\nIf (p)\np = 1;\nElif (f(p))\n(S).Go();\nEnd;\nEnd;\n"],
+        ["S", "Macro M(p)\nWhile (p)\n((S)).Go();\nEnd;\nEnd;\n"],
+        ["S.Get()", "Macro M(p)\nWith (p)\n(S.Get()).Go();\nEnd;\nEnd;\n"],
+        ["S", "Macro M(p)\n(S).Go();\nEnd;\n"],
+        ["S", "Macro M(p):Integer\n(S).Go();\nEnd;\n"],
+        ["S", "Class (Base) Kid(p)\n(S).Go();\nEnd;\n"],
+        /* Элемент массива — не цепочка имён. */
+        ["", "Macro M(p)\nf(p)(S).Go();\nEnd;\n"]
+    ]) {
+        assert.strictEqual(chainOf(source), expected, source);
+    }
+});
+
 test("неизвестное звено обрывает цепочку, а не выдумывает тип", async () => {
     const { engine } = await engineStand();
     const index = new WorkspaceIndex();

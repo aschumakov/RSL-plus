@@ -13,6 +13,42 @@ import type { IIndexedSymbol } from "../workspaceIndex";
 import { RslResolverPart } from "./resolverPart";
 import { getScopeChain, isCallableSymbol } from "./scopeLookup";
 
+/** Значения после return этой процедуры: номера первого и последнего слова. */
+export function rslReturnValues(
+    tokens: readonly IRslToken[],
+    tree: RslSymbol,
+    { id, range }: RslSymbol
+): Array<{ first: number; last: number }> {
+    const result: Array<{ first: number; last: number }> = [];
+
+    for (
+        let at = lowerBoundTokenIndex(tokens, range.start);
+        at < tokens.length && tokens[at].start < range.end;
+        at++
+    ) {
+        const { kind, start, value } = tokens[at];
+
+        if (kind !== "identifier" || normalizeIdentifier(value) !== "return") {
+            continue;
+        }
+
+        /* return вложенной процедуры к этой отношения не имеет. */
+        const owner = getScopeChain(tree, start)
+            .filter(scope => isCallableSymbol(scope) &&
+                scope.kind !== CompletionItemKind.Class)
+            .pop();
+        /* Тот же разбор значения, что у сводки return: rslReturnValueSpan. */
+        const { first, last } = rslReturnValueSpan(tokens, at + 1);
+
+        /* `return;` значения не даёт. */
+        if (owner?.id === id && first <= last) {
+            result.push({ first, last });
+        }
+    }
+
+    return result;
+}
+
 /**
  * Тип результата процедуры: объявленный или выведенный по её return.
  */
@@ -153,35 +189,9 @@ export class RslReturnTypeInference extends RslResolverPart {
 
         let result = "";
 
-        for (
-            let index = lowerBoundTokenIndex(tokens, symbol.range.start);
-            index < tokens.length && tokens[index].start < symbol.range.end;
-            index++
-        ) {
-            const token = tokens[index];
-
-            if (
-                token.kind !== "identifier" ||
-                normalizeIdentifier(token.value) !== "return"
-            ) {
-                continue;
-            }
-
-            /* return вложенной процедуры к этой отношения не имеет. */
-            const owner = getScopeChain(tree, token.start)
-                .filter(scope => isCallableSymbol(scope) &&
-                    scope.kind !== CompletionItemKind.Class)
-                .pop();
-
-            if (owner !== symbol) {
-                continue;
-            }
-
+        for (const { first, last } of rslReturnValues(tokens, tree, symbol)) {
             const typeName = this.returnedTypeName(
-                resolved.uri,
-                tree,
-                tokens,
-                index + 1
+                resolved.uri, tree, tokens, first, last
             );
 
             if (typeName === undefined) {
@@ -205,23 +215,16 @@ export class RslReturnTypeInference extends RslResolverPart {
     /**
      * Класс значения после return.
      *
-     * undefined — значения нет вовсе (`return;`, `return NULL;`): такой
-     * return типа не задаёт и не мешает остальным. Пустая строка — значение
-     * есть, но класс его неизвестен.
+     * undefined — `return NULL;`: такой return типа не задаёт и не мешает
+     * остальным. Пустая строка — значение есть, но класс его неизвестен.
      */
     private returnedTypeName(
         uri: string,
         tree: RslSymbol,
         tokens: readonly IRslToken[],
-        from: number
+        first: number,
+        last: number
     ): string | undefined {
-        /* Тот же разбор значения, что у сводки return: rslReturnValueSpan. */
-        const { first, last } = rslReturnValueSpan(tokens, from);
-
-        if (last < first) {
-            return undefined;
-        }
-
         const head = tokens[first];
 
         if (first === last) {

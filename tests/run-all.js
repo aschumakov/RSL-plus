@@ -61,6 +61,8 @@ const SERIAL = new Set([
     "diagnostics.test.js",
     "class-member-diagnostics.test.js",
     "unknown-variables.test.js",
+    /* Меряет рост времени F2: своими замерами, она асинхронная. */
+    "rename-speed.test.js",
     /* Меряет память: рядом работающие процессы искажают замер. */
     "editing-session.test.js",
     /* Меряет занятость основного потока — ей тоже нужна тишина. */

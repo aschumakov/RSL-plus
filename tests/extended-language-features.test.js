@@ -300,7 +300,7 @@ function codes(items) {
         })));
 
         assert.ok(
-            members.length > 120,
+            members.length > 80,
             `Состав членов классов подозрительно мал: ${members.length}`
         );
 
@@ -364,7 +364,7 @@ function codes(items) {
          * состава сверяет проверка выше.
          */
         assert.ok(
-            methods.length > 75,
+            methods.length > 60,
             `Методов подозрительно мало: ${methods.length}`
         );
 

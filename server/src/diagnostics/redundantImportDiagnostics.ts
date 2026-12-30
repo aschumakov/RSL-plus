@@ -12,6 +12,7 @@ import {
 } from "vscode-languageserver";
 
 import { findRedundantImports } from "../analysis/imports/redundantImports";
+import { importTitle } from "../execMacroDefinition";
 import { positionAtOffset } from "../core/documentPosition";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule } from "../workspaceIndex";
@@ -30,8 +31,8 @@ export function buildRedundantImportDiagnostics(
             end: positionAtOffset(module.lex.lineStarts, item.reference.end)
         },
         message:
-            `Модуль ${item.reference.moduleName} уже импортирован через ` +
-            `${item.provider.moduleName}`,
+            `Модуль ${importTitle(item.reference)} уже импортирован через ` +
+            `${importTitle(item.provider)}`,
         source: "RSL parser",
         code: "redundant-import",
         tags: [DiagnosticTag.Unnecessary],

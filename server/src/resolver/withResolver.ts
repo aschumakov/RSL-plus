@@ -14,7 +14,7 @@ import {
 import type { IRslSyntaxNode } from "../parsing/syntaxTree";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule, IIndexedSymbol } from "../workspaceIndex";
-import { readRslAccessChain } from "../analysis/accessChain";
+import { readRslAccessChain, type IRslAccessSegment } from "../analysis/accessChain";
 import { enclosingOf } from "../core/nestedRanges";
 import { RslResolverPart } from "./resolverPart";
 
@@ -53,18 +53,16 @@ export class RslWithResolver extends RslResolverPart {
         /** Хватит ближайшего: так отвечает переход. */
         isFirst = false
     ): IRslWithMembers | undefined {
-        const around = this.bodiesOf(module)?.(offset) || [];
+        const around = this.objectsAt(module, offset);
 
         if (around.length === 0) {
             return undefined;
         }
 
-        const tokens = this.parts.getTokens(module);
         const members: IIndexedSymbol[] = [];
         let isUnknown = false;
 
-        for (const { close } of around) {
-            const chain = readRslAccessChain(tokens, close);
+        for (const chain of around) {
             const type = chain.length > 0
                 ? this.parts.members.typeOfChain(module.uri, tree, chain)?.found
                 : undefined;
@@ -75,7 +73,7 @@ export class RslWithResolver extends RslResolverPart {
             }
 
             const member = this.parts.hierarchy.resolveMemberInHierarchy(
-                module.uri, tree, tokens[close - 1].start, type, name
+                module.uri, tree, chain[chain.length - 1].start, type, name
             );
 
             if (member) {
@@ -88,6 +86,16 @@ export class RslWithResolver extends RslResolverPart {
         }
 
         return { members, isUnknown };
+    }
+
+    /** Объекты всех With вокруг, ближний первым; пустой — это не цепочка. */
+    objectsAt(
+        module: IIndexedModule, offset: number
+    ): IRslAccessSegment[][] {
+        const around = this.bodiesOf(module)?.(offset) || [];
+        const tokens = this.parts.getTokens(module);
+
+        return around.map(({ close }) => readRslAccessChain(tokens, close));
     }
 
     private bodiesOf(module: IIndexedModule): BodiesAround {

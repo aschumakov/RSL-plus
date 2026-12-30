@@ -8,6 +8,7 @@ import {
     type IRslToken,
     isAfterDot,
     isSymbolToken,
+    lowerBoundTokenIndex,
     normalizeIdentifier
 } from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
@@ -18,6 +19,7 @@ import {
     rslPlaceAt,
     type IRslCodePlace
 } from "./codePlaces";
+import type { IRslSyntaxNode } from "../parsing/syntaxTree";
 import { RslResolverPart } from "./resolverPart";
 import { getScopeChain, isAssignableObject } from "./scopeLookup";
 import { endsStatement, isInsideAssignedValue } from "./tokenLookup";
@@ -30,6 +32,13 @@ export interface IRslAssignedPlace {
     place: IRslCodePlace;
 }
 
+export interface IRslAssignedValue extends IRslAssignedPlace {
+    /** Файл с этим присваиванием: у чужой переменной бывает не наш. */
+    uri: string;
+    /** Класс объекта; пусто — неизвестен. */
+    typeName: string;
+}
+
 /** Что могло оказаться в переменной к этому месту. */
 export interface IRslAssignedValues {
     /** Где стоит сам вопрос. */
@@ -37,10 +46,28 @@ export interface IRslAssignedValues {
     /** Ближайшее присваивание, которое закрывает прежние, если оно есть. */
     from?: number;
     /** Присваивания, где кладут объект другого или неизвестного класса. */
-    others: ReadonlyArray<IRslAssignedPlace & { typeName: string }>;
+    others: readonly IRslAssignedValue[];
+    /** Присваивания, где кладут объект выведенного класса. */
+    same: readonly IRslAssignedValue[];
     /** Класс, если это его поле и пишут в него не только отсюда. */
     ofClass?: string;
 }
+
+/** Ответы по предмету и вопросу: см. remembered. */
+type RslAnswers<T> = WeakMap<object, Map<unknown, {
+    stamp: IRslHotStamp;
+    returnInference: boolean;
+    answer: T;
+}>>;
+
+/** Дальше цепочку `S = S.Next()` не раскручиваем: стек не бесконечен. */
+const MAXIMUM_CHAIN = 200;
+
+function byOffset<T extends IRslAssignedPlace>(items: T[]): T[] {
+    return items.sort((left, right) => left.offset - right.offset);
+}
+
+type IRslSplitValues = Pick<IRslAssignedValues, "others" | "same">;
 
 /**
  * Присваивание, из которого можно вывести тип переменной.
@@ -105,17 +132,22 @@ export class RslAssignmentInference extends RslResolverPart {
         Map<string, IConstructorAssignment[]>
     >();
 
+    /** Тип присваивания: его спрашивает каждое обращение к переменной ниже. */
+    private assignedTypes: RslAnswers<string> = new WeakMap();
+
     /**
-     * Тип присваивания: его спрашивает каждое обращение к переменной ниже.
-     *
-     * Запоминается, только если расчёт не упёрся в защиту от цикла: такой
-     * ответ верен лишь для того, кто этот расчёт начал.
+     * Ответ valuesAt без места вопроса: он один на все обращения к
+     * переменной, которым вывели один тип.
      */
-    private assignedTypes = new WeakMap<IConstructorAssignment, {
-        stamp: IRslHotStamp;
-        returnInference: boolean;
-        typeName: string;
-    }>();
+    private splitValues: RslAnswers<IRslSplitValues> = new WeakMap();
+
+    /** Что переменной дают чужие макросы: ответ один на весь макрос. */
+    private outerTypes: RslAnswers<string | undefined> = new WeakMap();
+
+    /** Места `имя =` по имени: собираются по первому вопросу. */
+    private writesByModule = new WeakMap<
+        IIndexedModule, ReadonlyMap<string, readonly number[]>
+    >();
 
     /** Присваивания, тип которых сейчас вычисляется: защита от цикла. */
     private memberTypeGuard = new Set<IConstructorAssignment>();
@@ -213,29 +245,161 @@ export class RslAssignmentInference extends RslResolverPart {
             ofClass: owner && owner.kind === "ClassDeclaration"
                 ? owner.name : undefined,
             from: own.isFinal && own.typeName ? own.from : undefined,
-            others: [
-                ...assignments,
-                ...symbol
-                    ? this.throughObject(module, tree, symbol, assignments)
-                    : []
-            ].filter(({ isPlain }) => !isPlain).map(item => ({
-                offset: item.offset,
-                place: item.place,
-                typeName: this.assignedTypeOf(module, tree, item)
-            })).filter(item => normalizeIdentifier(item.typeName) !== typeName)
+            ...this.splitByType(module, tree, assignments, typeName, symbol)
         };
+    }
+
+    /**
+     * То же для переменной и поля из другого файла: пишут в них и там, где они
+     * объявлены, и здесь — просто по имени или через объект.
+     */
+    sharedValuesAt(
+        module: IIndexedModule,
+        offset: number,
+        home: IIndexedModule,
+        symbol: RslSymbol
+    ): IRslAssignedValues {
+        const { symbolTree, uri } = module;
+        const typeName = normalizeIdentifier(this.parts.variables
+            .declarationTypeName(home.uri, home.symbolTree, symbol));
+        const shared = this.remembered(
+            this.splitValues, symbol, uri + " " + typeName, module, () => {
+                const there = this.assignmentsOf(home, home.symbolTree,
+                    symbol.name, symbol.selectionRange.start, symbol).flat();
+                const outside = this.computeSplit(
+                    home, home.symbolTree, there, typeName, symbol, home.uri);
+                const here = this.computeSplit(
+                    module, symbolTree, [], typeName, symbol, home.uri);
+
+                return {
+                    others: [...outside.others, ...here.others],
+                    same: here.same
+                };
+            }
+        );
+
+        if (isAfterDot(module.syntax.tokens,
+            lowerBoundTokenIndex(module.syntax.tokens, offset))) {
+            return { place: rslPlaceAt(module, offset), ...shared };
+        }
+
+        const own = this.valuesAt(module, symbolTree, symbol.name, offset);
+
+        return {
+            ...own,
+            ...this.remembered(this.splitValues, own.others, shared, module, () => {
+                /* Присваивание по имени уже учтено в own — со своим типом. */
+                const known = new Set([...own.others, ...own.same]
+                    .map(item => item.offset));
+                const isNew = (item: IRslAssignedValue): boolean =>
+                    item.uri !== uri || !known.has(item.offset);
+
+                return {
+                    others: byOffset(
+                        [...own.others, ...shared.others.filter(isNew)]),
+                    same: byOffset([...own.same, ...shared.same.filter(isNew)])
+                };
+            })
+        };
+    }
+
+    private splitByType(
+        module: IIndexedModule,
+        tree: RslSymbol,
+        assignments: readonly IConstructorAssignment[],
+        typeName: string,
+        symbol?: RslSymbol
+    ): IRslSplitValues {
+        /* Дерево набираемого текста новее модели: ответ по нему не общий. */
+        const key = tree !== module.symbolTree ? undefined
+            : assignments.length > 0 ? assignments : symbol;
+
+        return this.remembered(
+            this.splitValues, key, typeName, module,
+            () => this.computeSplit(module, tree, assignments, typeName, symbol)
+        );
+    }
+
+    private computeSplit(
+        module: IIndexedModule,
+        tree: RslSymbol,
+        assignments: readonly IConstructorAssignment[],
+        typeName: string,
+        symbol?: RslSymbol,
+        homeUri = module.uri
+    ): IRslSplitValues {
+        const typed = byOffset([
+            ...assignments,
+            ...symbol ? this.throughObject(
+                module, tree, symbol, homeUri, assignments
+            ) : []
+        ].filter(({ isPlain }) => !isPlain).map(item => ({
+            offset: item.offset,
+            place: item.place,
+            uri: module.uri,
+            typeName: this.assignedTypeOf(module, tree, item)
+        })));
+        const isSame = (item: { typeName: string }): boolean =>
+            normalizeIdentifier(item.typeName) === typeName;
+
+        return {
+            others: typed.filter(item => !isSame(item)),
+            same: typed.filter(isSame)
+        };
+    }
+
+    /**
+     * Ответ живёт до правки того, от чего зависит. Запоминается, только если
+     * расчёт не упёрся в защиту от цикла: такой ответ верен лишь для того,
+     * кто этот расчёт начал.
+     */
+    private remembered<T>(
+        answers: RslAnswers<T>,
+        key: object | undefined,
+        question: unknown,
+        { uri }: IIndexedModule,
+        compute: () => T
+    ): T {
+        if (!key) {
+            return compute();
+        }
+
+        const stamp = this.state.hotStamp(uri);
+        const returnInference = this.parts.returns.returnInferenceEnabled;
+        const byQuestion = answers.get(key);
+        const known = byQuestion?.get(question);
+
+        if (
+            known && known.returnInference === returnInference &&
+            sameRslHotStamp(known.stamp, stamp)
+        ) {
+            return known.answer;
+        }
+
+        const guardHits = this.parts.guardHits;
+        const answer = compute();
+
+        if (guardHits === this.parts.guardHits) {
+            const kept = byQuestion || new Map();
+
+            answers.set(key, kept);
+            kept.set(question, { stamp, returnInference, answer });
+        }
+
+        return answer;
     }
 
     /**
      * Поле меняют и так: `doc.Sums = …`, `With (doc) Sums = …`.
      *
-     * Спрашивают об этом только перед сообщением об ошибке, поэтому заранее
-     * такие места не собираются.
+     * Спрашивают об этом только перед сообщением об ошибке и при F2, поэтому
+     * заранее такие места не собираются.
      */
     private throughObject(
         module: IIndexedModule,
         tree: RslSymbol,
         symbol: RslSymbol,
+        homeUri: string,
         known: readonly IConstructorAssignment[]
     ): IConstructorAssignment[] {
         const tokens = this.parts.getTokens(module);
@@ -243,14 +407,10 @@ export class RslAssignmentInference extends RslResolverPart {
         const seen = new Set(known.map(({ offset }) => offset));
         const result: IConstructorAssignment[] = [];
 
-        for (let at = 0; at + 3 < tokens.length; at++) {
-            const { kind, start, value } = tokens[at];
+        for (const at of this.writesOf(module).get(name) || []) {
+            const { start } = tokens[at];
 
-            if (
-                kind !== "identifier" || seen.has(start) ||
-                normalizeIdentifier(value) !== name ||
-                !isSymbolToken(tokens[at + 1], "=")
-            ) {
+            if (seen.has(start)) {
                 continue;
             }
 
@@ -262,12 +422,43 @@ export class RslAssignmentInference extends RslResolverPart {
              * неизвестный вызов о нашем поле ничего не говорит.
              */
             if (field
-                ? field.uri === module.uri && field.symbol.id === symbol.id
+                ? field.uri === homeUri && field.symbol.id === symbol.id
                 : isAfterDot(tokens, at) &&
                     this.assignedTypeOf(module, tree, item) !== "") {
                 result.push(item);
             }
         }
+
+        return result;
+    }
+
+    private writesOf(
+        module: IIndexedModule
+    ): ReadonlyMap<string, readonly number[]> {
+        const known = this.writesByModule.get(module);
+
+        if (known) {
+            return known;
+        }
+
+        const tokens = this.parts.getTokens(module);
+        const result = new Map<string, number[]>();
+
+        for (let at = 0; at + 3 < tokens.length; at++) {
+            if (tokens[at].kind === "identifier" &&
+                isSymbolToken(tokens[at + 1], "=")) {
+                const name = normalizeIdentifier(tokens[at].value);
+                const places = result.get(name);
+
+                if (places) {
+                    places.push(at);
+                } else {
+                    result.set(name, [at]);
+                }
+            }
+        }
+
+        this.writesByModule.set(module, result);
 
         return result;
     }
@@ -294,6 +485,32 @@ export class RslAssignmentInference extends RslResolverPart {
         }
 
         const { owner, inClass } = rslPlaceAt(module, offset);
+        const outer = this.remembered(
+            this.outerTypes,
+            tree === module.symbolTree ? assignments : undefined,
+            owner, module,
+            () => this.outerType(
+                module, tree, assignments, owner, inClass, symbol
+            )
+        );
+
+        if (outer === undefined || outer && own.typeName &&
+            normalizeIdentifier(outer) !== normalizeIdentifier(own.typeName)) {
+            return "";
+        }
+
+        return outer || own.typeName;
+    }
+
+    /** Тип из других макросов; undefined — они расходятся. */
+    private outerType(
+        module: IIndexedModule,
+        tree: RslSymbol,
+        assignments: readonly IConstructorAssignment[],
+        owner: IRslSyntaxNode,
+        inClass?: IRslSyntaxNode,
+        symbol?: RslSymbol
+    ): string | undefined {
         const others = assignments.filter(({ place }) => place.owner !== owner);
         /*
          * Полю тип даёт свой класс, а если он молчит — ближайший предок:
@@ -307,19 +524,16 @@ export class RslAssignmentInference extends RslResolverPart {
                 place.inClass === level && !isPlain))
             .find(level => level.length > 0) : undefined;
 
-        return this.commonType(
-            module, tree, nearest || others, own.typeName
-        ) || "";
+        return this.commonType(module, tree, nearest || others);
     }
 
     /** Один тип на все присваивания объектов; undefined — типы разные. */
     private commonType(
         module: IIndexedModule,
         tree: RslSymbol,
-        assignments: readonly IConstructorAssignment[],
-        known: string
+        assignments: readonly IConstructorAssignment[]
     ): string | undefined {
-        let result = known;
+        let result = "";
 
         for (const assignment of assignments) {
             if (assignment.isPlain) {
@@ -412,33 +626,12 @@ export class RslAssignmentInference extends RslResolverPart {
         assignment: IConstructorAssignment
     ): string {
         /* Дерево набираемого текста новее модели: ответ по нему не общий. */
-        if (tree !== module.symbolTree) {
-            return this.computeAssignedType(module, tree, assignment);
-        }
-
-        const stamp = this.state.hotStamp(module.uri);
-        const returnInference = this.parts.returns.returnInferenceEnabled;
-        const known = this.assignedTypes.get(assignment);
-
-        if (
-            known && known.returnInference === returnInference &&
-            sameRslHotStamp(known.stamp, stamp)
-        ) {
-            return known.typeName;
-        }
-
-        const guardHits = this.parts.guardHits;
-        const typeName = this.computeAssignedType(module, tree, assignment);
-
-        if (guardHits === this.parts.guardHits) {
-            this.assignedTypes.set(assignment, {
-                stamp,
-                returnInference,
-                typeName
-            });
-        }
-
-        return typeName;
+        return this.remembered(
+            this.assignedTypes,
+            tree === module.symbolTree ? assignment : undefined,
+            "", module,
+            () => this.computeAssignedType(module, tree, assignment)
+        );
     }
 
     private computeAssignedType(
@@ -489,7 +682,8 @@ export class RslAssignmentInference extends RslResolverPart {
             return "";
         }
 
-        if (this.memberTypeGuard.has(assignment)) {
+        if (this.memberTypeGuard.has(assignment) ||
+            this.memberTypeGuard.size >= MAXIMUM_CHAIN) {
             this.parts.guardHits++;
             return "";
         }

@@ -638,6 +638,16 @@ function addImportReference(
     });
 }
 
+/**
+ * Имя модуля для человека: `osfile.d32`, а не `osfile.d32.mac` — к чужому
+ * расширению `.mac` дописывает разбор.
+ */
+export function importTitle(
+    { moduleName, rawText }: Pick<IImportDefinitionTarget, "moduleName" | "rawText">
+): string {
+    return /\.(?:d32|dlm|rsm)$/iu.test(rawText) ? rawText : moduleName;
+}
+
 function findDynamicCalls(tokens: IRslToken[]): IParsedCall[] {
     return findCalls(
         tokens,

@@ -156,6 +156,65 @@ test("библиотеку без документации по общему и�
     );
 });
 
+test("имя модуля без Import не видно, а с Import работает", async () => {
+    const platform = await catalog();
+    /** Имена, про которые сказано «модуль не подключён», и типы остальных. */
+    const look = async (importText, body) => {
+        const index = new WorkspaceIndex();
+        const source = importText + "Macro Go()\n" + body + "\nEnd;\n";
+        const module = index.updateOpenModule(MAIN, source, 1);
+        const context = resolveRslImportContext(index, MAIN, {
+            platformModules: platform
+        });
+        const resolver = new RslScopeResolver(index, getDefaults(), platform);
+
+        return {
+            missing: buildRslPlatformModuleDiagnostics(module, resolver, {
+                platformModules: platform,
+                visibleModules: context.visiblePlatformModules
+            }).map(item => item.data.moduleName + "." + item.data.name),
+            resolves: marker => resolver.resolveAt(
+                MAIN, module.symbolTree, source.indexOf(marker) + marker.length - 1
+            )?.symbol.name
+        };
+    };
+    const cases = [
+        ["prnfrm", "Var f = TRepForm();\nf.Write();", "TRepForm", ".Write"],
+        ["RCW", "Var f = TRslChanel();\nf.Connect();", "TRslChanel", ".Connect"],
+        ["RCW", "Var f = TRsAxServer();\nf.CreateComObject();", "TRsAxServer",
+            ".CreateComObject"],
+        ["RCW", "Var f = TRcwHost();\nf.AddModule();", "TRcwHost", ".AddModule"],
+        ["RCW", "Var f = GetObjProps(Null);\nf.Size;", "GetObjProps", ".Size"],
+        ["rslx", "Var f = TRslEvHandler();\nf.Clear();", "TRslEvHandler", ""],
+        ["rslx", "Var f = ActiveX(\"a\");", "ActiveX", ""],
+        ["rsd", "Print(RSDBP_OUT);", "RSDBP_OUT", ""]
+    ];
+
+    for (const [name, body, used, member] of cases) {
+        assert.strictEqual(getDefaults().find(used), undefined, used);
+
+        const without = await look("", body);
+
+        assert.deepStrictEqual(without.missing, [name + "." + used]);
+        assert.strictEqual(without.resolves(used), undefined, used);
+
+        const imported = await look("Import " + name + ";\n", body);
+
+        assert.deepStrictEqual(imported.missing, [], used);
+        assert.strictEqual(imported.resolves(used), used);
+
+        if (member) {
+            assert.strictEqual(imported.resolves(member), member.slice(1));
+        }
+    }
+
+    /* rcw и rsd сами дают имена rslx: так пишут и руководство, и поставка. */
+    for (const name of ["rcw", "rsd"]) {
+        assert.deepStrictEqual(
+            (await look(`Import ${name};\n`, "ActiveX(\"a\");")).missing, []);
+    }
+});
+
 test("переход открывает страницу модуля и строку имени", async () => {
     const source = [
         "Import osfile, \"trsl.d32\", rsd, BankInter;",
@@ -289,6 +348,40 @@ test("osfile и osfile.d32 рядом: повтор, пока своего osfil
         [[], '"lib.mac", "lib.inc"', ["lib.mac", "lib.inc"]]
     ]) {
         assert.deepStrictEqual(found(imports, files), expected, imports);
+    }
+});
+
+test("в сообщении имя библиотеки без приписанного .mac", async () => {
+    const platform = await catalog();
+    const index = new WorkspaceIndex();
+
+    index.registerWorkspaceFiles([MAIN]);
+
+    const messagesOf = imports => {
+        const module = index.updateOpenModule(MAIN, `Import ${imports};\n`, 1);
+
+        return [
+            ...buildLocalRslDiagnostics(module, index, {}),
+            ...buildWorkspaceRslDiagnostics(
+                module, index, {}, undefined,
+                new RslScopeResolver(index, undefined, platform)
+            )
+        ].map(item => item.message);
+    };
+
+    for (const [imports, name] of [
+        ['osfile, "osfile.d32"', "osfile.d32"],
+        ['"osfile.d32", "osfile.d32"', "osfile.d32"],
+        ['"OsFile.d32", osfile', "osfile.mac"],
+        ["mine, mine", "mine.mac"]
+    ]) {
+        const messages = messagesOf(imports);
+
+        assert.ok(
+            messages.includes(`Модуль ${name} импортирован повторно`),
+            imports + ": " + messages.join("; ")
+        );
+        assert.doesNotMatch(messages.join(), /\.d32\.mac/iu, imports);
     }
 });
 

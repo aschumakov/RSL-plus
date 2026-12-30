@@ -2,8 +2,10 @@ import { isRslKeyword } from "../language/rslLanguageReference";
 import {
     type IRslToken,
     isSymbolToken,
-    matchingParenIndex
+    matchingParenIndex,
+    normalizeIdentifier
 } from "../parsing/lexer";
+import { RSL_HEADER_WORDS } from "./procedureScope";
 
 /**
  * Цепочка обращений слева от точки.
@@ -75,9 +77,15 @@ export function readRslAccessChain(
 
             const callee = tokens[open - 1];
 
-            if (callee?.kind !== "identifier" || isRslKeyword(callee.value)) {
+            if (
+                callee?.kind !== "identifier" || isRslKeyword(callee.value) ||
+                /* `Macro Go():T` и ниже `(d).Old()`: тип не вызывают. */
+                isSymbolToken(tokens[open - 2], ":")
+            ) {
                 /* `(d).Old()`: скобки вокруг, а не вызов. */
-                return isSymbolToken(callee, ")") || isSymbolToken(callee, "]")
+                return isSymbolToken(callee, ")") &&
+                    !endsHeader(tokens, open - 1) ||
+                    isSymbolToken(callee, "]")
                     ? [] : withinBrackets(tokens, open, at, segments, isTyping);
             }
 
@@ -113,6 +121,20 @@ export function readRslAccessChain(
 
         at -= 2;
     }
+}
+
+/** Скобка заголовка: за `If (p)` и `Macro Go(p)` начинается новый оператор. */
+function endsHeader(tokens: readonly IRslToken[], close: number): boolean {
+    const open = matchBackwards(tokens, close);
+    const [before, word] = [tokens[open - 2], tokens[open - 1]];
+    const isHeader = (token?: IRslToken): boolean =>
+        token?.kind === "identifier" &&
+        RSL_HEADER_WORDS.has(normalizeIdentifier(token.value));
+
+    return isHeader(word) || isHeader(before) ||
+        /* `Class (Base) Kid(p)`. */
+        isSymbolToken(before, ")") &&
+        isHeader(tokens[matchBackwards(tokens, open - 2) - 1]);
 }
 
 /** Скобки вокруг цепочки значения не меняют; вокруг `a + b` — не цепочка. */

@@ -5,8 +5,14 @@ import {
     rslEnclosingClassKey
 } from "../analysis/ownClasses";
 import { splitRslDottedName } from "../analysis/declarationPath";
-import { isRslObjectTypeCertain } from "../analysis/objectTypeCertainty";
-import { type IRslToken, isSymbolToken, normalizeIdentifier } from "../parsing/lexer";
+import { readRslAccessChain } from "../analysis/accessChain";
+import { RslObjectDoubts } from "../analysis/objectTypeCertainty";
+import {
+    type IRslToken,
+    isSymbolToken,
+    lowerBoundTokenIndex,
+    normalizeIdentifier
+} from "../parsing/lexer";
 import { isRslVariableSymbol } from "./nameCheckScopes";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { IIndexedModule } from "../workspaceIndex";
@@ -121,6 +127,8 @@ export function createRslMemberChecker(
      * собирается сказать «члена нет».
      */
     const projectDerivedByClass = new Map<string, boolean>();
+    /* Нужны только перед сообщением: в обычном файле не создаются вовсе. */
+    let doubts: RslObjectDoubts | undefined;
 
     const hasProjectDerived = (set: IRslMemberSet): boolean => {
         const level = set.levels[0];
@@ -296,8 +304,9 @@ export function createRslMemberChecker(
     };
 
     return {
-        check(tokens, index, receiver) {
+        check(tokens, index, before) {
             const token = tokens[index];
+            const receiver = withoutBrackets(tokens, index, before);
             /* Цепочка продолжается: за именем сразу ещё одна точка. */
             const continues = isSymbolToken(tokens[index + 1], ".");
             const typeName = receiverType(tokens, index, receiver);
@@ -380,8 +389,9 @@ export function createRslMemberChecker(
              * Другой метод кладёт в то же поле другой объект: `Sums` из
              * inc_orders.mac наследник заполняет своим классом.
              */
-            if (receiver.kind === "identifier" &&
-                !isRslObjectTypeCertain(module, resolver, receiver)) {
+            doubts ||= new RslObjectDoubts(module, resolver);
+
+            if (!doubts.of(readRslAccessChain(tokens, index - 1)).isCertain) {
                 return undefined;
             }
 
@@ -420,6 +430,17 @@ export function createRslMemberChecker(
             };
         }
     };
+}
+
+/** `(S).Go()` — то же, что `S.Go()`: получатель — само имя. */
+function withoutBrackets(
+    tokens: readonly IRslToken[], index: number, receiver: IRslToken
+): IRslToken {
+    const [only, ...rest] = isSymbolToken(receiver, ")")
+        ? readRslAccessChain(tokens, index - 1) : [];
+
+    return only && !only.call && rest.length === 0
+        ? tokens[lowerBoundTokenIndex(tokens, only.start)] : receiver;
 }
 
 /** Есть ли в файле `genClassName(получатель)`. */

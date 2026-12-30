@@ -87,7 +87,7 @@ async function main() {
     const platform = run("def", "ActiveX").stdout;
 
     assert.match(platform, /ora_lib\.mac:8 .*\(библиотека\)/u);
-    assert.match(platform, /встроенное в RSL/u, "справка не пропадает");
+    assert.match(platform, /rslx/u, "справка не пропадает");
     console.log("[OK] копия в проекте не скрывает исходную из поставки");
 
     assert.match(

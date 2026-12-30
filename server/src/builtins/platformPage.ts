@@ -200,14 +200,8 @@ function modulePage(
 
     page.add("", ...(body.example || "Import " + name + ";").split("\n"));
 
-    if (body.classes?.length || body.standardClasses?.length) {
+    if (body.classes?.length) {
         page.section("Классы");
-    }
-
-    if (body.standardClasses?.length) {
-        page.note(body.standardClasses.join(", ") +
-            " — описаны среди встроенных имён RSL.");
-        page.add("");
     }
 
     for (const item of body.classes || []) {

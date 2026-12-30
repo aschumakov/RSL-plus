@@ -2,6 +2,7 @@ import type { CompletionItem } from "vscode-languageserver";
 
 import {
     type IRslToken,
+    isAfterDot,
     lowerBoundTokenIndex,
     normalizeIdentifier,
     tokenAtOffset
@@ -158,20 +159,32 @@ export class RslVariableTypes extends RslResolverPart {
 
     /**
      * Что могло оказаться в переменной к этому месту; undefined — тип написан
-     * в объявлении или оно в другом файле, и спорить не о чем.
+     * в объявлении, и спорить не о чем.
      */
     assignedValuesAt(
         module: IIndexedModule, { value, start }: IRslToken
     ): IRslAssignedValues | undefined {
         const { uri, symbolTree } = module;
-        const resolved = this.parts.tokens.resolveAt(uri, symbolTree, start);
+        const { assignments, tokens } = this.parts;
+        const resolved = tokens.resolveAt(uri, symbolTree, start);
+        const home = resolved && this.index.getModule(resolved.uri);
 
-        return resolved && (
-            resolved.uri !== uri || !isAssignableObject(resolved.symbol) ||
-            this.declaredTypeOf(module, resolved.symbol, resolved.symbol) !== ""
-        )
-            ? undefined
-            : this.parts.assignments.valuesAt(
+        /* Поле неизвестно чьё: одноимённая переменная тут ни при чём. */
+        if (!resolved && isAfterDot(module.syntax.tokens,
+            lowerBoundTokenIndex(module.syntax.tokens, start))) {
+            return undefined;
+        }
+
+        if (resolved && (
+            !home || !isAssignableObject(resolved.symbol) ||
+            this.declaredTypeOf(home, resolved.symbol, resolved.symbol) !== ""
+        )) {
+            return undefined;
+        }
+
+        return resolved && home && resolved.uri !== uri
+            ? assignments.sharedValuesAt(module, start, home, resolved.symbol)
+            : assignments.valuesAt(
                 module, symbolTree, value, start, resolved?.symbol
             );
     }

@@ -97,19 +97,28 @@ export class RslMemberResolver extends RslResolverPart {
             : this.typeOfName(uri, tree, first.start, first.name);
 
         for (const segment of rest) {
-            const member = current?.found &&
-                this.parts.hierarchy.resolveMemberInHierarchy(
-                    uri, tree, segment.start, current.found, segment.name
-                );
-
-            /* `d.items(0)` — элемент массива, а не сам items. */
-            current = member && !(
-                segment.call && member.uri !== RSL_BUILTIN_URI &&
-                isAssignableObject(member.symbol)
-            ) ? this.typeOfValue(uri, tree, member, segment.start) : undefined;
+            current = current?.found &&
+                this.typeOfMember(uri, tree, current.found, segment);
         }
 
         return current;
+    }
+
+    /** Тип звена после объекта этого класса: `item` или `Get()`. */
+    typeOfMember(
+        uri: string,
+        tree: RslSymbol,
+        owner: IIndexedSymbol,
+        { call, name, start }: IRslAccessSegment
+    ): IRslValueType | undefined {
+        const member = this.parts.hierarchy
+            .resolveMemberInHierarchy(uri, tree, start, owner, name);
+
+        /* `d.items(0)` — элемент массива, а не сам items. */
+        return member && !(
+            call && member.uri !== RSL_BUILTIN_URI &&
+            isAssignableObject(member.symbol)
+        ) ? this.typeOfValue(uri, tree, member, start) : undefined;
     }
 
     private typeOfCall(

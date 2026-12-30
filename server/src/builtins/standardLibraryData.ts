@@ -3,6 +3,12 @@
  *
  * Готовые символы из этих данных строит defaults. Прикладные модули платформы
  * описаны отдельно: platformModuleCatalog.
+ *
+ * Здесь только то, что видно БЕЗ Import. ActiveX, TRepForm, TRslChanel или
+ * RSDBP_IN без своего модуля не компилируются, и их место — в данных модуля
+ * (platform-modules/). Откуда известно: в RSScript.dll имена ядра и модулей
+ * rcw и rslx лежат раздельными таблицами, остальное сказано в руководстве
+ * или найдено в файле библиотеки.
  */
 
 import { CompletionItemKind } from "vscode-languageserver";
@@ -608,6 +614,10 @@ const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
         "GetIniFileValue (iniFileName:String, keyName:String):String",
         "Читает строку из файла настроек."
     ),
+    /*
+     * В библиотеке GetFileInfo лежит среди имён rsexts, но руководство в
+     * составе модуля его не называет, и pr101_xl.mac поставки зовёт без Import.
+     */
     procedure(
         "GetFileInfo (src:String [, dt:@Date, tm:@Time, size:@Integer, " +
             "path:@String]) : Bool",
@@ -615,10 +625,6 @@ const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
     ),
 
     /* Объекты и классы. */
-    procedure(
-        "ActiveX (mon:String, const=1):Object",
-        "Создаёт объект ActiveX по моникеру."
-    ),
     procedure(
         "ClrObj (asName:String, className:String):Object",
         "Создаёт объект CLR-класса className из сборки asName."
@@ -653,14 +659,6 @@ const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
         "Возвращает значение свойства объекта."
     ),
     procedure(
-        "GetObjProps (obj:Object, [CaseSensitive:Bool]):TArray",
-        "Возвращает массив имён свойств объекта."
-    ),
-    procedure(
-        "GetObjMethods (obj:Object, [CaseSensitive:Bool]):TArray",
-        "Возвращает массив имён методов объекта."
-    ),
-    procedure(
         "IsEqClass (className, obj): Bool",
         "Проверяет принадлежность объекта классу."
     ),
@@ -679,14 +677,6 @@ const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
     procedure(
         "GenNumProps (obj:Object) : Integer",
         "Возвращает количество свойств объекта."
-    ),
-    procedure(
-        "ClrRmtOnRelease (proxy:Object) : Bool",
-        "Удаляет удалённый объект вместе с прокси."
-    ),
-    procedure(
-        "GetNamedChanel (name:String) : Object",
-        "Возвращает коммуникационный канал по имени."
     ),
 
     /* Индикаторы выполнения. */
@@ -773,15 +763,6 @@ const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
         "Проверяет, является ли ссылка слабой."
     ),
 
-    /* Потоки байтов. */
-    procedure(
-        "WriteByte (stream:Object, byte:Integer):Bool",
-        "Записывает байт в поток IRsStream."
-    ),
-    procedure(
-        "ReadByte (stream:Object, byte:@Integer):Bool",
-        "Читает байт из потока IRsStream."
-    ),
 
     /* Ошибки и завершение работы. */
     procedure(
@@ -811,10 +792,6 @@ const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
     procedure(
         "ShowDictError (show:Bool):Bool",
         "Управляет выводом сообщений о несоответствии словаря."
-    ),
-    procedure(
-        "ShowRSCOMError (obj:TRsComErr)",
-        "Показывает ошибки RSCOM в диалоговом окне."
     ),
     procedure(
         "StartProg (fileName:String [, cmdLine:String ] [, " +
@@ -1117,28 +1094,6 @@ const CLASS_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
             "Сбрасывает несохранённые изменения на диск."
         )
     ]),
-    classDef("TRslEvHandler", "Обработчик событий ActiveX-объектов.", [
-        property("EvSource", "Object", "Коллекция объектов — источников событий."),
-        property("TypeLib", "Object", "Файл библиотеки типов источников."),
-        method(
-            "SetHandler",
-            "(pref, proc, id)",
-            "Bool",
-            "Связывает событие с процедурой обработки."
-        ),
-        method(
-            "RemHandler",
-            "(pref, id)",
-            "Bool",
-            "Разрывает связь события и обработчика."
-        ),
-        method(
-            "Raise",
-            "(...)",
-            "Bool",
-            "Возбуждает событие объекта Object RSL."
-        )
-    ]),
     classDef("RslTimer", "Таймеры для вызова обработчиков по интервалу.", [
         method(
             "SetTimer",
@@ -1152,52 +1107,6 @@ const CLASS_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
             "Bool",
             "Удаляет таймер по идентификатору."
         )
-    ]),
-    classDef("TRepForm", "Отчёт по текстовому шаблону форм.", [
-        method(
-            "Value",
-            "(nameOrId)",
-            "Variant",
-            "Значение поля по имени или номеру."
-        ),
-        method("Index", "(name: String)", "Integer", "Номер поля по имени."),
-        method(
-            "Field",
-            "(nameOrId)",
-            "TPattFieldR",
-            "Поле по имени или номеру."
-        ),
-        /*
-         * Вывод отчёта. Справка: «Если параметр outObj не задан, то метод
-         * выводит шаблон формы с заполненными полями в стандартный
-         * выходной поток. Если требуется, чтобы формы выводились
-         * каким-либо иным способом, то следует создать класс выходного
-         * объекта и передать объект этого класса в качестве параметра
-         * outObj методу Write».
-         *
-         * newLine и writeFields здесь не значатся намеренно: это
-         * требования к классу ВЫХОДНОГО объекта, который пишет
-         * пользователь, а не члены самого отчёта. В каталоге они стояли
-         * у TRepForm по ошибке.
-         */
-        method(
-            "Write",
-            "([outObj: Object])",
-            "Bool",
-            "Выводит формы в стандартный поток или в объект outObj."
-        ),
-        /* Справка метод не описывает; в коде им берут текст отчёта. */
-        method(
-            "toString",
-            "()",
-            "String",
-            "Возвращает отчёт в виде текста."
-        )
-    ]),
-    classDef("TPattFieldR", "Поле формы отчёта из файла шаблона.", [
-        property("Name", "String", "Имя поля."),
-        property("Value", "Variant", "Значение, связанное с полем."),
-        property("Attr", "Integer", "Выравнивание: влево, вправо, по центру.")
     ]),
     classDef(
         "ToolsDataAdapter",
@@ -1288,93 +1197,6 @@ const CLASS_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
             )
         ]
     ),
-    classDef("TRslChanel", "Канал связи с сервером приложений RSCOM.", [
-        property("Name", "String", "Имя канала; повторное имя переиспользуется."),
-        property("Protocol", "String", "Протокол соединения."),
-        property("Server", "String", "Имя сервера приложений."),
-        property("KeyPath", "String", "Путь к ключу соединения."),
-        property("PipeName", "String", "Имя именованного канала."),
-        property("Ip", "String", "IP-адрес сервера."),
-        property("Spx", "String", "Адрес SPX."),
-        property("NBPref", "String", "Префикс NetBIOS."),
-        property("Lana", "Integer", "Номер адаптера NetBIOS."),
-        property("Port", "Integer", "Порт сервера."),
-        property("TermNumber", "Integer", "Номер терминала."),
-        property("User", "String", "Имя пользователя."),
-        property("Domain", "String", "Домен пользователя."),
-        property("Password", "String", "Пароль пользователя."),
-        property("HostApp", "String", "Имя приложения-хоста."),
-        method("Connect", "()", "Bool", "Соединяется с сервером приложений."),
-        method(
-            "LoadConfig",
-            "(iniFile: String)",
-            "Bool",
-            "Загружает параметры соединения из ini-файла."
-        )
-    ]),
-    classDef(
-        "TRcwSite",
-        "Обработчик интерактивных сообщений от RcwHost.",
-        []
-    ),
-    classDef("TRsAxServer", "Сервер создания ActiveX-объектов.", [
-        method(
-            "CreateComObject",
-            "(progID: String, [useActive: Bool], [evId])",
-            "Object",
-            "Создаёт ActiveX-объект по программному идентификатору."
-        )
-    ]),
-    classDef("TRcwHost", "Экземпляр интерпретатора RSL через RSCOM.", [
-        property("Version", "String", "Номер версии модуля."),
-        property("SQLMode", "Bool", "Модуль является SQL-модулем."),
-        method(
-            "AttachSite",
-            "(site: TRcwSite)",
-            "Bool",
-            "Устанавливает объект обработки сообщений."
-        ),
-        method("DetachSite", "()", "Bool", "Удаляет ранее установленный сайт."),
-        method(
-            "AddModule",
-            "(moduleName: String)",
-            "Bool",
-            "Загружает RSL-модуль в интерпретатор."
-        ),
-        method("Execute", "()", "Bool", "Исполняет загруженные модули."),
-        method(
-            "Stop",
-            "()",
-            "Bool",
-            "Деинициализирует экземпляр интерпретатора."
-        ),
-        method(
-            "TestExist",
-            "(moduleName: String)",
-            "Bool",
-            "Проверяет, загружен ли модуль в память."
-        ),
-        method(
-            "Call",
-            "(methodName: String, par1, par2, ...)",
-            "Variant",
-            "Вызывает процедуру, конструктор или читает переменную."
-        )
-    ]),
-    classDef("TClrHost", "Хост .NET: создание объектов из сборок.", [
-        method(
-            "CreateCLRObject",
-            "(assembly: String, className: String)",
-            "Object",
-            "Создаёт объект класса .NET из сборки."
-        )
-    ]),
-    classDef(
-        "TJavaHost",
-        "Доступ к Java-машине через RSCOM.",
-        []
-    ),
-    classDef("TJavaObj", "Объект Java, полученный от TJavaHost.", [])
 ];
 
 /*
@@ -1513,101 +1335,6 @@ const MESSAGE_BOX_CONSTANTS: readonly IRslBuiltinDefinition[] = [
     constant("IND_ERROR", "Код ошибки выполнения процедуры MsgBoxEx.")
 ];
 
-/**
- * Константы работы с источником данных ODBC (классы Rsd*).
- *
- * В справке они описаны не в разделе констант, а внутри описаний классов —
- * направление параметра у AddParam и свойства Direction, вид содержимого
- * cmdText, местоположение и тип курсора, версия значения у AddUserCmdParam,
- * направление перехода у Move. Каталог их не знал, и написанное по
- * документации RSDBP_OUT попадало в Problems как необъявленное имя.
- */
-const RSD_CONSTANTS: readonly IRslBuiltinDefinition[] = [
-    constant(
-        "RSDBP_IN",
-        "Входящий параметр: характеристика параметра команды RsdCommand."
-    ),
-    constant(
-        "RSDBP_OUT",
-        "Параметр может использоваться для возвращения значения. В параметре " +
-            "val метода AddParam при этом задаётся тип возвращаемого " +
-            "значения — одна из констант V_*."
-    ),
-    constant(
-        "RSDBP_IN_OUT",
-        "Параметр может использоваться и как входящий, и для возвращения " +
-            "значения. Максимальная длина возвращаемой строки — 74 символа, " +
-            "если в параметре val не указана строка большей длины."
-    ),
-    constant(
-        "RSDBP_RETVAL",
-        "Параметр используется для возвращения значения хранимой процедуры, " +
-            "указанной в SQL-запросе."
-    ),
-    constant(
-        "RsdCmdText",
-        "В параметре cmdText передаётся текст SQL-запроса."
-    ),
-    constant(
-        "RsdCmdTable",
-        "В параметре cmdText передаётся имя таблицы базы данных."
-    ),
-    constant(
-        "RsdCmdStoredProc",
-        "В параметре cmdText передаётся имя хранимой процедуры."
-    ),
-    constant("RSDVAL_SERVER", "Курсор создаётся на сервере."),
-    constant(
-        "RSDVAL_CLIENT",
-        "Курсор создаётся в памяти клиентского приложения."
-    ),
-    constant(
-        "RSDVAL_CLIENT_IF_NEEDED",
-        "Если сервер поддерживает серверные курсоры, курсор создаётся на " +
-            "сервере, иначе — в памяти клиентского приложения."
-    ),
-    constant(
-        "RSDVAL_STATIC",
-        "Статический курсор: данные, полученные при выполнении команды, " +
-            "загружаются в область памяти целиком."
-    ),
-    constant(
-        "RSDVAL_DYNAMIC",
-        "Динамический курсор: данные загружаются постранично, размер " +
-            "страницы задаёт свойство BlockSize. Рекомендуется при работе с " +
-            "большими объёмами данных."
-    ),
-    constant(
-        "RSDVAL_FORWARD_ONLY",
-        "Курсор удерживает только одну запись и поддерживает перемещение " +
-            "вперёд по набору данных: для простого чтения без изменений."
-    ),
-    constant(
-        "RSDVAL_KEYSET_DRIVEN",
-        "Разновидность динамического курсора MS SQL-сервера: сохраняет ключ " +
-            "набора данных и перемещается по нему динамически."
-    ),
-    constant("RSDRVER_OLDVAL", "Версия записи до изменения."),
-    constant("RSDRVER_NEWVAL", "Версия записи после изменения."),
-    constant(
-        "RSDRVER_CHANGE",
-        "Версия изменённой записи; используется только для свойства " +
-            "UpdateCommand."
-    ),
-    constant(
-        "RELATIVE",
-        "Переход на numRec элементов относительно текущего элемента набора."
-    ),
-    constant(
-        "ABSOLUTE",
-        "Переход на numRec элементов относительно начала набора данных."
-    ),
-    constant(
-        "BOOKMARK",
-        "Переход к закладке, заданной в параметре numRec."
-    )
-];
-
 /*
  * Стандартное свойство RSL-классов.
  *
@@ -1740,7 +1467,6 @@ export const RSL_STANDARD_LIBRARY: readonly IRslBuiltinDefinition[] =
         ...DIALOG_MESSAGE_CONSTANTS,
         ...DIALOG_RESULT_CONSTANTS,
         ...MESSAGE_BOX_CONSTANTS,
-        ...RSD_CONSTANTS,
         ...VALUE_CONSTANTS,
         ...LOCALE_CONSTANTS,
         ...GLOBAL_VARIABLES,

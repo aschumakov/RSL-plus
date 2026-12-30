@@ -88,6 +88,9 @@
   "_fm_represent_not_specif": [
    "FMInter"
   ],
+  "absolute": [
+   "rsd"
+  ],
   "ac_normal": [
    "DeskInter"
   ],
@@ -365,6 +368,9 @@
   ],
   "activewnd": [
    "_RSForms"
+  ],
+  "activex": [
+   "rslx"
   ],
   "addaccountclaim": [
    "InsCarryDoc"
@@ -1003,6 +1009,9 @@
   ],
   "bomultydocparm": [
    "PaymInter"
+  ],
+  "bookmark": [
+   "rsd"
   ],
   "bopaymentparm": [
    "PaymInter"
@@ -2763,6 +2772,9 @@
   "clred": [
    "VCLRSL",
    "winforms"
+  ],
+  "clrrmtonrelease": [
+   "RCW"
   ],
   "clrrmtstubs": [
    "RCW"
@@ -7626,6 +7638,12 @@
   ],
   "getobjecttype": [
    "trsl"
+  ],
+  "getobjmethods": [
+   "RCW"
+  ],
+  "getobjprops": [
+   "RCW"
   ],
   "getocpaccount": [
    "BankInter"
@@ -17555,6 +17573,9 @@
   "rcbvalueiteratorsynchronizer": [
    "RcbCoreInter"
   ],
+  "readbyte": [
+   "RCW"
+  ],
   "readmarkobj": [
    "RCW"
   ],
@@ -17674,6 +17695,9 @@
   ],
   "rejesid_prockind_refuse": [
    "PaymInter"
+  ],
+  "relative": [
+   "rsd"
   ],
   "remotecarry": [
    "BankInter"
@@ -18652,6 +18676,27 @@
   "rscryptoapi": [
    "cryptdlm"
   ],
+  "rsdbp_in": [
+   "rsd"
+  ],
+  "rsdbp_in_out": [
+   "rsd"
+  ],
+  "rsdbp_out": [
+   "rsd"
+  ],
+  "rsdbp_retval": [
+   "rsd"
+  ],
+  "rsdcmdstoredproc": [
+   "rsd"
+  ],
+  "rsdcmdtable": [
+   "rsd"
+  ],
+  "rsdcmdtext": [
+   "rsd"
+  ],
   "rsdcommand": [
    "rsd"
   ],
@@ -18679,10 +18724,40 @@
   "rsdrecordset": [
    "rsd"
   ],
+  "rsdrver_change": [
+   "rsd"
+  ],
+  "rsdrver_newval": [
+   "rsd"
+  ],
   "rsdrver_none": [
    "rsd"
   ],
+  "rsdrver_oldval": [
+   "rsd"
+  ],
   "rsdtrnmanager": [
+   "rsd"
+  ],
+  "rsdval_client": [
+   "rsd"
+  ],
+  "rsdval_client_if_needed": [
+   "rsd"
+  ],
+  "rsdval_dynamic": [
+   "rsd"
+  ],
+  "rsdval_forward_only": [
+   "rsd"
+  ],
+  "rsdval_keyset_driven": [
+   "rsd"
+  ],
+  "rsdval_server": [
+   "rsd"
+  ],
+  "rsdval_static": [
    "rsd"
   ],
   "rsendaction": [
@@ -19601,6 +19676,9 @@
   ],
   "showpaneltimeexecinstancypm": [
    "PaymInter"
+  ],
+  "showrscomerror": [
+   "RCW"
   ],
   "sidebalance_active": [
    "DPInter"
@@ -21252,6 +21330,9 @@
   "tclientlist": [
    "CommonInter"
   ],
+  "tclrhost": [
+   "RCW"
+  ],
   "tcltr_limduty": [
    "SbCrdInter"
   ],
@@ -21690,6 +21771,12 @@
   "tinputbox": [
    "_RSForms"
   ],
+  "tjavahost": [
+   "RCW"
+  ],
+  "tjavaobj": [
+   "RCW"
+  ],
   "tjkform": [
    "dtb"
   ],
@@ -21798,6 +21885,9 @@
   "toperrormessage": [
    "CommonInter"
   ],
+  "tpattfieldr": [
+   "prnfrm"
+  ],
   "tpbottom": [
    "VCLRSL"
   ],
@@ -21891,6 +21981,12 @@
   "transp_ufbs": [
    "MesInter"
   ],
+  "trcwhost": [
+   "RCW"
+  ],
+  "trcwsite": [
+   "RCW"
+  ],
   "treatoneplanpayments": [
    "DeposInter"
   ],
@@ -21917,6 +22013,9 @@
   ],
   "trepfileftp": [
    "lom"
+  ],
+  "trepform": [
+   "prnfrm"
   ],
   "treport": [
    "_RSForms"
@@ -21950,6 +22049,9 @@
   ],
   "trnpaylog": [
    "CommonInter"
+  ],
+  "trsaxserver": [
+   "RCW"
   ],
   "trsbactivevisualcomponent": [
    "RsbFormsInter"
@@ -22031,6 +22133,12 @@
   ],
   "trsderror": [
    "rsd"
+  ],
+  "trslchanel": [
+   "RCW"
+  ],
+  "trslevhandler": [
+   "rslx"
   ],
   "tru_crd": [
    "SbCrdInter"
@@ -23826,6 +23934,9 @@
   ],
   "workmode_depocoraccpos": [
    "BankInter"
+  ],
+  "writebyte": [
+   "RCW"
   ],
   "writechangestolog": [
    "CommonInter"

@@ -957,6 +957,126 @@
       "name": "DS_PROP_BLOB_MEMSIZE",
       "value": "",
       "description": "Вид дополнительного свойства поля: размер BLOB в памяти; описано по имени."
+    },
+    {
+      "name": "RSDBP_IN",
+      "typeName": "Integer",
+      "value": "",
+      "description": "Входящий параметр: характеристика параметра команды RsdCommand."
+    },
+    {
+      "name": "RSDBP_OUT",
+      "typeName": "Integer",
+      "value": "",
+      "description": "Параметр может использоваться для возвращения значения. В параметре val метода AddParam при этом задаётся тип возвращаемого значения — одна из констант V_*."
+    },
+    {
+      "name": "RSDBP_IN_OUT",
+      "typeName": "Integer",
+      "value": "",
+      "description": "Параметр может использоваться и как входящий, и для возвращения значения. Максимальная длина возвращаемой строки — 74 символа, если в параметре val не указана строка большей длины."
+    },
+    {
+      "name": "RSDBP_RETVAL",
+      "typeName": "Integer",
+      "value": "",
+      "description": "Параметр используется для возвращения значения хранимой процедуры, указанной в SQL-запросе."
+    },
+    {
+      "name": "RsdCmdText",
+      "typeName": "Integer",
+      "value": "",
+      "description": "В параметре cmdText передаётся текст SQL-запроса."
+    },
+    {
+      "name": "RsdCmdTable",
+      "typeName": "Integer",
+      "value": "",
+      "description": "В параметре cmdText передаётся имя таблицы базы данных."
+    },
+    {
+      "name": "RsdCmdStoredProc",
+      "typeName": "Integer",
+      "value": "",
+      "description": "В параметре cmdText передаётся имя хранимой процедуры."
+    },
+    {
+      "name": "RSDVAL_SERVER",
+      "typeName": "Integer",
+      "value": "",
+      "description": "Курсор создаётся на сервере."
+    },
+    {
+      "name": "RSDVAL_CLIENT",
+      "typeName": "Integer",
+      "value": "",
+      "description": "Курсор создаётся в памяти клиентского приложения."
+    },
+    {
+      "name": "RSDVAL_CLIENT_IF_NEEDED",
+      "typeName": "Integer",
+      "value": "",
+      "description": "Если сервер поддерживает серверные курсоры, курсор создаётся на сервере, иначе — в памяти клиентского приложения."
+    },
+    {
+      "name": "RSDVAL_STATIC",
+      "typeName": "Integer",
+      "value": "",
+      "description": "Статический курсор: данные, полученные при выполнении команды, загружаются в область памяти целиком."
+    },
+    {
+      "name": "RSDVAL_DYNAMIC",
+      "typeName": "Integer",
+      "value": "",
+      "description": "Динамический курсор: данные загружаются постранично, размер страницы задаёт свойство BlockSize. Рекомендуется при работе с большими объёмами данных."
+    },
+    {
+      "name": "RSDVAL_FORWARD_ONLY",
+      "typeName": "Integer",
+      "value": "",
+      "description": "Курсор удерживает только одну запись и поддерживает перемещение вперёд по набору данных: для простого чтения без изменений."
+    },
+    {
+      "name": "RSDVAL_KEYSET_DRIVEN",
+      "typeName": "Integer",
+      "value": "",
+      "description": "Разновидность динамического курсора MS SQL-сервера: сохраняет ключ набора данных и перемещается по нему динамически."
+    },
+    {
+      "name": "RSDRVER_OLDVAL",
+      "typeName": "Integer",
+      "value": "",
+      "description": "Версия записи до изменения."
+    },
+    {
+      "name": "RSDRVER_NEWVAL",
+      "typeName": "Integer",
+      "value": "",
+      "description": "Версия записи после изменения."
+    },
+    {
+      "name": "RSDRVER_CHANGE",
+      "typeName": "Integer",
+      "value": "",
+      "description": "Версия изменённой записи; используется только для свойства UpdateCommand."
+    },
+    {
+      "name": "RELATIVE",
+      "typeName": "Integer",
+      "value": "",
+      "description": "Переход на numRec элементов относительно текущего элемента набора."
+    },
+    {
+      "name": "ABSOLUTE",
+      "typeName": "Integer",
+      "value": "",
+      "description": "Переход на numRec элементов относительно начала набора данных."
+    },
+    {
+      "name": "BOOKMARK",
+      "typeName": "Integer",
+      "value": "",
+      "description": "Переход к закладке, заданной в параметре numRec."
     }
   ],
   "variables": [

@@ -210,7 +210,7 @@ test("тип переменной выводится из типа резуль�
  */
 test("Completion работает по переменной без объявления Var", () => {
     const source = [
-        "Macro openForm(name:string):TRepForm",
+        "Macro openForm(name:string):TStream",
         "End;",
         "Macro Test()",
         "    rs = openForm(name);",
@@ -232,7 +232,7 @@ test("Completion работает по переменной без объявл�
 
     assert.ok(
         names.some(name => /^write$/i.test(name)),
-        "Члены TRepForm обязаны предлагаться и без Var; " +
+        "Члены TStream обязаны предлагаться и без Var; " +
             `предложено: ${names.slice(0, 10).join(", ")}`
     );
 });
@@ -247,9 +247,9 @@ test("Completion работает по переменной без объявл�
 test("тип переменной выводится из результата метода класса", () => {
     const source = [
         "Macro Test()",
-        "    Var form = TRepForm();",
-        "    Var fld = form.Field(1);",
-        "    fld.Name();",
+        "    Var form = ToolsDataAdapter();",
+        "    Var fld = form.getColumnsInfo();",
+        "    fld.Size();",
         "End;"
     ].join("\n");
     const index = new WorkspaceIndex();
@@ -259,25 +259,25 @@ test("тип переменной выводится из результата �
     const resolved = resolver.resolveAt(
         "file:///main.mac",
         tree,
-        offsetInside(source, "Name", 0)
+        offsetInside(source, "Size", 0)
     );
 
     assert.ok(
         resolved,
-        "Член TPattFieldR не разрешён: тип результата Field не учтён"
+        "Член TArray не разрешён: тип результата getColumnsInfo не учтён"
     );
-    assert.strictEqual(resolved.symbol.name, "Name");
+    assert.strictEqual(resolved.symbol.name, "Size");
 
     const names = resolver
         .getCompletions(
             "file:///main.mac",
             tree,
-            source.indexOf("fld.Name") + 4
+            source.indexOf("fld.Size") + 4
         )
         .map(item => item.label);
     assert.ok(
-        names.some(name => /^name$/i.test(name)),
-        `Члены TPattFieldR обязаны предлагаться: ${names.slice(0, 8).join(", ")}`
+        names.some(name => /^size$/i.test(name)),
+        `Члены TArray обязаны предлагаться: ${names.slice(0, 8).join(", ")}`
     );
 });
 

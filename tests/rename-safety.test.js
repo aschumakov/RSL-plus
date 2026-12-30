@@ -1228,4 +1228,88 @@ test("F2 члена: в переменной бывает объект чужо�
     }, "Fresh"), /класса B, .*user\.mac, строка 9/);
 });
 
+test("F2 члена: чужой объект виден в любой записи и в обе стороны", async () => {
+    const macro = (name, body, args = "") => `Macro ${name}(${args})\n${body}\nEnd;\n`;
+    const classes = marked => ["A", "B"].map(name => `Class ${name}()\n` +
+        macro((name === marked ? "^" : "") + "Common", "") + "End;\n").join("");
+    const global = "Var S;\n" + macro("Put", "S = B();");
+    const doubtful = "S = A();\nPut();\n";
+    const box = "Class Box()\nVar item;\n" + macro("Fill", "item = A();") +
+        macro("Swap", "item = B();") + "End;\n";
+    const cases = [
+        ["просто", doubtful + "S.Common();"],
+        ["скобки", doubtful + "(S).Common();"],
+        ["две пары", doubtful + "((S)).Common();"],
+        ["With", doubtful + "With (S)\nCommon();\nEnd;"],
+        ["With и скобки", doubtful + "With ((S))\nCommon();\nEnd;"],
+        ["With внутри With", doubtful +
+            "With (S)\nWith (T)\nCommon();\nEnd;\nEnd;", "Class T1()\nEnd;\n"],
+        ["R2M", doubtful + 'CallR2M(R2M(S, "Common"));'],
+        ["R2M и скобки", doubtful + 'CallR2M(R2M((S), "Common"));'],
+        ["процедура отдаёт переменную", "S = A();\nGive().Common();",
+            macro("Give", "S = A();\nPut();\nreturn S;")],
+        ["присвоено из поля", "Var d = Box(), t;\nd.Fill();\nd.Swap();\n" +
+            "t = d.item;\nt.Common();", box],
+        ["поле объекта", "Var d = Box();\nd.Fill();\nd.Swap();\n" +
+            "(d.item).Common();", box],
+        ["поле через скобки", "Var d = Box();\nWith (d.item)\nCommon();\nEnd;",
+            box]
+    ];
+    const conflictOf = (from, body, extra, open) => symbolConflict({
+        "main.mac": classes(from),
+        "user.mac": "Import main;\n" + global + (extra || "") + macro("Go", body)
+    }, "Fresh", { open });
+
+    for (const [label, body, extra] of cases) {
+        for (const from of ["A", "B"]) {
+            for (const open of [["main.mac"], ["main.mac", "user.mac"]]) {
+                assert.match(
+                    await conflictOf(from, body, extra, open) || "разрешено",
+                    /бывает и объект класса [AB], .*user\.mac, строка|внутри With/u,
+                    `${label}: переименован ${from}, открыты ${open.join()}`
+                );
+            }
+        }
+    }
+
+    /* Переменная и поле объявлены рядом с классами, а не там, где зовут. */
+    const shared = "Var G;\n" + macro("InitG", "G = A();") +
+        macro("PutG", "G = B();") + box;
+
+    for (const [label, body] of [
+        ["чужая переменная", "G = A();\nPutG();\nG.Common();"],
+        ["чужая, здесь не пишут", "PutG();\n(G).Common();"],
+        ["поле пишут здесь", "Var d = Box();\nd.item = A();\nd.item = B();\n" +
+            "d.item.Common();"],
+        ["поле пишут там", "Var d = Box();\nd.Swap();\nd.item.Common();"],
+        ["местная из чужой", "Var t;\nPutG();\nt = G;\nt.Common();"]
+    ]) {
+        for (const from of ["A", "B"]) {
+            assert.match(
+                await symbolConflict({
+                    "main.mac": classes(from) + shared,
+                    "user.mac": "Import main;\n" + macro("Go", body)
+                }, "Fresh") || "разрешено",
+                /бывает и объект класса [AB], .*user\.mac, строка/u,
+                `${label}: переименован ${from}`
+            );
+        }
+    }
+
+    const sure = [
+        ["(S).Common();", "только A"],
+        ["With (S)\nCommon();\nEnd;", "только A"],
+        ['R2M(S, "Common");', "только A"]
+    ];
+
+    for (const [body, label] of sure) {
+        for (const from of ["A", "B"]) {
+            assert.strictEqual(
+                await conflictOf(from, "Put();\nS = A();\n" + body, "", ["main.mac"]),
+                undefined, label + ": " + body
+            );
+        }
+    }
+});
+
 void runPlanned();

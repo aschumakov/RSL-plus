@@ -22,7 +22,11 @@ import {
     isRslImporterNamePlace,
     RslImporterNames
 } from "../analysis/imports/importerNames";
-import { isRslObjectTypeCertain } from "../analysis/objectTypeCertainty";
+import {
+    readRslAccessChain,
+    type IRslAccessSegment
+} from "../analysis/accessChain";
+import { RslObjectDoubts } from "../analysis/objectTypeCertainty";
 import type { ReferenceIndex } from "../analysis/referenceIndex";
 import { isRslNameTakenByBuiltin } from "../builtins/takenNames";
 import { sameUri, uriKey } from "../core/identity/uriKey";
@@ -31,8 +35,7 @@ import { getDefaults } from "../defaults";
 import {
     isAfterDot,
     lowerBoundTokenIndex,
-    normalizeIdentifier,
-    type IRslToken
+    normalizeIdentifier
 } from "../parsing/lexer";
 import {
     getScopeChain,
@@ -138,10 +141,13 @@ export async function findRslUsageConflict(
         return undefined;
     };
 
+    const unseen = beside.filter(uri => !isOpen(uri));
+
     return await read(newName, closed) ||
         /* Нового имени в тексте нет, но файл видит его по-другому. */
         await read(target.symbol.name, check.suspects(closed)) ||
-        await read(newName, beside.filter(uri => !isOpen(uri)), WITH);
+        await read(newName, unseen, WITH) ||
+        await read(target.symbol.name, unseen);
 }
 
 interface IRenameTarget {
@@ -311,12 +317,14 @@ class RenameCheck {
             }
         }
 
-        return this.ofExisting(module, renamed) || this.ofWith(module, renamed);
+        return this.ofMembers(module, renamed) ||
+            this.ofExisting(module, renamed) || this.ofWith(module, renamed);
     }
 
     /**
-     * Файлы, где переименованный член виден без точки: `With (doc) Amount`.
-     * Самого члена в них может и не быть — только обращение с новым именем.
+     * Файлы, которые видят класс, но правке не нужны. С новым именем там
+     * бывает `With (doc) Amount`, со старым — обращение, которое досталось
+     * другому классу: см. ofMembers.
      */
     besidesClass(): string[] {
         return this.heirs.length === 0 ? [] : [...new Set(
@@ -415,7 +423,8 @@ class RenameCheck {
         }
 
         if (isAfterDot(tokens, at)) {
-            return this.ofReceiver(module, tokens[at - 2]);
+            /* Чей объект слева, проверяет ofMembers. */
+            return undefined;
         }
 
         const chain = getScopeChain(module.symbolTree, offset);
@@ -448,33 +457,88 @@ class RenameCheck {
     }
 
     /**
-     * `S.Save()`, а в S кладут и объект чужого класса со своим Save: его член
-     * остался бы со старым именем.
+     * `S.Save()`, а в S кладут объекты двух классов, и у обоих есть Save.
+     * Правка относит обращение к одному из них, и на объекте другого класса
+     * оно сломается — получило оно новое имя или осталось со старым.
      */
-    private ofReceiver(
-        module: IIndexedModule, receiver: IRslToken
+    private ofMembers(
+        module: IIndexedModule, renamed: ReadonlySet<number>
     ): string | undefined {
-        const { uri, symbolTree } = module;
-        const others = receiver.kind === "identifier"
-            ? this.resolver.assignedValuesAt(module, receiver)?.others || [] : [];
-        const other = others.find(({ typeName }) => {
-            const found = this.resolver
-                .resolveTypeName(uri, symbolTree, typeName);
+        if (this.heirs.length === 0) {
+            return undefined;
+        }
 
-            const place = found && { uri: found.uri, path: found.symbol.name };
+        const doubts = new RslObjectDoubts(module, this.resolver);
 
-            return place && !this.heirs.some(heir =>
-                sameUri(heir.uri, place.uri) && normalizeIdentifier(heir.path) ===
-                    normalizeIdentifier(place.path)) &&
-                [place, ...this.classes.ancestors(place)].some(item =>
-                    this.classes.member(item, this.target.symbol.name));
-        });
+        for (const { line, objects, start } of this.memberPlaces(module)) {
+            for (const chain of objects) {
+                const isRenamed = renamed.has(start);
+                const other = doubts.of(chain).classes.find(item =>
+                    this.isHeir(item) ? !isRenamed
+                        : isRenamed && this.hasOldMember(item));
 
-        return other && !isRslObjectTypeCertain(module, this.resolver, receiver)
-            ? `В ${receiver.value} бывает и объект класса ${other.typeName}, ` +
-                `а его ${this.target.symbol.name} не переименуется: ` +
-                `${uriFileName(uri)}, строка ${receiver.line + 1}`
-            : undefined;
+                if (other) {
+                    const { call, name } = chain[chain.length - 1];
+
+                    return `В ${name}${call ? "()" : ""} бывает и объект ` +
+                        `класса ${other.symbol.name}, а его ` +
+                        `${this.target.symbol.name} ` + (isRenamed
+                        ? "не переименуется" : "здесь останется со старым " +
+                            "именем") +
+                        `: ${uriFileName(module.uri)}, строка ${line + 1}`;
+                }
+            }
+        }
+
+        return undefined;
+    }
+
+    /** Обращения к члену со старым именем: через точку, внутри With и в R2M. */
+    private memberPlaces(module: IIndexedModule): Array<{
+        start: number;
+        line: number;
+        objects: ReadonlyArray<readonly IRslAccessSegment[]>;
+    }> {
+        const { tokens } = module.syntax;
+        const old = normalizeIdentifier(this.target.symbol.name);
+        const hasWith = this.resolver.hasWith(module);
+        const lineAt = (offset: number): number =>
+            tokens[lowerBoundTokenIndex(tokens, offset + 1) - 1].line;
+
+        return [
+            ...tokens.flatMap(({ kind, line, start, value }, at) =>
+                kind !== "identifier" || normalizeIdentifier(value) !== old
+                    ? []
+                    : isAfterDot(tokens, at)
+                        ? [{
+                            start, line,
+                            objects: [readRslAccessChain(tokens, at - 1)]
+                        }]
+                        : hasWith ? [{
+                            start, line,
+                            objects: this.resolver.withObjectsAt(module, start)
+                        }] : []),
+            ...[...this.sitesOf(module).values()].flatMap(site =>
+                site.kind !== "r2m" || site.receiverOffset === undefined ||
+                normalizeIdentifier(site.targetName) !== old ? [] : [{
+                    start: site.start, line: lineAt(site.start),
+                    objects: [readRslAccessChain(tokens, lowerBoundTokenIndex(
+                        tokens, site.receiverOffset) + 1)]
+                }])
+        ];
+    }
+
+    private isHeir({ uri, symbol: { name } }: IIndexedSymbol): boolean {
+        return this.heirs.some(heir => sameUri(heir.uri, uri) &&
+            normalizeIdentifier(heir.path) === normalizeIdentifier(name));
+    }
+
+    /** Есть ли у класса член с тем же старым именем — свой или от предка. */
+    private hasOldMember({ uri, symbol }: IIndexedSymbol): boolean {
+        const place = { uri, path: symbol.name };
+
+        return [place, ...this.classes.ancestors(place)].some(item =>
+            this.classes.member(item, this.target.symbol.name));
     }
 
     private sitesOf(module: IIndexedModule): ReadonlyMap<number, IRslCallSite> {

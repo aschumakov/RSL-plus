@@ -212,6 +212,13 @@ export class RslScopeResolver {
             .membersAt(module, module.symbolTree, offset, name);
     }
 
+    /** Объекты всех With вокруг места, ближний первым. */
+    withObjectsAt(
+        module: IIndexedModule, offset: number
+    ): ReadonlyArray<readonly IRslAccessSegment[]> {
+        return this.parts.withs.objectsAt(module, offset);
+    }
+
     /** Тип того, что стоит слева от точки: см. readRslAccessChain. */
     typeOfChain(
         uri: string,
@@ -219,6 +226,15 @@ export class RslScopeResolver {
         chain: readonly IRslAccessSegment[]
     ): IRslValueType | undefined {
         return this.parts.members.typeOfChain(uri, tree, chain);
+    }
+
+    /** Тип `item`, если слева от точки объект этого класса. */
+    typeOfMember(
+        { symbolTree, uri }: IIndexedModule,
+        owner: IIndexedSymbol,
+        segment: IRslAccessSegment
+    ): IRslValueType | undefined {
+        return this.parts.members.typeOfMember(uri, symbolTree, owner, segment);
     }
 
     /**

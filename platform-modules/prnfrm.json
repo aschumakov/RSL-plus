@@ -4,9 +4,66 @@
   "example": "import prnfrm;\n\nvar form = TRepForm(\"report.txt\");\nvar i = 0;\nform.Value(i) = \"Иванов\";\nform.Write();",
   "procedures": [],
   "constants": [],
-  "classes": [],
-  "standardClasses": [
-    "TRepForm",
-    "TPattFieldR"
+  "classes": [
+    {
+      "name": "TRepForm",
+      "summary": "Отчёт по текстовому шаблону форм.",
+      "members": [
+        {
+          "name": "Value",
+          "isMethod": true,
+          "signature": "Value(nameOrId)",
+          "description": "Значение поля по имени или номеру."
+        },
+        {
+          "name": "Index",
+          "isMethod": true,
+          "signature": "Index(name: String): Integer",
+          "description": "Номер поля по имени."
+        },
+        {
+          "name": "Field",
+          "isMethod": true,
+          "signature": "Field(nameOrId): TPattFieldR",
+          "description": "Поле по имени или номеру."
+        },
+        {
+          "name": "Write",
+          "isMethod": true,
+          "signature": "Write([outObj: Object]): Bool",
+          "description": "Выводит формы в стандартный поток или в объект outObj."
+        },
+        {
+          "name": "toString",
+          "isMethod": true,
+          "signature": "toString(): String",
+          "description": "Возвращает отчёт в виде текста."
+        }
+      ]
+    },
+    {
+      "name": "TPattFieldR",
+      "summary": "Поле формы отчёта из файла шаблона.",
+      "members": [
+        {
+          "name": "Name",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Имя поля."
+        },
+        {
+          "name": "Value",
+          "isMethod": false,
+          "typeName": "Variant",
+          "description": "Значение, связанное с полем."
+        },
+        {
+          "name": "Attr",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Выравнивание: влево, вправо, по центру."
+        }
+      ]
+    }
   ]
 }

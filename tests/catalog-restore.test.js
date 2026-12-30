@@ -117,7 +117,18 @@ test("перенос уступает поток и укладывается в 
      * не держит поток одним куском.
      */
     const whole = await longestStretch(saved, 24 * 60 * 60 * 1000);
-    const sliced = await longestStretch(saved, RSL_CATALOG_RESTORE_SLICE_MS);
+    let sliced = await longestStretch(saved, RSL_CATALOG_RESTORE_SLICE_MS);
+
+    /*
+     * Чужой процесс или уборка памяти попадают и внутрь одной порции. Помеха
+     * только удлиняет замер, поэтому берётся лучший: перенос, который держит
+     * поток одним куском, не уложится ни в одном.
+     */
+    for (let left = 4; left > 0 && sliced.longest * 3 >= whole.longest; left--) {
+        const again = await longestStretch(saved, RSL_CATALOG_RESTORE_SLICE_MS);
+
+        sliced = again.longest < sliced.longest ? again : sliced;
+    }
 
     assert.strictEqual(whole.yields, 0, "непрерывный перенос поток не уступает");
     assert.ok(

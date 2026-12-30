@@ -16,11 +16,10 @@ import { getDefaults } from "../defaults";
 import { normalizeIdentifier } from "../parsing/lexer";
 
 /**
- * Эти имена поставка объявляет открыто: `Mod` — в form5354.mac и
- * clone_br.mac, `ActiveX` — в заглушках rslx.mac. Заняты ли они так же, как
- * остальные, не проверено.
+ * Это имя поставка объявляет открыто: form5354.mac и clone_br.mac. Занято ли
+ * оно так же, как остальные, не проверено.
  */
-const UNSURE = new Set(["mod", "activex"]);
+const UNSURE = new Set(["mod"]);
 
 export function isRslNameTakenByBuiltin(name: string): boolean {
     return !UNSURE.has(normalizeIdentifier(name)) &&

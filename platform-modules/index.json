@@ -264,9 +264,12 @@
     },
     "RCW": {
       "file": "rcw.json",
-      "classes": 0,
-      "procedures": 9,
-      "constants": 0
+      "classes": 7,
+      "procedures": 15,
+      "constants": 0,
+      "imports": [
+        "rslx"
+      ]
     },
     "replib": {
       "file": "replib.json",
@@ -340,7 +343,7 @@
       "library": "RSD.d32",
       "classes": 10,
       "procedures": 0,
-      "constants": 9,
+      "constants": 29,
       "membersComplete": true,
       "variables": 1,
       "imports": [
@@ -369,9 +372,10 @@
     },
     "rslx": {
       "file": "rslx.json",
-      "classes": 0,
-      "procedures": 6,
-      "constants": 0
+      "classes": 1,
+      "procedures": 7,
+      "constants": 0,
+      "membersComplete": true
     },
     "RsSysLog": {
       "file": "rssyslog.json",
@@ -671,10 +675,10 @@
     "prnfrm": {
       "file": "prnfrm.json",
       "library": "prnfrm.d32",
-      "undocumented": true,
-      "classes": 0,
+      "classes": 2,
       "procedures": 0,
-      "constants": 0
+      "constants": 0,
+      "membersComplete": true
     },
     "lgxs": {
       "file": "lgxs.json",

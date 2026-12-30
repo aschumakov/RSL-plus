@@ -11,6 +11,10 @@
  *
  * Обращения через точку и по строке сверяются с отдельной моделью по тексту
  * (linesOf): резолвер в судьях у самого себя своей ошибки не увидит.
+ *
+ * Второй набор — программы, где в одной переменной бывают объекты двух
+ * классов. Их судья выполняет программу: чей метод зовут на самом деле, видно
+ * только так.
  */
 
 const assert = require("assert");
@@ -496,6 +500,188 @@ test("случайные проекты: обращения ведут туда 
     /* Отказать всем — тоже «ничего не испортить». */
     assert.ok(count.allowed > PROJECTS / 4, "разрешено мало");
     assert.ok(count.needless < count.refused / 10, "много лишних отказов");
+});
+
+const MACROS = ["Go", "Put", "Swap"];
+
+/** Программа командами: её и печатают (printed), и выполняют (executed). */
+function randomProgram(random) {
+    const pick = items => items[Math.floor(random() * items.length)];
+    const made = () => pick(["A()", "A()", "A()", "B()"]);
+    const places = ["S", "S", "S", "T", "D.item", "Give()"];
+    const forms = [
+        place => [`${place}.Common();`],
+        place => [`(${place}).Common();`],
+        place => [`((${place})).Common();`],
+        place => [`With (${place})`, "Common();", "End;"],
+        place => [`With ((${place}))`, "Common();", "End;"],
+        place => [`R2M(${place}, "Common");`],
+        place => [`R2M((${place}), "Common");`]
+    ];
+    const block = (from, depth) => Array.from(
+        { length: 1 + Math.floor(random() * 3) }, () => {
+            const kind = random();
+            /* Зовут только нижние макросы: иначе программа не кончится. */
+            const next = MACROS.slice(from + 1);
+
+            return kind < 0.25
+                ? { put: pick(["S", "S", "T", "D.item"]), value: made() }
+                : kind < 0.32
+                    ? { put: pick(["S", "T"]), value: pick(places) }
+                    : kind < 0.5 && next.length > 0
+                        ? { call: pick(next), byName: random() < 0.3 }
+                        : kind < 0.55
+                            ? { note: pick(MACROS) }
+                            : kind < 0.68 && depth < 2
+                                ? {
+                                    branch: block(from, depth + 1),
+                                    other: random() < 0.5 &&
+                                        block(from, depth + 1)
+                                }
+                                : kind < 0.75 && depth < 2
+                                    ? { loop: block(from, depth + 1) }
+                                    : { use: pick(places), form: pick(forms) };
+        });
+
+    return MACROS.map((_name, at) => [
+        ...block(at, 0), { use: pick(places), form: pick(forms) }
+    ]);
+}
+
+/** Текст программы; у каждого обращения запоминается строка с именем. */
+function printed(program) {
+    const lines = ["Import one;", "Var S;", "Var D = Box();",
+        "Macro Give()", "return S;", "End;"];
+    const print = commands => commands.forEach(item => {
+        if (item.use) {
+            const form = item.form(item.use);
+
+            item.line = lines.length +
+                form.findIndex(line => line.includes("Common"));
+            lines.push(...form);
+        } else if (item.put) {
+            lines.push(`${item.put} = ${item.value};`);
+        } else if (item.call) {
+            lines.push(item.byName
+                ? `ExecMacro("${item.call}");` : `${item.call}();`);
+        } else if (item.note) {
+            lines.push(`println("${item.note}");`);
+        } else if (item.loop) {
+            lines.push("While (p)");
+            print(item.loop);
+            lines.push("End;");
+        } else {
+            lines.push("If (p)");
+            print(item.branch);
+
+            if (item.other) {
+                lines.push("Else");
+                print(item.other);
+            }
+
+            lines.push("End;");
+        }
+    });
+
+    program.forEach((commands, at) => {
+        lines.push(`Macro ${MACROS[at]}(p)`, "Var T;");
+        print(commands);
+        lines.push("End;");
+    });
+
+    return lines.join("\n") + "\n";
+}
+
+/** Объекты каких классов дошли до обращений: строка → классы. */
+function executed(program, random) {
+    const seen = new Map();
+    const shared = {};
+    const run = (name) => {
+        const local = {};
+        const homeOf = place => place === "T" ? local : shared;
+        const valueOf = place => place === "Give()"
+            ? shared.S : homeOf(place)[place];
+        const perform = commands => commands.forEach(item => {
+            if (item.use) {
+                const found = valueOf(item.use);
+
+                seen.set(item.line, (seen.get(item.line) || new Set())
+                    .add(found));
+            } else if (item.put) {
+                homeOf(item.put)[item.put] = /^[AB]\(\)$/u.test(item.value)
+                    ? item.value[0] : valueOf(item.value);
+            } else if (item.call) {
+                run(item.call);
+            } else if (item.loop) {
+                for (let left = Math.floor(random() * 4); left > 0; left--) {
+                    perform(item.loop);
+                }
+            } else if (item.branch) {
+                perform(random() < 0.5 ? item.branch : item.other || []);
+            }
+        });
+
+        perform(program[MACROS.indexOf(name)]);
+    };
+
+    for (let round = 0; round < 60; round++) {
+        /* Макрос запускают и сам по себе, и после других. */
+        if (round % 5 === 0) {
+            Object.keys(shared).forEach(key => delete shared[key]);
+        }
+
+        run(MACROS[Math.floor(random() * MACROS.length)]);
+    }
+
+    return seen;
+}
+
+test("случайные программы: у объекта другого класса имя не меняется", async () => {
+    const count = { allowed: 0, refused: 0, needless: 0, renamed: 0 };
+    const programs = [];
+    const classOf = name => `Class ${name}()\nMacro Common()\nEnd;\nEnd;\n`;
+    const one = classOf("A") + classOf("B") + "Class Box()\nVar item;\nEnd;\n";
+    const seed = Number(process.env.RSL_F2_SEED || 7);
+
+    for (let at = 0; at < PROJECTS; at++) {
+        const random = randomFrom(seed * 1000033 + at);
+        const program = randomProgram(random);
+        const files = { one, two: printed(program), three: "", four: "" };
+        const seen = executed(program, random);
+        const owner = random() < 0.5 ? "A" : "B";
+        const index = indexOf(files, file => file === "one" || random() < 0.5);
+        const { edit, refusal } = await rename(
+            files, index, index.getModule(uriOf("one")),
+            one.indexOf("Common", one.indexOf(`Class ${owner}`)), "Fresh"
+        );
+
+        programs.push(files.two);
+
+        const lines = edit ? applied(files, edit).two.split("\n") : [];
+        const broken = [...seen].find(([line, classes]) => [...classes]
+            .some(name => name && lines[line] !== undefined &&
+                lines[line].includes("Fresh") !== (name === owner)));
+
+        if (refusal) {
+            count.refused++;
+            count.needless += edit && !broken ? 1 : 0;
+
+            if (edit && !broken && process.env.RSL_F2_SHOW) {
+                console.log(refusal + "\n" + files.two);
+            }
+            continue;
+        }
+
+        count.allowed++;
+        count.renamed += lines.filter(line => line.includes("Fresh")).length;
+        assert.ok(!broken, broken && `программа ${at}: ${owner}.Common, строка ` +
+            `${broken[0] + 1}, там бывают ${[...broken[1]].join()}\n` +
+            lines.map((line, row) => `${row + 1} ${line}`).join("\n"));
+    }
+
+    console.log("[METRIC] программ " + PROJECTS + ", " + JSON.stringify(count));
+    assertVaried(programs);
+    assert.ok(count.allowed > PROJECTS / 10, "разрешено мало");
 });
 
 void runPlanned();

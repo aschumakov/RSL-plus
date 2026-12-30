@@ -14,7 +14,8 @@ import {
 import {
     GetDynamicMacroReferencesFromTokens,
     GetImportDefinitionTargetsFromTokens,
-    IImportDefinitionTarget
+    IImportDefinitionTarget,
+    importTitle
 } from "../execMacroDefinition";
 import {
     IRslToken,
@@ -115,7 +116,7 @@ function repeatedImport(
         module,
         reference,
         DiagnosticSeverity.Information,
-        `Модуль ${reference.moduleName} импортирован повторно`,
+        `Модуль ${importTitle(reference)} импортирован повторно`,
         "duplicate-import",
         true,
         {
@@ -214,7 +215,7 @@ export function addSelfImportDiagnostics(
                 module,
                 reference,
                 DiagnosticSeverity.Warning,
-                `Файл импортирует сам себя: ${reference.moduleName}`,
+                `Файл импортирует сам себя: ${importTitle(reference)}`,
                 "self-import"
             ));
         }
@@ -718,7 +719,7 @@ export function reportUnusedImports(
             module,
             info.reference,
             DiagnosticSeverity.Warning,
-            `Импорт ${info.reference.moduleName}, возможно, не используется`,
+            `Импорт ${importTitle(info.reference)}, возможно, не используется`,
             "unused-import",
             true,
             {

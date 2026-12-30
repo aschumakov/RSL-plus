@@ -49,7 +49,7 @@
 - **importedSymbolLookup** — Символы, видимые через Import ТЕКУЩЕГО текста.
 - **macroFileTargets** — ExecMacroFile("файл", "Процедура"): есть ли в файле такая процедура.
 - **memberSet** — Состав класса — один ответ на всех. Тесты: chain-features, class-hierarchy, class-member-diagnostics, platform-module-names, unknown-member-sources.
-- **objectTypeCertainty** — Наверняка ли в переменной лежит объект выведенного класса.
+- **objectTypeCertainty** — Наверняка ли слева от точки объект выведенного класса.
 - **ownClasses** — Сколько классов с таким именем объявлено в файле.
 - **parameterEffects** — Какие переданные переменные процедура меняет у вызывающего.
 - **passwords** — Пароли, записанные прямо в коде.
@@ -59,7 +59,7 @@
 - **pureCalls** — Встроенные функции без последствий: ответ зависит только от аргументов.
 - **referenceGraph** — Граф ссылок проекта: кто из файлов на какое объявление ссылается. Тесты: code-lens.
 - **referenceImportGraph** — Строит транзитивную область поиска по полному лёгкому Import-графу.
-- **referenceIndex** — Компактный точный индекс 32-bit hash идентификаторов по файлам. Тесты: call-hierarchy-identity, compact-facts-sink, compact-file-facts, extended-language-features, interactive-features, module-identity и ещё 6.
+- **referenceIndex** — Компактный точный индекс 32-bit hash идентификаторов по файлам. Тесты: call-hierarchy-identity, compact-facts-sink, compact-file-facts, extended-language-features, interactive-features, module-identity и ещё 7.
 - **referenceShards** — Постоянные записи о ссылках: что и куда ссылается в закрытых файлах. Тесты: persistence-failures, reference-read-count, reference-shards, stable-reference-identity.
 - **referenceSourceFacts** — Строит компактные факты файла без AST: уникальные hashes идентификаторов и нормализованный список Import. Тесты: code-lens, compact-file-facts, identifier-hashes.
 - **referenceSurface** — Что модуль показывает другим файлам — числами, чтобы сравнивать. Тесты: code-lens.
@@ -67,6 +67,7 @@
 - **requestSourceCache** — Прочитанное за один запрос: чтобы один файл не читался дважды.
 - **resolvedImportContext** — Import-контекст документа одним ответом. Тесты: import-chain-context, import-context-platform, platform-libraries.
 - **resolvedType** — Тип выражения как значение, а не как строка.
+- **runReach** — Какие вызовы макроса могут дойти до других макросов файла — сами или через цепочку вызовов.
 - **semanticState** — Одна модель актуальности семантических ответов. Тесты: diagnostic-rules, semantic-state.
 - **shownText** — Встроенные процедуры, которые только показывают свой текст.
 - **transactions** — Что происходит с транзакцией внутри макроса.
@@ -212,11 +213,11 @@
 - **paths** — Пути к файлам, которые сервер читает в runtime.
 - **performanceLogger** — Опциональный файловый профилировщик крупных операций language server. Тесты: server-services.
 - **referenceGraphWorker** — Подсчёт графа ссылок в отдельном потоке: см. referenceGraphService.
-- **scopeResolver** — Что означает имя: вход к резолверу и его кэш. Тесты: access-chain-types, call-hierarchy-identity, chain-features, class-hierarchy, class-member-diagnostics, completion-import-sources и ещё 47.
+- **scopeResolver** — Что означает имя: вход к резолверу и его кэш. Тесты: access-chain-types, call-hierarchy-identity, chain-features, class-hierarchy, class-member-diagnostics, completion-import-sources и ещё 48.
 - **semanticTokens** — Семантическая подсветка порциями. Тесты: interruptible-work, language-features, performance-regressions, scope-index.
 - **server** — Языковой сервер: запуск, связь служб, события документов.
 - **systemSpecialVariables** — Системные переменные в фигурных скобках: `{curdate}`. Тесты: special-variables.
-- **workspaceIndex** — Индекс проекта в памяти: модели файлов, Import, символы. Тесты: access-chain-types, active-closure-priority, argument-count, auto-import-catalog, builtin-names, call-hierarchy-identity и ещё 119.
+- **workspaceIndex** — Индекс проекта в памяти: модели файлов, Import, символы. Тесты: access-chain-types, active-closure-priority, argument-count, auto-import-catalog, builtin-names, call-hierarchy-identity и ещё 120.
 
 ## server/src/diagnostics
 
@@ -306,8 +307,8 @@
 - **parameterInlayHints** — Имя параметра рядом с аргументом вызова. Тесты: parameter-hints-multiline, parameter-inlay-hints.
 - **presentationFeatureRegistry** — Быстрые presentation provider-ы не зависят от semantic/workspace анализа.
 - **qualityFeature** — Отчёт о качестве файла или блока кода.
-- **renameConflicts** — Не поведёт ли чей-то вызов после F2 к другому объявлению. Тесты: rename-projects, rename-safety.
-- **renameProvider** — Переименование символа (F2): допустимо ли имя и какие места править. Тесты: extended-language-features, language-features-extra, rename-projects, rename-safety, scope-resolution, stable-reference-identity.
+- **renameConflicts** — Не поведёт ли чей-то вызов после F2 к другому объявлению. Тесты: rename-projects, rename-safety, rename-speed.
+- **renameProvider** — Переименование символа (F2): допустимо ли имя и какие места править. Тесты: extended-language-features, language-features-extra, rename-projects, rename-safety, rename-speed, scope-resolution и ещё 1.
 - **requestHelpers** — Мелочи, общие для обработчиков запросов.
 - **rslRequests** — Обработчик своего запроса: параметры и ответ — по общему договору.
 - **semanticTokensFeatureRegistry** — Владеет semantic-token lifecycle, resultId и delta-кэшем.

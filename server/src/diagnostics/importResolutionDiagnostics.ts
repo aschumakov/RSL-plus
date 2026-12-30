@@ -5,7 +5,10 @@ import {
 
 import { filePathOfUri } from "../core/identity/filePath";
 import { positionAtOffset } from "../core/documentPosition";
-import { GetImportDefinitionTargetsFromTokens } from "../execMacroDefinition";
+import {
+    GetImportDefinitionTargetsFromTokens,
+    importTitle
+} from "../execMacroDefinition";
 import type { IRslDiagnosticSettings } from "../interfaces";
 import type { IIndexedModule, WorkspaceIndex } from "../workspaceIndex";
 
@@ -44,7 +47,7 @@ export function buildImportResolutionDiagnostics(
                 end: positionAtOffset(module.lex.lineStarts, reference.end)
             },
             message:
-                `Import ${reference.moduleName} неоднозначен: ` +
+                `Import ${importTitle(reference)} неоднозначен: ` +
                 candidates.join(", "),
             source: "RSL parser",
             code: "ambiguous-import",

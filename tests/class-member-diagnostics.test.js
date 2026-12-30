@@ -1002,6 +1002,44 @@ test("тип объекта: вызов, круг цикла и запись с�
         ["глобальная", 0, global + macro("Go", "G = A();\nSetG();\nG.OnlyB();")],
         ["вызов по имени", 0,
             global + macro("Go", 'G = A();\nExecMacro("SetG");\nG.OnlyB();')],
+        ["скобки", 0, global + macro("Go", "G = A();\nSetG();\n(G).OnlyB();")],
+        ["две пары скобок", 0,
+            global + macro("Go", "G = A();\nSetG();\n((G)).OnlyB();")],
+        ["скобки, а вызова нет", 1, global + macro("Go", "G = A();\n(G).OnlyB();")],
+        ["процедура отдаёт переменную", 0, global +
+            macro("Give", "return G;") + macro("Go", "G = A();\nSetG();\n" +
+                "Give().OnlyB();")],
+        ["поле сомнительного объекта", 0, global + "Class C()\nVar f:A;\nEnd;\n" +
+            macro("SetC", "G = C();") + macro("Go", "G = C();\nSetG();\nG.f.OnlyB();")],
+        ["присвоено из сомнительного", 0, global +
+            macro("Give", "return G;") + macro("Go", "Var t;\nG = A();\nSetG();\n" +
+                "t = Give();\nt.OnlyB();")],
+
+        /* Строка сама по себе ничего не запускает. */
+        ["имя в сообщении", 1, global +
+            macro("Go", 'G = A();\nprintln("SetG");\nG.OnlyB();')],
+        ["имя в переменной", 1, global +
+            macro("Go", 'Var t;\nG = A();\nt = "SetG";\nG.OnlyB();')],
+        ["запуск другого макроса", 1, global + macro("Quiet", "") +
+            macro("Go", 'G = A();\nExecMacro("Quiet");\nG.OnlyB();')],
+        ["запуск через другой макрос", 0, global +
+            macro("Deep", 'ExecMacro("SetG");') +
+            macro("Go", 'G = A();\nExecMacro("Deep");\nG.OnlyB();')],
+        ["имя собрано на ходу", 0, global +
+            macro("Go", 'G = A();\nExecMacro("Set" + x);\nG.OnlyB();', "x")],
+        ["ExecMacroFile", 0, global + macro("Go",
+            'G = A();\nExecMacroFile("main.mac", "SetG");\nG.OnlyB();')],
+        ["обработчик", 0, global +
+            macro("Go", 'Var p;\nG = A();\nRunDialog(p, "SetG");\nG.OnlyB();')],
+        ["R2M", 0, "Class Doc()\n Var S;\n" + macro("Set", "S = B();") +
+            macro("Go", 'S = A();\nCallR2M(R2M(this, "Set"));\nS.OnlyB();') +
+            "End;\n"],
+        ["обращение — аргумент вызова", 1, global +
+            macro("Go", "G = A();\nSetG(G.OnlyB());")],
+        ["вызов в соседнем аргументе", 0, global +
+            macro("Go", "G = A();\nPrint(SetG(), G.OnlyB());")],
+        ["макрос в самом значении", 1, global + macro("Make", "SetG();\nreturn A();") +
+            macro("Go", "G = Make();\nG.OnlyB();").replace("Make()", "A(SetG())")],
         ["по ссылке", 0, macro("Fill", "p = B();", "p:@Variant") +
             macro("Go", "Var x = A();\nFill(x);\nx.OnlyB();")],
         ["SetParm", 0, macro("Fill", "SetParm(0, B());", "p") +
