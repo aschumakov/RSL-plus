@@ -1,0 +1,92 @@
+{
+  "version": 3,
+  "summary": "Проверка подписей записей в файле DBF клиента банка.",
+  "classes": [
+    {
+      "name": "TClbDbfSignCheckRSL",
+      "summary": "Файл DBF с подписанными записями.",
+      "members": [
+        {
+          "name": "RecCount",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Число записей. Только чтение."
+        },
+        {
+          "name": "FieldCount",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Число полей. Только чтение."
+        },
+        {
+          "name": "LastError",
+          "isMethod": false,
+          "typeName": "Variant",
+          "description": "Последняя ошибка. Только чтение."
+        },
+        {
+          "name": "Rewind",
+          "isMethod": true,
+          "signature": "Rewind(): Variant",
+          "description": "Переходит к началу файла."
+        },
+        {
+          "name": "Next",
+          "isMethod": true,
+          "signature": "Next(): Variant",
+          "description": "Переходит к следующей записи."
+        },
+        {
+          "name": "Prev",
+          "isMethod": true,
+          "signature": "Prev(): Variant",
+          "description": "Переходит к предыдущей записи."
+        },
+        {
+          "name": "Field",
+          "isMethod": true,
+          "signature": "Field(...): TDBFFieldRSL",
+          "description": "Поле текущей записи."
+        },
+        {
+          "name": "CheckSignature",
+          "isMethod": true,
+          "signature": "CheckSignature(...): Variant",
+          "description": "Проверяет подпись текущей записи."
+        },
+        {
+          "name": "CheckAllSignatures",
+          "isMethod": true,
+          "signature": "CheckAllSignatures(...): Variant",
+          "description": "Проверяет подписи всех записей."
+        }
+      ]
+    },
+    {
+      "name": "TDBFFieldRSL",
+      "summary": "Поле записи DBF.",
+      "members": [
+        {
+          "name": "Name",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Имя поля. Только чтение."
+        },
+        {
+          "name": "Type",
+          "isMethod": false,
+          "typeName": "Variant",
+          "description": "Тип поля. Только чтение."
+        },
+        {
+          "name": "Value",
+          "isMethod": false,
+          "typeName": "Variant",
+          "description": "Значение поля. Только чтение."
+        }
+      ]
+    }
+  ],
+  "procedures": [],
+  "constants": []
+}

@@ -1,0 +1,74 @@
+{
+  "version": 3,
+  "summary": "Кассовый аппарат «Меркурий»: смена, оплата, сторно, отчёты. Требует терминальной части mercterm.",
+  "example": "import mercury;\n\nvar stat = ShiftReportMerc();",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "GetParamMerc",
+      "signature": "GetParamMerc(isOpen: @Integer, isFiscal: @Integer, date: @Date, time: @Time, operation: @Integer, register: @String): Integer",
+      "description": "Состояние аппарата."
+    },
+    {
+      "name": "OpenShiftMerc",
+      "signature": "OpenShiftMerc(operator: Integer, name: String, branch: String): Integer",
+      "description": "Открывает смену."
+    },
+    {
+      "name": "CloseShiftMerc",
+      "signature": "CloseShiftMerc(...): Integer",
+      "description": "Закрывает смену. DLL параметры не читает, хотя в проекте передают дату и время."
+    },
+    {
+      "name": "PayMerc",
+      "signature": "PayMerc(cashier: String, payment: String, sum: Variant, title: String, document: @Integer, register: @String): Integer",
+      "description": "Проводит оплату и возвращает номер документа."
+    },
+    {
+      "name": "StornMerc",
+      "signature": "StornMerc(cashier: String, sum: Variant, title: String, document: @Integer, register: @String): Integer",
+      "description": "Сторнирует оплату."
+    },
+    {
+      "name": "CheckMerc",
+      "signature": "CheckMerc(): Integer",
+      "description": "Проверяет готовность аппарата."
+    },
+    {
+      "name": "ParamMerc",
+      "signature": "ParamMerc(port: Integer, password: String): Integer",
+      "description": "Задаёт порт и пароль связи."
+    },
+    {
+      "name": "OpenTextMerc",
+      "signature": "OpenTextMerc(): Integer",
+      "description": "Начинает печать текста."
+    },
+    {
+      "name": "SendTextMerc",
+      "signature": "SendTextMerc(text: String): Integer",
+      "description": "Печатает строку."
+    },
+    {
+      "name": "CloseTextMerc",
+      "signature": "CloseTextMerc(): Integer",
+      "description": "Завершает печать текста."
+    },
+    {
+      "name": "ShiftReportMerc",
+      "signature": "ShiftReportMerc(): Integer",
+      "description": "Отчёт за смену без закрытия."
+    },
+    {
+      "name": "SetOperatorMerc",
+      "signature": "SetOperatorMerc(operator: Integer, name: String): Integer",
+      "description": "Задаёт кассира."
+    },
+    {
+      "name": "MoneyMerc",
+      "signature": "MoneyMerc(direction: Integer, sum: Variant, cashier: String, title: String): Integer",
+      "description": "Внесение (0) или выдача (1) наличных."
+    }
+  ],
+  "constants": []
+}

@@ -1,0 +1,12 @@
+{
+  "version": 3,
+  "summary": "Печатные формы по шаблону: подставить значения в поля шаблона и вывести текст.",
+  "example": "import prnfrm;\n\nvar form = TRepForm(\"report.txt\");\nvar i = 0;\nform.Value(i) = \"Иванов\";\nform.Write();",
+  "procedures": [],
+  "constants": [],
+  "classes": [],
+  "standardClasses": [
+    "TRepForm",
+    "TPattFieldR"
+  ]
+}

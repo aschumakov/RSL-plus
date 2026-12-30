@@ -8,6 +8,7 @@ import { registerNavigation } from "./commands/navigation";
 import { registerStructuralCommands } from "./commands/structuralSearch";
 import { registerRslDependencyView } from "./dependencyView";
 import { registerEditorCommands } from "./editorCommands";
+import { registerLibraryPages } from "./libraryPage";
 import { registerMacroList } from "./macroList";
 import { registerQualityView } from "./qualityView";
 import {
@@ -38,6 +39,7 @@ export function activate(context: ExtensionContext): void {
     /* Панель зависимостей: спрашивает сервер по узлу, когда его раскрывают. */
     registerRslDependencyView(context, client);
     registerMacroList(context, client);
+    registerLibraryPages(context, client);
 }
 
 export function deactivate(): Promise<void> | undefined {

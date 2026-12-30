@@ -1,0 +1,34 @@
+{
+  "version": 3,
+  "summary": "Заголовок окна терминала и номер процесса. Похоже на учебный пример библиотеки, но в проекте им меняют заголовок окна.",
+  "example": "import rststdll;\n\nsetTermCaption(toAnsi(\"Начисление процентов\"));",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "RslHello",
+      "signature": "RslHello([text: String])",
+      "description": "Проверочная процедура: выводит приветствие."
+    },
+    {
+      "name": "setTermCaption",
+      "signature": "setTermCaption(text: String)",
+      "description": "Меняет заголовок окна терминала. Текст передают в кодировке ANSI."
+    },
+    {
+      "name": "getTermCaption",
+      "signature": "getTermCaption(): Variant",
+      "description": "Заголовок окна терминала."
+    },
+    {
+      "name": "RslPlus",
+      "signature": "RslPlus(...)",
+      "description": "Проверочная процедура."
+    },
+    {
+      "name": "GetProcId",
+      "signature": "GetProcId(): Variant",
+      "description": "Номер процесса терминала."
+    }
+  ],
+  "constants": []
+}

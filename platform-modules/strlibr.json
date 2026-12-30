@@ -1,0 +1,109 @@
+{
+  "version": 3,
+  "summary": "Строковые функции в духе FoxPro: обрезка пробелов, дополнение до длины, поиск и замена символов.",
+  "example": "import strlibr;\n\nvar term = PADL(String(7), 2, \"0\");\nvar pos = AT(\".\", \"12.2020\");",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "LEN",
+      "signature": "LEN(text: String): Variant",
+      "description": "Длина строки."
+    },
+    {
+      "name": "RTRIM",
+      "signature": "RTRIM(text: String): Variant",
+      "description": "Убирает пробелы справа."
+    },
+    {
+      "name": "LTRIM",
+      "signature": "LTRIM(text: String): Variant",
+      "description": "Убирает пробелы слева."
+    },
+    {
+      "name": "ALLTRIM",
+      "signature": "ALLTRIM(text: String): Variant",
+      "description": "Убирает пробелы с обеих сторон."
+    },
+    {
+      "name": "LEFT",
+      "signature": "LEFT(text: String, count: Integer): Variant",
+      "description": "Первые count символов."
+    },
+    {
+      "name": "RIGHT",
+      "signature": "RIGHT(text: String, count: Integer): Variant",
+      "description": "Последние count символов."
+    },
+    {
+      "name": "PADR",
+      "signature": "PADR(text: String, length: Integer, [fill: String]): Variant",
+      "description": "Дополняет строку справа до длины length."
+    },
+    {
+      "name": "PADL",
+      "signature": "PADL(text: String, length: Integer, [fill: String]): Variant",
+      "description": "Дополняет строку слева до длины length: PADL(\"7\", 2, \"0\") даёт «07»."
+    },
+    {
+      "name": "PADC",
+      "signature": "PADC(text: String, length: Integer, [fill: String]): Variant",
+      "description": "Дополняет строку с обеих сторон до длины length."
+    },
+    {
+      "name": "AT",
+      "signature": "AT(what: String, text: String, [number: Integer]): Variant",
+      "description": "Позиция подстроки what в строке text; number — которое по счёту вхождение искать."
+    },
+    {
+      "name": "RAT",
+      "signature": "RAT(what: String, text: String, [number: Integer]): Variant",
+      "description": "То же, что AT, но поиск идёт с конца строки."
+    },
+    {
+      "name": "OCCURS",
+      "signature": "OCCURS(what: String, text: String): Variant",
+      "description": "Сколько раз подстрока what встречается в text."
+    },
+    {
+      "name": "REPLICATE",
+      "signature": "REPLICATE(text: String, count: Integer): Variant",
+      "description": "Повторяет строку count раз."
+    },
+    {
+      "name": "SPACE",
+      "signature": "SPACE(count: Integer): Variant",
+      "description": "Строка из count пробелов."
+    },
+    {
+      "name": "STUFF",
+      "signature": "STUFF(text: String, from: Integer, count: Integer, insert: String): Variant",
+      "description": "Заменяет count символов с позиции from на строку insert."
+    },
+    {
+      "name": "CHRTRAN",
+      "signature": "CHRTRAN(text: String, what: String, with: String): Variant",
+      "description": "Заменяет каждый символ из what символом с тем же номером из with."
+    },
+    {
+      "name": "SUBSTRL",
+      "signature": "SUBSTRL(text: String, from: Integer, [count: Integer]): Variant",
+      "description": "Часть строки с позиции from."
+    },
+    {
+      "name": "ISALPHA",
+      "signature": "ISALPHA(text: String): Variant",
+      "description": "Начинается ли строка с буквы."
+    },
+    {
+      "name": "ISLOWER",
+      "signature": "ISLOWER(text: String): Variant",
+      "description": "Начинается ли строка со строчной буквы."
+    },
+    {
+      "name": "ISUPPER",
+      "signature": "ISUPPER(text: String): Variant",
+      "description": "Начинается ли строка с прописной буквы."
+    }
+  ],
+  "constants": []
+}

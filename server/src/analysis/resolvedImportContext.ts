@@ -151,7 +151,7 @@ export function resolveRslImportContext(
     const closure = collectRslImportClosure(index, uri, {
         seedImports: options.seedImports,
         skipName: importName => {
-            if (platform?.knowsModule(importName)) {
+            if (platform && isPlatformImport(platform, index, importName)) {
                 addPlatformModule(platform, importName, visiblePlatform);
                 collectPlatformState(
                     platform,
@@ -244,6 +244,17 @@ function rememberResolutions(index: WorkspaceIndex): ImportContextIndex {
     };
 }
 
+/** Модуль платформы, а не файл проекта: файл главнее библиотеки. */
+function isPlatformImport(
+    platform: PlatformModuleCatalog,
+    index: ImportContextIndex,
+    moduleName: string
+): boolean {
+    return platform.importsPlatformModule(moduleName, name =>
+        index.resolveWorkspaceFile(name).kind !== "missing" ||
+        index.importedModule(name) !== undefined);
+}
+
 /** Прямой Import: куда он ведёт и всё ли за ним видно. */
 function describeDirectImport(
     index: ImportContextIndex,
@@ -251,7 +262,7 @@ function describeDirectImport(
     platform: PlatformModuleCatalog | undefined,
     visiblePlatform: Set<string>
 ): IRslDirectImport {
-    if (platform?.knowsModule(name)) {
+    if (platform && isPlatformImport(platform, index, name)) {
         addPlatformModule(platform, name, visiblePlatform);
 
         /*
@@ -352,7 +363,7 @@ function describeDirectImport(
 
     const closure = collectRslImportClosure(index, uri, {
         skipName: importName => {
-            if (!platform?.knowsModule(importName)) {
+            if (!platform || !isPlatformImport(platform, index, importName)) {
                 return false;
             }
 
@@ -409,7 +420,8 @@ function describeDirectImport(
                 ...collectRslImportClosure(index, uri, {
                     skipAmbiguous: true,
                     skipName: importName =>
-                        platform?.knowsModule(importName) === true
+                        platform !== undefined &&
+                        isPlatformImport(platform, index, importName)
                 }).modules.map(item => item.uri)
             ]),
         platformModules,
@@ -434,7 +446,7 @@ function collectPlatformState(
     pendingPlatform: Set<string>,
     opaque: Set<string>
 ): void {
-    const queue = [normalizeIdentifier(moduleName)];
+    const queue = [platform.moduleKey(moduleName)];
     const visited = new Set<string>();
 
     for (let at = 0; at < queue.length; at++) {
@@ -450,7 +462,10 @@ function collectPlatformState(
 
         if (state === "loading") {
             pendingPlatform.add(key);
-        } else if (state === "failed" || state === "missing") {
+        } else if (
+            state === "failed" || state === "missing" ||
+            platform.namesUnknown(key)
+        ) {
             opaque.add(key);
         }
 
@@ -462,9 +477,15 @@ function collectPlatformState(
 /** Прикладной модуль и то, что он открывает собой. */
 function addPlatformModule(
     platform: PlatformModuleCatalog,
-    moduleName: string,
+    writtenName: string,
     into: Set<string>
 ): void {
+    /* `osfile.d32` и `osfile` — один модуль под одним именем. */
+    const key = platform.moduleKey(writtenName);
+    const moduleName = key === normalizeIdentifier(writtenName)
+        ? writtenName
+        : key;
+
     if (into.has(moduleName)) {
         return;
     }

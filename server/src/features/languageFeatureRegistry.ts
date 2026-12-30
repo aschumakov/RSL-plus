@@ -126,6 +126,8 @@ export class RslLanguageFeatureRegistry {
             resolveModuleFile: environment.resolveModuleFile
                 ? name => environment.resolveModuleFile!(name)
                 : undefined,
+            canOpenLibraryPages: () =>
+                environment.canOpenLibraryPages?.() === true,
             noteInteractiveActivity: () =>
                 environment.noteInteractiveActivity?.(),
             performance: environment.performance

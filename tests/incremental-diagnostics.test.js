@@ -544,6 +544,7 @@ function laneStand() {
         findBaseClass: () => undefined,
         findResultType: () => undefined,
         knowsModule: () => false,
+        importsPlatformModule: () => false,
         indexState: () => "loaded",
         completionItems: () => [],
         classCompletionItems: () => []

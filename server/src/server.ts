@@ -847,6 +847,7 @@ languageFeatures = new RslLanguageFeatureRegistry({
     index: workspaceIndex,
     resolver: scopeResolver,
     definitionProvider,
+    canOpenLibraryPages: () => editorClient,
     resolveModuleFile: name => moduleFileResolver.resolve(name),
     referenceIndex,
     referenceShards,

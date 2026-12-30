@@ -1,0 +1,90 @@
+{
+  "version": 3,
+  "summary": "Работа с файлами и каталогами на сервере: поиск по маске, удаление, переименование, создание каталога, а также получение GUID. Состав тот же, что у fileop.",
+  "example": "import osfile;\n\nvar name = \"\", attr = 0, size = 0;\nvar found = FileFindFirst(\"C:\\\\Temp\\\\*.txt\", name, attr, size);\n\nwhile (found)\n    if (attr != FILEOP_A_SUBDIR)\n        println(name);\n    end;\n    found = FileFindNext(name, attr, size);\nend;\n\nFileFindClose();",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "FileFindFirst",
+      "signature": "FileFindFirst(mask: String, [name: @String], [attributes: @Integer], [size: @Integer]): Bool",
+      "description": "Находит первый файл по маске. Возвращает имя, атрибуты (сумма констант FILEOP_A_*) и размер; каталоги «.» и «..» пропускает. Даты и времени библиотека не возвращает."
+    },
+    {
+      "name": "FileFindNext",
+      "signature": "FileFindNext([name: @String], [attributes: @Integer], [size: @Integer]): Bool",
+      "description": "Находит следующий файл по той же маске. FALSE — файлов больше нет."
+    },
+    {
+      "name": "FileFindClose",
+      "signature": "FileFindClose(): Bool",
+      "description": "Завершает поиск; вызывайте после каждого FileFindFirst."
+    },
+    {
+      "name": "FileDelete",
+      "signature": "FileDelete(fileName: String): Bool",
+      "description": "Удаляет файл."
+    },
+    {
+      "name": "DirDelete",
+      "signature": "DirDelete(path: String): Bool",
+      "description": "Удаляет каталог."
+    },
+    {
+      "name": "MakeDir",
+      "signature": "MakeDir(path: String): Bool",
+      "description": "Создаёт каталог."
+    },
+    {
+      "name": "FileRename",
+      "signature": "FileRename(from: String, to: String): Bool",
+      "description": "Переименовывает файл."
+    },
+    {
+      "name": "GetCWD",
+      "signature": "GetCWD(): String",
+      "description": "Текущий каталог."
+    },
+    {
+      "name": "GetShortFileName",
+      "signature": "GetShortFileName(fileName: String): String",
+      "description": "Короткое имя файла в виде 8.3."
+    },
+    {
+      "name": "CreateGUID",
+      "signature": "CreateGUID(): String",
+      "description": "Новый GUID в фигурных скобках."
+    }
+  ],
+  "constants": [
+    {
+      "name": "FILEOP_A_NORMAL",
+      "value": "0",
+      "description": "Обычный файл."
+    },
+    {
+      "name": "FILEOP_A_RDONLY",
+      "value": "1",
+      "description": "Только для чтения."
+    },
+    {
+      "name": "FILEOP_A_HIDDEN",
+      "value": "2",
+      "description": "Скрытый файл."
+    },
+    {
+      "name": "FILEOP_A_SYSTEM",
+      "value": "4",
+      "description": "Системный файл."
+    },
+    {
+      "name": "FILEOP_A_SUBDIR",
+      "value": "16",
+      "description": "Каталог."
+    },
+    {
+      "name": "FILEOP_A_ARCH",
+      "value": "32",
+      "description": "Архивный файл."
+    }
+  ]
+}

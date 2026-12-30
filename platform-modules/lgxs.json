@@ -1,0 +1,116 @@
+{
+  "version": 3,
+  "summary": "Управление программами Windows на терминале через OLE Automation: Excel, Word и другие объекты ActiveX.",
+  "example": "import lgxs;\n\nvar excel = TlgActiveX(\"Excel.Application\");\nexcel.Visible = true;\nexcel.Workbooks.Add();",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "TlgActiveX",
+      "signature": "TlgActiveX(name: String, [isNew: Bool]): Object",
+      "description": "Создаёт объект ActiveX по имени приложения, например \"Excel.Application\". Второй параметр — логический; назван по смыслу."
+    },
+    {
+      "name": "lgSetAutoConvert",
+      "signature": "lgSetAutoConvert(on: Bool)",
+      "description": "Включает преобразование типов между RSL и OLE."
+    },
+    {
+      "name": "lgSetReturnDate",
+      "signature": "lgSetReturnDate(mode: Integer)",
+      "description": "Как возвращать даты из OLE."
+    },
+    {
+      "name": "lgSetCurrency",
+      "signature": "lgSetCurrency(on: Bool)",
+      "description": "Передавать деньги в OLE типом Currency."
+    },
+    {
+      "name": "lgSetNULL",
+      "signature": "lgSetNULL(mode: Integer)",
+      "description": "Как передавать NULL в OLE."
+    },
+    {
+      "name": "lgSetANSI",
+      "signature": "lgSetANSI(on: Bool)",
+      "description": "Передавать строки в кодировке ANSI."
+    },
+    {
+      "name": "lgSetAnswer",
+      "signature": "lgSetAnswer(mode: Integer): Integer",
+      "description": "Ждать ли ответа на каждую команду; описано по имени."
+    },
+    {
+      "name": "lgSendQueue",
+      "signature": "lgSendQueue()",
+      "description": "Отправляет накопленные команды на терминал."
+    },
+    {
+      "name": "lgIP",
+      "signature": "lgIP(): String",
+      "description": "IP-адрес терминала."
+    },
+    {
+      "name": "lgMAC",
+      "signature": "lgMAC(): String",
+      "description": "MAC-адрес терминала."
+    },
+    {
+      "name": "lgUserName",
+      "signature": "lgUserName(): String",
+      "description": "Имя пользователя Windows на терминале."
+    },
+    {
+      "name": "lgOleInitialize",
+      "signature": "lgOleInitialize()",
+      "description": "Готовит OLE на терминале."
+    },
+    {
+      "name": "lgOleUnInitialize",
+      "signature": "lgOleUnInitialize()",
+      "description": "Завершает работу OLE на терминале."
+    },
+    {
+      "name": "lgStateConsoleWindow",
+      "signature": "lgStateConsoleWindow(state: Integer): Integer",
+      "description": "Меняет состояние окна терминала."
+    },
+    {
+      "name": "lgIsActive",
+      "signature": "lgIsActive(): Integer",
+      "description": "Активно ли окно терминала."
+    },
+    {
+      "name": "lgIsLiving",
+      "signature": "lgIsLiving(object: Object): Integer",
+      "description": "Работает ли ещё приложение объекта."
+    },
+    {
+      "name": "lgTest",
+      "signature": "lgTest(...)",
+      "description": "Проверочная процедура."
+    }
+  ],
+  "constants": [
+    {
+      "name": "VT_EMPTY",
+      "value": "",
+      "description": "Пустое значение OLE."
+    },
+    {
+      "name": "VT_NULL",
+      "value": "",
+      "description": "Значение NULL в OLE."
+    },
+    {
+      "name": "VT_ERROR",
+      "value": "",
+      "description": "Пропущенный параметр OLE."
+    }
+  ],
+  "variables": [
+    {
+      "name": "lgx",
+      "description": "Переменная библиотеки; назначение по DLL не установлено."
+    }
+  ]
+}

@@ -45,6 +45,11 @@ import {
 } from "./interactiveAnswers";
 import { buildRslHoverContent } from "./hoverFormatter";
 import { buildRslSignatureHelp } from "./signatureHelpProvider";
+import {
+    RSL_STANDARD_PAGE,
+    rslLibraryLocation,
+    rslLibrarySymbolLocation
+} from "../builtins/platformPage";
 import type { RslDefinitionProvider } from "./navigation/definitionProvider";
 import {
     describeFormatSpecifier,
@@ -87,6 +92,13 @@ export interface IRslInteractiveHandlerEnvironment {
     resolveModuleFile?(
         moduleName: string
     ): Promise<ModuleResolution<string>>;
+    /**
+     * Умеет ли редактор показать страницу справки по модулю платформы.
+     *
+     * Её текст отдаёт наше расширение VS Code; другому клиенту адрес
+     * `rsl-library:` открыть нечем.
+     */
+    canOpenLibraryPages?(): boolean;
     noteInteractiveActivity?(): void;
     performance?: PerformanceLogger;
 }
@@ -355,6 +367,17 @@ export function createRslInteractiveHandlers(
                         outcomeName = "import";
                         return context.isStale() ? null : byImport;
                     }
+
+                    const page = await libraryImportPage(
+                        environment,
+                        /* Как написано: к moduleName уже добавлено .mac. */
+                        importReference.rawText
+                    );
+
+                    if (page) {
+                        outcomeName = "library";
+                        return context.isStale() ? null : page;
+                    }
                 }
 
                 if (context.token?.kind === "string") {
@@ -614,8 +637,12 @@ function modelTypeDefinition(
             context.imports
         );
 
-    if (!found || !found.moduleUri) {
+    if (!found) {
         return null;
+    }
+
+    if (!found.moduleUri) {
+        return librarySymbolPage(environment, found.symbol);
     }
 
     const range = environment.index.getDefinitionRange(
@@ -630,6 +657,38 @@ function modelTypeDefinition(
             end: { line: 0, character: 0 }
         }
     };
+}
+
+/** Страница модуля платформы, у которого нет файла. */
+async function libraryImportPage(
+    environment: IRslInteractiveHandlerEnvironment,
+    moduleName: string
+): Promise<Definition | null> {
+    const catalog = environment.resolver.platformModuleCatalog;
+
+    if (!catalog || !environment.canOpenLibraryPages?.()) {
+        return null;
+    }
+
+    await catalog.ensureIndexLoaded();
+
+    return catalog.knowsModule(moduleName)
+        ? rslLibraryLocation(catalog.moduleKey(moduleName)) || null
+        : null;
+}
+
+/** Строка страницы, где описан символ платформы. */
+function librarySymbolPage(
+    environment: IRslInteractiveHandlerEnvironment,
+    symbol: RslSymbol
+): Definition | null {
+    return environment.canOpenLibraryPages?.()
+        ? rslLibrarySymbolLocation(
+            environment.resolver.platformModuleCatalog
+                ?.moduleOfSymbol(symbol) || RSL_STANDARD_PAGE,
+            symbol
+        ) || null
+        : null;
 }
 
 /** Переход по готовой модели: то, что нельзя восстановить по токенам. */
@@ -747,7 +806,13 @@ async function modelDefinition(
                 : { target: base, outcome: "baseInitializer" };
         }
 
-        return { target: null, outcome: "builtin" };
+        return {
+            target: librarySymbolPage(
+                environment,
+                baseClass?.symbol || resolved.symbol
+            ),
+            outcome: "builtin"
+        };
     }
 
     /*

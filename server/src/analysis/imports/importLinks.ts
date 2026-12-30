@@ -79,7 +79,8 @@ export class RslImportLinks {
         const result: string[] = [];
 
         for (const name of names) {
-            if (this.platform?.knowsModule(name) === true) {
+            if (this.platform?.importsPlatformModule(name, written =>
+                this.view.resolveModule(written).kind !== "missing")) {
                 continue;
             }
 

@@ -1,0 +1,84 @@
+{
+  "version": 3,
+  "summary": "Кассовый аппарат ПРИМ: смена, оплата, сторно, отчёты, денежный ящик. Требует терминальной части primterm.",
+  "example": "import prim;\n\nvar stat = CheckPrim();",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "GetParamPrim",
+      "signature": "GetParamPrim(isOpen: @Integer, isFiscal: @Integer, date: @Date, time: @Time, operation: @Integer, register: @String): Integer",
+      "description": "Состояние аппарата."
+    },
+    {
+      "name": "GetStatusPrim",
+      "signature": "GetStatusPrim(isFiscal: @Integer, date: @Date, time: @Time, operation: @Integer, register: @String): Integer",
+      "description": "Состояние аппарата без признака смены."
+    },
+    {
+      "name": "OpenShiftPrim",
+      "signature": "OpenShiftPrim(operator: Integer, name: String, date: Date, time: Time, ...): Integer",
+      "description": "Открывает смену."
+    },
+    {
+      "name": "CloseShiftPrim",
+      "signature": "CloseShiftPrim(date: Date, time: Time, type: Integer, cashOut: Integer): Integer",
+      "description": "Закрывает смену."
+    },
+    {
+      "name": "PayPrim",
+      "signature": "PayPrim(date: Date, time: Time, branch: String, cashier: String, payment: String, sum: String, ...): Integer",
+      "description": "Проводит оплату. Всего DLL читает до 15 параметров."
+    },
+    {
+      "name": "StornPrim",
+      "signature": "StornPrim(date: Date, time: Time, branch: String, cashier: String, payment: String, sum: String, ...): Integer",
+      "description": "Сторнирует оплату."
+    },
+    {
+      "name": "CheckPrim",
+      "signature": "CheckPrim(): Integer",
+      "description": "Проверяет готовность аппарата."
+    },
+    {
+      "name": "ParamPrim",
+      "signature": "ParamPrim(port: Integer, password: String, x: Integer, y: Integer, offset: Integer, timeout: Integer): Integer",
+      "description": "Задаёт порт, пароль, положение печати и время ожидания."
+    },
+    {
+      "name": "OpenTextPrim",
+      "signature": "OpenTextPrim(date: Date, time: Time): Integer",
+      "description": "Начинает печать текста."
+    },
+    {
+      "name": "SendTextPrim",
+      "signature": "SendTextPrim(text: String): Integer",
+      "description": "Печатает строку."
+    },
+    {
+      "name": "CloseTextPrim",
+      "signature": "CloseTextPrim(): Integer",
+      "description": "Завершает печать текста."
+    },
+    {
+      "name": "ShiftReportPrim",
+      "signature": "ShiftReportPrim(date: Date, time: Time): Integer",
+      "description": "Отчёт за смену без закрытия."
+    },
+    {
+      "name": "SetOperatorPrim",
+      "signature": "SetOperatorPrim(operator: Integer, name: String): Integer",
+      "description": "Задаёт кассира."
+    },
+    {
+      "name": "MoneyPrim",
+      "signature": "MoneyPrim(direction: Integer, date: Date, time: Time, sum: String): Integer",
+      "description": "Внесение (0) или выдача (1) наличных."
+    },
+    {
+      "name": "OpenBoxPrim",
+      "signature": "OpenBoxPrim(): Integer",
+      "description": "Открывает денежный ящик."
+    }
+  ],
+  "constants": []
+}

@@ -318,7 +318,7 @@ test("состав перенесённых модулей на месте", asy
         ["setFieldValue", "CFormInter"]
     ]) {
         assert.deepStrictEqual(
-            known.modulesDeclaring(name),
+            known.modulesDescribing(name),
             [module],
             name + " обязан числиться за " + module
         );

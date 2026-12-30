@@ -1,5 +1,7 @@
 {
   "version": 3,
+  "summary": "Работа с базой данных: соединение, SQL-команды с параметрами и наборы записей.",
+  "example": "import rsd;\n\nvar cmd = RsdCommand(\"select t_Name from dparty_dbt where t_PartyID = :id\");\ncmd.AddParam(\"id\", RSDBP_IN, 1);\n\nvar rs = RsdRecordset(cmd);\n\nwhile (rs.MoveNext())\n    println(rs.Value(\"t_Name\"));\nend;",
   "classes": [
     {
       "name": "RsdEnvironment",
@@ -47,6 +49,24 @@
           "isMethod": true,
           "signature": "ClearErrors(): Bool",
           "description": "Очищает коллекцию ошибок."
+        },
+        {
+          "name": "State",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Состояние окружения. Только чтение."
+        },
+        {
+          "name": "ClientEncoding",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Кодировка строк макроса: RSDENC_OEM или RSDENC_ANSI."
+        },
+        {
+          "name": "ServerEncoding",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Кодировка строк на сервере: RSDENC_OEM или RSDENC_ANSI."
         }
       ]
     },
@@ -113,6 +133,42 @@
           "isMethod": true,
           "signature": "IsInTrans(): Bool",
           "description": "Проверяет, выполняется ли транзакция."
+        },
+        {
+          "name": "Cancel",
+          "isMethod": true,
+          "signature": "Cancel()",
+          "description": "Прерывает выполняемую операцию."
+        },
+        {
+          "name": "CustomConString",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Дополнительная строка соединения; описано по имени."
+        },
+        {
+          "name": "Timeout",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Время ожидания."
+        },
+        {
+          "name": "State",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Состояние соединения. Только чтение."
+        },
+        {
+          "name": "ClientEncoding",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Кодировка строк макроса: RSDENC_OEM или RSDENC_ANSI."
+        },
+        {
+          "name": "ServerEncoding",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Кодировка строк на сервере: RSDENC_OEM или RSDENC_ANSI."
         }
       ]
     },
@@ -136,7 +192,7 @@
           "name": "CursorType",
           "isMethod": false,
           "typeName": "Integer",
-          "description": "Тип курсора набора данных: RSDVAL_STATIC, RSDVAL_DYNAMIC, RSDVAL_FORVARD_ONLY или RSDVAL_KEYSET_DRIVEN."
+          "description": "Тип курсора набора данных: RSDVAL_STATIC, RSDVAL_DYNAMIC, RSDVAL_FORWARD_ONLY или RSDVAL_KEYSET_DRIVEN."
         },
         {
           "name": "BlockSize",
@@ -204,6 +260,66 @@
           "isMethod": true,
           "signature": "AddUserCmdParam(nameParm: String, nameField: String, versionValue: Integer): Bool",
           "description": "Добавляет специальный параметр к пользовательской команде набора данных: AutoRefresh, DeleteCommand, InsertCommand, InsupdCommand, RefreshCommand или UpdateCommand."
+        },
+        {
+          "name": "Cancel",
+          "isMethod": true,
+          "signature": "Cancel()",
+          "description": "Прерывает выполнение команды."
+        },
+        {
+          "name": "Timeout",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Время ожидания выполнения."
+        },
+        {
+          "name": "CmdType",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Что лежит в CmdText: RsdCmdText, RsdCmdTable или RsdCmdStoredProc."
+        },
+        {
+          "name": "Prepared",
+          "isMethod": false,
+          "typeName": "Bool",
+          "description": "Готовить команду на сервере один раз; описано по имени."
+        },
+        {
+          "name": "Options",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Параметры выполнения; значения по DLL не установлены."
+        },
+        {
+          "name": "State",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Состояние команды. Только чтение."
+        },
+        {
+          "name": "AppendParamChunk",
+          "isMethod": true,
+          "signature": "AppendParamChunk(...)",
+          "description": "Дописывает порцию данных к длинному параметру; описано по имени."
+        },
+        {
+          "name": "ParamArraySize",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Размер массива значений параметра."
+        },
+        {
+          "name": "ClientEncoding",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Кодировка строк макроса: RSDENC_OEM или RSDENC_ANSI."
+        },
+        {
+          "name": "ServerEncoding",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Кодировка строк на сервере: RSDENC_OEM или RSDENC_ANSI."
         }
       ]
     },
@@ -227,7 +343,7 @@
           "name": "CursorType",
           "isMethod": false,
           "typeName": "Integer",
-          "description": "Тип курсора: RSDVAL_STATIC, RSDVAL_DYNAMIC, RSDVAL_FORVARD_ONLY или RSDVAL_KEYSET_DRIVEN."
+          "description": "Тип курсора: RSDVAL_STATIC, RSDVAL_DYNAMIC, RSDVAL_FORWARD_ONLY или RSDVAL_KEYSET_DRIVEN."
         },
         {
           "name": "BOF",
@@ -407,6 +523,108 @@
           "isMethod": true,
           "signature": "Refresh(): Bool",
           "description": "Обновление набора данных."
+        },
+        {
+          "name": "RefreshRecord",
+          "isMethod": true,
+          "signature": "RefreshRecord()",
+          "description": "Перечитывает текущую запись."
+        },
+        {
+          "name": "AutoincField",
+          "isMethod": false,
+          "typeName": "Variant",
+          "description": "Поле с автоматической нумерацией."
+        },
+        {
+          "name": "SequenceName",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Последовательность Oracle для поля AutoincField."
+        },
+        {
+          "name": "MoreResults",
+          "isMethod": true,
+          "signature": "MoreResults(): Bool",
+          "description": "Переходит к следующему набору результатов команды."
+        },
+        {
+          "name": "Find",
+          "isMethod": true,
+          "signature": "Find(...): Bool",
+          "description": "Ищет запись в наборе. Состав параметров по DLL не установлен."
+        },
+        {
+          "name": "AutoTimestamp",
+          "isMethod": false,
+          "typeName": "Variant",
+          "description": "Автоматическая отметка времени; описано по имени."
+        },
+        {
+          "name": "DepFields",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Поля зависимых таблиц для обновления записи; описано по имени."
+        },
+        {
+          "name": "DepTables",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Зависимые таблицы для обновления записи; описано по имени."
+        },
+        {
+          "name": "JoinCond",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Условие соединения таблиц."
+        },
+        {
+          "name": "WhereCond",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Условие отбора."
+        },
+        {
+          "name": "Sort",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Порядок сортировки набора."
+        },
+        {
+          "name": "Filter",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Условие отбора записей в наборе."
+        },
+        {
+          "name": "ClearFields",
+          "isMethod": true,
+          "signature": "ClearFields()",
+          "description": "Удаляет описание полей набора."
+        },
+        {
+          "name": "AddField",
+          "isMethod": true,
+          "signature": "AddField(name: String, type: Integer, [size: Integer], [scale: Integer])",
+          "description": "Добавляет поле в набор, который собирают без запроса; type — константа V_*."
+        },
+        {
+          "name": "SortOn",
+          "isMethod": true,
+          "signature": "SortOn(...)",
+          "description": "Сортирует набор. Состав параметров по DLL не установлен."
+        },
+        {
+          "name": "ClientEncoding",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Кодировка строк макроса: RSDENC_OEM или RSDENC_ANSI."
+        },
+        {
+          "name": "ServerEncoding",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Кодировка строк на сервере: RSDENC_OEM или RSDENC_ANSI."
         }
       ]
     },
@@ -443,6 +661,18 @@
           "isMethod": false,
           "typeName": "Variant",
           "description": "код ошибки драйвера (RO)."
+        },
+        {
+          "name": "HelpFile",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Файл справки по ошибке. Только чтение."
+        },
+        {
+          "name": "HelpContextID",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Номер раздела справки. Только чтение."
         }
       ]
     },
@@ -485,6 +715,73 @@
           "isMethod": true,
           "signature": "Write(value, [count: Integer]): Bool",
           "description": "Записывает поле типа BLOB."
+        },
+        {
+          "name": "Type",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Тип поля. Только чтение."
+        },
+        {
+          "name": "Attributes",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Атрибуты поля."
+        },
+        {
+          "name": "Precision",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Число значащих цифр."
+        },
+        {
+          "name": "NumericScale",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Число цифр после точки."
+        },
+        {
+          "name": "DefinedSize",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Объявленный размер поля."
+        },
+        {
+          "name": "ActualSize",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Размер текущего значения. Только чтение."
+        },
+        {
+          "name": "OriginalVal",
+          "isMethod": false,
+          "typeName": "Variant",
+          "description": "Значение до правки. Только чтение."
+        },
+        {
+          "name": "UnderlyingVal",
+          "isMethod": false,
+          "typeName": "Variant",
+          "description": "Значение в базе. Только чтение."
+        },
+        {
+          "name": "NumProps",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Число дополнительных свойств поля. Только чтение."
+        },
+        {
+          "name": "Prop",
+          "isMethod": false,
+          "signature": "Prop(index: Variant): Variant",
+          "description": "Дополнительное свойство поля. Только чтение.",
+          "typeName": "Variant"
+        },
+        {
+          "name": "Readonly",
+          "isMethod": false,
+          "typeName": "Bool",
+          "description": "Поле только для чтения."
         }
       ]
     },
@@ -527,12 +824,141 @@
           "isMethod": true,
           "signature": "SetStatusPtr(pStatus)",
           "description": "Управляет внутренним буфером."
+        },
+        {
+          "name": "Size",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Размер значения. Только чтение."
+        },
+        {
+          "name": "IsNull",
+          "isMethod": false,
+          "typeName": "Bool",
+          "description": "Значение параметра — NULL. Только чтение."
+        },
+        {
+          "name": "IsTrunc",
+          "isMethod": false,
+          "typeName": "Bool",
+          "description": "Значение обрезано. Только чтение."
+        },
+        {
+          "name": "BlobFilename",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Файл, через который передаётся BLOB."
         }
       ]
+    },
+    {
+      "name": "TRsdError",
+      "summary": "Ошибка RSD, пойманная в OnError.",
+      "members": [
+        {
+          "name": "Environment",
+          "isMethod": false,
+          "typeName": "RsdEnvironment",
+          "description": "Окружение, в котором лежат подробности ошибки. Только чтение."
+        },
+        {
+          "name": "ToString",
+          "isMethod": true,
+          "signature": "ToString(): String",
+          "description": "Текст ошибки."
+        }
+      ]
+    },
+    {
+      "name": "RsdTrnManager",
+      "summary": "Общая транзакция для нескольких соединений.",
+      "members": [
+        {
+          "name": "BeginTrans",
+          "isMethod": true,
+          "signature": "BeginTrans()",
+          "description": "Начинает транзакцию."
+        },
+        {
+          "name": "CommitTrans",
+          "isMethod": true,
+          "signature": "CommitTrans()",
+          "description": "Подтверждает транзакцию."
+        },
+        {
+          "name": "RollbackTrans",
+          "isMethod": true,
+          "signature": "RollbackTrans()",
+          "description": "Отменяет транзакцию."
+        },
+        {
+          "name": "AddConnection",
+          "isMethod": true,
+          "signature": "AddConnection(connection: RsdConnection)",
+          "description": "Добавляет соединение."
+        },
+        {
+          "name": "RemoveConnection",
+          "isMethod": true,
+          "signature": "RemoveConnection(connection: RsdConnection)",
+          "description": "Убирает соединение."
+        }
+      ]
+    },
+    {
+      "name": "RslDataProvider",
+      "summary": "Поставщик данных для других модулей. Своих методов для макросов у него нет.",
+      "members": []
     }
   ],
   "procedures": [],
-  "constants": [],
+  "constants": [
+    {
+      "name": "V_BLOB",
+      "value": "",
+      "description": "Тип BLOB — двоичные данные."
+    },
+    {
+      "name": "V_CLOB",
+      "value": "",
+      "description": "Тип CLOB — длинный текст."
+    },
+    {
+      "name": "V_WCLOB",
+      "value": "",
+      "description": "Тип NCLOB — длинный текст в Unicode."
+    },
+    {
+      "name": "V_WSTRING",
+      "value": "",
+      "description": "Строка в Unicode."
+    },
+    {
+      "name": "RSDRVER_NONE",
+      "value": "",
+      "description": "Версия записи не задана."
+    },
+    {
+      "name": "RSDENC_OEM",
+      "value": "",
+      "description": "Кодировка OEM (CP866)."
+    },
+    {
+      "name": "RSDENC_ANSI",
+      "value": "",
+      "description": "Кодировка ANSI (CP1251)."
+    },
+    {
+      "name": "DS_PROP_CHILDREN_FIELD",
+      "value": "",
+      "description": "Вид дополнительного свойства поля; назначение описано по имени."
+    },
+    {
+      "name": "DS_PROP_BLOB_MEMSIZE",
+      "value": "",
+      "description": "Вид дополнительного свойства поля: размер BLOB в памяти; описано по имени."
+    }
+  ],
   "variables": [
     {
       "name": "RslDefCon",

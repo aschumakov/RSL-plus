@@ -26,7 +26,7 @@ import { unused } from "./commands/unused";
 import { changedFiles } from "./changedFiles";
 import { findUnusedLibraryDefinitions } from "./declarations";
 import { outputFor } from "./hiddenNumbers";
-import { platformReference } from "./platformReference";
+import { platformReference } from "../builtins/platformReference";
 import { RslCliCatalog, SILENT_UNINDEXED } from "../indexing/projectCatalog";
 import {
     type IRslQueryArguments,

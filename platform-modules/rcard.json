@@ -1,0 +1,35 @@
+{
+  "version": 3,
+  "summary": "Считыватель банковских карт на терминале. Требует терминальной части rcard_t.d32.",
+  "example": "import rcard;\n\nvar hash = \"\", error = \"\";\nvar code = GetPan(hash, error);",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "GetPan",
+      "signature": "GetPan(...): Integer",
+      "description": "Считывает карту и возвращает код ошибки. Результат чтения отдаёт через параметры."
+    },
+    {
+      "name": "GetChangeStatus",
+      "signature": "GetChangeStatus(...): Integer",
+      "description": "Ждёт изменения состояния карты: вставлена или извлечена. Состав параметров по DLL не установлен."
+    },
+    {
+      "name": "Mutex",
+      "signature": "Mutex(lock: Bool): Bool",
+      "description": "Занимает считыватель (TRUE) или освобождает его (FALSE), чтобы им не пользовались одновременно."
+    }
+  ],
+  "constants": [
+    {
+      "name": "RCARD_EJECT",
+      "value": "",
+      "description": "Карта извлечена."
+    },
+    {
+      "name": "RCARD_INSERT",
+      "value": "",
+      "description": "Карта вставлена."
+    }
+  ]
+}

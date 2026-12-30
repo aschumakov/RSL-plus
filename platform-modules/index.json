@@ -337,9 +337,10 @@
     },
     "rsd": {
       "file": "rsd.json",
-      "classes": 7,
+      "library": "RSD.d32",
+      "classes": 10,
       "procedures": 0,
-      "constants": 0,
+      "constants": 9,
       "membersComplete": true,
       "variables": 1,
       "imports": [
@@ -464,8 +465,9 @@
     },
     "winforms": {
       "file": "winforms.json",
+      "library": "winforms.d32",
       "classes": 7,
-      "procedures": 1,
+      "procedures": 2,
       "constants": 36,
       "membersComplete": true
     },
@@ -492,6 +494,350 @@
       "classes": 3,
       "procedures": 4,
       "constants": 10
+    },
+    "trlocale": {
+      "file": "trlocale.json",
+      "library": "trlocale.d32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 7,
+      "constants": 0
+    },
+    "osfile": {
+      "file": "osfile.json",
+      "library": "osfile.d32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 10,
+      "constants": 6
+    },
+    "fileop": {
+      "file": "fileop.json",
+      "library": "fileop.d32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 10,
+      "constants": 6
+    },
+    "trsl": {
+      "file": "trsl.json",
+      "library": "trsl.d32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 34,
+      "constants": 0
+    },
+    "strlibr": {
+      "file": "strlibr.json",
+      "library": "STRLIBR.D32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 20,
+      "constants": 0
+    },
+    "lgs": {
+      "file": "lgs.json",
+      "library": "lgs.d32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 15,
+      "constants": 0
+    },
+    "lgs_old": {
+      "file": "lgs_old.json",
+      "library": "lgs_old.d32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 25,
+      "constants": 13
+    },
+    "rcard": {
+      "file": "rcard.json",
+      "library": "rcard.d32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 3,
+      "constants": 2
+    },
+    "paxsp30srv": {
+      "file": "paxsp30srv.json",
+      "library": "paxsp30srv.d32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 5,
+      "constants": 0
+    },
+    "socket": {
+      "file": "socket.json",
+      "library": "socket.d32",
+      "undocumented": true,
+      "classes": 1,
+      "procedures": 0,
+      "constants": 0,
+      "membersComplete": true
+    },
+    "unzip": {
+      "file": "unzip.json",
+      "library": "unzip.d32",
+      "undocumented": true,
+      "classes": 1,
+      "procedures": 3,
+      "constants": 0,
+      "membersComplete": true
+    },
+    "xlsclips": {
+      "file": "xlsclips.json",
+      "library": "xlsclips.d32",
+      "undocumented": true,
+      "classes": 1,
+      "procedures": 0,
+      "constants": 0,
+      "membersComplete": true
+    },
+    "HMACSHA256": {
+      "file": "hmacsha256.json",
+      "library": "HMACSHA256.d32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 1,
+      "constants": 0
+    },
+    "rsdhook": {
+      "file": "rsdhook.json",
+      "library": "rsdhook.d32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 2,
+      "constants": 0
+    },
+    "clip": {
+      "file": "clip.json",
+      "library": "clip.d32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 2,
+      "constants": 0
+    },
+    "procinfo": {
+      "file": "procinfo.json",
+      "library": "procinfo.d32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 2,
+      "constants": 0
+    },
+    "PressKey": {
+      "file": "presskey.json",
+      "library": "PressKey.d32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 1,
+      "constants": 0
+    },
+    "rststdll": {
+      "file": "rststdll.json",
+      "library": "rststdll.d32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 5,
+      "constants": 0
+    },
+    "tsric32": {
+      "file": "tsric32.json",
+      "library": "tsric32.d32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 2,
+      "constants": 0
+    },
+    "RsbWebInter": {
+      "file": "rsbwebinter.json",
+      "library": "RsbWebInter.d32",
+      "undocumented": true,
+      "classes": 1,
+      "procedures": 1,
+      "constants": 0,
+      "membersComplete": true
+    },
+    "RtRegEx": {
+      "file": "rtregex.json",
+      "library": "RtRegEx.d32",
+      "undocumented": true,
+      "classes": 1,
+      "procedures": 0,
+      "constants": 0,
+      "membersComplete": true
+    },
+    "prnfrm": {
+      "file": "prnfrm.json",
+      "library": "prnfrm.d32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 0,
+      "constants": 0
+    },
+    "lgxs": {
+      "file": "lgxs.json",
+      "library": "lgxs.d32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 17,
+      "constants": 3
+    },
+    "LGXSE": {
+      "file": "lgxse.json",
+      "library": "LGXSE.D32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 27,
+      "constants": 12
+    },
+    "dtb": {
+      "file": "dtb.json",
+      "library": "DTB.D32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 45,
+      "constants": 5
+    },
+    "VCLRSL": {
+      "file": "vclrsl.json",
+      "library": "VCLRSL.D32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 35,
+      "constants": 409
+    },
+    "doctor": {
+      "file": "doctor.json",
+      "library": "DOCTOR.D32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 61,
+      "constants": 0
+    },
+    "DSKLIBR": {
+      "file": "dsklibr.json",
+      "library": "DSKLIBR.D32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 12,
+      "constants": 0
+    },
+    "kkm95": {
+      "file": "kkm95.json",
+      "library": "kkm95.d32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 15,
+      "constants": 0
+    },
+    "MERCURY": {
+      "file": "mercury.json",
+      "library": "MERCURY.D32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 13,
+      "constants": 0
+    },
+    "PRIM": {
+      "file": "prim.json",
+      "library": "PRIM.D32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 15,
+      "constants": 0
+    },
+    "NCR_SERV": {
+      "file": "ncr_serv.json",
+      "library": "NCR_SERV.D32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 4,
+      "constants": 0
+    },
+    "NCR": {
+      "file": "ncr.json",
+      "library": "NCR.D32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 10,
+      "constants": 0
+    },
+    "DELARUE": {
+      "file": "delarue.json",
+      "library": "DELARUE.D32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 4,
+      "constants": 0
+    },
+    "printer": {
+      "file": "printer.json",
+      "library": "printer.d32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 1,
+      "constants": 0
+    },
+    "decode": {
+      "file": "decode.json",
+      "library": "decode.d32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 2,
+      "constants": 0
+    },
+    "clbdbsgn": {
+      "file": "clbdbsgn.json",
+      "library": "clbdbsgn.d32",
+      "undocumented": true,
+      "classes": 2,
+      "procedures": 0,
+      "constants": 0,
+      "membersComplete": true
+    },
+    "iabs": {
+      "file": "iabs.json",
+      "library": "iabs.d32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 0,
+      "constants": 0,
+      "namesUnknown": true
+    },
+    "iabsdw": {
+      "file": "iabsdw.json",
+      "library": "iabsdw.d32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 0,
+      "constants": 0,
+      "namesUnknown": true
+    },
+    "lg": {
+      "file": "lg.json",
+      "library": "lg.d32",
+      "undocumented": true,
+      "classes": 0,
+      "procedures": 0,
+      "constants": 0
+    },
+    "lom": {
+      "file": "lom.json",
+      "library": "lom.d32",
+      "undocumented": true,
+      "classes": 4,
+      "procedures": 5,
+      "constants": 0
+    },
+    "_RSForms": {
+      "file": "_rsforms.json",
+      "library": "_RSForms.d32",
+      "undocumented": true,
+      "classes": 14,
+      "procedures": 9,
+      "constants": 97
     }
   }
 }

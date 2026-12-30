@@ -10,6 +10,7 @@
 - **documentOpenPolicy** — Кто имеет право открыть документ в редакторе. Тесты: document-open-policy.
 - **editorCommands** — Команды редактора: Enter с завершением блока, выделение блока, свёртка макросов, запрос через буфер.
 - **extension** — Точка входа расширения. Тесты: extension-activation.
+- **libraryPage** — Страница справки по модулю платформы.
 - **macroList** — Команда «Показать список макросов» и счётчик в строке состояния.
 - **qualityHtml** — Страница отчёта о качестве кода. Тесты: quality-report.
 - **qualityView** — Отчёт о качестве кода во вкладке рядом с файлом. Тесты: quality-view.
@@ -63,7 +64,7 @@
 - **referenceSurface** — Что модуль показывает другим файлам — числами, чтобы сравнивать. Тесты: code-lens.
 - **references** — Поиск ссылок на символ: по открытым файлам и по всему проекту. Тесты: dynamic-references, language-features, reference-read-count, reference-shards, stable-reference-identity, workspace-resolution.
 - **requestSourceCache** — Прочитанное за один запрос: чтобы один файл не читался дважды.
-- **resolvedImportContext** — Import-контекст документа одним ответом. Тесты: import-chain-context, import-context-platform.
+- **resolvedImportContext** — Import-контекст документа одним ответом. Тесты: import-chain-context, import-context-platform, platform-libraries.
 - **resolvedType** — Тип выражения как значение, а не как строка.
 - **semanticState** — Одна модель актуальности семантических ответов. Тесты: diagnostic-rules, semantic-state.
 - **shownText** — Встроенные процедуры, которые только показывают свой текст.
@@ -116,7 +117,9 @@
 ## server/src/builtins
 
 - **builtinSymbol** — Подпись кончается объявленным типом результата. Тесты: class-hierarchy.
-- **platformModuleCatalog** — Классы и процедуры прикладных модулей платформы (CommonInter и прочие). Тесты: access-chain-types, chain-features, completion-differential, dependency-tree, diagnostics-cache-lanes, extended-language-features и ещё 15.
+- **platformModuleCatalog** — Классы и процедуры прикладных модулей платформы (CommonInter и прочие). Тесты: access-chain-types, chain-features, completion-differential, dependency-tree, diagnostics-cache-lanes, extended-language-features и ещё 16.
+- **platformPage** — Страница справки по модулю платформы: её открывает переход по имени, у которого нет исходника. Тесты: platform-libraries.
+- **platformReference** — Справка по платформе: стандартная библиотека RSL и модули поставки (rsd, BankInter, osfile.d32…). Тесты: platform-libraries.
 - **standardHandlers** — Стандартные обработчики RS-Bank: макросы, которые зовёт сама система.
 - **standardLibraryData** — Встроенные процедуры, классы и константы RSL: данные. Тесты: extended-language-features.
 
@@ -137,7 +140,6 @@
 - **mcpTools** — Инструменты MCP: четыре действия вместо команд со своими ключами. Тесты: cli-answers, cli-project-queries, edit-review, library-queries.
 - **orphanCalls** — Вызовы, которые нельзя приписать объявлению: что о них ответить.
 - **platformModules** — Каталог модулей платформы: только перечень, без состава модулей.
-- **platformReference** — Справка по платформе для агента: стандартная библиотека RSL и 73 модуля поставки (rsd, BankInter, CommonInter…).
 - **projectCheck** — Проверка файлов с настройками проекта для команд запросов.
 - **queryArguments** — Аргументы команд запросов: разбор, корень проекта, библиотеки, файлы. Тесты: library-editor-settings, path-spelling.
 - **queryCommandList** — Команды запросов к проекту.
@@ -199,7 +201,7 @@
 
 ## server/src
 
-- **defaults** — Встроенные символы стандартной библиотеки: готовый каталог. Тесты: access-chain-types, chain-features, diagnostics-cache-lanes, diagnostics, extended-language-features, fast-completion и ещё 14.
+- **defaults** — Встроенные символы стандартной библиотеки: готовый каталог. Тесты: access-chain-types, chain-features, diagnostics-cache-lanes, diagnostics, extended-language-features, fast-completion и ещё 15.
 - **diagnostics** — Точка входа диагностик. Тесты: class-member-diagnostics, diagnostic-rules, diagnostic-visibility, diagnostics, execution-flow, expression-checks и ещё 23.
 - **execMacroDefinition** — Имена макросов и файлов в строках: ExecMacro, ExecMacroFile, Import. Тесты: catalog-warmup, import-extractors, import-file-definition.
 - **folding** — Строит folding ranges на общем RSL token stream. Тесты: language-reference, parser-regressions.
@@ -208,11 +210,11 @@
 - **paths** — Пути к файлам, которые сервер читает в runtime.
 - **performanceLogger** — Опциональный файловый профилировщик крупных операций language server. Тесты: server-services.
 - **referenceGraphWorker** — Подсчёт графа ссылок в отдельном потоке: см. referenceGraphService.
-- **scopeResolver** — Что означает имя: вход к резолверу и его кэш. Тесты: access-chain-types, call-hierarchy-identity, chain-features, class-hierarchy, class-member-diagnostics, completion-import-sources и ещё 45.
+- **scopeResolver** — Что означает имя: вход к резолверу и его кэш. Тесты: access-chain-types, call-hierarchy-identity, chain-features, class-hierarchy, class-member-diagnostics, completion-import-sources и ещё 46.
 - **semanticTokens** — Семантическая подсветка порциями. Тесты: interruptible-work, language-features, performance-regressions, scope-index.
 - **server** — Языковой сервер: запуск, связь служб, события документов.
 - **systemSpecialVariables** — Системные переменные в фигурных скобках: `{curdate}`. Тесты: special-variables.
-- **workspaceIndex** — Индекс проекта в памяти: модели файлов, Import, символы. Тесты: access-chain-types, active-closure-priority, argument-count, auto-import-catalog, builtin-names, call-hierarchy-identity и ещё 116.
+- **workspaceIndex** — Индекс проекта в памяти: модели файлов, Import, символы. Тесты: access-chain-types, active-closure-priority, argument-count, auto-import-catalog, builtin-names, call-hierarchy-identity и ещё 117.
 
 ## server/src/diagnostics
 
@@ -241,7 +243,7 @@
 - **nameCheckScopes** — Общие факты об именах и областях для проверок имён.
 - **overrideChecks** — Метод класса-наследника не совпадает по сигнатуре с методом базового класса.
 - **passwordDiagnostics** — Пароль, записанный прямо в коде: поиск — в analysis/passwords.
-- **platformModuleDiagnostics** — Имя описано в прикладном модуле, который файл не подключает. Тесты: platform-module-names.
+- **platformModuleDiagnostics** — Имя описано в прикладном модуле, который файл не подключает. Тесты: platform-libraries, platform-module-names.
 - **redundantImportDiagnostics** — Import, который уже приходит через другой Import.
 - **ruleRegistry** — Реестр проверок: что за проверка, когда её результат устаревает и что нужно посчитать до неё. Тесты: condition-assignment, diagnostic-rules, diagnostic-visibility, diagnostics-cache-lanes, diagnostics.
 - **ruleSeverity** — Уровень каждого правила задаётся настройкой.
@@ -460,6 +462,7 @@
 ## shared/protocol
 
 - **dependencies** — Запросы панели зависимостей.
+- **libraryPage** — Страница справки по модулю платформы: схема адреса и запрос текста.
 - **navigation** — Запросы блока под курсором и заглушки модуля.
 - **position** — Место и диапазон в файле.
 - **quality** — Отчёт о качестве кода: что в файле стоит упростить.

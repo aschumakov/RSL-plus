@@ -1,0 +1,28 @@
+{
+  "version": 3,
+  "summary": "Диспенсер банкнот De La Rue: загрузка кассет и выдача денег. Требует терминальной части delaruet.",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "Param",
+      "signature": "Param(port: Integer, value: Integer): Integer",
+      "description": "Задаёт параметры связи. Параметры названы по типам."
+    },
+    {
+      "name": "Load",
+      "signature": "Load(cassette: Integer, value: String): Integer",
+      "description": "Загрузка кассеты. Параметры названы по типам."
+    },
+    {
+      "name": "Dispense",
+      "signature": "Dispense(notes: String): Integer",
+      "description": "Выдаёт банкноты."
+    },
+    {
+      "name": "UnLoad",
+      "signature": "UnLoad(): Integer",
+      "description": "Разгрузка кассет."
+    }
+  ],
+  "constants": []
+}

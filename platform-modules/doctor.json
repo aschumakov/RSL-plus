@@ -1,0 +1,314 @@
+{
+  "version": 3,
+  "summary": "Служебный набор для сервера: файлы и их содержимое, каталоги, процессы, побитовые операции, случайные числа, пользователи сети. Имена начинаются с DC.",
+  "example": "import doctor;\n\nvar mask = DCxor(5, 3);\nprintln(DCIntToHex(mask));",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "DCfindfirst",
+      "signature": "DCfindfirst(mask: String): Bool",
+      "description": "Начинает поиск файлов; без маски берёт c:\\*.*."
+    },
+    {
+      "name": "DCfindnext",
+      "signature": "DCfindnext(): Bool",
+      "description": "Переходит к следующему файлу."
+    },
+    {
+      "name": "DCfindclose",
+      "signature": "DCfindclose(): Bool",
+      "description": "Завершает поиск."
+    },
+    {
+      "name": "DCrun",
+      "signature": "DCrun(program: String, [arguments: String], [directory: String]): Integer",
+      "description": "Запускает программу."
+    },
+    {
+      "name": "DCdelfile",
+      "signature": "DCdelfile(fileName: String): Integer",
+      "description": "Удаляет файл."
+    },
+    {
+      "name": "DCrename",
+      "signature": "DCrename(from: String, to: String): Integer",
+      "description": "Переименовывает файл."
+    },
+    {
+      "name": "DCfindfile",
+      "signature": "DCfindfile(fileName: String, [path: String]): String",
+      "description": "Полное имя файла; без path ищет в каталогах PATH."
+    },
+    {
+      "name": "DCGetComputerName",
+      "signature": "DCGetComputerName(): String",
+      "description": "Имя компьютера."
+    },
+    {
+      "name": "DCcopyfile",
+      "signature": "DCcopyfile(source: String, target: String, [silent: Variant]): Bool",
+      "description": "Копирует файл. Источник и приёмник должны различаться; смысл третьего параметра не установлен."
+    },
+    {
+      "name": "DCfindtext",
+      "signature": "DCfindtext(fileName: String, text: String, ...): Integer",
+      "description": "Ищет текст в файле. Есть ещё до трёх необязательных параметров."
+    },
+    {
+      "name": "DCputtext",
+      "signature": "DCputtext(fileName: String, text: String, position: Integer, [mode: Variant]): Bool",
+      "description": "Записывает текст в файл с позиции position."
+    },
+    {
+      "name": "DCgettext",
+      "signature": "DCgettext(fileName: String, position: Integer, ...): String",
+      "description": "Читает текст из файла с позиции position."
+    },
+    {
+      "name": "DCinserttext",
+      "signature": "DCinserttext(fileName: String, text: String, [position: Integer]): Bool",
+      "description": "Вставляет текст в файл."
+    },
+    {
+      "name": "DCcreatefile",
+      "signature": "DCcreatefile(fileName: String): Bool",
+      "description": "Создаёт файл."
+    },
+    {
+      "name": "DCdeletetext",
+      "signature": "DCdeletetext(fileName: String, text: String, [position: Integer]): Bool",
+      "description": "Удаляет текст из файла."
+    },
+    {
+      "name": "DCHexToInt",
+      "signature": "DCHexToInt(text: String): Integer",
+      "description": "Число из шестнадцатеричной записи."
+    },
+    {
+      "name": "DCIntToHex",
+      "signature": "DCIntToHex(value: Integer): String",
+      "description": "Шестнадцатеричная запись числа."
+    },
+    {
+      "name": "DCand",
+      "signature": "DCand(left: Integer, right: Integer): Integer",
+      "description": "Побитовое И."
+    },
+    {
+      "name": "DCor",
+      "signature": "DCor(left: Integer, right: Integer): Integer",
+      "description": "Побитовое ИЛИ."
+    },
+    {
+      "name": "DCxor",
+      "signature": "DCxor(left: Integer, right: Integer): Integer",
+      "description": "Побитовое исключающее ИЛИ."
+    },
+    {
+      "name": "DCnot",
+      "signature": "DCnot(value: Integer): Integer",
+      "description": "Побитовое отрицание."
+    },
+    {
+      "name": "DCIsLockForWrite",
+      "signature": "DCIsLockForWrite(fileName: String): Integer",
+      "description": "Занят ли файл для записи."
+    },
+    {
+      "name": "DCMakeDir",
+      "signature": "DCMakeDir(path: String): Bool",
+      "description": "Создаёт каталог."
+    },
+    {
+      "name": "DCDeleteDir",
+      "signature": "DCDeleteDir(path: String): Bool",
+      "description": "Удаляет каталог."
+    },
+    {
+      "name": "DCChangeDir",
+      "signature": "DCChangeDir(path: String): Bool",
+      "description": "Меняет текущий каталог."
+    },
+    {
+      "name": "DCGetDisk",
+      "signature": "DCGetDisk(): Integer",
+      "description": "Номер текущего диска."
+    },
+    {
+      "name": "DCSetDisk",
+      "signature": "DCSetDisk(disk: Integer): Integer",
+      "description": "Меняет текущий диск."
+    },
+    {
+      "name": "DCGetCWD",
+      "signature": "DCGetCWD(): String",
+      "description": "Текущий каталог."
+    },
+    {
+      "name": "DCGetCurDir",
+      "signature": "DCGetCurDir([disk: Integer]): String",
+      "description": "Текущий каталог на диске disk."
+    },
+    {
+      "name": "DCGetTMPName",
+      "signature": "DCGetTMPName(): String",
+      "description": "Имя для временного файла."
+    },
+    {
+      "name": "DCrand",
+      "signature": "DCrand(): Integer",
+      "description": "Случайное число."
+    },
+    {
+      "name": "DCrandom",
+      "signature": "DCrandom(limit: Integer): Integer",
+      "description": "Случайное число меньше limit."
+    },
+    {
+      "name": "DCrandomize",
+      "signature": "DCrandomize()",
+      "description": "Задаёт случайную начальную точку генератора."
+    },
+    {
+      "name": "DCsrand",
+      "signature": "DCsrand(seed: Integer)",
+      "description": "Задаёт начальную точку генератора."
+    },
+    {
+      "name": "DCtime",
+      "signature": "DCtime(): Integer",
+      "description": "Текущее время числом."
+    },
+    {
+      "name": "DCGetCurrentTime",
+      "signature": "DCGetCurrentTime(): Integer",
+      "description": "Время работы Windows в миллисекундах; описано по имени."
+    },
+    {
+      "name": "DCindex",
+      "signature": "DCindex(text: String, part: String, [from: Integer]): Integer",
+      "description": "Позиция подстроки в строке."
+    },
+    {
+      "name": "DCevent",
+      "signature": "DCevent([value: Variant]): Integer",
+      "description": "Назначение по DLL не установлено."
+    },
+    {
+      "name": "DCsendkeys",
+      "signature": "DCsendkeys(keys: String): Bool",
+      "description": "Посылает нажатия клавиш."
+    },
+    {
+      "name": "DCObjToHex",
+      "signature": "DCObjToHex(object: Object): String",
+      "description": "Адрес объекта шестнадцатеричными цифрами."
+    },
+    {
+      "name": "DCCompareObj",
+      "signature": "DCCompareObj(left: Object, right: Object): Bool",
+      "description": "Один ли это объект."
+    },
+    {
+      "name": "DCexit",
+      "signature": "DCexit([code: Integer])",
+      "description": "Завершает программу."
+    },
+    {
+      "name": "DCGetModuleFileName",
+      "signature": "DCGetModuleFileName(): String",
+      "description": "Полное имя файла программы."
+    },
+    {
+      "name": "DCGetUserName",
+      "signature": "DCGetUserName(): String",
+      "description": "Имя пользователя Windows."
+    },
+    {
+      "name": "DCLocalUsers",
+      "signature": "DCLocalUsers(...): Integer",
+      "description": "Пользователи, вошедшие на компьютер."
+    },
+    {
+      "name": "DCNetUsers",
+      "signature": "DCNetUsers(...): Integer",
+      "description": "Сетевые сеансы компьютера."
+    },
+    {
+      "name": "DCNetFiles",
+      "signature": "DCNetFiles(...): Integer",
+      "description": "Файлы, открытые по сети."
+    },
+    {
+      "name": "DCSessionDel",
+      "signature": "DCSessionDel(...): Integer",
+      "description": "Завершает сетевой сеанс."
+    },
+    {
+      "name": "DCGetCurrentProcessId",
+      "signature": "DCGetCurrentProcessId(): Integer",
+      "description": "Номер текущего процесса."
+    },
+    {
+      "name": "DCTerminateProcess",
+      "signature": "DCTerminateProcess(processId: Integer): Bool",
+      "description": "Завершает процесс."
+    },
+    {
+      "name": "DCProcessIsExist",
+      "signature": "DCProcessIsExist(processId: Integer): Bool",
+      "description": "Есть ли процесс с таким номером."
+    },
+    {
+      "name": "DCEnumProcesses",
+      "signature": "DCEnumProcesses(...): Integer",
+      "description": "Перечисляет процессы."
+    },
+    {
+      "name": "DCMessage",
+      "signature": "DCMessage(...): Integer",
+      "description": "Назначение по DLL не установлено; параметров до четырёх."
+    },
+    {
+      "name": "dcStateConsoleWindow",
+      "signature": "dcStateConsoleWindow(state: Integer): Integer",
+      "description": "Меняет состояние окна консоли."
+    },
+    {
+      "name": "dcIsActive",
+      "signature": "dcIsActive(): Integer",
+      "description": "Активно ли окно."
+    },
+    {
+      "name": "dcIsWork",
+      "signature": "dcIsWork(name: String): Bool",
+      "description": "Работает ли программа; описано по имени."
+    },
+    {
+      "name": "dc10to36",
+      "signature": "dc10to36(value: Integer, base: Integer): String",
+      "description": "Запись числа в системе счисления с основанием от 2 до 36."
+    },
+    {
+      "name": "DCtest",
+      "signature": "DCtest(...): Bool",
+      "description": "Проверочная процедура."
+    },
+    {
+      "name": "dcError",
+      "signature": "dcError(...)",
+      "description": "Назначение по DLL не установлено."
+    },
+    {
+      "name": "dcMessageBox",
+      "signature": "dcMessageBox(text: String, [title: String], [flags: Integer]): Integer",
+      "description": "Окно Windows с сообщением. Порядок параметров назван по образцу MessageBox."
+    },
+    {
+      "name": "dc_rtl_chmod",
+      "signature": "dc_rtl_chmod(fileName: String, ...): Integer",
+      "description": "Читает или меняет атрибуты файла."
+    }
+  ],
+  "constants": []
+}

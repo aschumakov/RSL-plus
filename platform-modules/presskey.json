@@ -1,0 +1,13 @@
+{
+  "version": 3,
+  "summary": "Имитация нажатия клавиш.",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "PressKey",
+      "signature": "PressKey(key: Variant, [state: Variant])",
+      "description": "Имитирует нажатие клавиши. Параметров два, их смысл по DLL не установлен."
+    }
+  ],
+  "constants": []
+}

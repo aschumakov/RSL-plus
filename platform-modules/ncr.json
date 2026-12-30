@@ -1,0 +1,65 @@
+{
+  "version": 3,
+  "summary": "Кассовый аппарат NCR, подключённый напрямую: продажа, оплата, скидка, возврат. Состав параметров по DLL не установлен.",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "Cash_Connect",
+      "signature": "Cash_Connect(...)",
+      "description": "Подключается к аппарату."
+    },
+    {
+      "name": "Cash_DisConnect",
+      "signature": "Cash_DisConnect()",
+      "description": "Отключается от аппарата."
+    },
+    {
+      "name": "Cash_SendControlCode",
+      "signature": "Cash_SendControlCode(...)",
+      "description": "Посылает управляющий код."
+    },
+    {
+      "name": "Cash_Sale",
+      "signature": "Cash_Sale(...)",
+      "description": "Продажа."
+    },
+    {
+      "name": "Cash_Pay",
+      "signature": "Cash_Pay(...)",
+      "description": "Оплата наличными."
+    },
+    {
+      "name": "Cash_PayCredit",
+      "signature": "Cash_PayCredit(...)",
+      "description": "Оплата в кредит или картой."
+    },
+    {
+      "name": "Cash_Discount",
+      "signature": "Cash_Discount(...)",
+      "description": "Скидка."
+    },
+    {
+      "name": "Cash_Return",
+      "signature": "Cash_Return(...)",
+      "description": "Возврат."
+    },
+    {
+      "name": "Cash_PayOut",
+      "signature": "Cash_PayOut(...)",
+      "description": "Выдача наличных из кассы."
+    },
+    {
+      "name": "Cash_PayIn",
+      "signature": "Cash_PayIn(...)",
+      "description": "Внесение наличных в кассу."
+    }
+  ],
+  "constants": [],
+  "variables": [
+    {
+      "name": "CashError",
+      "description": "Код последней ошибки.",
+      "typeName": "Integer"
+    }
+  ]
+}

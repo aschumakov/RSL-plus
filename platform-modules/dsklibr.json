@@ -1,0 +1,69 @@
+{
+  "version": 3,
+  "summary": "Диски, каталоги и файлы: свободное место, текущий диск и каталог, список файлов каталога.",
+  "example": "import DSKLIBR;\n\nMakeDir(\"C:\\\\Temp\\\\new\");\nprintln(GetDiskFree(\"C\"));",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "DirList",
+      "signature": "DirList(...): Object",
+      "description": "Список файлов каталога. В языке есть встроенный класс с тем же именем."
+    },
+    {
+      "name": "LwBuffer",
+      "signature": "LwBuffer(...): Object",
+      "description": "Буфер в памяти. Методы по DLL не установлены."
+    },
+    {
+      "name": "LwFile",
+      "signature": "LwFile(...): Object",
+      "description": "Файл для низкоуровневой работы. Методы по DLL не установлены."
+    },
+    {
+      "name": "RenameFile",
+      "signature": "RenameFile(from: String, to: String): Variant",
+      "description": "Переименовывает файл."
+    },
+    {
+      "name": "GetDiskFree",
+      "signature": "GetDiskFree([disk: Variant]): Variant",
+      "description": "Свободное место на диске; диск задают буквой или номером."
+    },
+    {
+      "name": "MakeDir",
+      "signature": "MakeDir(path: String): Variant",
+      "description": "Создаёт каталог."
+    },
+    {
+      "name": "RemoveDir",
+      "signature": "RemoveDir(path: String): Variant",
+      "description": "Удаляет каталог."
+    },
+    {
+      "name": "GetCurDisk",
+      "signature": "GetCurDisk(): Variant",
+      "description": "Номер текущего диска."
+    },
+    {
+      "name": "GetCurDiskStr",
+      "signature": "GetCurDiskStr(): Variant",
+      "description": "Буква текущего диска."
+    },
+    {
+      "name": "SetCurDisk",
+      "signature": "SetCurDisk(disk: Variant): Variant",
+      "description": "Меняет текущий диск; диск задают буквой или номером."
+    },
+    {
+      "name": "SetCurDir",
+      "signature": "SetCurDir(path: String): Variant",
+      "description": "Меняет текущий каталог."
+    },
+    {
+      "name": "GetCurDir",
+      "signature": "GetCurDir(): Variant",
+      "description": "Текущий каталог."
+    }
+  ],
+  "constants": []
+}

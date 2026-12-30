@@ -1,0 +1,28 @@
+{
+  "version": 3,
+  "summary": "Кассовый аппарат NCR: оплата и сторно. Требует терминальной части ncr_term.",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "ParamNCR",
+      "signature": "ParamNCR(port: Integer, settings: String): Integer",
+      "description": "Задаёт параметры связи."
+    },
+    {
+      "name": "CheckNCR",
+      "signature": "CheckNCR(): Integer",
+      "description": "Проверяет готовность аппарата."
+    },
+    {
+      "name": "PayNCR",
+      "signature": "PayNCR(operator: Integer, text: String, sum: Variant, document: @Integer, register: @String): Integer",
+      "description": "Проводит оплату. Параметры названы по типам и по образцу MERCURY."
+    },
+    {
+      "name": "StornNCR",
+      "signature": "StornNCR(operator: Integer, sum: Variant, document: @Integer, register: @String): Integer",
+      "description": "Сторнирует оплату. Параметры названы по типам и по образцу MERCURY."
+    }
+  ],
+  "constants": []
+}

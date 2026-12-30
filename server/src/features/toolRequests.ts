@@ -6,6 +6,7 @@ import { uriToPath } from "../core/identity/filePath";
 import type { ReferenceIndex } from "../analysis/referenceIndex";
 import { RslTypeEngine } from "../analysis/typeEngine";
 import type { PlatformModuleCatalog } from "../builtins/platformModuleCatalog";
+import { rslLibraryPage } from "../builtins/platformPage";
 import { decodeRslSourceText } from "../core/textDecoding";
 import type { RslScopeResolver } from "../scopeResolver";
 import type { WorkspaceIndex } from "../workspaceIndex";
@@ -50,6 +51,9 @@ export function registerRslToolRequests({
      * пока не спросят.
      */
     const types = new RslTypeEngine(index, resolver);
+
+    onRslRequest(connection, "rsl/libraryPage", ({ module }) =>
+        rslLibraryPage(module)?.text ?? null);
 
     /** Окружение обхода: одно на поиск и на замену. */
     const structuralEnvironment = (): IRslStructuralSearchEnvironment => ({

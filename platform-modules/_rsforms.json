@@ -1,0 +1,859 @@
+{
+  "version": 3,
+  "summary": "Окна, диалоги и отчёты RS-Forms: окно с веб-страницей, сообщения, выбор файла, индикатор выполнения, отчёты по шаблону. Требует установленного RS-Forms.",
+  "example": "import _RSForms;\n\nclass (TReport) TMyReport(group: TReportsGroup)\n    InitTReport(group);\nend;",
+  "classes": [
+    {
+      "name": "TReportsGroup",
+      "summary": "Группа отчётов, которые готовят и печатают вместе.",
+      "members": [
+        {
+          "name": "Chain",
+          "isMethod": false,
+          "typeName": "Variant",
+          "description": "Связанный объект. Только чтение."
+        },
+        {
+          "name": "Print",
+          "isMethod": true,
+          "signature": "Print(...): Variant",
+          "description": "Печатает группу."
+        }
+      ]
+    },
+    {
+      "name": "TReport",
+      "summary": "Отчёт по шаблону. Обычно от него наследуют свой класс.",
+      "members": [
+        {
+          "name": "Chain",
+          "isMethod": false,
+          "typeName": "Variant",
+          "description": "Связанный объект. Только чтение."
+        },
+        {
+          "name": "Create",
+          "isMethod": true,
+          "signature": "Create(...): Variant",
+          "description": "Создаёт отчёт."
+        },
+        {
+          "name": "PutElement",
+          "isMethod": true,
+          "signature": "PutElement(...): Variant",
+          "description": "Выводит элемент шаблона."
+        },
+        {
+          "name": "PutFormByRecordset",
+          "isMethod": true,
+          "signature": "PutFormByRecordset(...): Variant",
+          "description": "Выводит элемент для каждой записи набора."
+        },
+        {
+          "name": "Print",
+          "isMethod": true,
+          "signature": "Print(...): Variant",
+          "description": "Печатает отчёт."
+        },
+        {
+          "name": "TestElement",
+          "isMethod": true,
+          "signature": "TestElement(...): Variant",
+          "description": "Проверяет, поместится ли элемент на странице; описано по имени."
+        },
+        {
+          "name": "ExpandRowset",
+          "isMethod": true,
+          "signature": "ExpandRowset(...): Variant",
+          "description": "Разворачивает набор строк; описано по имени."
+        }
+      ]
+    },
+    {
+      "name": "TWindow",
+      "summary": "Окно.",
+      "members": [
+        {
+          "name": "Chain",
+          "isMethod": false,
+          "typeName": "Variant",
+          "description": "Связанный объект. Только чтение."
+        },
+        {
+          "name": "create",
+          "isMethod": true,
+          "signature": "create(...): Variant",
+          "description": "Создаёт окно."
+        },
+        {
+          "name": "show",
+          "isMethod": true,
+          "signature": "show(...): Variant",
+          "description": "Показывает окно: константы SW_*."
+        },
+        {
+          "name": "showModal",
+          "isMethod": true,
+          "signature": "showModal(...): Variant",
+          "description": "Показывает окно и ждёт его закрытия."
+        },
+        {
+          "name": "openView",
+          "isMethod": true,
+          "signature": "openView(...): Variant",
+          "description": "Открывает вид внутри окна."
+        },
+        {
+          "name": "closeView",
+          "isMethod": true,
+          "signature": "closeView(...): Variant",
+          "description": "Закрывает вид."
+        },
+        {
+          "name": "showView",
+          "isMethod": true,
+          "signature": "showView(...): Variant",
+          "description": "Показывает вид."
+        },
+        {
+          "name": "centerWindow",
+          "isMethod": true,
+          "signature": "centerWindow(...): Variant",
+          "description": "Ставит окно по центру."
+        }
+      ]
+    },
+    {
+      "name": "TMsgBox",
+      "summary": "Окно с сообщением: константы RSMB_*.",
+      "members": [
+        {
+          "name": "DoModal",
+          "isMethod": true,
+          "signature": "DoModal(): Variant",
+          "description": "Показывает окно и возвращает нажатую кнопку: константы RSID*."
+        }
+      ]
+    },
+    {
+      "name": "TErrorBox",
+      "summary": "Окно с сообщением об ошибке.",
+      "members": [
+        {
+          "name": "DoModal",
+          "isMethod": true,
+          "signature": "DoModal(): Variant",
+          "description": "Показывает окно и ждёт ответа."
+        }
+      ]
+    },
+    {
+      "name": "TInputBox",
+      "summary": "Окно для ввода строки.",
+      "members": [
+        {
+          "name": "DoModal",
+          "isMethod": true,
+          "signature": "DoModal(): Variant",
+          "description": "Показывает окно и ждёт ответа."
+        }
+      ]
+    },
+    {
+      "name": "TFileOpen",
+      "summary": "Выбор файла.",
+      "members": [
+        {
+          "name": "DoModal",
+          "isMethod": true,
+          "signature": "DoModal(): Variant",
+          "description": "Показывает окно и ждёт ответа."
+        }
+      ]
+    },
+    {
+      "name": "TFolderDialog",
+      "summary": "Выбор каталога.",
+      "members": [
+        {
+          "name": "DoModal",
+          "isMethod": true,
+          "signature": "DoModal(): Variant",
+          "description": "Показывает окно и ждёт ответа."
+        }
+      ]
+    },
+    {
+      "name": "TFontDialog",
+      "summary": "Выбор шрифта.",
+      "members": [
+        {
+          "name": "DoModal",
+          "isMethod": true,
+          "signature": "DoModal(): Variant",
+          "description": "Показывает окно и ждёт ответа."
+        }
+      ]
+    },
+    {
+      "name": "TColorDialog",
+      "summary": "Выбор цвета.",
+      "members": [
+        {
+          "name": "DoModal",
+          "isMethod": true,
+          "signature": "DoModal(): Variant",
+          "description": "Показывает окно и ждёт ответа."
+        }
+      ]
+    },
+    {
+      "name": "TIndicator",
+      "summary": "Индикатор выполнения.",
+      "members": [
+        {
+          "name": "InitIndicator",
+          "isMethod": true,
+          "signature": "InitIndicator(...): Variant",
+          "description": "Показывает индикатор: константы RSIND_*."
+        },
+        {
+          "name": "DoneIndicator",
+          "isMethod": true,
+          "signature": "DoneIndicator(...): Variant",
+          "description": "Убирает индикатор."
+        },
+        {
+          "name": "UseIndicator",
+          "isMethod": true,
+          "signature": "UseIndicator(...): Variant",
+          "description": "Меняет положение индикатора."
+        },
+        {
+          "name": "RemIndicator",
+          "isMethod": true,
+          "signature": "RemIndicator(...): Variant",
+          "description": "Меняет подпись индикатора."
+        },
+        {
+          "name": "ReinitIndicator",
+          "isMethod": true,
+          "signature": "ReinitIndicator(...): Variant",
+          "description": "Начинает отсчёт заново."
+        },
+        {
+          "name": "AddIndicator",
+          "isMethod": true,
+          "signature": "AddIndicator(...): Variant",
+          "description": "Прибавляет к текущему положению."
+        }
+      ]
+    },
+    {
+      "name": "TControl",
+      "summary": "Элемент окна.",
+      "members": [
+        {
+          "name": "Chain",
+          "isMethod": false,
+          "typeName": "Variant",
+          "description": "Связанный объект. Только чтение."
+        }
+      ]
+    },
+    {
+      "name": "TObject",
+      "summary": "Объект с событиями.",
+      "members": [
+        {
+          "name": "object",
+          "isMethod": false,
+          "typeName": "Variant",
+          "description": "Внутренний объект. Только чтение."
+        },
+        {
+          "name": "raiseEvent",
+          "isMethod": true,
+          "signature": "raiseEvent(...): Variant",
+          "description": "Вызывает событие."
+        },
+        {
+          "name": "addHandler",
+          "isMethod": true,
+          "signature": "addHandler(...): Variant",
+          "description": "Подключает обработчик события."
+        },
+        {
+          "name": "remHandler",
+          "isMethod": true,
+          "signature": "remHandler(...): Variant",
+          "description": "Отключает обработчик события."
+        },
+        {
+          "name": "initRtmObject",
+          "isMethod": true,
+          "signature": "initRtmObject(...): Variant",
+          "description": "Готовит объект к работе; описано по имени."
+        }
+      ]
+    },
+    {
+      "name": "TAxObject",
+      "summary": "Объект ActiveX.",
+      "members": [
+        {
+          "name": "Chain",
+          "isMethod": false,
+          "typeName": "Variant",
+          "description": "Связанный объект. Только чтение."
+        }
+      ]
+    }
+  ],
+  "procedures": [
+    {
+      "name": "GetApplication",
+      "signature": "GetApplication(): Object",
+      "description": "Объект приложения RS-Forms."
+    },
+    {
+      "name": "GetMainFrame",
+      "signature": "GetMainFrame(): Object",
+      "description": "Главное окно."
+    },
+    {
+      "name": "GetFrameByName",
+      "signature": "GetFrameByName(name: String): Object",
+      "description": "Окно по имени."
+    },
+    {
+      "name": "TCommandGroup",
+      "signature": "TCommandGroup(...): Object",
+      "description": "Группа команд меню."
+    },
+    {
+      "name": "EnterModalState",
+      "signature": "EnterModalState(...): Bool",
+      "description": "Блокирует окна на время модального диалога."
+    },
+    {
+      "name": "LeaveModalState",
+      "signature": "LeaveModalState(...): Bool",
+      "description": "Снимает блокировку окон."
+    },
+    {
+      "name": "JobBegin",
+      "signature": "JobBegin()",
+      "description": "Начинает задание печати."
+    },
+    {
+      "name": "JobEnd",
+      "signature": "JobEnd()",
+      "description": "Завершает задание печати."
+    },
+    {
+      "name": "JobAbort",
+      "signature": "JobAbort()",
+      "description": "Отменяет задание печати."
+    }
+  ],
+  "constants": [
+    {
+      "name": "SW_HIDE",
+      "value": "",
+      "description": "Как показать окно: значения ShowWindow из Windows."
+    },
+    {
+      "name": "SW_SHOWNORMAL",
+      "value": "",
+      "description": "Как показать окно: значения ShowWindow из Windows."
+    },
+    {
+      "name": "SW_NORMAL",
+      "value": "",
+      "description": "Как показать окно: значения ShowWindow из Windows."
+    },
+    {
+      "name": "SW_SHOWMINIMIZED",
+      "value": "",
+      "description": "Как показать окно: значения ShowWindow из Windows."
+    },
+    {
+      "name": "SW_SHOWMAXIMIZED",
+      "value": "",
+      "description": "Как показать окно: значения ShowWindow из Windows."
+    },
+    {
+      "name": "SW_MAXIMIZE",
+      "value": "",
+      "description": "Как показать окно: значения ShowWindow из Windows."
+    },
+    {
+      "name": "SW_SHOWNOACTIVATE",
+      "value": "",
+      "description": "Как показать окно: значения ShowWindow из Windows."
+    },
+    {
+      "name": "SW_SHOW",
+      "value": "",
+      "description": "Как показать окно: значения ShowWindow из Windows."
+    },
+    {
+      "name": "SW_MINIMIZE",
+      "value": "",
+      "description": "Как показать окно: значения ShowWindow из Windows."
+    },
+    {
+      "name": "SW_SHOWMINNOACTIVE",
+      "value": "",
+      "description": "Как показать окно: значения ShowWindow из Windows."
+    },
+    {
+      "name": "SW_SHOWNA",
+      "value": "",
+      "description": "Как показать окно: значения ShowWindow из Windows."
+    },
+    {
+      "name": "SW_RESTORE",
+      "value": "",
+      "description": "Как показать окно: значения ShowWindow из Windows."
+    },
+    {
+      "name": "SW_SHOWDEFAULT",
+      "value": "",
+      "description": "Как показать окно: значения ShowWindow из Windows."
+    },
+    {
+      "name": "SW_FORCEMINIMIZE",
+      "value": "",
+      "description": "Как показать окно: значения ShowWindow из Windows."
+    },
+    {
+      "name": "SW_MAX",
+      "value": "",
+      "description": "Как показать окно: значения ShowWindow из Windows."
+    },
+    {
+      "name": "WM_LBUTTONDOWN",
+      "value": "",
+      "description": "Сообщение мыши Windows."
+    },
+    {
+      "name": "WM_LBUTTONUP",
+      "value": "",
+      "description": "Сообщение мыши Windows."
+    },
+    {
+      "name": "WM_LBUTTONDBLCLK",
+      "value": "",
+      "description": "Сообщение мыши Windows."
+    },
+    {
+      "name": "WM_RBUTTONDOWN",
+      "value": "",
+      "description": "Сообщение мыши Windows."
+    },
+    {
+      "name": "WM_RBUTTONUP",
+      "value": "",
+      "description": "Сообщение мыши Windows."
+    },
+    {
+      "name": "WM_RBUTTONDBLCLK",
+      "value": "",
+      "description": "Сообщение мыши Windows."
+    },
+    {
+      "name": "WM_MBUTTONDOWN",
+      "value": "",
+      "description": "Сообщение мыши Windows."
+    },
+    {
+      "name": "WM_MBUTTONUP",
+      "value": "",
+      "description": "Сообщение мыши Windows."
+    },
+    {
+      "name": "WM_MBUTTONDBLCLK",
+      "value": "",
+      "description": "Сообщение мыши Windows."
+    },
+    {
+      "name": "EV_ON_LOAD",
+      "value": "",
+      "description": "Событие окна."
+    },
+    {
+      "name": "EV_ON_UNLOAD",
+      "value": "",
+      "description": "Событие окна."
+    },
+    {
+      "name": "EV_ON_QUERYUNLOAD",
+      "value": "",
+      "description": "Событие окна."
+    },
+    {
+      "name": "EV_ON_CREATE",
+      "value": "",
+      "description": "Событие окна."
+    },
+    {
+      "name": "EV_ON_CLOSE",
+      "value": "",
+      "description": "Событие окна."
+    },
+    {
+      "name": "EV_ON_DESTROY",
+      "value": "",
+      "description": "Событие окна."
+    },
+    {
+      "name": "EV_ON_SHOWWINDOW",
+      "value": "",
+      "description": "Событие окна."
+    },
+    {
+      "name": "EV_ON_ACTIVATE",
+      "value": "",
+      "description": "Событие окна."
+    },
+    {
+      "name": "EV_ON_ACTIVEVIEW_CHANGE",
+      "value": "",
+      "description": "Событие окна."
+    },
+    {
+      "name": "EV_ON_VIEW_ACTIVATE",
+      "value": "",
+      "description": "Событие окна."
+    },
+    {
+      "name": "EV_ON_VIEW_DEACTIVATE",
+      "value": "",
+      "description": "Событие окна."
+    },
+    {
+      "name": "EV_ON_ENTER_FRAMEMODE",
+      "value": "",
+      "description": "Событие окна."
+    },
+    {
+      "name": "EV_ON_EXIT_FRAMEMODE",
+      "value": "",
+      "description": "Событие окна."
+    },
+    {
+      "name": "EV_ON_LOAD_SESSIONDATA",
+      "value": "",
+      "description": "Событие окна."
+    },
+    {
+      "name": "EV_ON_SAVE_SESSIONDATA",
+      "value": "",
+      "description": "Событие окна."
+    },
+    {
+      "name": "EV_ON_CONTEXTMENU",
+      "value": "",
+      "description": "Событие окна."
+    },
+    {
+      "name": "EV_ON_CREATEDATASOURCE",
+      "value": "",
+      "description": "Событие окна."
+    },
+    {
+      "name": "EV_ON_PUTELEMENT",
+      "value": "",
+      "description": "Событие отчёта."
+    },
+    {
+      "name": "EV_ON_PUTHEADER",
+      "value": "",
+      "description": "Событие отчёта."
+    },
+    {
+      "name": "EV_ON_PUTFOOTER",
+      "value": "",
+      "description": "Событие отчёта."
+    },
+    {
+      "name": "EV_ON_GETCONTENTS",
+      "value": "",
+      "description": "Событие отчёта."
+    },
+    {
+      "name": "EV_ON_PAGECOMPLETED",
+      "value": "",
+      "description": "Событие отчёта."
+    },
+    {
+      "name": "RSCOM_EVENT_LEVEL",
+      "value": "",
+      "description": "Уровень события."
+    },
+    {
+      "name": "LEVEL_RSFRUNTIME",
+      "value": "",
+      "description": "Уровень события."
+    },
+    {
+      "name": "LEVEL_COMMAND",
+      "value": "",
+      "description": "Уровень события."
+    },
+    {
+      "name": "LEVEL_INTRINSIC",
+      "value": "",
+      "description": "Уровень события."
+    },
+    {
+      "name": "PM_NORMAL",
+      "value": "",
+      "description": "Режим печати: спрашивать ли принтер и параметры."
+    },
+    {
+      "name": "PM_NOCHOOSEPRINTER",
+      "value": "",
+      "description": "Режим печати: спрашивать ли принтер и параметры."
+    },
+    {
+      "name": "PM_NOCHOOSEPRINTPRMS",
+      "value": "",
+      "description": "Режим печати: спрашивать ли принтер и параметры."
+    },
+    {
+      "name": "MT_FRAME",
+      "value": "",
+      "description": "Что блокирует модальное окно."
+    },
+    {
+      "name": "MT_THREAD",
+      "value": "",
+      "description": "Что блокирует модальное окно."
+    },
+    {
+      "name": "MT_APPLICATION",
+      "value": "",
+      "description": "Что блокирует модальное окно."
+    },
+    {
+      "name": "CS_UNDEFINED",
+      "value": "",
+      "description": "Состояние команды меню."
+    },
+    {
+      "name": "CS_DISABLED",
+      "value": "",
+      "description": "Состояние команды меню."
+    },
+    {
+      "name": "CS_CHECKED",
+      "value": "",
+      "description": "Состояние команды меню."
+    },
+    {
+      "name": "RSMB_OK",
+      "value": "",
+      "description": "Набор кнопок в окне сообщения."
+    },
+    {
+      "name": "RSMB_OKCANCEL",
+      "value": "",
+      "description": "Набор кнопок в окне сообщения."
+    },
+    {
+      "name": "RSMB_ABORTRETRYIGNORE",
+      "value": "",
+      "description": "Набор кнопок в окне сообщения."
+    },
+    {
+      "name": "RSMB_YESNOCANCEL",
+      "value": "",
+      "description": "Набор кнопок в окне сообщения."
+    },
+    {
+      "name": "RSMB_YESNO",
+      "value": "",
+      "description": "Набор кнопок в окне сообщения."
+    },
+    {
+      "name": "RSMB_RETRYCANCEL",
+      "value": "",
+      "description": "Набор кнопок в окне сообщения."
+    },
+    {
+      "name": "RSMB_CANCELTRYCONTINUE",
+      "value": "",
+      "description": "Набор кнопок в окне сообщения."
+    },
+    {
+      "name": "RSMB_HELP",
+      "value": "",
+      "description": "Набор кнопок в окне сообщения."
+    },
+    {
+      "name": "RSMB_DEFBUTTON1",
+      "value": "",
+      "description": "Кнопка по умолчанию в окне сообщения."
+    },
+    {
+      "name": "RSMB_DEFBUTTON2",
+      "value": "",
+      "description": "Кнопка по умолчанию в окне сообщения."
+    },
+    {
+      "name": "RSMB_DEFBUTTON3",
+      "value": "",
+      "description": "Кнопка по умолчанию в окне сообщения."
+    },
+    {
+      "name": "RSMB_DEFBUTTON4",
+      "value": "",
+      "description": "Кнопка по умолчанию в окне сообщения."
+    },
+    {
+      "name": "RSMB_ICONERROR",
+      "value": "",
+      "description": "Значок в окне сообщения."
+    },
+    {
+      "name": "RSMB_ICONQUESTION",
+      "value": "",
+      "description": "Значок в окне сообщения."
+    },
+    {
+      "name": "RSMB_ICONWARNING",
+      "value": "",
+      "description": "Значок в окне сообщения."
+    },
+    {
+      "name": "RSMB_ICONINFORMATION",
+      "value": "",
+      "description": "Значок в окне сообщения."
+    },
+    {
+      "name": "RSMB_LEFT",
+      "value": "",
+      "description": "Вид окна сообщения."
+    },
+    {
+      "name": "RSMB_RIGHT",
+      "value": "",
+      "description": "Вид окна сообщения."
+    },
+    {
+      "name": "RSMB_CENTER",
+      "value": "",
+      "description": "Вид окна сообщения."
+    },
+    {
+      "name": "RSMB_SUNKENBORDER",
+      "value": "",
+      "description": "Вид окна сообщения."
+    },
+    {
+      "name": "RSMB_ERRORBOX",
+      "value": "",
+      "description": "Вид окна сообщения."
+    },
+    {
+      "name": "RSMB_AUTO_SIZE",
+      "value": "",
+      "description": "Вид окна сообщения."
+    },
+    {
+      "name": "RSMB_MINMAX_BTN",
+      "value": "",
+      "description": "Вид окна сообщения."
+    },
+    {
+      "name": "RSMB_NO_BEEP",
+      "value": "",
+      "description": "Вид окна сообщения."
+    },
+    {
+      "name": "RSIDOK",
+      "value": "",
+      "description": "Нажатая кнопка окна сообщения."
+    },
+    {
+      "name": "RSIDCANCEL",
+      "value": "",
+      "description": "Нажатая кнопка окна сообщения."
+    },
+    {
+      "name": "RSIDABORT",
+      "value": "",
+      "description": "Нажатая кнопка окна сообщения."
+    },
+    {
+      "name": "RSIDRETRY",
+      "value": "",
+      "description": "Нажатая кнопка окна сообщения."
+    },
+    {
+      "name": "RSIDIGNORE",
+      "value": "",
+      "description": "Нажатая кнопка окна сообщения."
+    },
+    {
+      "name": "RSIDYES",
+      "value": "",
+      "description": "Нажатая кнопка окна сообщения."
+    },
+    {
+      "name": "RSIDNO",
+      "value": "",
+      "description": "Нажатая кнопка окна сообщения."
+    },
+    {
+      "name": "RSIDHELP",
+      "value": "",
+      "description": "Нажатая кнопка окна сообщения."
+    },
+    {
+      "name": "RSIDTRYAGAIN",
+      "value": "",
+      "description": "Нажатая кнопка окна сообщения."
+    },
+    {
+      "name": "RSIDCONTINUE",
+      "value": "",
+      "description": "Нажатая кнопка окна сообщения."
+    },
+    {
+      "name": "RSIND_SHOW_TIME",
+      "value": "",
+      "description": "Что показывать на индикаторе."
+    },
+    {
+      "name": "RSIND_SHOW_COUNT",
+      "value": "",
+      "description": "Что показывать на индикаторе."
+    },
+    {
+      "name": "SCM_MERGE",
+      "value": "",
+      "description": "Дополнить или заменить меню команд."
+    },
+    {
+      "name": "SCM_REPLACE",
+      "value": "",
+      "description": "Дополнить или заменить меню команд."
+    }
+  ],
+  "variables": [
+    {
+      "name": "activeWnd",
+      "description": "Активное окно.",
+      "typeName": "Object"
+    },
+    {
+      "name": "mainWnd",
+      "description": "Главное окно.",
+      "typeName": "Object"
+    }
+  ]
+}

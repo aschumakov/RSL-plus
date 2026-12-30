@@ -1,0 +1,2229 @@
+{
+  "version": 3,
+  "summary": "Окна в стиле Delphi VCL и отчётные объекты из dtb. Методы объектов по DLL не установлены.",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "TlgList",
+      "signature": "TlgList([title: String]): Object",
+      "description": "Создаёт список."
+    },
+    {
+      "name": "TlgDef",
+      "signature": "TlgDef([file: Variant], [dictionary: String]): Object",
+      "description": "Создаёт описание структуры файла по словарю."
+    },
+    {
+      "name": "TlgFile",
+      "signature": "TlgFile([file: Variant], [dictionary: String]): Object",
+      "description": "Создаёт объект для работы с файлом или таблицей."
+    },
+    {
+      "name": "TlgField",
+      "signature": "TlgField(...): Object",
+      "description": "Создаёт поле."
+    },
+    {
+      "name": "TlgPrinter",
+      "signature": "TlgPrinter([name: Variant]): Object",
+      "description": "Создаёт принтер отчёта."
+    },
+    {
+      "name": "TlgLine",
+      "signature": "TlgLine(...): Object",
+      "description": "Создаёт строку отчёта."
+    },
+    {
+      "name": "TlgBand",
+      "signature": "TlgBand(...): Object",
+      "description": "Создаёт полосу отчёта."
+    },
+    {
+      "name": "TlgItog",
+      "signature": "TlgItog(...): Object",
+      "description": "Создаёт итог отчёта."
+    },
+    {
+      "name": "TlgReport",
+      "signature": "TlgReport(...): Object",
+      "description": "Создаёт отчёт."
+    },
+    {
+      "name": "TlgText",
+      "signature": "TlgText(...): Object",
+      "description": "Создаёт текст."
+    },
+    {
+      "name": "Compare",
+      "signature": "Compare(...): Variant",
+      "description": "Сравнение; параметры по DLL не установлены."
+    },
+    {
+      "name": "lglsR",
+      "signature": "lglsR(...): Variant",
+      "description": "Выписка по рублёвому счёту. Нужно не меньше пяти параметров, счёт — строка."
+    },
+    {
+      "name": "lglsO",
+      "signature": "lglsO(...): Variant",
+      "description": "Выписка по счёту. Нужно не меньше трёх параметров, счёт — строка."
+    },
+    {
+      "name": "lgbsR",
+      "signature": "lgbsR(...): Variant",
+      "description": "Остатки по рублёвому счёту. Нужно не меньше пяти параметров, счёт — строка."
+    },
+    {
+      "name": "lgbsO",
+      "signature": "lgbsO(...): Variant",
+      "description": "Остатки по счёту. Нужно не меньше трёх параметров, счёт — строка."
+    },
+    {
+      "name": "lgbs",
+      "signature": "lgbs(...): Variant",
+      "description": "Баланс в файл. Первым задают файл вывода."
+    },
+    {
+      "name": "lgbst",
+      "signature": "lgbst(...): Variant",
+      "description": "Баланс в файл. Первым задают файл вывода."
+    },
+    {
+      "name": "GetPrinters",
+      "signature": "GetPrinters(): Variant",
+      "description": "Список принтеров."
+    },
+    {
+      "name": "lgPathList",
+      "signature": "lgPathList(path: String): Variant",
+      "description": "Список файлов каталога."
+    },
+    {
+      "name": "lgprintListObjects",
+      "signature": "lgprintListObjects()",
+      "description": "Отладочная печать созданных объектов."
+    },
+    {
+      "name": "lgHasp",
+      "signature": "lgHasp(...): Variant",
+      "description": "Служебная процедура для ключа защиты HASP."
+    },
+    {
+      "name": "lgHasp1",
+      "signature": "lgHasp1(...): Variant",
+      "description": "Служебная процедура для ключа защиты HASP."
+    },
+    {
+      "name": "lgHasp2",
+      "signature": "lgHasp2(...): Variant",
+      "description": "Служебная процедура для ключа защиты HASP."
+    },
+    {
+      "name": "lgcrc32",
+      "signature": "lgcrc32(...): Variant",
+      "description": "Служебная процедура: контрольная сумма файла."
+    },
+    {
+      "name": "lgStrHexToInt",
+      "signature": "lgStrHexToInt(text: String): Integer",
+      "description": "Число из шестнадцатеричной записи."
+    },
+    {
+      "name": "lgtest",
+      "signature": "lgtest([value: Variant]): Integer",
+      "description": "Проверочная процедура."
+    },
+    {
+      "name": "dtbSetCurrency",
+      "signature": "dtbSetCurrency(...): Variant",
+      "description": "Назначение параметров по DLL не установлено."
+    },
+    {
+      "name": "dtbDestroy",
+      "signature": "dtbDestroy(object: Object, [mode: Variant])",
+      "description": "Уничтожает объект."
+    },
+    {
+      "name": "dtbStringToValue",
+      "signature": "dtbStringToValue(value: Variant, text: String): Variant",
+      "description": "Преобразует строку text в значение нужного типа."
+    },
+    {
+      "name": "dtbValueToString",
+      "signature": "dtbValueToString(value: Variant, ...): String",
+      "description": "Преобразует значение в строку."
+    },
+    {
+      "name": "lgInitExec",
+      "signature": "lgInitExec()",
+      "description": "Готовит библиотеку к работе."
+    },
+    {
+      "name": "lgDoneExec",
+      "signature": "lgDoneExec()",
+      "description": "Завершает работу библиотеки."
+    },
+    {
+      "name": "lgMake",
+      "signature": "lgMake(...): Variant",
+      "description": "Служебная процедура; параметры целые."
+    },
+    {
+      "name": "lgUnMake",
+      "signature": "lgUnMake(value: Variant): Variant",
+      "description": "Служебная процедура, обратная lgMake."
+    },
+    {
+      "name": "dtbDefineDef",
+      "signature": "dtbDefineDef(name: Variant): Bool",
+      "description": "Назначение параметра по DLL не установлено."
+    }
+  ],
+  "constants": [
+    {
+      "name": "BT_LOCK_SWL",
+      "value": "",
+      "description": "Вид блокировки Btrieve: одна или несколько записей, с ожиданием или без."
+    },
+    {
+      "name": "BT_LOCK_SNL",
+      "value": "",
+      "description": "Вид блокировки Btrieve: одна или несколько записей, с ожиданием или без."
+    },
+    {
+      "name": "BT_LOCK_MWL",
+      "value": "",
+      "description": "Вид блокировки Btrieve: одна или несколько записей, с ожиданием или без."
+    },
+    {
+      "name": "BT_LOCK_MNL",
+      "value": "",
+      "description": "Вид блокировки Btrieve: одна или несколько записей, с ожиданием или без."
+    },
+    {
+      "name": "BT_TRN_CONCURENT",
+      "value": "",
+      "description": "Параллельная транзакция Btrieve."
+    },
+    {
+      "name": "fsNormal",
+      "value": "",
+      "description": "Вид формы, как FormStyle в Delphi."
+    },
+    {
+      "name": "fsMDIChild",
+      "value": "",
+      "description": "Вид формы, как FormStyle в Delphi."
+    },
+    {
+      "name": "fsMDIForm",
+      "value": "",
+      "description": "Вид формы, как FormStyle в Delphi."
+    },
+    {
+      "name": "fsStayOnTop",
+      "value": "",
+      "description": "Вид формы, как FormStyle в Delphi."
+    },
+    {
+      "name": "poDesigned",
+      "value": "",
+      "description": "Положение формы при открытии, как Position в Delphi."
+    },
+    {
+      "name": "poDefault",
+      "value": "",
+      "description": "Положение формы при открытии, как Position в Delphi."
+    },
+    {
+      "name": "poDefaultPosOnly",
+      "value": "",
+      "description": "Положение формы при открытии, как Position в Delphi."
+    },
+    {
+      "name": "poDefaultSizeOnly",
+      "value": "",
+      "description": "Положение формы при открытии, как Position в Delphi."
+    },
+    {
+      "name": "poScreenCenter",
+      "value": "",
+      "description": "Положение формы при открытии, как Position в Delphi."
+    },
+    {
+      "name": "poDesktopCenter",
+      "value": "",
+      "description": "Положение формы при открытии, как Position в Delphi."
+    },
+    {
+      "name": "poMainFormCenter",
+      "value": "",
+      "description": "Положение формы при открытии, как Position в Delphi."
+    },
+    {
+      "name": "poOwnerFormCenter",
+      "value": "",
+      "description": "Положение формы при открытии, как Position в Delphi."
+    },
+    {
+      "name": "biSystemMenu",
+      "value": "",
+      "description": "Кнопки заголовка окна, как BorderIcons в Delphi."
+    },
+    {
+      "name": "biMinimize",
+      "value": "",
+      "description": "Кнопки заголовка окна, как BorderIcons в Delphi."
+    },
+    {
+      "name": "biMaximize",
+      "value": "",
+      "description": "Кнопки заголовка окна, как BorderIcons в Delphi."
+    },
+    {
+      "name": "biHelp",
+      "value": "",
+      "description": "Кнопки заголовка окна, как BorderIcons в Delphi."
+    },
+    {
+      "name": "bsNone",
+      "value": "",
+      "description": "Рамка окна, как BorderStyle в Delphi."
+    },
+    {
+      "name": "bsSingle",
+      "value": "",
+      "description": "Рамка окна, как BorderStyle в Delphi."
+    },
+    {
+      "name": "bsSizeable",
+      "value": "",
+      "description": "Рамка окна, как BorderStyle в Delphi."
+    },
+    {
+      "name": "bsDialog",
+      "value": "",
+      "description": "Рамка окна, как BorderStyle в Delphi."
+    },
+    {
+      "name": "bsToolWindow",
+      "value": "",
+      "description": "Рамка окна, как BorderStyle в Delphi."
+    },
+    {
+      "name": "bsSizeToolWin",
+      "value": "",
+      "description": "Рамка окна, как BorderStyle в Delphi."
+    },
+    {
+      "name": "wsNormal",
+      "value": "",
+      "description": "Состояние окна, как WindowState в Delphi."
+    },
+    {
+      "name": "wsMinimized",
+      "value": "",
+      "description": "Состояние окна, как WindowState в Delphi."
+    },
+    {
+      "name": "wsMaximized",
+      "value": "",
+      "description": "Состояние окна, как WindowState в Delphi."
+    },
+    {
+      "name": "caNone",
+      "value": "",
+      "description": "Что делать при закрытии окна, как TCloseAction в Delphi."
+    },
+    {
+      "name": "caHide",
+      "value": "",
+      "description": "Что делать при закрытии окна, как TCloseAction в Delphi."
+    },
+    {
+      "name": "caFree",
+      "value": "",
+      "description": "Что делать при закрытии окна, как TCloseAction в Delphi."
+    },
+    {
+      "name": "caMinimize",
+      "value": "",
+      "description": "Что делать при закрытии окна, как TCloseAction в Delphi."
+    },
+    {
+      "name": "fsBold",
+      "value": "",
+      "description": "Начертание шрифта."
+    },
+    {
+      "name": "fsItalic",
+      "value": "",
+      "description": "Начертание шрифта."
+    },
+    {
+      "name": "fsUnderline",
+      "value": "",
+      "description": "Начертание шрифта."
+    },
+    {
+      "name": "fsStrikeOut",
+      "value": "",
+      "description": "Начертание шрифта."
+    },
+    {
+      "name": "taLeftJustify",
+      "value": "",
+      "description": "Выравнивание текста."
+    },
+    {
+      "name": "taRightJustify",
+      "value": "",
+      "description": "Выравнивание текста."
+    },
+    {
+      "name": "taCenter",
+      "value": "",
+      "description": "Выравнивание текста."
+    },
+    {
+      "name": "lbStandard",
+      "value": "",
+      "description": "Вид списка, как ListBox.Style в Delphi."
+    },
+    {
+      "name": "lbOwnerDrawFixed",
+      "value": "",
+      "description": "Вид списка, как ListBox.Style в Delphi."
+    },
+    {
+      "name": "lbOwnerDrawVariable",
+      "value": "",
+      "description": "Вид списка, как ListBox.Style в Delphi."
+    },
+    {
+      "name": "mrNone",
+      "value": "",
+      "description": "Результат модального окна."
+    },
+    {
+      "name": "mrOk",
+      "value": "",
+      "description": "Результат модального окна."
+    },
+    {
+      "name": "mrCancel",
+      "value": "",
+      "description": "Результат модального окна."
+    },
+    {
+      "name": "mrAbort",
+      "value": "",
+      "description": "Результат модального окна."
+    },
+    {
+      "name": "mrRetry",
+      "value": "",
+      "description": "Результат модального окна."
+    },
+    {
+      "name": "mrIgnore",
+      "value": "",
+      "description": "Результат модального окна."
+    },
+    {
+      "name": "mrYes",
+      "value": "",
+      "description": "Результат модального окна."
+    },
+    {
+      "name": "mrNo",
+      "value": "",
+      "description": "Результат модального окна."
+    },
+    {
+      "name": "mrAll",
+      "value": "",
+      "description": "Результат модального окна."
+    },
+    {
+      "name": "crDefault",
+      "value": "",
+      "description": "Вид указателя мыши."
+    },
+    {
+      "name": "crNone",
+      "value": "",
+      "description": "Вид указателя мыши."
+    },
+    {
+      "name": "crArrow",
+      "value": "",
+      "description": "Вид указателя мыши."
+    },
+    {
+      "name": "crCross",
+      "value": "",
+      "description": "Вид указателя мыши."
+    },
+    {
+      "name": "crIBeam",
+      "value": "",
+      "description": "Вид указателя мыши."
+    },
+    {
+      "name": "crSize",
+      "value": "",
+      "description": "Вид указателя мыши."
+    },
+    {
+      "name": "crSizeNESW",
+      "value": "",
+      "description": "Вид указателя мыши."
+    },
+    {
+      "name": "crSizeNS",
+      "value": "",
+      "description": "Вид указателя мыши."
+    },
+    {
+      "name": "crSizeNWSE",
+      "value": "",
+      "description": "Вид указателя мыши."
+    },
+    {
+      "name": "crSizeWE",
+      "value": "",
+      "description": "Вид указателя мыши."
+    },
+    {
+      "name": "crUpArrow",
+      "value": "",
+      "description": "Вид указателя мыши."
+    },
+    {
+      "name": "crHourGlass",
+      "value": "",
+      "description": "Вид указателя мыши."
+    },
+    {
+      "name": "crDrag",
+      "value": "",
+      "description": "Вид указателя мыши."
+    },
+    {
+      "name": "crNoDrop",
+      "value": "",
+      "description": "Вид указателя мыши."
+    },
+    {
+      "name": "crHSplit",
+      "value": "",
+      "description": "Вид указателя мыши."
+    },
+    {
+      "name": "crVSplit",
+      "value": "",
+      "description": "Вид указателя мыши."
+    },
+    {
+      "name": "crMultiDrag",
+      "value": "",
+      "description": "Вид указателя мыши."
+    },
+    {
+      "name": "crSQLWait",
+      "value": "",
+      "description": "Вид указателя мыши."
+    },
+    {
+      "name": "crNo",
+      "value": "",
+      "description": "Вид указателя мыши."
+    },
+    {
+      "name": "crAppStart",
+      "value": "",
+      "description": "Вид указателя мыши."
+    },
+    {
+      "name": "crHelp",
+      "value": "",
+      "description": "Вид указателя мыши."
+    },
+    {
+      "name": "crHandPoint",
+      "value": "",
+      "description": "Вид указателя мыши."
+    },
+    {
+      "name": "crSizeAll",
+      "value": "",
+      "description": "Вид указателя мыши."
+    },
+    {
+      "name": "bvNone",
+      "value": "",
+      "description": "Вид рамки панели, как BevelInner в Delphi."
+    },
+    {
+      "name": "bvLowered",
+      "value": "",
+      "description": "Вид рамки панели, как BevelInner в Delphi."
+    },
+    {
+      "name": "bvRaised",
+      "value": "",
+      "description": "Вид рамки панели, как BevelInner в Delphi."
+    },
+    {
+      "name": "goFixedVertLine",
+      "value": "",
+      "description": "Параметр таблицы, как StringGrid.Options в Delphi."
+    },
+    {
+      "name": "goFixedHorzLine",
+      "value": "",
+      "description": "Параметр таблицы, как StringGrid.Options в Delphi."
+    },
+    {
+      "name": "goVertLine",
+      "value": "",
+      "description": "Параметр таблицы, как StringGrid.Options в Delphi."
+    },
+    {
+      "name": "goHorzLine",
+      "value": "",
+      "description": "Параметр таблицы, как StringGrid.Options в Delphi."
+    },
+    {
+      "name": "goRangeSelect",
+      "value": "",
+      "description": "Параметр таблицы, как StringGrid.Options в Delphi."
+    },
+    {
+      "name": "goDrawFocusSelected",
+      "value": "",
+      "description": "Параметр таблицы, как StringGrid.Options в Delphi."
+    },
+    {
+      "name": "goRowSizing",
+      "value": "",
+      "description": "Параметр таблицы, как StringGrid.Options в Delphi."
+    },
+    {
+      "name": "goColSizing",
+      "value": "",
+      "description": "Параметр таблицы, как StringGrid.Options в Delphi."
+    },
+    {
+      "name": "goRowMoving",
+      "value": "",
+      "description": "Параметр таблицы, как StringGrid.Options в Delphi."
+    },
+    {
+      "name": "goColMoving",
+      "value": "",
+      "description": "Параметр таблицы, как StringGrid.Options в Delphi."
+    },
+    {
+      "name": "goEditing",
+      "value": "",
+      "description": "Параметр таблицы, как StringGrid.Options в Delphi."
+    },
+    {
+      "name": "goTabs",
+      "value": "",
+      "description": "Параметр таблицы, как StringGrid.Options в Delphi."
+    },
+    {
+      "name": "goRowSelect",
+      "value": "",
+      "description": "Параметр таблицы, как StringGrid.Options в Delphi."
+    },
+    {
+      "name": "goAlwaysShowEditor",
+      "value": "",
+      "description": "Параметр таблицы, как StringGrid.Options в Delphi."
+    },
+    {
+      "name": "goThumbTracking",
+      "value": "",
+      "description": "Параметр таблицы, как StringGrid.Options в Delphi."
+    },
+    {
+      "name": "dgEditing",
+      "value": "",
+      "description": "Параметр таблицы данных, как DBGrid.Options в Delphi."
+    },
+    {
+      "name": "dgAlwaysShowEditor",
+      "value": "",
+      "description": "Параметр таблицы данных, как DBGrid.Options в Delphi."
+    },
+    {
+      "name": "dgTitles",
+      "value": "",
+      "description": "Параметр таблицы данных, как DBGrid.Options в Delphi."
+    },
+    {
+      "name": "dgIndicator",
+      "value": "",
+      "description": "Параметр таблицы данных, как DBGrid.Options в Delphi."
+    },
+    {
+      "name": "dgColumnResize",
+      "value": "",
+      "description": "Параметр таблицы данных, как DBGrid.Options в Delphi."
+    },
+    {
+      "name": "dgColLines",
+      "value": "",
+      "description": "Параметр таблицы данных, как DBGrid.Options в Delphi."
+    },
+    {
+      "name": "dgRowLines",
+      "value": "",
+      "description": "Параметр таблицы данных, как DBGrid.Options в Delphi."
+    },
+    {
+      "name": "dgTabs",
+      "value": "",
+      "description": "Параметр таблицы данных, как DBGrid.Options в Delphi."
+    },
+    {
+      "name": "dgRowSelect",
+      "value": "",
+      "description": "Параметр таблицы данных, как DBGrid.Options в Delphi."
+    },
+    {
+      "name": "dgAlwaysShowSelection",
+      "value": "",
+      "description": "Параметр таблицы данных, как DBGrid.Options в Delphi."
+    },
+    {
+      "name": "dgConfirmDelete",
+      "value": "",
+      "description": "Параметр таблицы данных, как DBGrid.Options в Delphi."
+    },
+    {
+      "name": "dgCancelOnExit",
+      "value": "",
+      "description": "Параметр таблицы данных, как DBGrid.Options в Delphi."
+    },
+    {
+      "name": "dgMultiSelect",
+      "value": "",
+      "description": "Параметр таблицы данных, как DBGrid.Options в Delphi."
+    },
+    {
+      "name": "ssNone",
+      "value": "",
+      "description": "Полосы прокрутки, клавиши Shift или стиль, как в Delphi."
+    },
+    {
+      "name": "ssHorizontal",
+      "value": "",
+      "description": "Полосы прокрутки, клавиши Shift или стиль, как в Delphi."
+    },
+    {
+      "name": "ssVertical",
+      "value": "",
+      "description": "Полосы прокрутки, клавиши Shift или стиль, как в Delphi."
+    },
+    {
+      "name": "ssBoth",
+      "value": "",
+      "description": "Полосы прокрутки, клавиши Shift или стиль, как в Delphi."
+    },
+    {
+      "name": "alNone",
+      "value": "",
+      "description": "Прижатие к краю окна, как Align в Delphi."
+    },
+    {
+      "name": "alTop",
+      "value": "",
+      "description": "Прижатие к краю окна, как Align в Delphi."
+    },
+    {
+      "name": "alBottom",
+      "value": "",
+      "description": "Прижатие к краю окна, как Align в Delphi."
+    },
+    {
+      "name": "alLeft",
+      "value": "",
+      "description": "Прижатие к краю окна, как Align в Delphi."
+    },
+    {
+      "name": "alRight",
+      "value": "",
+      "description": "Прижатие к краю окна, как Align в Delphi."
+    },
+    {
+      "name": "alClient",
+      "value": "",
+      "description": "Прижатие к краю окна, как Align в Delphi."
+    },
+    {
+      "name": "mbLeft",
+      "value": "",
+      "description": "Кнопка мыши или разрыв меню."
+    },
+    {
+      "name": "mbRight",
+      "value": "",
+      "description": "Кнопка мыши или разрыв меню."
+    },
+    {
+      "name": "mbMiddle",
+      "value": "",
+      "description": "Кнопка мыши или разрыв меню."
+    },
+    {
+      "name": "ssShift",
+      "value": "",
+      "description": "Полосы прокрутки, клавиши Shift или стиль, как в Delphi."
+    },
+    {
+      "name": "ssAlt",
+      "value": "",
+      "description": "Полосы прокрутки, клавиши Shift или стиль, как в Delphi."
+    },
+    {
+      "name": "ssCtrl",
+      "value": "",
+      "description": "Полосы прокрутки, клавиши Shift или стиль, как в Delphi."
+    },
+    {
+      "name": "ssLeft",
+      "value": "",
+      "description": "Полосы прокрутки, клавиши Shift или стиль, как в Delphi."
+    },
+    {
+      "name": "ssRight",
+      "value": "",
+      "description": "Полосы прокрутки, клавиши Shift или стиль, как в Delphi."
+    },
+    {
+      "name": "ssMiddle",
+      "value": "",
+      "description": "Полосы прокрутки, клавиши Shift или стиль, как в Delphi."
+    },
+    {
+      "name": "ssDouble",
+      "value": "",
+      "description": "Полосы прокрутки, клавиши Shift или стиль, как в Delphi."
+    },
+    {
+      "name": "clScrollBar",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clBackground",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clActiveCaption",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clInactiveCaption",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clMenu",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clWindow",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clWindowFrame",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clMenuText",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clWindowText",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clCaptionText",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clActiveBorder",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clInactiveBorder",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clAppWorkSpace",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clHighlight",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clHighlightText",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clBtnFace",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clBtnShadow",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clGrayText",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clBtnText",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clInactiveCaptionText",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clBtnHighlight",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "cl3DDkShadow",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "cl3DLight",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clInfoText",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clInfoBk",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clBlack",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clMaroon",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clGreen",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clOlive",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clNavy",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clPurple",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clTeal",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clGray",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clSilver",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clRed",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clLime",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clYellow",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clBlue",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clFuchsia",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clAqua",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clLtGray",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clDkGray",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clWhite",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clNone",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "clDefault",
+      "value": "",
+      "description": "Цвет, как в Delphi."
+    },
+    {
+      "name": "rbTitle",
+      "value": "",
+      "description": "Вид полосы отчёта QuickReport."
+    },
+    {
+      "name": "rbPageHeader",
+      "value": "",
+      "description": "Вид полосы отчёта QuickReport."
+    },
+    {
+      "name": "rbDetail",
+      "value": "",
+      "description": "Вид полосы отчёта QuickReport."
+    },
+    {
+      "name": "rbPageFooter",
+      "value": "",
+      "description": "Вид полосы отчёта QuickReport."
+    },
+    {
+      "name": "rbSummary",
+      "value": "",
+      "description": "Вид полосы отчёта QuickReport."
+    },
+    {
+      "name": "rbGroupHeader",
+      "value": "",
+      "description": "Вид полосы отчёта QuickReport."
+    },
+    {
+      "name": "rbGroupFooter",
+      "value": "",
+      "description": "Вид полосы отчёта QuickReport."
+    },
+    {
+      "name": "rbSubDetail",
+      "value": "",
+      "description": "Вид полосы отчёта QuickReport."
+    },
+    {
+      "name": "rbColumnHeader",
+      "value": "",
+      "description": "Вид полосы отчёта QuickReport."
+    },
+    {
+      "name": "rbOverlay",
+      "value": "",
+      "description": "Вид полосы отчёта QuickReport."
+    },
+    {
+      "name": "qrDefault",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qrLetter",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qrLetterSmall",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qrTabloid",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qrLedger",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qrLegal",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qrStatement",
+      "value": "",
+      "description": "Вид данных на отчёте QuickReport."
+    },
+    {
+      "name": "qrExecutive",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qrA3",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qrA4",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qrA4Small",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qrA5",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qrB4",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qrB5",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qrFolio",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qrQuarto",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qr10X14",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qr11X17",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qrNote",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qrEnv9",
+      "value": "",
+      "description": "Размер конверта в QuickReport."
+    },
+    {
+      "name": "qrEnv10",
+      "value": "",
+      "description": "Размер конверта в QuickReport."
+    },
+    {
+      "name": "qrEnv11",
+      "value": "",
+      "description": "Размер конверта в QuickReport."
+    },
+    {
+      "name": "qrEnv12",
+      "value": "",
+      "description": "Размер конверта в QuickReport."
+    },
+    {
+      "name": "qrEnv14",
+      "value": "",
+      "description": "Размер конверта в QuickReport."
+    },
+    {
+      "name": "qrCSheet",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qrDSheet",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qrESheet",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qrCustom",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "poPortrait",
+      "value": "",
+      "description": "Положение формы или ориентация бумаги."
+    },
+    {
+      "name": "poLandscape",
+      "value": "",
+      "description": "Положение формы или ориентация бумаги."
+    },
+    {
+      "name": "qrMM",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qrInches",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qrPixels",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qrCharacters",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "qrNative",
+      "value": "",
+      "description": "Размер бумаги или единица измерения QuickReport."
+    },
+    {
+      "name": "psSolid",
+      "value": "",
+      "description": "Вид линии пера, как Pen.Style в Delphi."
+    },
+    {
+      "name": "psDash",
+      "value": "",
+      "description": "Вид линии пера, как Pen.Style в Delphi."
+    },
+    {
+      "name": "psDot",
+      "value": "",
+      "description": "Вид линии пера, как Pen.Style в Delphi."
+    },
+    {
+      "name": "psDashDot",
+      "value": "",
+      "description": "Вид линии пера, как Pen.Style в Delphi."
+    },
+    {
+      "name": "psDashDotDot",
+      "value": "",
+      "description": "Вид линии пера, как Pen.Style в Delphi."
+    },
+    {
+      "name": "psClear",
+      "value": "",
+      "description": "Вид линии пера, как Pen.Style в Delphi."
+    },
+    {
+      "name": "psInsideFrame",
+      "value": "",
+      "description": "Вид линии пера, как Pen.Style в Delphi."
+    },
+    {
+      "name": "bsSolid",
+      "value": "",
+      "description": "Вид рамки, фаски или кисти: BorderStyle, Bevel.Shape и Brush.Style в Delphi."
+    },
+    {
+      "name": "bsClear",
+      "value": "",
+      "description": "Вид рамки, фаски или кисти: BorderStyle, Bevel.Shape и Brush.Style в Delphi."
+    },
+    {
+      "name": "bsHorizontal",
+      "value": "",
+      "description": "Вид рамки, фаски или кисти: BorderStyle, Bevel.Shape и Brush.Style в Delphi."
+    },
+    {
+      "name": "bsVertical",
+      "value": "",
+      "description": "Вид рамки, фаски или кисти: BorderStyle, Bevel.Shape и Brush.Style в Delphi."
+    },
+    {
+      "name": "bsFDiagonal",
+      "value": "",
+      "description": "Вид рамки, фаски или кисти: BorderStyle, Bevel.Shape и Brush.Style в Delphi."
+    },
+    {
+      "name": "bsBDiagonal",
+      "value": "",
+      "description": "Вид рамки, фаски или кисти: BorderStyle, Bevel.Shape и Brush.Style в Delphi."
+    },
+    {
+      "name": "bsCross",
+      "value": "",
+      "description": "Вид рамки, фаски или кисти: BorderStyle, Bevel.Shape и Brush.Style в Delphi."
+    },
+    {
+      "name": "bsDiagCross",
+      "value": "",
+      "description": "Вид рамки, фаски или кисти: BorderStyle, Bevel.Shape и Brush.Style в Delphi."
+    },
+    {
+      "name": "pmBlack",
+      "value": "",
+      "description": "Режим рисования пера, как Pen.Mode в Delphi."
+    },
+    {
+      "name": "pmWhite",
+      "value": "",
+      "description": "Режим рисования пера, как Pen.Mode в Delphi."
+    },
+    {
+      "name": "pmNop",
+      "value": "",
+      "description": "Режим рисования пера, как Pen.Mode в Delphi."
+    },
+    {
+      "name": "pmNot",
+      "value": "",
+      "description": "Режим рисования пера, как Pen.Mode в Delphi."
+    },
+    {
+      "name": "pmCopy",
+      "value": "",
+      "description": "Режим рисования пера, как Pen.Mode в Delphi."
+    },
+    {
+      "name": "pmNotCopy",
+      "value": "",
+      "description": "Режим рисования пера, как Pen.Mode в Delphi."
+    },
+    {
+      "name": "pmMergePenNot",
+      "value": "",
+      "description": "Режим рисования пера, как Pen.Mode в Delphi."
+    },
+    {
+      "name": "pmMaskPenNot",
+      "value": "",
+      "description": "Режим рисования пера, как Pen.Mode в Delphi."
+    },
+    {
+      "name": "pmMergeNotPen",
+      "value": "",
+      "description": "Режим рисования пера, как Pen.Mode в Delphi."
+    },
+    {
+      "name": "pmMaskNotPen",
+      "value": "",
+      "description": "Режим рисования пера, как Pen.Mode в Delphi."
+    },
+    {
+      "name": "pmMerge",
+      "value": "",
+      "description": "Режим рисования пера, как Pen.Mode в Delphi."
+    },
+    {
+      "name": "pmNotMerge",
+      "value": "",
+      "description": "Режим рисования пера, как Pen.Mode в Delphi."
+    },
+    {
+      "name": "pmMask",
+      "value": "",
+      "description": "Режим рисования пера, как Pen.Mode в Delphi."
+    },
+    {
+      "name": "pmNotMask",
+      "value": "",
+      "description": "Режим рисования пера, как Pen.Mode в Delphi."
+    },
+    {
+      "name": "pmXor",
+      "value": "",
+      "description": "Режим рисования пера, как Pen.Mode в Delphi."
+    },
+    {
+      "name": "pmNotXor",
+      "value": "",
+      "description": "Режим рисования пера, как Pen.Mode в Delphi."
+    },
+    {
+      "name": "qrsRectangle",
+      "value": "",
+      "description": "Вид данных на отчёте QuickReport."
+    },
+    {
+      "name": "qrsCircle",
+      "value": "",
+      "description": "Вид данных на отчёте QuickReport."
+    },
+    {
+      "name": "qrsVertLine",
+      "value": "",
+      "description": "Вид данных на отчёте QuickReport."
+    },
+    {
+      "name": "qrsHorLine",
+      "value": "",
+      "description": "Вид данных на отчёте QuickReport."
+    },
+    {
+      "name": "qrsTopAndBottom",
+      "value": "",
+      "description": "Вид данных на отчёте QuickReport."
+    },
+    {
+      "name": "qrsRightAndLeft",
+      "value": "",
+      "description": "Вид данных на отчёте QuickReport."
+    },
+    {
+      "name": "qrsTime",
+      "value": "",
+      "description": "Вид данных на отчёте QuickReport."
+    },
+    {
+      "name": "qrsDate",
+      "value": "",
+      "description": "Вид данных на отчёте QuickReport."
+    },
+    {
+      "name": "qrsDateTime",
+      "value": "",
+      "description": "Вид данных на отчёте QuickReport."
+    },
+    {
+      "name": "qrsPageNumber",
+      "value": "",
+      "description": "Вид данных на отчёте QuickReport."
+    },
+    {
+      "name": "qrsReportTitle",
+      "value": "",
+      "description": "Вид данных на отчёте QuickReport."
+    },
+    {
+      "name": "qrsDetailCount",
+      "value": "",
+      "description": "Вид данных на отчёте QuickReport."
+    },
+    {
+      "name": "qrsDetailNo",
+      "value": "",
+      "description": "Вид данных на отчёте QuickReport."
+    },
+    {
+      "name": "pfDevice",
+      "value": "",
+      "description": "Глубина цвета рисунка, как PixelFormat в Delphi."
+    },
+    {
+      "name": "pf1bit",
+      "value": "",
+      "description": "Глубина цвета рисунка, как PixelFormat в Delphi."
+    },
+    {
+      "name": "pf4bit",
+      "value": "",
+      "description": "Глубина цвета рисунка, как PixelFormat в Delphi."
+    },
+    {
+      "name": "pf8bit",
+      "value": "",
+      "description": "Глубина цвета рисунка, как PixelFormat в Delphi."
+    },
+    {
+      "name": "pf15bit",
+      "value": "",
+      "description": "Глубина цвета рисунка, как PixelFormat в Delphi."
+    },
+    {
+      "name": "pf16bit",
+      "value": "",
+      "description": "Глубина цвета рисунка, как PixelFormat в Delphi."
+    },
+    {
+      "name": "pf24bit",
+      "value": "",
+      "description": "Глубина цвета рисунка, как PixelFormat в Delphi."
+    },
+    {
+      "name": "pf32bit",
+      "value": "",
+      "description": "Глубина цвета рисунка, как PixelFormat в Delphi."
+    },
+    {
+      "name": "pfCustom",
+      "value": "",
+      "description": "Глубина цвета рисунка, как PixelFormat в Delphi."
+    },
+    {
+      "name": "stRectangle",
+      "value": "",
+      "description": "Вид фигуры, как Shape в Delphi."
+    },
+    {
+      "name": "stSquare",
+      "value": "",
+      "description": "Вид фигуры, как Shape в Delphi."
+    },
+    {
+      "name": "stRoundRect",
+      "value": "",
+      "description": "Вид фигуры, как Shape в Delphi."
+    },
+    {
+      "name": "stRoundSquare",
+      "value": "",
+      "description": "Вид фигуры, как Shape в Delphi."
+    },
+    {
+      "name": "stEllipse",
+      "value": "",
+      "description": "Вид фигуры, как Shape в Delphi."
+    },
+    {
+      "name": "stCircle",
+      "value": "",
+      "description": "Вид фигуры, как Shape в Delphi."
+    },
+    {
+      "name": "cbUnchecked",
+      "value": "",
+      "description": "Состояние флажка."
+    },
+    {
+      "name": "cbChecked",
+      "value": "",
+      "description": "Состояние флажка."
+    },
+    {
+      "name": "cbGrayed",
+      "value": "",
+      "description": "Состояние флажка."
+    },
+    {
+      "name": "maAutomatic",
+      "value": "",
+      "description": "Способ открытия меню."
+    },
+    {
+      "name": "maManual",
+      "value": "",
+      "description": "Способ открытия меню."
+    },
+    {
+      "name": "maParent",
+      "value": "",
+      "description": "Способ открытия меню."
+    },
+    {
+      "name": "mbNone",
+      "value": "",
+      "description": "Кнопка мыши или разрыв меню."
+    },
+    {
+      "name": "mbBreak",
+      "value": "",
+      "description": "Кнопка мыши или разрыв меню."
+    },
+    {
+      "name": "mbBarBreak",
+      "value": "",
+      "description": "Кнопка мыши или разрыв меню."
+    },
+    {
+      "name": "tbRightButton",
+      "value": "",
+      "description": "Кнопка мыши для всплывающего меню."
+    },
+    {
+      "name": "tbLeftButton",
+      "value": "",
+      "description": "Кнопка мыши для всплывающего меню."
+    },
+    {
+      "name": "bsBox",
+      "value": "",
+      "description": "Вид рамки, фаски или кисти: BorderStyle, Bevel.Shape и Brush.Style в Delphi."
+    },
+    {
+      "name": "bsFrame",
+      "value": "",
+      "description": "Вид рамки, фаски или кисти: BorderStyle, Bevel.Shape и Brush.Style в Delphi."
+    },
+    {
+      "name": "bsTopLine",
+      "value": "",
+      "description": "Вид рамки, фаски или кисти: BorderStyle, Bevel.Shape и Brush.Style в Delphi."
+    },
+    {
+      "name": "bsBottomLine",
+      "value": "",
+      "description": "Вид рамки, фаски или кисти: BorderStyle, Bevel.Shape и Brush.Style в Delphi."
+    },
+    {
+      "name": "bsLeftLine",
+      "value": "",
+      "description": "Вид рамки, фаски или кисти: BorderStyle, Bevel.Shape и Brush.Style в Delphi."
+    },
+    {
+      "name": "bsRightLine",
+      "value": "",
+      "description": "Вид рамки, фаски или кисти: BorderStyle, Bevel.Shape и Brush.Style в Delphi."
+    },
+    {
+      "name": "bsSpacer",
+      "value": "",
+      "description": "Вид рамки, фаски или кисти: BorderStyle, Bevel.Shape и Brush.Style в Delphi."
+    },
+    {
+      "name": "bsLowered",
+      "value": "",
+      "description": "Вид рамки, фаски или кисти: BorderStyle, Bevel.Shape и Brush.Style в Delphi."
+    },
+    {
+      "name": "bsRaised",
+      "value": "",
+      "description": "Вид рамки, фаски или кисти: BorderStyle, Bevel.Shape и Brush.Style в Delphi."
+    },
+    {
+      "name": "bkCustom",
+      "value": "",
+      "description": "Кнопка со стандартным значком, как BitBtn.Kind в Delphi."
+    },
+    {
+      "name": "bkOK",
+      "value": "",
+      "description": "Кнопка со стандартным значком, как BitBtn.Kind в Delphi."
+    },
+    {
+      "name": "bkCancel",
+      "value": "",
+      "description": "Кнопка со стандартным значком, как BitBtn.Kind в Delphi."
+    },
+    {
+      "name": "bkHelp",
+      "value": "",
+      "description": "Кнопка со стандартным значком, как BitBtn.Kind в Delphi."
+    },
+    {
+      "name": "bkYes",
+      "value": "",
+      "description": "Кнопка со стандартным значком, как BitBtn.Kind в Delphi."
+    },
+    {
+      "name": "bkNo",
+      "value": "",
+      "description": "Кнопка со стандартным значком, как BitBtn.Kind в Delphi."
+    },
+    {
+      "name": "bkClose",
+      "value": "",
+      "description": "Кнопка со стандартным значком, как BitBtn.Kind в Delphi."
+    },
+    {
+      "name": "bkAbort",
+      "value": "",
+      "description": "Кнопка со стандартным значком, как BitBtn.Kind в Delphi."
+    },
+    {
+      "name": "bkRetry",
+      "value": "",
+      "description": "Кнопка со стандартным значком, как BitBtn.Kind в Delphi."
+    },
+    {
+      "name": "bkIgnore",
+      "value": "",
+      "description": "Кнопка со стандартным значком, как BitBtn.Kind в Delphi."
+    },
+    {
+      "name": "bkAll",
+      "value": "",
+      "description": "Кнопка со стандартным значком, как BitBtn.Kind в Delphi."
+    },
+    {
+      "name": "blGlyphLeft",
+      "value": "",
+      "description": "Положение значка на кнопке, как Layout в Delphi."
+    },
+    {
+      "name": "blGlyphRight",
+      "value": "",
+      "description": "Положение значка на кнопке, как Layout в Delphi."
+    },
+    {
+      "name": "blGlyphTop",
+      "value": "",
+      "description": "Положение значка на кнопке, как Layout в Delphi."
+    },
+    {
+      "name": "blGlyphBottom",
+      "value": "",
+      "description": "Положение значка на кнопке, как Layout в Delphi."
+    },
+    {
+      "name": "bsAutoDetect",
+      "value": "",
+      "description": "Вид рамки, фаски или кисти: BorderStyle, Bevel.Shape и Brush.Style в Delphi."
+    },
+    {
+      "name": "bsWin31",
+      "value": "",
+      "description": "Вид рамки, фаски или кисти: BorderStyle, Bevel.Shape и Brush.Style в Delphi."
+    },
+    {
+      "name": "bsNew",
+      "value": "",
+      "description": "Вид рамки, фаски или кисти: BorderStyle, Bevel.Shape и Brush.Style в Delphi."
+    },
+    {
+      "name": "pbHorizontal",
+      "value": "",
+      "description": "Вид индикатора выполнения или рамки."
+    },
+    {
+      "name": "pbVertical",
+      "value": "",
+      "description": "Вид индикатора выполнения или рамки."
+    },
+    {
+      "name": "ecNormal",
+      "value": "",
+      "description": "Регистр вводимых букв, как CharCase в Delphi."
+    },
+    {
+      "name": "ecUpperCase",
+      "value": "",
+      "description": "Регистр вводимых букв, как CharCase в Delphi."
+    },
+    {
+      "name": "ecLowerCase",
+      "value": "",
+      "description": "Регистр вводимых букв, как CharCase в Delphi."
+    },
+    {
+      "name": "csDropDown",
+      "value": "",
+      "description": "Вид выпадающего списка, как ComboBox.Style в Delphi."
+    },
+    {
+      "name": "csSimple",
+      "value": "",
+      "description": "Вид выпадающего списка, как ComboBox.Style в Delphi."
+    },
+    {
+      "name": "csDropDownList",
+      "value": "",
+      "description": "Вид выпадающего списка, как ComboBox.Style в Delphi."
+    },
+    {
+      "name": "csOwnerDrawFixed",
+      "value": "",
+      "description": "Вид выпадающего списка, как ComboBox.Style в Delphi."
+    },
+    {
+      "name": "csOwnerDrawVariable",
+      "value": "",
+      "description": "Вид выпадающего списка, как ComboBox.Style в Delphi."
+    },
+    {
+      "name": "tsTabs",
+      "value": "",
+      "description": "Вид закладок."
+    },
+    {
+      "name": "tsButtons",
+      "value": "",
+      "description": "Вид закладок."
+    },
+    {
+      "name": "tsFlatButtons",
+      "value": "",
+      "description": "Вид закладок."
+    },
+    {
+      "name": "tpTop",
+      "value": "",
+      "description": "Положение закладок."
+    },
+    {
+      "name": "tpBottom",
+      "value": "",
+      "description": "Положение закладок."
+    },
+    {
+      "name": "tpLeft",
+      "value": "",
+      "description": "Положение закладок."
+    },
+    {
+      "name": "tpRight",
+      "value": "",
+      "description": "Положение закладок."
+    },
+    {
+      "name": "dowMonday",
+      "value": "",
+      "description": "День недели."
+    },
+    {
+      "name": "dowTuesday",
+      "value": "",
+      "description": "День недели."
+    },
+    {
+      "name": "dowWednesday",
+      "value": "",
+      "description": "День недели."
+    },
+    {
+      "name": "dowThursday",
+      "value": "",
+      "description": "День недели."
+    },
+    {
+      "name": "dowFriday",
+      "value": "",
+      "description": "День недели."
+    },
+    {
+      "name": "dowSaturday",
+      "value": "",
+      "description": "День недели."
+    },
+    {
+      "name": "dowSunday",
+      "value": "",
+      "description": "День недели."
+    },
+    {
+      "name": "dowLocaleDefault",
+      "value": "",
+      "description": "День недели."
+    },
+    {
+      "name": "dtaLeft",
+      "value": "",
+      "description": "Вид поля даты и времени."
+    },
+    {
+      "name": "dtaRight",
+      "value": "",
+      "description": "Вид поля даты и времени."
+    },
+    {
+      "name": "dfShort",
+      "value": "",
+      "description": "Формат даты: короткий или длинный."
+    },
+    {
+      "name": "dfLong",
+      "value": "",
+      "description": "Формат даты: короткий или длинный."
+    },
+    {
+      "name": "dmComboBox",
+      "value": "",
+      "description": "Вид выбора даты."
+    },
+    {
+      "name": "dmUpDown",
+      "value": "",
+      "description": "Вид выбора даты."
+    },
+    {
+      "name": "dtkDate",
+      "value": "",
+      "description": "Вид поля даты и времени."
+    },
+    {
+      "name": "dtkTime",
+      "value": "",
+      "description": "Вид поля даты и времени."
+    },
+    {
+      "name": "pbNone",
+      "value": "",
+      "description": "Вид индикатора выполнения или рамки."
+    },
+    {
+      "name": "pbLowered",
+      "value": "",
+      "description": "Вид индикатора выполнения или рамки."
+    },
+    {
+      "name": "pbRaised",
+      "value": "",
+      "description": "Вид индикатора выполнения или рамки."
+    },
+    {
+      "name": "psText",
+      "value": "",
+      "description": "Вид линии пера, как Pen.Style в Delphi."
+    },
+    {
+      "name": "psOwnerDraw",
+      "value": "",
+      "description": "Вид линии пера, как Pen.Style в Delphi."
+    },
+    {
+      "name": "hsText",
+      "value": "",
+      "description": "Вид заголовка."
+    },
+    {
+      "name": "hsOwnerDraw",
+      "value": "",
+      "description": "Вид заголовка."
+    },
+    {
+      "name": "hsButtons",
+      "value": "",
+      "description": "Вид заголовка."
+    },
+    {
+      "name": "hsFlat",
+      "value": "",
+      "description": "Вид заголовка."
+    },
+    {
+      "name": "aviNone",
+      "value": "",
+      "description": "Стандартный ролик Windows, как Animate.CommonAVI в Delphi."
+    },
+    {
+      "name": "aviFindFolder",
+      "value": "",
+      "description": "Стандартный ролик Windows, как Animate.CommonAVI в Delphi."
+    },
+    {
+      "name": "aviFindFile",
+      "value": "",
+      "description": "Стандартный ролик Windows, как Animate.CommonAVI в Delphi."
+    },
+    {
+      "name": "aviFindComputer",
+      "value": "",
+      "description": "Стандартный ролик Windows, как Animate.CommonAVI в Delphi."
+    },
+    {
+      "name": "aviCopyFiles",
+      "value": "",
+      "description": "Стандартный ролик Windows, как Animate.CommonAVI в Delphi."
+    },
+    {
+      "name": "aviCopyFile",
+      "value": "",
+      "description": "Стандартный ролик Windows, как Animate.CommonAVI в Delphi."
+    },
+    {
+      "name": "aviRecycleFile",
+      "value": "",
+      "description": "Стандартный ролик Windows, как Animate.CommonAVI в Delphi."
+    },
+    {
+      "name": "aviEmptyRecycle",
+      "value": "",
+      "description": "Стандартный ролик Windows, как Animate.CommonAVI в Delphi."
+    },
+    {
+      "name": "aviDeleteFile",
+      "value": "",
+      "description": "Стандартный ролик Windows, как Animate.CommonAVI в Delphi."
+    },
+    {
+      "name": "MB_OK",
+      "value": "",
+      "description": "Кнопки или поведение окна сообщения Windows."
+    },
+    {
+      "name": "MB_OKCANCEL",
+      "value": "",
+      "description": "Кнопки или поведение окна сообщения Windows."
+    },
+    {
+      "name": "MB_ABORTRETRYIGNORE",
+      "value": "",
+      "description": "Кнопки или поведение окна сообщения Windows."
+    },
+    {
+      "name": "MB_YESNOCANCEL",
+      "value": "",
+      "description": "Кнопки или поведение окна сообщения Windows."
+    },
+    {
+      "name": "MB_YESNO",
+      "value": "",
+      "description": "Кнопки или поведение окна сообщения Windows."
+    },
+    {
+      "name": "MB_RETRYCANCEL",
+      "value": "",
+      "description": "Кнопки или поведение окна сообщения Windows."
+    },
+    {
+      "name": "MB_SYSTEMMODAL",
+      "value": "",
+      "description": "Кнопки или поведение окна сообщения Windows."
+    },
+    {
+      "name": "MB_TASKMODAL",
+      "value": "",
+      "description": "Кнопки или поведение окна сообщения Windows."
+    },
+    {
+      "name": "MB_NOFOCUS",
+      "value": "",
+      "description": "Кнопки или поведение окна сообщения Windows."
+    },
+    {
+      "name": "IDOK",
+      "value": "",
+      "description": "Нажатая кнопка окна сообщения."
+    },
+    {
+      "name": "IDCANCEL",
+      "value": "",
+      "description": "Нажатая кнопка окна сообщения."
+    },
+    {
+      "name": "IDABORT",
+      "value": "",
+      "description": "Нажатая кнопка окна сообщения."
+    },
+    {
+      "name": "IDRETRY",
+      "value": "",
+      "description": "Нажатая кнопка окна сообщения."
+    },
+    {
+      "name": "IDIGNORE",
+      "value": "",
+      "description": "Нажатая кнопка окна сообщения."
+    },
+    {
+      "name": "IDYES",
+      "value": "",
+      "description": "Нажатая кнопка окна сообщения."
+    },
+    {
+      "name": "IDNO",
+      "value": "",
+      "description": "Нажатая кнопка окна сообщения."
+    },
+    {
+      "name": "trHorizontal",
+      "value": "",
+      "description": "Направление ползунка."
+    },
+    {
+      "name": "trVertical",
+      "value": "",
+      "description": "Направление ползунка."
+    },
+    {
+      "name": "tmBottomRight",
+      "value": "",
+      "description": "Положение меток ползунка."
+    },
+    {
+      "name": "tmTopLeft",
+      "value": "",
+      "description": "Положение меток ползунка."
+    },
+    {
+      "name": "tmBoth",
+      "value": "",
+      "description": "Положение меток ползунка."
+    },
+    {
+      "name": "tsNone",
+      "value": "",
+      "description": "Вид закладок."
+    },
+    {
+      "name": "tsAuto",
+      "value": "",
+      "description": "Вид закладок."
+    },
+    {
+      "name": "tsManual",
+      "value": "",
+      "description": "Вид закладок."
+    },
+    {
+      "name": "VC_MINIMIZE",
+      "value": "",
+      "description": "Состояние окна терминала."
+    },
+    {
+      "name": "VC_NORMAL",
+      "value": "",
+      "description": "Состояние окна терминала."
+    },
+    {
+      "name": "VC_MAXIMIZED",
+      "value": "",
+      "description": "Состояние окна терминала."
+    },
+    {
+      "name": "VC_FULLSCREEN",
+      "value": "",
+      "description": "Состояние окна терминала."
+    },
+    {
+      "name": "VC_HIDE",
+      "value": "",
+      "description": "Состояние окна терминала."
+    },
+    {
+      "name": "VC_SHOW",
+      "value": "",
+      "description": "Состояние окна терминала."
+    },
+    {
+      "name": "ebLeft",
+      "value": "",
+      "description": "Сторона рамки."
+    },
+    {
+      "name": "ebTop",
+      "value": "",
+      "description": "Сторона рамки."
+    },
+    {
+      "name": "ebRight",
+      "value": "",
+      "description": "Сторона рамки."
+    },
+    {
+      "name": "ebBottom",
+      "value": "",
+      "description": "Сторона рамки."
+    },
+    {
+      "name": "esNone",
+      "value": "",
+      "description": "Вид края рамки."
+    },
+    {
+      "name": "esRaised",
+      "value": "",
+      "description": "Вид края рамки."
+    },
+    {
+      "name": "esLowered",
+      "value": "",
+      "description": "Вид края рамки."
+    },
+    {
+      "name": "tbsButton",
+      "value": "",
+      "description": "Вид кнопки панели инструментов."
+    },
+    {
+      "name": "tbsCheck",
+      "value": "",
+      "description": "Вид кнопки панели инструментов."
+    },
+    {
+      "name": "tbsDropDown",
+      "value": "",
+      "description": "Вид кнопки панели инструментов."
+    },
+    {
+      "name": "tbsSeparator",
+      "value": "",
+      "description": "Вид кнопки панели инструментов."
+    },
+    {
+      "name": "tbsDivider",
+      "value": "",
+      "description": "Вид кнопки панели инструментов."
+    },
+    {
+      "name": "ofReadOnly",
+      "value": "",
+      "description": "Параметр окна выбора файла, как OpenDialog.Options в Delphi."
+    },
+    {
+      "name": "ofOverwritePrompt",
+      "value": "",
+      "description": "Параметр окна выбора файла, как OpenDialog.Options в Delphi."
+    }
+  ]
+}

@@ -390,7 +390,7 @@ function* unknownVariableSteps(
         if (
             resolver.platformModuleCatalog?.isKernelName(token.value) ||
             resolver.platformModuleCatalog
-                ?.modulesDeclaring(token.value).length === 1
+                ?.modulesDescribing(token.value).length === 1
         ) {
             continue;
         }

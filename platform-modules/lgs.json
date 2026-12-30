@@ -1,0 +1,84 @@
+{
+  "version": 3,
+  "summary": "Обмен файлами между сервером и терминалом (компьютером пользователя), запуск программ и работа с каталогами на терминале.",
+  "example": "import lgs;\n\n/* Скопировать файл с сервера на терминал и запустить его. */\nif (LGServTerm(\"report.vbs\", \"C:\\\\Temp\\\\report.vbs\"))\n    LGrun(\"START.EXE\", \" C:\\\\Temp\\\\report.vbs\", NULL);\nend;",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "LGTermServ",
+      "signature": "LGTermServ(termFile: String, serverFile: String, [progress: Bool]): Bool",
+      "description": "Копирует файл с терминала на сервер. Третий параметр — логический, вероятно показ хода копирования."
+    },
+    {
+      "name": "LGServTerm",
+      "signature": "LGServTerm(serverFile: String, termFile: String, [progress: Bool]): Bool",
+      "description": "Копирует файл с сервера на терминал. Третий параметр — логический, вероятно показ хода копирования."
+    },
+    {
+      "name": "LGTermTerm",
+      "signature": "LGTermTerm(source: String, target: String): Bool",
+      "description": "Копирует файл на терминале. Источник и приёмник должны различаться."
+    },
+    {
+      "name": "LGfindfirst",
+      "signature": "LGfindfirst(mask: String): Bool",
+      "description": "Есть ли на терминале файл по маске; начинает поиск. Без маски берёт c:\\*.*."
+    },
+    {
+      "name": "LGfindnext",
+      "signature": "LGfindnext(): Bool",
+      "description": "Переходит к следующему файлу."
+    },
+    {
+      "name": "LGrun",
+      "signature": "LGrun(program: String, [arguments: String], [directory: String]): Integer",
+      "description": "Запускает программу на терминале."
+    },
+    {
+      "name": "LGdelfile",
+      "signature": "LGdelfile(fileName: String): Integer",
+      "description": "Удаляет файл на терминале."
+    },
+    {
+      "name": "LGrename",
+      "signature": "LGrename(from: String, to: String): Integer",
+      "description": "Переименовывает файл на терминале."
+    },
+    {
+      "name": "LGfindfile",
+      "signature": "LGfindfile(fileName: String, [path: String]): String",
+      "description": "Полное имя файла на терминале, если он найден."
+    },
+    {
+      "name": "LGGetComputerName",
+      "signature": "LGGetComputerName(): String",
+      "description": "Имя компьютера."
+    },
+    {
+      "name": "LGIsLockForWrite",
+      "signature": "LGIsLockForWrite(fileName: String): Integer",
+      "description": "Занят ли файл для записи."
+    },
+    {
+      "name": "LGMakeDir",
+      "signature": "LGMakeDir(path: String): Bool",
+      "description": "Создаёт каталог на терминале."
+    },
+    {
+      "name": "LGDeleteDir",
+      "signature": "LGDeleteDir(path: String): Bool",
+      "description": "Удаляет каталог на терминале."
+    },
+    {
+      "name": "LGGetCWD",
+      "signature": "LGGetCWD(): String",
+      "description": "Текущий каталог терминала."
+    },
+    {
+      "name": "LGSetMaxBuferSize",
+      "signature": "LGSetMaxBuferSize(size: Integer)",
+      "description": "Размер порции при копировании файлов."
+    }
+  ],
+  "constants": []
+}

@@ -1,0 +1,179 @@
+{
+  "version": 3,
+  "summary": "Дополнительные строковые и числовые функции: обрезка и дополнение строк, замена подстроки, форматирование суммы, сумма прописью, расчёт ключа счёта, контрольная сумма файла.",
+  "example": "import trsl;\n\nvar code = StringFillZero(\"42\", 6);\nvar text = StringReplace(\"a-b-c\", \"-\", \"+\");",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "GetObjectType",
+      "signature": "GetObjectType(kind: Integer, subkind: Integer): Variant",
+      "description": "Вид объекта системы по двум числовым кодам. Смысл кодов по DLL не установлен."
+    },
+    {
+      "name": "GetID",
+      "signature": "GetID(objectType: Integer, code: String, [part: Integer]): Variant",
+      "description": "Строит идентификатор объекта, дополняя код нулями до нужной длины. Смысл параметров установлен по проверкам в DLL."
+    },
+    {
+      "name": "SetValueVar",
+      "signature": "SetValueVar(name: String, value: Variant): Variant",
+      "description": "Присваивает значение переменной, заданной именем."
+    },
+    {
+      "name": "GetValueVar",
+      "signature": "GetValueVar(name: String): Variant",
+      "description": "Значение переменной, заданной именем."
+    },
+    {
+      "name": "StringLen",
+      "signature": "StringLen(text: String): Integer",
+      "description": "Длина строки."
+    },
+    {
+      "name": "StringLeft",
+      "signature": "StringLeft(text: String, count: Integer): String",
+      "description": "Первые count символов строки."
+    },
+    {
+      "name": "StringRight",
+      "signature": "StringRight(text: String, count: Integer): String",
+      "description": "Последние count символов строки."
+    },
+    {
+      "name": "StringEmpty",
+      "signature": "StringEmpty(text: String): Bool",
+      "description": "Пуста ли строка."
+    },
+    {
+      "name": "GetDigitStr",
+      "signature": "GetDigitStr(text: String, from: Integer, [count: Integer]): String",
+      "description": "Выбирает из строки цифры. Назначение чисел названо по проверкам в DLL."
+    },
+    {
+      "name": "StringFillZero",
+      "signature": "StringFillZero(text: Variant, length: Integer): String",
+      "description": "Дополняет значение нулями до длины length."
+    },
+    {
+      "name": "FormatSum",
+      "signature": "FormatSum(sum: Variant, flag: Bool): String",
+      "description": "Сумма строкой с двумя знаками после точки. Принимает строку или деньги; flag меняет вид результата."
+    },
+    {
+      "name": "StringFillLeft",
+      "signature": "StringFillLeft(text: Variant, length: Integer, [fill: String]): String",
+      "description": "Дополняет строку слева до длины length."
+    },
+    {
+      "name": "StringFillRight",
+      "signature": "StringFillRight(text: Variant, length: Integer, [fill: String]): String",
+      "description": "Дополняет строку справа до длины length."
+    },
+    {
+      "name": "StringReplace",
+      "signature": "StringReplace(text: String, what: String, with: String, [mode: Integer]): String",
+      "description": "Заменяет подстроку what на with. Необязательный четвёртый параметр DLL называет в сообщении об ошибке, значение — 1."
+    },
+    {
+      "name": "StringTrimX",
+      "signature": "StringTrimX(text: String, chars: String): String",
+      "description": "Убирает из строки указанные символы по краям."
+    },
+    {
+      "name": "StringTrimFull",
+      "signature": "StringTrimFull(text: String): String",
+      "description": "Убирает лишние пробелы."
+    },
+    {
+      "name": "RoundL",
+      "signature": "RoundL(value: Double, digits: Integer): Variant",
+      "description": "Округляет число до digits знаков."
+    },
+    {
+      "name": "mod",
+      "signature": "mod(value: Variant, divisor: Variant): Variant",
+      "description": "Остаток от деления."
+    },
+    {
+      "name": "iif",
+      "signature": "iif(condition: Variant, yes: Variant, no: Variant): Variant",
+      "description": "Возвращает yes, если условие верно, иначе no."
+    },
+    {
+      "name": "inc",
+      "signature": "inc(value: Integer): Integer",
+      "description": "Число, увеличенное на единицу."
+    },
+    {
+      "name": "dec",
+      "signature": "dec(value: Integer): Integer",
+      "description": "Число, уменьшенное на единицу."
+    },
+    {
+      "name": "KbHit",
+      "signature": "KbHit([wait: Integer]): Integer",
+      "description": "Проверяет, нажата ли клавиша. Параметр — целое, вероятно время ожидания."
+    },
+    {
+      "name": "DtoS",
+      "signature": "DtoS(date: Date): String",
+      "description": "Дата словами: день, название месяца и год."
+    },
+    {
+      "name": "ErrorBox",
+      "signature": "ErrorBox(...)",
+      "description": "Окно с сообщением об ошибке. Принимает несколько строк, чисел и дат, склеивая их в текст."
+    },
+    {
+      "name": "ShowMessage",
+      "signature": "ShowMessage(delay: Integer, ...)",
+      "description": "Показывает сообщение на время delay. Дальше — строки, числа и даты для текста."
+    },
+    {
+      "name": "DrawBox",
+      "signature": "DrawBox(...)",
+      "description": "Рисует рамку на экране. Читает до шести параметров; их смысл по DLL не установлен."
+    },
+    {
+      "name": "SuffDocs",
+      "signature": "SuffDocs(count: Integer): String",
+      "description": "Окончание слова «документ» для числа count."
+    },
+    {
+      "name": "SuffSum",
+      "signature": "SuffSum(sum: Variant, rubles: @String, kopecks: @String): Bool",
+      "description": "Слова «рубль» и «копейка» в нужной форме для суммы. Возвращает их через второй и третий параметры."
+    },
+    {
+      "name": "indexr",
+      "signature": "indexr(text: String, part: String): Integer",
+      "description": "Позиция последнего вхождения подстроки."
+    },
+    {
+      "name": "keyacc",
+      "signature": "keyacc(account: String, bankCode: String): String",
+      "description": "Рассчитывает контрольный ключ счёта. Второй параметр назван по смыслу."
+    },
+    {
+      "name": "DenySymbol",
+      "signature": "DenySymbol(text: String): Bool",
+      "description": "Проверяет строку на недопустимые символы."
+    },
+    {
+      "name": "IsCyr",
+      "signature": "IsCyr(text: String): Bool",
+      "description": "Проверяет, есть ли в строке кириллица."
+    },
+    {
+      "name": "ClearKeyBuffer",
+      "signature": "ClearKeyBuffer()",
+      "description": "Очищает буфер клавиатуры."
+    },
+    {
+      "name": "CRC32",
+      "signature": "CRC32(fileName: String): String",
+      "description": "Контрольная сумма CRC32 файла: восемь шестнадцатеричных цифр."
+    }
+  ],
+  "constants": []
+}

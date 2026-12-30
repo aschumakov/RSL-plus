@@ -1,0 +1,44 @@
+{
+  "version": 3,
+  "summary": "Региональные настройки Windows: разделители и форматы даты, времени и чисел. Нужна, чтобы отчёт, который открывают в Excel или Word, выводил числа и даты так, как их ждёт компьютер пользователя.",
+  "example": "import trlocale;\n\nvar fmt = \"# ##0\" + GetLocaleDecimalSeparator() + \"00\";",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "GetLocaleDecimalSeparator",
+      "signature": "GetLocaleDecimalSeparator(): String",
+      "description": "Разделитель целой и дробной части числа, например запятая."
+    },
+    {
+      "name": "GetLocaleTimeSeparator",
+      "signature": "GetLocaleTimeSeparator(): String",
+      "description": "Разделитель часов и минут, например двоеточие."
+    },
+    {
+      "name": "GetLocaleDateSeparator",
+      "signature": "GetLocaleDateSeparator(): String",
+      "description": "Разделитель дня, месяца и года, например точка."
+    },
+    {
+      "name": "GetLocaleTimeFormat",
+      "signature": "GetLocaleTimeFormat(): String",
+      "description": "Формат времени из региональных настроек."
+    },
+    {
+      "name": "GetLocaleDateFormat",
+      "signature": "GetLocaleDateFormat(): String",
+      "description": "Формат даты из региональных настроек."
+    },
+    {
+      "name": "GetLocaleEnglishNameLanguage",
+      "signature": "GetLocaleEnglishNameLanguage(): String",
+      "description": "Английское название языка системы. По нему выбирают буквы формата: «ДД» или «DD»."
+    },
+    {
+      "name": "MakeDirDOS",
+      "signature": "MakeDirDOS(path: String): Bool",
+      "description": "Создаёт каталог; TRUE при успехе."
+    }
+  ],
+  "constants": []
+}

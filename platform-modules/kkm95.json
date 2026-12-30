@@ -1,0 +1,84 @@
+{
+  "version": 3,
+  "summary": "Кассовый аппарат через KKMLIB32.dll: смена, чек, отчёты. Чек собирают из «атомов» — строк, сумм и реквизитов с координатами. Требует терминальной части kkm95_tm.",
+  "example": "import kkm95;\n\nvar stat = OpenShiftKKM(1, \"Иванова\", {curdate}, time(), 0);",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "GetParamKKM",
+      "signature": "GetParamKKM(isOpen: @Integer, isFiscal: @Integer, printer: @Integer, date: @Date, time: @Time, shift: @Integer, operation: @Integer, register: @String): Integer",
+      "description": "Состояние аппарата: открыта ли смена, фискальный ли режим, дата, время, номера смены и операции, заводской номер."
+    },
+    {
+      "name": "OpenShiftKKM",
+      "signature": "OpenShiftKKM(operator: Integer, name: String, date: Date, time: Time, type: Integer): Integer",
+      "description": "Открывает смену."
+    },
+    {
+      "name": "CloseShiftKKM",
+      "signature": "CloseShiftKKM(date: Date, time: Time): Integer",
+      "description": "Закрывает смену."
+    },
+    {
+      "name": "NewControlTapeKKM",
+      "signature": "NewControlTapeKKM(date: Date, time: Time): Integer",
+      "description": "Начинает новую контрольную ленту."
+    },
+    {
+      "name": "ShiftReportKKM",
+      "signature": "ShiftReportKKM(): Integer",
+      "description": "Отчёт за смену без закрытия."
+    },
+    {
+      "name": "SetOperatorKKM",
+      "signature": "SetOperatorKKM(operator: Integer, name: String): Integer",
+      "description": "Задаёт кассира."
+    },
+    {
+      "name": "MakeCheckKKM",
+      "signature": "MakeCheckKKM(date: Date, time: Time, document: Integer, type: Integer, copies: Integer): Integer",
+      "description": "Печатает собранный чек."
+    },
+    {
+      "name": "TextAtomKKM",
+      "signature": "TextAtomKKM(atom: Integer, x: Integer, y: Integer, text: String): Integer",
+      "description": "Добавляет в чек текст."
+    },
+    {
+      "name": "FirmAtomKKM",
+      "signature": "FirmAtomKKM(atom: Integer, x: Integer, y: Integer): Integer",
+      "description": "Добавляет в чек реквизит организации."
+    },
+    {
+      "name": "SysAtomKKM",
+      "signature": "SysAtomKKM(atom: Integer, x: Integer, y: Integer): Integer",
+      "description": "Добавляет в чек системный реквизит: номер аппарата, время."
+    },
+    {
+      "name": "SumAtomKKM",
+      "signature": "SumAtomKKM(atom: Integer, x: Integer, y: Integer, sum: String): Integer",
+      "description": "Добавляет в чек сумму."
+    },
+    {
+      "name": "NumAtomKKM",
+      "signature": "NumAtomKKM(atom: Integer, x: Integer, y: Integer, value: Integer): Integer",
+      "description": "Добавляет в чек число."
+    },
+    {
+      "name": "SetMirrorKKM",
+      "signature": "SetMirrorKKM(margin: Integer): Integer",
+      "description": "Задаёт отступ для печати."
+    },
+    {
+      "name": "SendTextKKM",
+      "signature": "SendTextKKM(fileName: String): Integer",
+      "description": "Печатает текст. В проекте передают строку файла печати."
+    },
+    {
+      "name": "AllReportKKM",
+      "signature": "AllReportKKM(): Integer",
+      "description": "Полный отчёт аппарата."
+    }
+  ],
+  "constants": []
+}

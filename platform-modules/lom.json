@@ -1,0 +1,318 @@
+{
+  "version": 3,
+  "summary": "Таблицы в памяти, шаблоны счетов и передача файлов по FTP.",
+  "example": "import lom;\n\nrecord TRow (\"dual.dbt\");\nvar rows = TLomCursor(TRow);\n\nrows.Clear();\nrows.Rec.Name = \"Иванов\";\nrows.Insert();\nprintln(rows.NRecords());",
+  "classes": [
+    {
+      "name": "TLomCursor",
+      "summary": "Таблица в памяти из записей заданной структуры.",
+      "members": [
+        {
+          "name": "Rec",
+          "isMethod": false,
+          "typeName": "Variant",
+          "description": "Текущая запись; её поля заполняют перед Insert и Update. Только чтение."
+        },
+        {
+          "name": "Clear",
+          "isMethod": true,
+          "signature": "Clear()",
+          "description": "Очищает текущую запись."
+        },
+        {
+          "name": "Refresh",
+          "isMethod": true,
+          "signature": "Refresh(...): Variant",
+          "description": "Перечитывает текущую запись."
+        },
+        {
+          "name": "Insert",
+          "isMethod": true,
+          "signature": "Insert(): Variant",
+          "description": "Добавляет запись."
+        },
+        {
+          "name": "Update",
+          "isMethod": true,
+          "signature": "Update(): Variant",
+          "description": "Сохраняет изменённую запись."
+        },
+        {
+          "name": "Rewind",
+          "isMethod": true,
+          "signature": "Rewind(): Variant",
+          "description": "Переходит к началу таблицы."
+        },
+        {
+          "name": "Next",
+          "isMethod": true,
+          "signature": "Next(): Variant",
+          "description": "Переходит к следующей записи."
+        },
+        {
+          "name": "Prev",
+          "isMethod": true,
+          "signature": "Prev(): Variant",
+          "description": "Переходит к предыдущей записи."
+        },
+        {
+          "name": "NRecords",
+          "isMethod": true,
+          "signature": "NRecords(): Integer",
+          "description": "Число записей."
+        },
+        {
+          "name": "Delete",
+          "isMethod": true,
+          "signature": "Delete(): Variant",
+          "description": "Удаляет текущую запись."
+        },
+        {
+          "name": "GetDirect",
+          "isMethod": true,
+          "signature": "GetDirect(position: Variant): Variant",
+          "description": "Переходит к записи по позиции."
+        },
+        {
+          "name": "GetPos",
+          "isMethod": true,
+          "signature": "GetPos(): Variant",
+          "description": "Позиция текущей записи."
+        },
+        {
+          "name": "FldIndex",
+          "isMethod": true,
+          "signature": "FldIndex(name: String): Variant",
+          "description": "Номер поля по имени."
+        },
+        {
+          "name": "Item",
+          "isMethod": true,
+          "signature": "Item(...): Variant",
+          "description": "Значение поля."
+        },
+        {
+          "name": "Seek",
+          "isMethod": true,
+          "signature": "Seek(...): Variant",
+          "description": "Ищет запись."
+        },
+        {
+          "name": "Sort",
+          "isMethod": true,
+          "signature": "Sort(field: String): Variant",
+          "description": "Сортирует записи по полю."
+        }
+      ],
+      "signature": "TLomCursor(record: Variant)"
+    },
+    {
+      "name": "TLomTmpl",
+      "summary": "Шаблон счёта.",
+      "members": [
+        {
+          "name": "Separator",
+          "isMethod": false,
+          "typeName": "Variant",
+          "description": "Разделитель. Только чтение."
+        },
+        {
+          "name": "Compare",
+          "isMethod": true,
+          "signature": "Compare(...): Variant",
+          "description": "Сравнивает с шаблоном."
+        },
+        {
+          "name": "SetValue",
+          "isMethod": true,
+          "signature": "SetValue(...): Variant",
+          "description": "Задаёт значение."
+        },
+        {
+          "name": "GetValue",
+          "isMethod": true,
+          "signature": "GetValue(...): Variant",
+          "description": "Возвращает значение."
+        },
+        {
+          "name": "SetTmplAcc",
+          "isMethod": true,
+          "signature": "SetTmplAcc(...): Variant",
+          "description": "Задаёт шаблон счёта."
+        },
+        {
+          "name": "GetTmplAcc",
+          "isMethod": true,
+          "signature": "GetTmplAcc(...): Variant",
+          "description": "Возвращает шаблон счёта."
+        },
+        {
+          "name": "GetFormula",
+          "isMethod": true,
+          "signature": "GetFormula(...): Variant",
+          "description": "Возвращает формулу."
+        },
+        {
+          "name": "CompareAcc",
+          "isMethod": true,
+          "signature": "CompareAcc(...): Variant",
+          "description": "Сравнивает счёт с шаблоном."
+        },
+        {
+          "name": "NextTmpl",
+          "isMethod": true,
+          "signature": "NextTmpl(...): Variant",
+          "description": "Переходит к следующему шаблону."
+        },
+        {
+          "name": "Refresh",
+          "isMethod": true,
+          "signature": "Refresh(...): Variant",
+          "description": "Обновляет шаблон."
+        }
+      ]
+    },
+    {
+      "name": "TLomFTP",
+      "summary": "Обмен файлами по FTP.",
+      "members": [
+        {
+          "name": "szProxy",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Прокси. Только чтение."
+        },
+        {
+          "name": "szHost",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Узел FTP. Только чтение."
+        },
+        {
+          "name": "szDir",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Каталог на узле. Только чтение."
+        },
+        {
+          "name": "szLoclDir",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Каталог на своём компьютере. Только чтение."
+        },
+        {
+          "name": "szUser",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Пользователь. Только чтение."
+        },
+        {
+          "name": "szPass",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Пароль. Только чтение."
+        },
+        {
+          "name": "TmplFile",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Маска файлов. Только чтение."
+        },
+        {
+          "name": "intPort",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Порт. Только чтение."
+        },
+        {
+          "name": "isDelete",
+          "isMethod": false,
+          "typeName": "Variant",
+          "description": "Удалять ли переданные файлы. Только чтение."
+        },
+        {
+          "name": "FlagActv",
+          "isMethod": false,
+          "typeName": "Variant",
+          "description": "Активный режим FTP. Только чтение."
+        },
+        {
+          "name": "ReportArr",
+          "isMethod": false,
+          "typeName": "Variant",
+          "description": "Отчёт о переданных файлах: записи TRepFileFTP. Только чтение."
+        },
+        {
+          "name": "CopyFile",
+          "isMethod": true,
+          "signature": "CopyFile(...): Variant",
+          "description": "Передаёт файлы."
+        },
+        {
+          "name": "Connect",
+          "isMethod": true,
+          "signature": "Connect(...): Variant",
+          "description": "Подключается к узлу."
+        },
+        {
+          "name": "CloseConnect",
+          "isMethod": true,
+          "signature": "CloseConnect(): Variant",
+          "description": "Закрывает соединение."
+        }
+      ]
+    },
+    {
+      "name": "TRepFileFTP",
+      "summary": "Итог передачи одного файла.",
+      "members": [
+        {
+          "name": "FileName",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Имя файла. Только чтение."
+        },
+        {
+          "name": "Message",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Сообщение. Только чтение."
+        },
+        {
+          "name": "CodeErr",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Код ошибки. Только чтение."
+        }
+      ]
+    }
+  ],
+  "procedures": [
+    {
+      "name": "InMatch",
+      "signature": "InMatch(text: String, templates: String): Double",
+      "description": "Сравнивает строку со списком шаблонов через «;» или «,». Возвращает число: точный смысл по DLL не установлен."
+    },
+    {
+      "name": "iff",
+      "signature": "iff(condition: Bool, yes: Variant, no: Variant): Double",
+      "description": "Возвращает yes, если условие верно, иначе no."
+    },
+    {
+      "name": "если",
+      "signature": "если(condition: Bool, yes: Variant, no: Variant): Double",
+      "description": "То же, что iff."
+    },
+    {
+      "name": "val",
+      "signature": "val(value: Variant): Double",
+      "description": "Преобразует значение в число."
+    },
+    {
+      "name": "число",
+      "signature": "число(value: Variant): Double",
+      "description": "То же, что val."
+    }
+  ],
+  "constants": []
+}

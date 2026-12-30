@@ -1,0 +1,70 @@
+{
+  "version": 3,
+  "summary": "Обмен текстом по TCP: подключиться к узлу, отправить запрос, прочитать ответ.",
+  "example": "import socket;\n\nvar sock = TSocket(\"localhost\", 8080);\nvar answer = \"\", len = 0;\n\nsock.GetTimeout = 30;\n\nif (sock.Connect() and sock.Post(\"ping\") and sock.Get(answer, len))\n    println(answer);\nelse\n    println(sock.ErrorMes);\nend;",
+  "classes": [
+    {
+      "name": "TSocket",
+      "summary": "Соединение TCP с узлом host.",
+      "members": [
+        {
+          "name": "Port",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Порт узла."
+        },
+        {
+          "name": "Host",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Адрес или имя узла."
+        },
+        {
+          "name": "GetTimeout",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Время ожидания при чтении."
+        },
+        {
+          "name": "PostTimeout",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Время ожидания при отправке."
+        },
+        {
+          "name": "ErrorCode",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Код последней ошибки. Только чтение."
+        },
+        {
+          "name": "ErrorMes",
+          "isMethod": false,
+          "typeName": "String",
+          "description": "Текст последней ошибки. Только чтение."
+        },
+        {
+          "name": "Connect",
+          "isMethod": true,
+          "signature": "Connect(): Bool",
+          "description": "Подключается к узлу."
+        },
+        {
+          "name": "Post",
+          "isMethod": true,
+          "signature": "Post(text: String): Bool",
+          "description": "Отправляет текст."
+        },
+        {
+          "name": "Get",
+          "isMethod": true,
+          "signature": "Get(text: @String, length: @Integer): Bool",
+          "description": "Читает ответ в text, его длину — в length."
+        }
+      ],
+      "signature": "TSocket(host: String, port: Integer)"
+    }
+  ],
+  "procedures": [],
+  "constants": []
+}

@@ -1,0 +1,19 @@
+{
+  "version": 3,
+  "summary": "Чтение файлов DBF при загрузке данных из других систем.",
+  "example": "import decode;\n\nif (Open_table(\"C:\\\\Temp\\\\ostat.dbf\"))\n    println(STOD(\"OSTAT\", 1));\nend;",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "Open_table",
+      "signature": "Open_table(fileName: String): Bool",
+      "description": "Открывает файл DBF."
+    },
+    {
+      "name": "STOD",
+      "signature": "STOD(field: String, record: Integer): Double",
+      "description": "Число из поля field записи record."
+    }
+  ],
+  "constants": []
+}

@@ -168,7 +168,11 @@ export class RslImportChange {
         const result = new Map<string, string>();
         const order = new Map(collectRslImportClosure(this.index, this.uri, {
             seedImports: [...names.values()],
-            skipName: name => this.platform?.knowsModule(name) === true
+            skipName: name => this.platform?.importsPlatformModule(
+                name,
+                written => this.index.resolveWorkspaceFile(written).kind !==
+                    "missing"
+            ) === true
         }).modules.map((module, at) => [module.uri, at]));
 
         for (const [name, owners] of this.doubledNames()) {

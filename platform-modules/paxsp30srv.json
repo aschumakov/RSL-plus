@@ -1,0 +1,76 @@
+{
+  "version": 3,
+  "summary": "ПИН-пад PAX SP30: чтение карты, ввод кода клиентом и подтверждение суммы. Требует терминальной части paxsp30t и KKM.DLL.",
+  "example": "import paxsp30srv;\n\nKKMPORT = 1;\nKKMTEXT1 = \"Вставьте карту\";\n\nvar result, magn, pin;\nvar err = GetPanNew(result, magn, pin);",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "GetPanNew",
+      "signature": "GetPanNew(pan: @Variant, magnetic: @Variant, pin: @Variant): Integer",
+      "description": "Считывает карту. Возвращает код ошибки, 0 — успех."
+    },
+    {
+      "name": "KKM_GetAccessCode",
+      "signature": "KKM_GetAccessCode(result: @Variant, prompt: String, [date: Date]): Integer",
+      "description": "Просит клиента ввести новый код; 0 — успех."
+    },
+    {
+      "name": "KKM_CheckAccessCode",
+      "signature": "KKM_CheckAccessCode(result: @Variant, prompt: String, [date: Date]): Integer",
+      "description": "Просит клиента ввести код и проверяет его; 0 — успех."
+    },
+    {
+      "name": "KKM_SumConfirmation",
+      "signature": "KKM_SumConfirmation(sum: Variant, currency: String): Integer",
+      "description": "Показывает сумму и ждёт подтверждения; 0 — успех."
+    },
+    {
+      "name": "GetSHA1",
+      "signature": "GetSHA1(text: String): String",
+      "description": "Хеш SHA-1 строки шестнадцатеричными цифрами."
+    }
+  ],
+  "constants": [],
+  "variables": [
+    {
+      "name": "KKMPORT",
+      "description": "Номер порта устройства.",
+      "typeName": "Integer"
+    },
+    {
+      "name": "KKMSPEED",
+      "description": "Скорость порта, например 115200.",
+      "typeName": "Integer"
+    },
+    {
+      "name": "KKMTIMEOUT",
+      "description": "Сколько секунд ждать карту.",
+      "typeName": "Integer"
+    },
+    {
+      "name": "KKMTIMEOUTCODE",
+      "description": "Сколько секунд ждать ввода кода.",
+      "typeName": "Integer"
+    },
+    {
+      "name": "KKMTIMEOUTSUMCONF",
+      "description": "Сколько секунд ждать подтверждения суммы.",
+      "typeName": "Integer"
+    },
+    {
+      "name": "KKMEXPSUMCONF",
+      "description": "Число знаков после запятой в показываемой сумме.",
+      "typeName": "Integer"
+    },
+    {
+      "name": "KKMTEXT1",
+      "description": "Первая строка на экране устройства.",
+      "typeName": "String"
+    },
+    {
+      "name": "KKMTEXT2",
+      "description": "Вторая строка на экране устройства.",
+      "typeName": "String"
+    }
+  ]
+}

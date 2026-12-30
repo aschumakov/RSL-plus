@@ -85,11 +85,14 @@ export function findMissingMacroTargets(
             for (const written of file?.imports || links.view.importsOf(uri)) {
                 const name = moduleReferenceKey(written);
 
-                if (platform?.knowsModule(name) || NATIVE.test(name)) {
+                const found = links.view.resolveModule(written);
+
+                if (NATIVE.test(name) || platform?.importsPlatformModule(
+                    name,
+                    () => found.kind !== "missing"
+                )) {
                     continue;
                 }
-
-                const found = links.view.resolveModule(written);
 
                 if (found.kind === "resolved") {
                     files.add(found.value);

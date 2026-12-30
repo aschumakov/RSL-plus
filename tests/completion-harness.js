@@ -154,6 +154,7 @@ function createCompletionRegistry(options) {
         requestDocumentParse: () => undefined,
         getSettings: () => options.settings || DEFAULT_SETTINGS,
         getProblems: options.getProblems,
+        canOpenLibraryPages: () => options.canOpenLibraryPages === true,
         supportsRefresh: () => false,
         log: () => undefined
     });

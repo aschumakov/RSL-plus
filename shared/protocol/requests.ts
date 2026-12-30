@@ -6,6 +6,7 @@ import type {
     IRslImportRangeAnswer,
     IRslImportRangeRequest
 } from "./dependencies";
+import type { IRslLibraryPageRequest } from "./libraryPage";
 import type {
     IRslCurrentBlockRangeParams,
     IRslStubAnswer,
@@ -56,6 +57,10 @@ export interface IRslRequests {
     "rsl/inspect": {
         params: IRslInspectorRequest;
         answer: IRslInspectorAnswer;
+    };
+    "rsl/libraryPage": {
+        params: IRslLibraryPageRequest;
+        answer: string | null;
     };
     "rsl/quality": {
         params: IRslQualityParams;

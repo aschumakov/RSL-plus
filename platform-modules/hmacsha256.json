@@ -1,0 +1,14 @@
+{
+  "version": 3,
+  "summary": "Подпись файла алгоритмом HMAC-SHA-256; в проекте подписывает файлы SWIFT.",
+  "example": "import HMACSHA256;\n\nvar sign = EncodeFile(\"секретный ключ\", \"C:\\\\Temp\\\\message.txt\");",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "EncodeFile",
+      "signature": "EncodeFile(key: String, fileName: String): Variant",
+      "description": "Подпись содержимого файла ключом key."
+    }
+  ],
+  "constants": []
+}

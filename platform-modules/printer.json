@@ -1,0 +1,14 @@
+{
+  "version": 3,
+  "summary": "Проверка принтера, подключённого к терминалу.",
+  "example": "import printer;\n\nif (CheckLocalPrinter(1) == 0)\n    println(\"принтер готов\");\nend;",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "CheckLocalPrinter",
+      "signature": "CheckLocalPrinter(port: Integer): Integer",
+      "description": "Проверяет принтер на порту. Макросы поставки сравнивают ответ с нулём."
+    }
+  ],
+  "constants": []
+}

@@ -1,0 +1,22 @@
+{
+  "version": 3,
+  "summary": "Регулярные выражения (движок Boost).",
+  "example": "import RtRegEx;\n\nvar re = TRegEx(\"[0-9]+\");\n\nif (re.match(\"123\"))\n    println(\"только цифры\");\nend;",
+  "classes": [
+    {
+      "name": "TRegEx",
+      "summary": "Регулярное выражение.",
+      "members": [
+        {
+          "name": "match",
+          "isMethod": true,
+          "signature": "match(text: String): Variant",
+          "description": "Подходит ли строка под выражение."
+        }
+      ],
+      "signature": "TRegEx(pattern: String)"
+    }
+  ],
+  "procedures": [],
+  "constants": []
+}

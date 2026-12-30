@@ -1553,7 +1553,7 @@ const RSD_CONSTANTS: readonly IRslBuiltinDefinition[] = [
         "В параметре cmdText передаётся имя таблицы базы данных."
     ),
     constant(
-        "RsdCmdStoreProc",
+        "RsdCmdStoredProc",
         "В параметре cmdText передаётся имя хранимой процедуры."
     ),
     constant("RSDVAL_SERVER", "Курсор создаётся на сервере."),
@@ -1578,7 +1578,7 @@ const RSD_CONSTANTS: readonly IRslBuiltinDefinition[] = [
             "большими объёмами данных."
     ),
     constant(
-        "RSDVAL_FORVARD_ONLY",
+        "RSDVAL_FORWARD_ONLY",
         "Курсор удерживает только одну запись и поддерживает перемещение " +
             "вперёд по набору данных: для простого чтения без изменений."
     ),

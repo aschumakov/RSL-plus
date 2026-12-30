@@ -175,6 +175,11 @@ export class BuiltinCatalog {
         return symbol?.kind === CompletionItemKind.Class ? symbol : undefined;
     }
 
+    /** Все встроенные имена в порядке каталога. */
+    get symbols(): readonly BuiltinSymbol[] {
+        return this.items;
+    }
+
     get completionItems(): readonly CompletionItem[] {
         return this.completionCache;
     }

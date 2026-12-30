@@ -1717,7 +1717,7 @@ async function main() {
             "Import rsd;",
             "Macro Test()",
             "  Var con = RsdConnection();",
-            "  Var cmd = RsdCommand(con, 'call p(?)', RsdCmdStoreProc);",
+            "  Var cmd = RsdCommand(con, 'call p(?)', RsdCmdStoredProc);",
             "  cmd.AddParam('result', RSDBP_OUT, V_INTEGER);",
             "  cmd.Param(0).Direction = RSDBP_IN_OUT;",
             "  Var rs = cmd.Execute();",

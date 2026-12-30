@@ -57,6 +57,8 @@ export interface IRslLanguageFeatureEnvironment {
     resolveModuleFile?(
         moduleName: string
     ): Promise<ModuleResolution<string>>;
+    /** Умеет ли редактор открыть страницу справки `rsl-library:`. */
+    canOpenLibraryPages?(): boolean;
     noteInteractiveActivity?(): void;
     log(message: string): void;
     performance?: PerformanceLogger;

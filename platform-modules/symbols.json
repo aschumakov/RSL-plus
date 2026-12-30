@@ -363,6 +363,9 @@
   "activbc": [
    "CurrInter"
   ],
+  "activewnd": [
+   "_RSForms"
+  ],
   "addaccountclaim": [
    "InsCarryDoc"
   ],
@@ -501,6 +504,12 @@
   "al_gethashvaluefile_3411_2012": [
    "BankInter"
   ],
+  "albottom": [
+   "VCLRSL"
+  ],
+  "alclient": [
+   "VCLRSL"
+  ],
   "alg_360_30": [
    "SbCrdInter"
   ],
@@ -561,8 +570,26 @@
   "alg_year": [
    "SbCrdInter"
   ],
+  "alleft": [
+   "VCLRSL"
+  ],
   "allowusenonacceptclaim": [
    "PaymInter"
+  ],
+  "allreportkkm": [
+   "kkm95"
+  ],
+  "alltrim": [
+   "strlibr"
+  ],
+  "alnone": [
+   "VCLRSL"
+  ],
+  "alright": [
+   "VCLRSL"
+  ],
+  "altop": [
+   "VCLRSL"
   ],
   "annulmes": [
    "PsInter"
@@ -599,6 +626,9 @@
   ],
   "askdemaccept": [
    "PsInter"
+  ],
+  "at": [
+   "strlibr"
   ],
   "ataxcarry": [
    "BankInter"
@@ -638,6 +668,33 @@
   ],
   "autoconfirm": [
    "DeskInter"
+  ],
+  "avicopyfile": [
+   "VCLRSL"
+  ],
+  "avicopyfiles": [
+   "VCLRSL"
+  ],
+  "avideletefile": [
+   "VCLRSL"
+  ],
+  "aviemptyrecycle": [
+   "VCLRSL"
+  ],
+  "avifindcomputer": [
+   "VCLRSL"
+  ],
+  "avifindfile": [
+   "VCLRSL"
+  ],
+  "avifindfolder": [
+   "VCLRSL"
+  ],
+  "avinone": [
+   "VCLRSL"
+  ],
+  "avirecyclefile": [
+   "VCLRSL"
   ],
   "avizocarry": [
    "BankInter"
@@ -803,6 +860,9 @@
   "bffindbilbookentrylist": [
    "BilFacturaInter"
   ],
+  "bihelp": [
+   "VCLRSL"
+  ],
   "bilndsrate_base": [
    "PaymInter"
   ],
@@ -827,11 +887,65 @@
   "biltype_tamdec": [
    "BilFacturaInter"
   ],
+  "bimaximize": [
+   "VCLRSL"
+  ],
+  "biminimize": [
+   "VCLRSL"
+  ],
   "bindreserve": [
    "PaymInter"
   ],
   "bindreserveex": [
    "PaymInter"
+  ],
+  "bisystemmenu": [
+   "VCLRSL"
+  ],
+  "bkabort": [
+   "VCLRSL"
+  ],
+  "bkall": [
+   "VCLRSL"
+  ],
+  "bkcancel": [
+   "VCLRSL"
+  ],
+  "bkclose": [
+   "VCLRSL"
+  ],
+  "bkcustom": [
+   "VCLRSL"
+  ],
+  "bkhelp": [
+   "VCLRSL"
+  ],
+  "bkignore": [
+   "VCLRSL"
+  ],
+  "bkno": [
+   "VCLRSL"
+  ],
+  "bkok": [
+   "VCLRSL"
+  ],
+  "bkretry": [
+   "VCLRSL"
+  ],
+  "bkyes": [
+   "VCLRSL"
+  ],
+  "blglyphbottom": [
+   "VCLRSL"
+  ],
+  "blglyphleft": [
+   "VCLRSL"
+  ],
+  "blglyphright": [
+   "VCLRSL"
+  ],
+  "blglyphtop": [
+   "VCLRSL"
   ],
   "blockdobookfield": [
    "DPInter"
@@ -947,17 +1061,115 @@
   "bri": [
    "PaymInter"
   ],
+  "bsautodetect": [
+   "VCLRSL"
+  ],
+  "bsbdiagonal": [
+   "VCLRSL"
+  ],
+  "bsbottomline": [
+   "VCLRSL"
+  ],
+  "bsbox": [
+   "VCLRSL"
+  ],
+  "bsclear": [
+   "VCLRSL"
+  ],
+  "bscross": [
+   "VCLRSL"
+  ],
+  "bsdiagcross": [
+   "VCLRSL"
+  ],
+  "bsdialog": [
+   "VCLRSL"
+  ],
+  "bsfdiagonal": [
+   "VCLRSL"
+  ],
+  "bsframe": [
+   "VCLRSL"
+  ],
   "bshl": [
    "BankInter"
   ],
+  "bshorizontal": [
+   "VCLRSL"
+  ],
   "bshr": [
    "BankInter"
+  ],
+  "bsleftline": [
+   "VCLRSL"
+  ],
+  "bslowered": [
+   "VCLRSL"
   ],
   "bsmamortcarry": [
    "BankInter"
   ],
   "bsmmovecarry": [
    "BankInter"
+  ],
+  "bsnew": [
+   "VCLRSL"
+  ],
+  "bsnone": [
+   "VCLRSL"
+  ],
+  "bsraised": [
+   "VCLRSL"
+  ],
+  "bsrightline": [
+   "VCLRSL"
+  ],
+  "bssingle": [
+   "VCLRSL"
+  ],
+  "bssizeable": [
+   "VCLRSL"
+  ],
+  "bssizetoolwin": [
+   "VCLRSL"
+  ],
+  "bssolid": [
+   "VCLRSL"
+  ],
+  "bsspacer": [
+   "VCLRSL"
+  ],
+  "bstoolwindow": [
+   "VCLRSL"
+  ],
+  "bstopline": [
+   "VCLRSL"
+  ],
+  "bsvertical": [
+   "VCLRSL"
+  ],
+  "bswin31": [
+   "VCLRSL"
+  ],
+  "bt_lock_mnl": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "bt_lock_mwl": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "bt_lock_snl": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "bt_lock_swl": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "bt_trn_concurent": [
+   "dtb",
+   "VCLRSL"
   ],
   "buygoal_invest": [
    "CTInter"
@@ -967,6 +1179,15 @@
   ],
   "buygoal_undef": [
    "CTInter"
+  ],
+  "bvlowered": [
+   "VCLRSL"
+  ],
+  "bvnone": [
+   "VCLRSL"
+  ],
+  "bvraised": [
+   "VCLRSL"
   ],
   "bxor": [
    "BankInter"
@@ -979,6 +1200,12 @@
   ],
   "by_order_sign_pay": [
    "FMInter"
+  ],
+  "cafree": [
+   "VCLRSL"
+  ],
+  "cahide": [
+   "VCLRSL"
   ],
   "cai": [
    "PaymInter"
@@ -1061,6 +1288,12 @@
   "callremotersl": [
    "rsexts"
   ],
+  "caminimize": [
+   "VCLRSL"
+  ],
+  "canone": [
+   "VCLRSL"
+  ],
   "canonization2": [
    "MesInter"
   ],
@@ -1127,6 +1360,15 @@
    "OprInter",
    "PaymInter"
   ],
+  "cash_connect": [
+   "NCR"
+  ],
+  "cash_disconnect": [
+   "NCR"
+  ],
+  "cash_discount": [
+   "NCR"
+  ],
   "cash_fdoc_auto": [
    "BankInter"
   ],
@@ -1151,6 +1393,18 @@
   "cash_fdoc_zp": [
    "BankInter"
   ],
+  "cash_pay": [
+   "NCR"
+  ],
+  "cash_paycredit": [
+   "NCR"
+  ],
+  "cash_payin": [
+   "NCR"
+  ],
+  "cash_payout": [
+   "NCR"
+  ],
   "cash_ps_incorder": [
    "OprInter",
    "PaymInter"
@@ -1159,11 +1413,23 @@
    "OprInter",
    "PaymInter"
   ],
+  "cash_return": [
+   "NCR"
+  ],
+  "cash_sale": [
+   "NCR"
+  ],
+  "cash_sendcontrolcode": [
+   "NCR"
+  ],
   "cashcarry": [
    "BankInter"
   ],
   "cashdocbunch": [
    "DeskInter"
+  ],
+  "casherror": [
+   "NCR"
   ],
   "cashgeneratenumber": [
    "CashInter"
@@ -1421,8 +1687,17 @@
   "cb_updatesubaccount": [
    "BankInter"
   ],
+  "cbchecked": [
+   "VCLRSL"
+  ],
   "cbdk_findpartypanel": [
    "PTInter"
+  ],
+  "cbgrayed": [
+   "VCLRSL"
+  ],
+  "cbunchecked": [
+   "VCLRSL"
   ],
   "cdfbd_closecredit": [
    "SbCrdInter"
@@ -2166,8 +2441,17 @@
   "checkkeydigit": [
    "CommonInter"
   ],
+  "checklocalprinter": [
+   "printer"
+  ],
   "checklogcrc": [
    "BankInter"
+  ],
+  "checkmerc": [
+   "MERCURY"
+  ],
+  "checkncr": [
+   "NCR_SERV"
   ],
   "checkobjattrpresence": [
    "CTInter"
@@ -2195,6 +2479,9 @@
   ],
   "checkpaymentwithscrollmacro": [
    "PaymInter"
+  ],
+  "checkprim": [
+   "PRIM"
   ],
   "checksertif": [
    "PsInter"
@@ -2250,6 +2537,9 @@
   "choosepaysuboper": [
    "DeposInter"
   ],
+  "chrtran": [
+   "strlibr"
+  ],
   "cht_approved": [
    "PaymInter"
   ],
@@ -2258,6 +2548,12 @@
   ],
   "cht_notneed": [
    "PaymInter"
+  ],
+  "cl3ddkshadow": [
+   "VCLRSL"
+  ],
+  "cl3dlight": [
+   "VCLRSL"
   ],
   "cl_approved": [
    "SbCrdInter"
@@ -2286,22 +2582,56 @@
   "cl_work": [
    "SbCrdInter"
   ],
+  "clactiveborder": [
+   "VCLRSL"
+  ],
+  "clactivecaption": [
+   "VCLRSL"
+  ],
   "claim": [
    "SbCrdInter"
   ],
+  "clappworkspace": [
+   "VCLRSL"
+  ],
   "claqua": [
+   "VCLRSL",
    "winforms"
   ],
+  "clbackground": [
+   "VCLRSL"
+  ],
   "clblack": [
+   "VCLRSL",
    "winforms"
   ],
   "clblue": [
+   "VCLRSL",
    "winforms"
+  ],
+  "clbtnface": [
+   "VCLRSL"
+  ],
+  "clbtnhighlight": [
+   "VCLRSL"
+  ],
+  "clbtnshadow": [
+   "VCLRSL"
+  ],
+  "clbtntext": [
+   "VCLRSL"
+  ],
+  "clcaptiontext": [
+   "VCLRSL"
   ],
   "clcream": [
    "winforms"
   ],
+  "cldefault": [
+   "VCLRSL"
+  ],
   "cldkgray": [
+   "VCLRSL",
    "winforms"
   ],
   "clearaccountrecord": [
@@ -2310,17 +2640,32 @@
   "clearassocstorage": [
    "CommonInter"
   ],
+  "clearkeybuffer": [
+   "trsl"
+  ],
   "clearorasessionaction": [
    "BankInter"
   ],
   "clfuchsia": [
+   "VCLRSL",
    "winforms"
   ],
   "clgray": [
+   "VCLRSL",
    "winforms"
   ],
+  "clgraytext": [
+   "VCLRSL"
+  ],
   "clgreen": [
+   "VCLRSL",
    "winforms"
+  ],
+  "clhighlight": [
+   "VCLRSL"
+  ],
+  "clhighlighttext": [
+   "VCLRSL"
   ],
   "client_address": [
    "CommonInter"
@@ -2328,28 +2673,57 @@
   "clienthassalaryaccount": [
    "BankInter"
   ],
+  "clinactiveborder": [
+   "VCLRSL"
+  ],
+  "clinactivecaption": [
+   "VCLRSL"
+  ],
+  "clinactivecaptiontext": [
+   "VCLRSL"
+  ],
+  "clinfobk": [
+   "VCLRSL"
+  ],
+  "clinfotext": [
+   "VCLRSL"
+  ],
   "cllime": [
+   "VCLRSL",
    "winforms"
   ],
   "clltgray": [
+   "VCLRSL",
    "winforms"
   ],
   "clmaroon": [
+   "VCLRSL",
    "winforms"
   ],
   "clmedgray": [
    "winforms"
   ],
+  "clmenu": [
+   "VCLRSL"
+  ],
+  "clmenutext": [
+   "VCLRSL"
+  ],
   "clmoneygreen": [
    "winforms"
   ],
   "clnavy": [
+   "VCLRSL",
    "winforms"
+  ],
+  "clnone": [
+   "VCLRSL"
   ],
   "clntcarry": [
    "BankInter"
   ],
   "clolive": [
+   "VCLRSL",
    "winforms"
   ],
   "closedepfiles": [
@@ -2364,31 +2738,64 @@
   "closeloansfilesall": [
    "SbCrdInter"
   ],
+  "closeshiftkkm": [
+   "kkm95"
+  ],
+  "closeshiftmerc": [
+   "MERCURY"
+  ],
+  "closeshiftprim": [
+   "PRIM"
+  ],
+  "closetextmerc": [
+   "MERCURY"
+  ],
+  "closetextprim": [
+   "PRIM"
+  ],
   "closeunioncontr": [
    "InsCarryDoc"
   ],
   "clpurple": [
+   "VCLRSL",
    "winforms"
   ],
   "clred": [
+   "VCLRSL",
    "winforms"
   ],
   "clrrmtstubs": [
    "RCW"
   ],
+  "clscrollbar": [
+   "VCLRSL"
+  ],
   "clsilver": [
+   "VCLRSL",
    "winforms"
   ],
   "clskyblue": [
    "winforms"
   ],
   "clteal": [
+   "VCLRSL",
    "winforms"
   ],
   "clwhite": [
+   "VCLRSL",
    "winforms"
   ],
+  "clwindow": [
+   "VCLRSL"
+  ],
+  "clwindowframe": [
+   "VCLRSL"
+  ],
+  "clwindowtext": [
+   "VCLRSL"
+  ],
   "clyellow": [
+   "VCLRSL",
    "winforms"
   ],
   "cng_choosemethodforselect": [
@@ -2486,6 +2893,10 @@
   ],
   "codekindindepoaccount": [
    "SPInter"
+  ],
+  "compare": [
+   "dtb",
+   "VCLRSL"
   ],
   "comparestringssimilar": [
    "BankInter"
@@ -2692,11 +3103,29 @@
   "cr_dutyclose": [
    "SbCrdInter"
   ],
+  "crappstart": [
+   "VCLRSL"
+  ],
+  "crarrow": [
+   "VCLRSL"
+  ],
+  "crc32": [
+   "trsl"
+  ],
+  "crcross": [
+   "VCLRSL"
+  ],
   "crd_acc": [
    "SbCrdInter"
   ],
   "crdbookcarry": [
    "BankInter"
+  ],
+  "crdefault": [
+   "VCLRSL"
+  ],
+  "crdrag": [
+   "VCLRSL"
   ],
   "create": [
    "RCW"
@@ -2733,6 +3162,10 @@
   ],
   "creategddlist": [
    "CommonInter"
+  ],
+  "createguid": [
+   "fileop",
+   "osfile"
   ],
   "createinfo": [
    "WIdInter"
@@ -2797,17 +3230,71 @@
   "credit_claim": [
    "SbCrdInter"
   ],
+  "crhandpoint": [
+   "VCLRSL"
+  ],
+  "crhelp": [
+   "VCLRSL"
+  ],
+  "crhourglass": [
+   "VCLRSL"
+  ],
+  "crhsplit": [
+   "VCLRSL"
+  ],
   "cri": [
    "PaymInter"
   ],
+  "cribeam": [
+   "VCLRSL"
+  ],
   "critwaitacceptex": [
    "CommonInter"
+  ],
+  "crmultidrag": [
+   "VCLRSL"
+  ],
+  "crno": [
+   "VCLRSL"
+  ],
+  "crnodrop": [
+   "VCLRSL"
+  ],
+  "crnone": [
+   "VCLRSL"
+  ],
+  "crsize": [
+   "VCLRSL"
+  ],
+  "crsizeall": [
+   "VCLRSL"
+  ],
+  "crsizenesw": [
+   "VCLRSL"
+  ],
+  "crsizens": [
+   "VCLRSL"
+  ],
+  "crsizenwse": [
+   "VCLRSL"
+  ],
+  "crsizewe": [
+   "VCLRSL"
   ],
   "crslpclist": [
    "PercInter"
   ],
   "crslpercent": [
    "PercInter"
+  ],
+  "crsqlwait": [
+   "VCLRSL"
+  ],
+  "cruparrow": [
+   "VCLRSL"
+  ],
+  "crvsplit": [
+   "VCLRSL"
   ],
   "cs_accreserv": [
    "SbCrdInter"
@@ -2841,6 +3328,9 @@
   ],
   "cs_changeens": [
    "SbCrdInter"
+  ],
+  "cs_checked": [
+   "_RSForms"
   ],
   "cs_clcrd": [
    "SbCrdInter"
@@ -2886,6 +3376,9 @@
   ],
   "cs_depopercadv": [
    "SbCrdInter"
+  ],
+  "cs_disabled": [
+   "_RSForms"
   ],
   "cs_drub": [
    "SbCrdInter"
@@ -3007,6 +3500,9 @@
   "cs_typerate": [
    "SbCrdInter"
   ],
+  "cs_undefined": [
+   "_RSForms"
+  ],
   "cs_untieacc": [
    "SbCrdInter"
   ],
@@ -3015,6 +3511,21 @@
   ],
   "cs_written_off_arrears": [
    "SbCrdInter"
+  ],
+  "csdropdown": [
+   "VCLRSL"
+  ],
+  "csdropdownlist": [
+   "VCLRSL"
+  ],
+  "csownerdrawfixed": [
+   "VCLRSL"
+  ],
+  "csownerdrawvariable": [
+   "VCLRSL"
+  ],
+  "cssimple": [
+   "VCLRSL"
   ],
   "currtostr": [
    "ExchangeInter"
@@ -3030,6 +3541,9 @@
   ],
   "cwm_normal": [
    "BankInter"
+  ],
+  "cxlstable": [
+   "xlsclips"
   ],
   "date_deal_lastsystemdate": [
    "SPInter"
@@ -3121,6 +3635,189 @@
   "dateafterworkmonths": [
    "Календарь"
   ],
+  "dc10to36": [
+   "doctor"
+  ],
+  "dc_rtl_chmod": [
+   "doctor"
+  ],
+  "dcand": [
+   "doctor"
+  ],
+  "dcchangedir": [
+   "doctor"
+  ],
+  "dccompareobj": [
+   "doctor"
+  ],
+  "dccopyfile": [
+   "doctor"
+  ],
+  "dccreatefile": [
+   "doctor"
+  ],
+  "dcdeletedir": [
+   "doctor"
+  ],
+  "dcdeletetext": [
+   "doctor"
+  ],
+  "dcdelfile": [
+   "doctor"
+  ],
+  "dcenumprocesses": [
+   "doctor"
+  ],
+  "dcerror": [
+   "doctor"
+  ],
+  "dcevent": [
+   "doctor"
+  ],
+  "dcexit": [
+   "doctor"
+  ],
+  "dcfindclose": [
+   "doctor"
+  ],
+  "dcfindfile": [
+   "doctor"
+  ],
+  "dcfindfirst": [
+   "doctor"
+  ],
+  "dcfindnext": [
+   "doctor"
+  ],
+  "dcfindtext": [
+   "doctor"
+  ],
+  "dcgetcomputername": [
+   "doctor"
+  ],
+  "dcgetcurdir": [
+   "doctor"
+  ],
+  "dcgetcurrentprocessid": [
+   "doctor"
+  ],
+  "dcgetcurrenttime": [
+   "doctor"
+  ],
+  "dcgetcwd": [
+   "doctor"
+  ],
+  "dcgetdisk": [
+   "doctor"
+  ],
+  "dcgetmodulefilename": [
+   "doctor"
+  ],
+  "dcgettext": [
+   "doctor"
+  ],
+  "dcgettmpname": [
+   "doctor"
+  ],
+  "dcgetusername": [
+   "doctor"
+  ],
+  "dchextoint": [
+   "doctor"
+  ],
+  "dcindex": [
+   "doctor"
+  ],
+  "dcinserttext": [
+   "doctor"
+  ],
+  "dcinttohex": [
+   "doctor"
+  ],
+  "dcisactive": [
+   "doctor"
+  ],
+  "dcislockforwrite": [
+   "doctor"
+  ],
+  "dciswork": [
+   "doctor"
+  ],
+  "dclocalusers": [
+   "doctor"
+  ],
+  "dcmakedir": [
+   "doctor"
+  ],
+  "dcmessage": [
+   "doctor"
+  ],
+  "dcmessagebox": [
+   "doctor"
+  ],
+  "dcnetfiles": [
+   "doctor"
+  ],
+  "dcnetusers": [
+   "doctor"
+  ],
+  "dcnot": [
+   "doctor"
+  ],
+  "dcobjtohex": [
+   "doctor"
+  ],
+  "dcor": [
+   "doctor"
+  ],
+  "dcprocessisexist": [
+   "doctor"
+  ],
+  "dcputtext": [
+   "doctor"
+  ],
+  "dcrand": [
+   "doctor"
+  ],
+  "dcrandom": [
+   "doctor"
+  ],
+  "dcrandomize": [
+   "doctor"
+  ],
+  "dcrename": [
+   "doctor"
+  ],
+  "dcrun": [
+   "doctor"
+  ],
+  "dcsendkeys": [
+   "doctor"
+  ],
+  "dcsessiondel": [
+   "doctor"
+  ],
+  "dcsetdisk": [
+   "doctor"
+  ],
+  "dcsrand": [
+   "doctor"
+  ],
+  "dcstateconsolewindow": [
+   "doctor"
+  ],
+  "dcterminateprocess": [
+   "doctor"
+  ],
+  "dctest": [
+   "doctor"
+  ],
+  "dctime": [
+   "doctor"
+  ],
+  "dcxor": [
+   "doctor"
+  ],
   "deal_executeoperation": [
    "PaymInter"
   ],
@@ -3189,6 +3886,9 @@
   ],
   "debetsubacc": [
    "BankInter"
+  ],
+  "dec": [
+   "trsl"
   ],
   "dec_approve": [
    "SbCrdInter"
@@ -3290,6 +3990,9 @@
   "deleteregistryvalue": [
    "BankInter"
   ],
+  "deletersdreplace": [
+   "rsdhook"
+  ],
   "deletespiaccount": [
    "SbCrdInter"
   ],
@@ -3307,6 +4010,9 @@
   ],
   "demacceptchoice_reject": [
    "PsInter"
+  ],
+  "denysymbol": [
+   "trsl"
   ],
   "dep_findtemplateandcreatedocs": [
    "DeposInter"
@@ -3401,8 +4107,60 @@
   "df_by_tranches": [
    "SbCrdInter"
   ],
+  "dflong": [
+   "VCLRSL"
+  ],
+  "dfshort": [
+   "VCLRSL"
+  ],
+  "dgalwaysshoweditor": [
+   "VCLRSL"
+  ],
+  "dgalwaysshowselection": [
+   "VCLRSL"
+  ],
+  "dgcancelonexit": [
+   "VCLRSL"
+  ],
+  "dgcollines": [
+   "VCLRSL"
+  ],
+  "dgcolumnresize": [
+   "VCLRSL"
+  ],
+  "dgconfirmdelete": [
+   "VCLRSL"
+  ],
+  "dgediting": [
+   "VCLRSL"
+  ],
+  "dgindicator": [
+   "VCLRSL"
+  ],
+  "dgmultiselect": [
+   "VCLRSL"
+  ],
+  "dgrowlines": [
+   "VCLRSL"
+  ],
+  "dgrowselect": [
+   "VCLRSL"
+  ],
+  "dgtabs": [
+   "VCLRSL"
+  ],
+  "dgtitles": [
+   "VCLRSL"
+  ],
+  "dirdelete": [
+   "fileop",
+   "osfile"
+  ],
   "direct_any": [
    "BankInter"
+  ],
+  "dirlist": [
+   "DSKLIBR"
   ],
   "disablefield": [
    "CFormInter"
@@ -3415,6 +4173,9 @@
   ],
   "discrep_step_action_send": [
    "LCInter"
+  ],
+  "dispense": [
+   "DELARUE"
   ],
   "displayerror": [
    "BankInter"
@@ -4087,6 +4848,12 @@
   "dlsum_kind_sum_to_percent_cfi": [
    "DealsInter"
   ],
+  "dmcombobox": [
+   "VCLRSL"
+  ],
+  "dmupdown": [
+   "VCLRSL"
+  ],
   "doc_arh": [
    "BankInter"
   ],
@@ -4098,6 +4865,30 @@
   ],
   "doc_post": [
    "BankInter"
+  ],
+  "dowfriday": [
+   "VCLRSL"
+  ],
+  "dowlocaledefault": [
+   "VCLRSL"
+  ],
+  "dowmonday": [
+   "VCLRSL"
+  ],
+  "dowsaturday": [
+   "VCLRSL"
+  ],
+  "dowsunday": [
+   "VCLRSL"
+  ],
+  "dowthursday": [
+   "VCLRSL"
+  ],
+  "dowtuesday": [
+   "VCLRSL"
+  ],
+  "dowwednesday": [
+   "VCLRSL"
   ],
   "dp_ac_ctrl_code_afteracc": [
    "DPInter"
@@ -5095,6 +5886,9 @@
   "dprtcarry": [
    "BankInter"
   ],
+  "drawbox": [
+   "trsl"
+  ],
   "ds_addnoovcrdpercent": [
    "SbCrdInter"
   ],
@@ -5230,6 +6024,12 @@
   "ds_perc": [
    "SbCrdInter"
   ],
+  "ds_prop_blob_memsize": [
+   "rsd"
+  ],
+  "ds_prop_children_field": [
+   "rsd"
+  ],
   "ds_resourcereservexpkomiss": [
    "SbCrdInter"
   ],
@@ -5284,6 +6084,41 @@
   "dt_vcenter": [
    "winforms"
   ],
+  "dtaleft": [
+   "VCLRSL"
+  ],
+  "dtaright": [
+   "VCLRSL"
+  ],
+  "dtbdefinedef": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "dtbdestroy": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "dtbdoneexec": [
+   "dtb"
+  ],
+  "dtbinitexec": [
+   "dtb"
+  ],
+  "dtbpack": [
+   "dtb"
+  ],
+  "dtbsetcurrency": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "dtbstringtovalue": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "dtbvaluetostring": [
+   "dtb",
+   "VCLRSL"
+  ],
   "dtfl_clientdate": [
    "PaymInter"
   ],
@@ -5298,6 +6133,15 @@
   ],
   "dtfl_valuedate": [
    "PaymInter"
+  ],
+  "dtkdate": [
+   "VCLRSL"
+  ],
+  "dtktime": [
+   "VCLRSL"
+  ],
+  "dtos": [
+   "trsl"
   ],
   "dutyincases": [
    "total"
@@ -5428,6 +6272,18 @@
   "dvtype_put": [
    "FIInter"
   ],
+  "ebbottom": [
+   "VCLRSL"
+  ],
+  "ebleft": [
+   "VCLRSL"
+  ],
+  "ebright": [
+   "VCLRSL"
+  ],
+  "ebtop": [
+   "VCLRSL"
+  ],
   "ec_additional": [
    "SbCrdInter"
   ],
@@ -5446,6 +6302,15 @@
   "ec_primary": [
    "SbCrdInter"
   ],
+  "eclowercase": [
+   "VCLRSL"
+  ],
+  "ecnormal": [
+   "VCLRSL"
+  ],
+  "ecuppercase": [
+   "VCLRSL"
+  ],
   "editdepositor": [
    "DeposInter"
   ],
@@ -5458,14 +6323,23 @@
   "enablefield": [
    "CFormInter"
   ],
+  "encodefile": [
+   "HMACSHA256"
+  ],
   "endkeycashing": [
    "BankInter"
   ],
   "entering": [
    "BankInter"
   ],
+  "entermodalstate": [
+   "_RSForms"
+  ],
   "erasecachedvar": [
    "PaymInter"
+  ],
+  "errorbox": [
+   "trsl"
   ],
   "esid_deposit_acc_order": [
    "PaymInter"
@@ -5475,6 +6349,81 @@
   ],
   "esid_kgn": [
    "PaymInter"
+  ],
+  "eslowered": [
+   "VCLRSL"
+  ],
+  "esnone": [
+   "VCLRSL"
+  ],
+  "esraised": [
+   "VCLRSL"
+  ],
+  "ev_on_activate": [
+   "_RSForms"
+  ],
+  "ev_on_activeview_change": [
+   "_RSForms"
+  ],
+  "ev_on_close": [
+   "_RSForms"
+  ],
+  "ev_on_contextmenu": [
+   "_RSForms"
+  ],
+  "ev_on_create": [
+   "_RSForms"
+  ],
+  "ev_on_createdatasource": [
+   "_RSForms"
+  ],
+  "ev_on_destroy": [
+   "_RSForms"
+  ],
+  "ev_on_enter_framemode": [
+   "_RSForms"
+  ],
+  "ev_on_exit_framemode": [
+   "_RSForms"
+  ],
+  "ev_on_getcontents": [
+   "_RSForms"
+  ],
+  "ev_on_load": [
+   "_RSForms"
+  ],
+  "ev_on_load_sessiondata": [
+   "_RSForms"
+  ],
+  "ev_on_pagecompleted": [
+   "_RSForms"
+  ],
+  "ev_on_putelement": [
+   "_RSForms"
+  ],
+  "ev_on_putfooter": [
+   "_RSForms"
+  ],
+  "ev_on_putheader": [
+   "_RSForms"
+  ],
+  "ev_on_queryunload": [
+   "_RSForms"
+  ],
+  "ev_on_save_sessiondata": [
+   "_RSForms"
+  ],
+  "ev_on_showwindow": [
+   "_RSForms"
+  ],
+  "ev_on_unload": [
+   "_RSForms"
+  ],
+  "ev_on_view_activate": [
+   "_RSForms"
+  ],
+  "ev_on_view_deactivate": [
+   "_RSForms"
   ],
   "execchangesfcontrplan": [
    "SFInter"
@@ -5692,8 +6641,52 @@
   "filecommentrt": [
    "CommonInter"
   ],
+  "filedelete": [
+   "fileop",
+   "osfile"
+  ],
   "filefields": [
    "RslScr"
+  ],
+  "filefindclose": [
+   "fileop",
+   "osfile"
+  ],
+  "filefindfirst": [
+   "fileop",
+   "osfile"
+  ],
+  "filefindnext": [
+   "fileop",
+   "osfile"
+  ],
+  "fileop_a_arch": [
+   "fileop",
+   "osfile"
+  ],
+  "fileop_a_hidden": [
+   "fileop",
+   "osfile"
+  ],
+  "fileop_a_normal": [
+   "fileop",
+   "osfile"
+  ],
+  "fileop_a_rdonly": [
+   "fileop",
+   "osfile"
+  ],
+  "fileop_a_subdir": [
+   "fileop",
+   "osfile"
+  ],
+  "fileop_a_system": [
+   "fileop",
+   "osfile"
+  ],
+  "filerename": [
+   "fileop",
+   "osfile"
   ],
   "filldown": [
    "RslScr"
@@ -5826,6 +6819,9 @@
   ],
   "findspgrounddocument": [
    "DPInter"
+  ],
+  "firmatomkkm": [
+   "kkm95"
   ],
   "firole_ba": [
    "CTInter"
@@ -6004,6 +7000,9 @@
   "formapplicationkey": [
    "CommonInter"
   ],
+  "formatsum": [
+   "trsl"
+  ],
   "formclientcode": [
    "CommonInter"
   ],
@@ -6016,8 +7015,32 @@
   "freereservemass": [
    "BankInter"
   ],
+  "fsbold": [
+   "VCLRSL"
+  ],
+  "fsitalic": [
+   "VCLRSL"
+  ],
+  "fsmdichild": [
+   "VCLRSL"
+  ],
+  "fsmdiform": [
+   "VCLRSL"
+  ],
+  "fsnormal": [
+   "VCLRSL"
+  ],
   "fsp": [
    "RsbFormsInter"
+  ],
+  "fsstayontop": [
+   "VCLRSL"
+  ],
+  "fsstrikeout": [
+   "VCLRSL"
+  ],
+  "fsunderline": [
+   "VCLRSL"
   ],
   "fullpath": [
    "CommonInter"
@@ -6084,6 +7107,9 @@
   ],
   "getaccounttype": [
    "InsCarryDoc"
+  ],
+  "getapplication": [
+   "_RSForms"
   ],
   "getattachedtext": [
    "MesInter"
@@ -6160,6 +7186,9 @@
   "getcashsymb": [
    "CashInter"
   ],
+  "getchangestatus": [
+   "rcard"
+  ],
   "getchflagcur": [
    "CommonInter"
   ],
@@ -6181,6 +7210,9 @@
   "getcnum": [
    "CommonInter",
    "SbCrdInter"
+  ],
+  "getcolorscheminfo": [
+   "dtb"
   ],
   "getcommissiononoper": [
    "DeposInter"
@@ -6213,7 +7245,14 @@
    "CommonInter"
   ],
   "getcurdir": [
+   "DSKLIBR",
    "rsexts"
+  ],
+  "getcurdisk": [
+   "DSKLIBR"
+  ],
+  "getcurdiskstr": [
+   "DSKLIBR"
   ],
   "getcurfieldnumber": [
    "CFormInter"
@@ -6226,6 +7265,10 @@
   ],
   "getcurrenttransfer": [
    "MonTransInter"
+  ],
+  "getcwd": [
+   "fileop",
+   "osfile"
   ],
   "getdateaftermonthswbranch": [
    "Календарь"
@@ -6262,6 +7305,12 @@
   ],
   "getdialogflag": [
    "BankInter"
+  ],
+  "getdigitstr": [
+   "trsl"
+  ],
+  "getdiskfree": [
+   "DSKLIBR"
   ],
   "getdlgflag": [
    "MesInter"
@@ -6329,6 +7378,9 @@
   "getfnsinfmassprocesswarning": [
    "WIdInter"
   ],
+  "getframebyname": [
+   "_RSForms"
+  ],
   "getfreeamount": [
    "BankInter"
   ],
@@ -6355,6 +7407,9 @@
   ],
   "gethistoryclient": [
    "total"
+  ],
+  "getid": [
+   "trsl"
   ],
   "getidentprogram": [
    "BankInter"
@@ -6441,6 +7496,27 @@
   ],
   "getlistlinkedobjects": [
    "CTInter"
+  ],
+  "getlocaledateformat": [
+   "trlocale"
+  ],
+  "getlocaledateseparator": [
+   "trlocale"
+  ],
+  "getlocaledecimalseparator": [
+   "trlocale"
+  ],
+  "getlocaleenglishnamelanguage": [
+   "trlocale"
+  ],
+  "getlocaletimeformat": [
+   "trlocale"
+  ],
+  "getlocaletimeseparator": [
+   "trlocale"
+  ],
+  "getmainframe": [
+   "_RSForms"
   ],
   "getmainobjattr": [
    "CTInter"
@@ -6548,6 +7624,9 @@
   "getobjectrestriction": [
    "BankInter"
   ],
+  "getobjecttype": [
+   "trsl"
+  ],
   "getocpaccount": [
    "BankInter"
   ],
@@ -6597,6 +7676,21 @@
   "getourbankokpo": [
    "CommonInter"
   ],
+  "getpan": [
+   "rcard"
+  ],
+  "getpannew": [
+   "paxsp30srv"
+  ],
+  "getparamkkm": [
+   "kkm95"
+  ],
+  "getparammerc": [
+   "MERCURY"
+  ],
+  "getparamprim": [
+   "PRIM"
+  ],
   "getpartybankruptstatus": [
    "BankInter"
   ],
@@ -6627,11 +7721,18 @@
   "getpmunkvitsum": [
    "RmInter"
   ],
+  "getprinters": [
+   "dtb",
+   "VCLRSL"
+  ],
   "getprintport": [
    "CommonInter"
   ],
   "getpriorityarrestclaim": [
    "BankInter"
+  ],
+  "getprocid": [
+   "rststdll"
   ],
   "getprogramid": [
    "CommonInter"
@@ -6696,6 +7797,13 @@
   "getsenderidentifier": [
    "WIdInter"
   ],
+  "getsha1": [
+   "paxsp30srv"
+  ],
+  "getshortfilename": [
+   "fileop",
+   "osfile"
+  ],
   "getshortfio": [
    "total"
   ],
@@ -6711,6 +7819,9 @@
   "getstatus": [
    "CFormInter",
    "WIdInter"
+  ],
+  "getstatusprim": [
+   "PRIM"
   ],
   "getstringm": [
    "CommonInter"
@@ -6739,6 +7850,9 @@
   "getsynchurl": [
    "SbCrdInter"
   ],
+  "gettermcaption": [
+   "rststdll"
+  ],
   "gettransactionnumber": [
    "CommonInter"
   ],
@@ -6757,6 +7871,9 @@
   "getusfieldvalue": [
    "total"
   ],
+  "getvaluevar": [
+   "trsl"
+  ],
   "getwarnings": [
    "BankInter"
   ],
@@ -6765,6 +7882,9 @@
   ],
   "getworkfilename": [
    "BankInter"
+  ],
+  "getzipfile": [
+   "unzip"
   ],
   "gkbo_findfininstrcurr": [
    "CommonInter"
@@ -6784,8 +7904,53 @@
   "gl_getdepopartition": [
    "DPInter"
   ],
+  "goalwaysshoweditor": [
+   "VCLRSL"
+  ],
+  "gocolmoving": [
+   "VCLRSL"
+  ],
+  "gocolsizing": [
+   "VCLRSL"
+  ],
+  "godrawfocusselected": [
+   "VCLRSL"
+  ],
+  "goediting": [
+   "VCLRSL"
+  ],
+  "gofixedhorzline": [
+   "VCLRSL"
+  ],
+  "gofixedvertline": [
+   "VCLRSL"
+  ],
+  "gohorzline": [
+   "VCLRSL"
+  ],
+  "gorangeselect": [
+   "VCLRSL"
+  ],
+  "gorowmoving": [
+   "VCLRSL"
+  ],
+  "gorowselect": [
+   "VCLRSL"
+  ],
+  "gorowsizing": [
+   "VCLRSL"
+  ],
+  "gotabs": [
+   "VCLRSL"
+  ],
+  "gothumbtracking": [
+   "VCLRSL"
+  ],
   "gotoscroll": [
    "rslx"
+  ],
+  "govertline": [
+   "VCLRSL"
   ],
   "gpay_dep_perc": [
    "SbCrdInter"
@@ -6816,6 +7981,18 @@
   ],
   "gtconvertobjectcode": [
    "GateInter"
+  ],
+  "hsbuttons": [
+   "VCLRSL"
+  ],
+  "hsflat": [
+   "VCLRSL"
+  ],
+  "hsownerdraw": [
+   "VCLRSL"
+  ],
+  "hstext": [
+   "VCLRSL"
   ],
   "i_accom": [
    "SbCrdInter"
@@ -6922,8 +8099,32 @@
   "i_type_deposit": [
    "SbCrdInter"
   ],
+  "idabort": [
+   "VCLRSL"
+  ],
+  "idcancel": [
+   "VCLRSL"
+  ],
   "identprogram": [
    "CommonInter"
+  ],
+  "idignore": [
+   "VCLRSL"
+  ],
+  "idno": [
+   "VCLRSL"
+  ],
+  "idok": [
+   "VCLRSL"
+  ],
+  "idretry": [
+   "VCLRSL"
+  ],
+  "idyes": [
+   "VCLRSL"
+  ],
+  "iff": [
+   "lom"
   ],
   "ifindbank": [
    "CommonInter"
@@ -6973,6 +8174,9 @@
   "igeteventsourceinfo": [
    "BankInter"
   ],
+  "iif": [
+   "trsl"
+  ],
   "iinserteventlog": [
    "BankInter"
   ],
@@ -6997,6 +8201,9 @@
   "importfiledir": [
    "WIdInter"
   ],
+  "inc": [
+   "trsl"
+  ],
   "income": [
    "SbCrdInter"
   ],
@@ -7017,6 +8224,9 @@
   ],
   "indcorcarry_o": [
    "BankInter"
+  ],
+  "indexr": [
+   "trsl"
   ],
   "inf_documents": [
    "SPInter"
@@ -7056,6 +8266,9 @@
   ],
   "initspdeal": [
    "SPInter"
+  ],
+  "inmatch": [
+   "lom"
   ],
   "inpcarry": [
    "BankInter"
@@ -7235,6 +8448,9 @@
   "insertproxy": [
    "DPInter"
   ],
+  "insertrsdreplace": [
+   "rsdhook"
+  ],
   "insertsfcontract": [
    "InsCarryDoc"
   ],
@@ -7349,6 +8565,9 @@
   "isaccountnotingkboallowed": [
    "PaymInter"
   ],
+  "isalpha": [
+   "strlibr"
+  ],
   "isbanktype": [
    "PTInter"
   ],
@@ -7366,6 +8585,9 @@
   ],
   "isconvert_share": [
    "OprInter"
+  ],
+  "iscyr": [
+   "trsl"
   ],
   "isdealksu": [
    "OprInter"
@@ -7418,6 +8640,9 @@
   ],
   "isloan": [
    "OprInter"
+  ],
+  "islower": [
+   "strlibr"
   ],
   "ismoving": [
    "OprInter"
@@ -7479,6 +8704,9 @@
   "isswap": [
    "OprInter"
   ],
+  "isupper": [
+   "strlibr"
+  ],
   "isurgentpayorder": [
    "PsInter"
   ],
@@ -7494,11 +8722,23 @@
   "iwppartoutplace": [
    "BankInter"
   ],
+  "jobabort": [
+   "_RSForms"
+  ],
+  "jobbegin": [
+   "_RSForms"
+  ],
+  "jobend": [
+   "_RSForms"
+  ],
   "k_esc": [
    "BankInter"
   ],
   "kartalimit": [
    "SbCrdInter"
+  ],
+  "kbhit": [
+   "trsl"
   ],
   "kdl_order_vsbarter": [
    "DealsInter"
@@ -7523,6 +8763,12 @@
   ],
   "kdl_order_vssale": [
    "DealsInter"
+  ],
+  "keyacc": [
+   "trsl"
+  ],
+  "killprocess": [
+   "procinfo"
   ],
   "kind_action_fns_correct": [
    "OprInter"
@@ -7627,6 +8873,39 @@
   ],
   "kindres_req": [
    "CTInter"
+  ],
+  "kkm_checkaccesscode": [
+   "paxsp30srv"
+  ],
+  "kkm_getaccesscode": [
+   "paxsp30srv"
+  ],
+  "kkm_sumconfirmation": [
+   "paxsp30srv"
+  ],
+  "kkmexpsumconf": [
+   "paxsp30srv"
+  ],
+  "kkmport": [
+   "paxsp30srv"
+  ],
+  "kkmspeed": [
+   "paxsp30srv"
+  ],
+  "kkmtext1": [
+   "paxsp30srv"
+  ],
+  "kkmtext2": [
+   "paxsp30srv"
+  ],
+  "kkmtimeout": [
+   "paxsp30srv"
+  ],
+  "kkmtimeoutcode": [
+   "paxsp30srv"
+  ],
+  "kkmtimeoutsumconf": [
+   "paxsp30srv"
   ],
   "knowcarry": [
    "BankInter"
@@ -7856,6 +9135,15 @@
   ],
   "lastused": [
    "RslScr"
+  ],
+  "lbownerdrawfixed": [
+   "VCLRSL"
+  ],
+  "lbownerdrawvariable": [
+   "VCLRSL"
+  ],
+  "lbstandard": [
+   "VCLRSL"
   ],
   "lcauthorisationpanel": [
    "LCInter"
@@ -8232,8 +9520,55 @@
   "lcpaylinkpaymscrol": [
    "LCInter"
   ],
+  "leavemodalstate": [
+   "_RSForms"
+  ],
+  "left": [
+   "strlibr"
+  ],
+  "len": [
+   "strlibr"
+  ],
   "letpcarry": [
    "BankInter"
+  ],
+  "level_command": [
+   "_RSForms"
+  ],
+  "level_intrinsic": [
+   "_RSForms"
+  ],
+  "level_rsfruntime": [
+   "_RSForms"
+  ],
+  "lg": [
+   "lgs_old"
+  ],
+  "lgbs": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "lgbso": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "lgbsr": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "lgbst": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "lgchangedir": [
+   "lgs_old"
+  ],
+  "lgcountevents": [
+   "LGXSE"
+  ],
+  "lgcrc32": [
+   "dtb",
+   "VCLRSL"
   ],
   "lgd_expkomiss": [
    "SbCrdInter"
@@ -8252,6 +9587,234 @@
   ],
   "lgd_perc": [
    "SbCrdInter"
+  ],
+  "lgdeletedir": [
+   "lgs",
+   "lgs_old"
+  ],
+  "lgdelfile": [
+   "lgs",
+   "lgs_old"
+  ],
+  "lgdoneexec": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "lgeventmethod": [
+   "LGXSE"
+  ],
+  "lgeventname": [
+   "LGXSE"
+  ],
+  "lgeventobject": [
+   "LGXSE"
+  ],
+  "lgfindfile": [
+   "lgs",
+   "lgs_old"
+  ],
+  "lgfindfirst": [
+   "lgs",
+   "lgs_old"
+  ],
+  "lgfindnext": [
+   "lgs",
+   "lgs_old"
+  ],
+  "lggetclipboarddata": [
+   "clip"
+  ],
+  "lggetcomputername": [
+   "lgs",
+   "lgs_old"
+  ],
+  "lggetcwd": [
+   "lgs",
+   "lgs_old"
+  ],
+  "lggetdisk": [
+   "lgs_old"
+  ],
+  "lghasp": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "lghasp1": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "lghasp2": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "lginitexec": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "lgip": [
+   "lgs_old",
+   "lgxs",
+   "LGXSE"
+  ],
+  "lgisactive": [
+   "lgs_old",
+   "lgxs",
+   "LGXSE"
+  ],
+  "lgisliving": [
+   "lgxs",
+   "LGXSE"
+  ],
+  "lgislockforwrite": [
+   "lgs",
+   "lgs_old"
+  ],
+  "lglso": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "lglsr": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "lgmac": [
+   "lgs_old",
+   "lgxs",
+   "LGXSE"
+  ],
+  "lgmake": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "lgmakedir": [
+   "lgs",
+   "lgs_old"
+  ],
+  "lgmessagebox": [
+   "lgs_old",
+   "LGXSE"
+  ],
+  "lgnameofactivex": [
+   "LGXSE"
+  ],
+  "lgnewhandlerobject": [
+   "LGXSE"
+  ],
+  "lgoleinitialize": [
+   "lgxs",
+   "LGXSE"
+  ],
+  "lgoleuninitialize": [
+   "lgxs",
+   "LGXSE"
+  ],
+  "lgpathlist": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "lgprintlistobjects": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "lgrename": [
+   "lgs",
+   "lgs_old"
+  ],
+  "lgrun": [
+   "lgs",
+   "lgs_old"
+  ],
+  "lgsendqueue": [
+   "lgxs",
+   "LGXSE"
+  ],
+  "lgservterm": [
+   "lgs",
+   "lgs_old"
+  ],
+  "lgsetansi": [
+   "lgxs",
+   "LGXSE"
+  ],
+  "lgsetanswer": [
+   "lgxs",
+   "LGXSE"
+  ],
+  "lgsetautoconvert": [
+   "lgxs",
+   "LGXSE"
+  ],
+  "lgsetclipboarddata": [
+   "clip"
+  ],
+  "lgsetcurrency": [
+   "lgxs",
+   "LGXSE"
+  ],
+  "lgsetdisk": [
+   "lgs_old"
+  ],
+  "lgsethandlerevent": [
+   "LGXSE"
+  ],
+  "lgsetmaxbufersize": [
+   "lgs",
+   "lgs_old"
+  ],
+  "lgsetnull": [
+   "lgxs",
+   "LGXSE"
+  ],
+  "lgsetreturndate": [
+   "lgxs",
+   "LGXSE"
+  ],
+  "lgstateconsolewindow": [
+   "lgs_old",
+   "lgxs",
+   "LGXSE"
+  ],
+  "lgstrhextoint": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "lgstringtovalue": [
+   "dtb"
+  ],
+  "lgtermdlmname": [
+   "lgs_old"
+  ],
+  "lgtermserv": [
+   "lgs",
+   "lgs_old"
+  ],
+  "lgtermterm": [
+   "lgs",
+   "lgs_old"
+  ],
+  "lgtest": [
+   "dtb",
+   "lgxs",
+   "LGXSE",
+   "VCLRSL"
+  ],
+  "lgunmake": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "lgusername": [
+   "lgs_old",
+   "lgxs",
+   "LGXSE"
+  ],
+  "lgx": [
+   "lgxs"
+  ],
+  "lgxcheckevents": [
+   "LGXSE"
+  ],
+  "lgxlistenevents": [
+   "LGXSE"
   ],
   "limit_claim": [
    "SbCrdInter"
@@ -8736,6 +10299,9 @@
   "lo_typecredit": [
    "SbCrdInter"
   ],
+  "load": [
+   "DELARUE"
+  ],
   "loadimageobj": [
    "BankInter"
   ],
@@ -8744,6 +10310,9 @@
   ],
   "loadxmldeptyp": [
    "DeposInter"
+  ],
+  "loadzip": [
+   "unzip"
   ],
   "loans_chapter_a": [
    "SbCrdInter"
@@ -9024,17 +10593,44 @@
   "lpm_perc": [
    "SbCrdInter"
   ],
+  "ltrim": [
+   "strlibr"
+  ],
+  "lwbuffer": [
+   "DSKLIBR"
+  ],
+  "lwfile": [
+   "DSKLIBR"
+  ],
+  "maautomatic": [
+   "VCLRSL"
+  ],
+  "mainmenu": [
+   "dtb"
+  ],
+  "mainwnd": [
+   "_RSForms"
+  ],
   "makeaccountid": [
    "PaymInter"
   ],
   "makeaccountidex": [
    "BankInter"
   ],
+  "makecheckkkm": [
+   "kkm95"
+  ],
   "makecodecurr": [
    "ExchangeInter"
   ],
   "makedir": [
+   "DSKLIBR",
+   "fileop",
+   "osfile",
    "rsexts"
+  ],
+  "makedirdos": [
+   "trlocale"
   ],
   "makedocbypayment": [
    "PaymInter"
@@ -9056,6 +10652,75 @@
   ],
   "makeunikey": [
    "CommonInter"
+  ],
+  "mamanual": [
+   "VCLRSL"
+  ],
+  "maparent": [
+   "VCLRSL"
+  ],
+  "mb_abortretryignore": [
+   "lgs_old",
+   "LGXSE",
+   "VCLRSL"
+  ],
+  "mb_nofocus": [
+   "lgs_old",
+   "LGXSE",
+   "VCLRSL"
+  ],
+  "mb_ok": [
+   "lgs_old",
+   "LGXSE",
+   "VCLRSL"
+  ],
+  "mb_okcancel": [
+   "lgs_old",
+   "LGXSE",
+   "VCLRSL"
+  ],
+  "mb_retrycancel": [
+   "lgs_old",
+   "LGXSE",
+   "VCLRSL"
+  ],
+  "mb_systemmodal": [
+   "lgs_old",
+   "LGXSE",
+   "VCLRSL"
+  ],
+  "mb_taskmodal": [
+   "lgs_old",
+   "LGXSE",
+   "VCLRSL"
+  ],
+  "mb_yesno": [
+   "lgs_old",
+   "LGXSE",
+   "VCLRSL"
+  ],
+  "mb_yesnocancel": [
+   "lgs_old",
+   "LGXSE",
+   "VCLRSL"
+  ],
+  "mbbarbreak": [
+   "VCLRSL"
+  ],
+  "mbbreak": [
+   "VCLRSL"
+  ],
+  "mbleft": [
+   "VCLRSL"
+  ],
+  "mbmiddle": [
+   "VCLRSL"
+  ],
+  "mbnone": [
+   "VCLRSL"
+  ],
+  "mbright": [
+   "VCLRSL"
   ],
   "mc_acc_close_all": [
    "CTInter"
@@ -9445,11 +11110,20 @@
   "mm_pcmakeuprestlistforaccount": [
    "MmarkInter"
   ],
+  "mod": [
+   "trsl"
+  ],
   "money_sign_money": [
    "FMInter"
   ],
   "money_sign_other_property": [
    "FMInter"
+  ],
+  "moneymerc": [
+   "MERCURY"
+  ],
+  "moneyprim": [
+   "PRIM"
   ],
   "moneytomstring": [
    "total"
@@ -9466,11 +11140,47 @@
   "moveaccountintoanotherstate": [
    "DeposInter"
   ],
+  "mrabort": [
+   "VCLRSL"
+  ],
+  "mrall": [
+   "VCLRSL"
+  ],
+  "mrcancel": [
+   "VCLRSL"
+  ],
+  "mrignore": [
+   "VCLRSL"
+  ],
+  "mrno": [
+   "VCLRSL"
+  ],
+  "mrnone": [
+   "VCLRSL"
+  ],
+  "mrok": [
+   "VCLRSL"
+  ],
+  "mrretry": [
+   "VCLRSL"
+  ],
+  "mryes": [
+   "VCLRSL"
+  ],
+  "mt_application": [
+   "_RSForms"
+  ],
   "mt_cpclist": [
    "PercInter"
   ],
+  "mt_frame": [
+   "_RSForms"
+  ],
   "mt_operationexecution": [
    "MonTransInter"
+  ],
+  "mt_thread": [
+   "_RSForms"
   ],
   "multydoc_origin_auto": [
    "BankInter"
@@ -9499,6 +11209,9 @@
   "multyselectfdep": [
    "CommonInter"
   ],
+  "mutex": [
+   "rcard"
+  ],
   "mv_crslpercent": [
    "PercInter"
   ],
@@ -9522,6 +11235,9 @@
   ],
   "needcheckvaluedate": [
    "PaymInter"
+  ],
+  "newcontroltapekkm": [
+   "kkm95"
   ],
   "nextopsysttype": [
    "total"
@@ -9693,6 +11409,9 @@
   ],
   "numandstr": [
    "total"
+  ],
+  "numatomkkm": [
+   "kkm95"
   ],
   "numflagcur": [
    "CommonInter"
@@ -11130,6 +12849,9 @@
   "objtype_wld_tpfrmt": [
    "CTInter"
   ],
+  "occurs": [
+   "strlibr"
+  ],
   "odbcarry": [
    "BankInter"
   ],
@@ -11144,6 +12866,12 @@
   ],
   "office_record_insert_child": [
    "PTInter"
+  ],
+  "ofoverwriteprompt": [
+   "VCLRSL"
+  ],
+  "ofreadonly": [
+   "VCLRSL"
   ],
   "oldelete": [
    "BankInter"
@@ -11229,6 +12957,12 @@
   "opcontr_type_uo": [
    "FMInter"
   ],
+  "open_table": [
+   "decode"
+  ],
+  "openboxprim": [
+   "PRIM"
+  ],
   "opendepfiles": [
    "CommonInter"
   ],
@@ -11241,8 +12975,23 @@
   "opennewoperday": [
    "BankInter"
   ],
+  "openshiftkkm": [
+   "kkm95"
+  ],
+  "openshiftmerc": [
+   "MERCURY"
+  ],
+  "openshiftprim": [
+   "PRIM"
+  ],
   "opensymbolsinaccount": [
    "CommonInter"
+  ],
+  "opentextmerc": [
+   "MERCURY"
+  ],
+  "opentextprim": [
+   "PRIM"
   ],
   "opr_autorunstep": [
    "OprInter"
@@ -11785,6 +13534,15 @@
   "overvalueaccount": [
    "BankInter"
   ],
+  "padc": [
+   "strlibr"
+  ],
+  "padl": [
+   "strlibr"
+  ],
+  "padr": [
+   "strlibr"
+  ],
   "pairregcarry": [
    "BankInter"
   ],
@@ -11796,6 +13554,18 @@
   ],
   "papertypename": [
    "CommonInter"
+  ],
+  "param": [
+   "DELARUE"
+  ],
+  "parammerc": [
+   "MERCURY"
+  ],
+  "paramncr": [
+   "NCR_SERV"
+  ],
+  "paramprim": [
+   "PRIM"
   ],
   "parsersmailstring": [
    "PTInter"
@@ -11926,6 +13696,9 @@
   "paymentsreduction": [
    "InsCarryDoc"
   ],
+  "paymerc": [
+   "MERCURY"
+  ],
   "paymerr_checknamenoinn": [
    "PaymInter"
   ],
@@ -11956,11 +13729,32 @@
   "paymoutchangedpp": [
    "PaymInter"
   ],
+  "payncr": [
+   "NCR_SERV"
+  ],
   "payovercarry": [
    "BankInter"
   ],
+  "payprim": [
+   "PRIM"
+  ],
   "paysetground": [
    "DeposInter"
+  ],
+  "pbhorizontal": [
+   "VCLRSL"
+  ],
+  "pblowered": [
+   "VCLRSL"
+  ],
+  "pbnone": [
+   "VCLRSL"
+  ],
+  "pbraised": [
+   "VCLRSL"
+  ],
+  "pbvertical": [
+   "VCLRSL"
   ],
   "pc_360_30": [
    "SbCrdInter"
@@ -12295,6 +14089,33 @@
   "performconversion": [
    "DeposInter"
   ],
+  "pf15bit": [
+   "VCLRSL"
+  ],
+  "pf16bit": [
+   "VCLRSL"
+  ],
+  "pf1bit": [
+   "VCLRSL"
+  ],
+  "pf24bit": [
+   "VCLRSL"
+  ],
+  "pf32bit": [
+   "VCLRSL"
+  ],
+  "pf4bit": [
+   "VCLRSL"
+  ],
+  "pf8bit": [
+   "VCLRSL"
+  ],
+  "pfcustom": [
+   "VCLRSL"
+  ],
+  "pfdevice": [
+   "VCLRSL"
+  ],
   "pitch_days": [
    "Проценты",
    "PcRateInter"
@@ -12591,6 +14412,15 @@
   ],
   "pm_needrejectcontrol": [
    "PaymInter"
+  ],
+  "pm_nochooseprinter": [
+   "_RSForms"
+  ],
+  "pm_nochooseprintprms": [
+   "_RSForms"
+  ],
+  "pm_normal": [
+   "_RSForms"
   ],
   "pm_notekind_add_condition": [
    "PaymInter"
@@ -13411,6 +15241,12 @@
   "pmaddpi_kind_sf": [
    "PaymInter"
   ],
+  "pmblack": [
+   "VCLRSL"
+  ],
+  "pmcopy": [
+   "VCLRSL"
+  ],
   "pmdoc_bankclaim": [
    "OprInter"
   ],
@@ -13486,6 +15322,24 @@
   "pmmac_update": [
    "PaymInter"
   ],
+  "pmmask": [
+   "VCLRSL"
+  ],
+  "pmmasknotpen": [
+   "VCLRSL"
+  ],
+  "pmmaskpennot": [
+   "VCLRSL"
+  ],
+  "pmmerge": [
+   "VCLRSL"
+  ],
+  "pmmergenotpen": [
+   "VCLRSL"
+  ],
+  "pmmergepennot": [
+   "VCLRSL"
+  ],
   "pmmet_dps": [
    "InsCarryDoc"
   ],
@@ -13506,6 +15360,24 @@
   ],
   "pmmet_memory": [
    "InsCarryDoc"
+  ],
+  "pmnop": [
+   "VCLRSL"
+  ],
+  "pmnot": [
+   "VCLRSL"
+  ],
+  "pmnotcopy": [
+   "VCLRSL"
+  ],
+  "pmnotmask": [
+   "VCLRSL"
+  ],
+  "pmnotmerge": [
+   "VCLRSL"
+  ],
+  "pmnotxor": [
+   "VCLRSL"
   ],
   "pmntpropbufinit": [
    "CommonInter"
@@ -13558,6 +15430,9 @@
   "pmscroldatefltr": [
    "PaymInter"
   ],
+  "pmwhite": [
+   "VCLRSL"
+  ],
   "pmwrtlink_kind_discard": [
    "PaymInter"
   ],
@@ -13575,6 +15450,9 @@
   ],
   "pmwrtlink_kind_retpartly": [
    "PaymInter"
+  ],
+  "pmxor": [
+   "VCLRSL"
   ],
   "pncppm_accountp": [
    "PaymInter"
@@ -13807,8 +15685,38 @@
   "po_sfltr_all": [
    "PsInter"
   ],
+  "podefault": [
+   "VCLRSL"
+  ],
+  "podefaultposonly": [
+   "VCLRSL"
+  ],
+  "podefaultsizeonly": [
+   "VCLRSL"
+  ],
+  "podesigned": [
+   "VCLRSL"
+  ],
+  "podesktopcenter": [
+   "VCLRSL"
+  ],
+  "polandscape": [
+   "VCLRSL"
+  ],
+  "pomainformcenter": [
+   "VCLRSL"
+  ],
+  "poownerformcenter": [
+   "VCLRSL"
+  ],
   "popgddlist": [
    "CommonInter"
+  ],
+  "poportrait": [
+   "VCLRSL"
+  ],
+  "poscreencenter": [
+   "VCLRSL"
   ],
   "possiblepsbcpaycurrency": [
    "PSBCInter"
@@ -13921,6 +15829,9 @@
   "preparedatetimeforrates": [
    "CommonInter"
   ],
+  "presskey": [
+   "PressKey"
+  ],
   "prevcarry": [
    "BankInter"
   ],
@@ -13941,6 +15852,9 @@
   ],
   "printreports": [
    "CommonInter"
+  ],
+  "processexist": [
+   "procinfo"
   ],
   "prt_credit": [
    "PaymInter"
@@ -14077,6 +15991,21 @@
   "psbcord_st_working": [
    "PsInter"
   ],
+  "psclear": [
+   "VCLRSL"
+  ],
+  "psdash": [
+   "VCLRSL"
+  ],
+  "psdashdot": [
+   "VCLRSL"
+  ],
+  "psdashdotdot": [
+   "VCLRSL"
+  ],
+  "psdot": [
+   "VCLRSL"
+  ],
   "psfnscheckclientdata": [
    "PsInter"
   ],
@@ -14097,6 +16026,9 @@
   ],
   "psinrq_st_working": [
    "PsInter"
+  ],
+  "psinsideframe": [
+   "VCLRSL"
   ],
   "psk_bankpaym_doc": [
    "PaymInter"
@@ -14124,6 +16056,9 @@
   ],
   "psk_summemorder": [
    "PaymInter"
+  ],
+  "psownerdraw": [
+   "VCLRSL"
   ],
   "pspaydem_execute_accept": [
    "PsInter"
@@ -14320,6 +16255,12 @@
   ],
   "pssk_undef": [
    "PaymInter"
+  ],
+  "pssolid": [
+   "VCLRSL"
+  ],
+  "pstext": [
+   "VCLRSL"
   ],
   "pt_bindclientwithbranch": [
    "PTInter"
@@ -15182,6 +17123,144 @@
   "putpersdata": [
    "PsInter"
   ],
+  "qr10x14": [
+   "VCLRSL"
+  ],
+  "qr11x17": [
+   "VCLRSL"
+  ],
+  "qra3": [
+   "VCLRSL"
+  ],
+  "qra4": [
+   "VCLRSL"
+  ],
+  "qra4small": [
+   "VCLRSL"
+  ],
+  "qra5": [
+   "VCLRSL"
+  ],
+  "qrb4": [
+   "VCLRSL"
+  ],
+  "qrb5": [
+   "VCLRSL"
+  ],
+  "qrcharacters": [
+   "VCLRSL"
+  ],
+  "qrcsheet": [
+   "VCLRSL"
+  ],
+  "qrcustom": [
+   "VCLRSL"
+  ],
+  "qrdefault": [
+   "VCLRSL"
+  ],
+  "qrdsheet": [
+   "VCLRSL"
+  ],
+  "qrenv10": [
+   "VCLRSL"
+  ],
+  "qrenv11": [
+   "VCLRSL"
+  ],
+  "qrenv12": [
+   "VCLRSL"
+  ],
+  "qrenv14": [
+   "VCLRSL"
+  ],
+  "qrenv9": [
+   "VCLRSL"
+  ],
+  "qresheet": [
+   "VCLRSL"
+  ],
+  "qrexecutive": [
+   "VCLRSL"
+  ],
+  "qrfolio": [
+   "VCLRSL"
+  ],
+  "qrinches": [
+   "VCLRSL"
+  ],
+  "qrledger": [
+   "VCLRSL"
+  ],
+  "qrlegal": [
+   "VCLRSL"
+  ],
+  "qrletter": [
+   "VCLRSL"
+  ],
+  "qrlettersmall": [
+   "VCLRSL"
+  ],
+  "qrmm": [
+   "VCLRSL"
+  ],
+  "qrnative": [
+   "VCLRSL"
+  ],
+  "qrnote": [
+   "VCLRSL"
+  ],
+  "qrpixels": [
+   "VCLRSL"
+  ],
+  "qrquarto": [
+   "VCLRSL"
+  ],
+  "qrscircle": [
+   "VCLRSL"
+  ],
+  "qrsdate": [
+   "VCLRSL"
+  ],
+  "qrsdatetime": [
+   "VCLRSL"
+  ],
+  "qrsdetailcount": [
+   "VCLRSL"
+  ],
+  "qrsdetailno": [
+   "VCLRSL"
+  ],
+  "qrshorline": [
+   "VCLRSL"
+  ],
+  "qrspagenumber": [
+   "VCLRSL"
+  ],
+  "qrsrectangle": [
+   "VCLRSL"
+  ],
+  "qrsreporttitle": [
+   "VCLRSL"
+  ],
+  "qrsrightandleft": [
+   "VCLRSL"
+  ],
+  "qrstatement": [
+   "VCLRSL"
+  ],
+  "qrstime": [
+   "VCLRSL"
+  ],
+  "qrstopandbottom": [
+   "VCLRSL"
+  ],
+  "qrsvertline": [
+   "VCLRSL"
+  ],
+  "qrtabloid": [
+   "VCLRSL"
+  ],
   "qsort": [
    "BankInter"
   ],
@@ -15190,6 +17269,9 @@
   ],
   "random": [
    "ReptCBMath"
+  ],
+  "rat": [
+   "strlibr"
   ],
   "ratetype_avr_price": [
    "FIInter"
@@ -15232,6 +17314,42 @@
   ],
   "ratetype_teoretic_cost": [
    "FIInter"
+  ],
+  "rbcolumnheader": [
+   "VCLRSL"
+  ],
+  "rbdetail": [
+   "VCLRSL"
+  ],
+  "rbgroupfooter": [
+   "VCLRSL"
+  ],
+  "rbgroupheader": [
+   "VCLRSL"
+  ],
+  "rboverlay": [
+   "VCLRSL"
+  ],
+  "rbpagefooter": [
+   "VCLRSL"
+  ],
+  "rbpageheader": [
+   "VCLRSL"
+  ],
+  "rbsubdetail": [
+   "VCLRSL"
+  ],
+  "rbsummary": [
+   "VCLRSL"
+  ],
+  "rbtitle": [
+   "VCLRSL"
+  ],
+  "rcard_eject": [
+   "rcard"
+  ],
+  "rcard_insert": [
+   "rcard"
   ],
   "rcb_bid_cancel": [
    "RcbCoreInter"
@@ -15564,6 +17682,7 @@
    "BankInter"
   ],
   "removedir": [
+   "DSKLIBR",
    "rsexts"
   ],
   "removedocfromgddlist": [
@@ -15579,6 +17698,7 @@
    "BankInter"
   ],
   "renamefile": [
+   "DSKLIBR",
    "rsexts"
   ],
   "rep_aid_send_to_email": [
@@ -15649,6 +17769,9 @@
   ],
   "repdocinfoserver": [
    "Reporting"
+  ],
+  "replicate": [
+   "strlibr"
   ],
   "repoperdaysopened": [
    "Reporting"
@@ -15977,6 +18100,9 @@
   "rgb": [
    "winforms"
   ],
+  "right": [
+   "strlibr"
+  ],
   "rjcnclcarryoper_grnd_no_documents": [
    "FMInter"
   ],
@@ -16114,6 +18240,9 @@
   ],
   "rollbackconsolidateddocument": [
    "BookInter"
+  ],
+  "roundl": [
+   "trsl"
   ],
   "rsb_ev_button_clicked": [
    "RsbFormsInter"
@@ -16517,6 +18646,9 @@
   "rsbwlrequest": [
    "WIdInter"
   ],
+  "rscom_event_level": [
+   "_RSForms"
+  ],
   "rscryptoapi": [
    "cryptdlm"
   ],
@@ -16524,6 +18656,12 @@
    "rsd"
   ],
   "rsdconnection": [
+   "rsd"
+  ],
+  "rsdenc_ansi": [
+   "rsd"
+  ],
+  "rsdenc_oem": [
    "rsd"
   ],
   "rsdenvironment": [
@@ -16541,8 +18679,50 @@
   "rsdrecordset": [
    "rsd"
   ],
+  "rsdrver_none": [
+   "rsd"
+  ],
+  "rsdtrnmanager": [
+   "rsd"
+  ],
   "rsendaction": [
    "BankInter"
+  ],
+  "rsidabort": [
+   "_RSForms"
+  ],
+  "rsidcancel": [
+   "_RSForms"
+  ],
+  "rsidcontinue": [
+   "_RSForms"
+  ],
+  "rsidhelp": [
+   "_RSForms"
+  ],
+  "rsidignore": [
+   "_RSForms"
+  ],
+  "rsidno": [
+   "_RSForms"
+  ],
+  "rsidok": [
+   "_RSForms"
+  ],
+  "rsidretry": [
+   "_RSForms"
+  ],
+  "rsidtryagain": [
+   "_RSForms"
+  ],
+  "rsidyes": [
+   "_RSForms"
+  ],
+  "rsind_show_count": [
+   "_RSForms"
+  ],
+  "rsind_show_time": [
+   "_RSForms"
   ],
   "rsl_getregrest_date": [
    "SbCrdInter"
@@ -16565,6 +18745,9 @@
   "rslbinarydata": [
    "BankInter"
   ],
+  "rsldataprovider": [
+   "rsd"
+  ],
   "rsldefcon": [
    "rsd"
   ],
@@ -16573,6 +18756,12 @@
   ],
   "rsldsagrmnt": [
    "safecells"
+  ],
+  "rslhello": [
+   "rststdll"
+  ],
+  "rslplus": [
+   "rststdll"
   ],
   "rsltbunch": [
    "safecells"
@@ -16613,6 +18802,81 @@
   ],
   "rsltrollbackdata": [
    "safecells"
+  ],
+  "rslurlcomposer": [
+   "RsbWebInter"
+  ],
+  "rsmb_abortretryignore": [
+   "_RSForms"
+  ],
+  "rsmb_auto_size": [
+   "_RSForms"
+  ],
+  "rsmb_canceltrycontinue": [
+   "_RSForms"
+  ],
+  "rsmb_center": [
+   "_RSForms"
+  ],
+  "rsmb_defbutton1": [
+   "_RSForms"
+  ],
+  "rsmb_defbutton2": [
+   "_RSForms"
+  ],
+  "rsmb_defbutton3": [
+   "_RSForms"
+  ],
+  "rsmb_defbutton4": [
+   "_RSForms"
+  ],
+  "rsmb_errorbox": [
+   "_RSForms"
+  ],
+  "rsmb_help": [
+   "_RSForms"
+  ],
+  "rsmb_iconerror": [
+   "_RSForms"
+  ],
+  "rsmb_iconinformation": [
+   "_RSForms"
+  ],
+  "rsmb_iconquestion": [
+   "_RSForms"
+  ],
+  "rsmb_iconwarning": [
+   "_RSForms"
+  ],
+  "rsmb_left": [
+   "_RSForms"
+  ],
+  "rsmb_minmax_btn": [
+   "_RSForms"
+  ],
+  "rsmb_no_beep": [
+   "_RSForms"
+  ],
+  "rsmb_ok": [
+   "_RSForms"
+  ],
+  "rsmb_okcancel": [
+   "_RSForms"
+  ],
+  "rsmb_retrycancel": [
+   "_RSForms"
+  ],
+  "rsmb_right": [
+   "_RSForms"
+  ],
+  "rsmb_sunkenborder": [
+   "_RSForms"
+  ],
+  "rsmb_yesno": [
+   "_RSForms"
+  ],
+  "rsmb_yesnocancel": [
+   "_RSForms"
   ],
   "rssyslog_dtls": [
    "RsSysLog"
@@ -16673,6 +18937,9 @@
   ],
   "rtopenday": [
    "DeposInter"
+  ],
+  "rtrim": [
+   "strlibr"
   ],
   "rtsessionactionend": [
    "CommonInter"
@@ -16812,6 +19079,12 @@
   "scgettariffplanid": [
    "spCardInter"
   ],
+  "scm_merge": [
+   "_RSForms"
+  ],
+  "scm_replace": [
+   "_RSForms"
+  ],
   "scpackpayedtranforgz": [
    "spCardInter"
   ],
@@ -16905,8 +19178,20 @@
   "sendfiletoterm": [
    "BankInter"
   ],
+  "sendkeys": [
+   "dtb"
+  ],
   "sendnotice": [
    "BankInter"
+  ],
+  "sendtextkkm": [
+   "kkm95"
+  ],
+  "sendtextmerc": [
+   "MERCURY"
+  ],
+  "sendtextprim": [
+   "PRIM"
   ],
   "servcarry": [
    "BankInter"
@@ -16940,6 +19225,12 @@
   ],
   "setcurdate": [
    "CommonInter"
+  ],
+  "setcurdir": [
+   "DSKLIBR"
+  ],
+  "setcurdisk": [
+   "DSKLIBR"
   ],
   "setcurfield": [
    "CFormInter"
@@ -16995,11 +19286,23 @@
   "setloansgroupmode": [
    "SbCrdInter"
   ],
+  "setmirrorkkm": [
+   "kkm95"
+  ],
   "setnewpswdtousergroup": [
    "BankInter"
   ],
   "setnotereject": [
    "PaymInter"
+  ],
+  "setoperatorkkm": [
+   "kkm95"
+  ],
+  "setoperatormerc": [
+   "MERCURY"
+  ],
+  "setoperatorprim": [
+   "PRIM"
   ],
   "setoperbrigade": [
    "CommonInter"
@@ -17053,11 +19356,20 @@
   "setstatus": [
    "CFormInter"
   ],
+  "settermcaption": [
+   "rststdll"
+  ],
   "settransactionnumber": [
    "CommonInter"
   ],
   "setusfieldvalue": [
    "total"
+  ],
+  "setvaluevar": [
+   "trsl"
+  ],
+  "setwebformresult": [
+   "RsbWebInter"
   ],
   "sf_add_tax": [
    "SFInter"
@@ -17272,8 +19584,20 @@
   "sfupdatesfunioncontr": [
    "SFInter"
   ],
+  "shiftreportkkm": [
+   "kkm95"
+  ],
+  "shiftreportmerc": [
+   "MERCURY"
+  ],
+  "shiftreportprim": [
+   "PRIM"
+  ],
   "showfv": [
    "PsInter"
+  ],
+  "showmessage": [
+   "trsl"
   ],
   "showpaneltimeexecinstancypm": [
    "PaymInter"
@@ -18277,6 +20601,9 @@
   "sp_year": [
    "DPInter"
   ],
+  "space": [
+   "strlibr"
+  ],
   "spao_con_authority_assign": [
    "DPInter"
   ],
@@ -18439,6 +20766,45 @@
   "sqrt": [
    "ReptCBMath"
   ],
+  "ssalt": [
+   "VCLRSL"
+  ],
+  "ssboth": [
+   "VCLRSL"
+  ],
+  "ssctrl": [
+   "VCLRSL"
+  ],
+  "ssdouble": [
+   "VCLRSL"
+  ],
+  "sshorizontal": [
+   "VCLRSL"
+  ],
+  "ssleft": [
+   "VCLRSL"
+  ],
+  "ssmiddle": [
+   "VCLRSL"
+  ],
+  "ssnone": [
+   "VCLRSL"
+  ],
+  "ssright": [
+   "VCLRSL"
+  ],
+  "ssshift": [
+   "VCLRSL"
+  ],
+  "ssvertical": [
+   "VCLRSL"
+  ],
+  "stcircle": [
+   "VCLRSL"
+  ],
+  "stellipse": [
+   "VCLRSL"
+  ],
   "step_parm_exec_lcdiscrep": [
    "LCInter"
   ],
@@ -18451,6 +20817,9 @@
   "stepmfr_cabs": [
    "InsCarryDoc"
   ],
+  "stod": [
+   "decode"
+  ],
   "storeaddpaydoc": [
    "DeposInter"
   ],
@@ -18460,11 +20829,77 @@
   "storevalue": [
    "CommonInter"
   ],
+  "stornmerc": [
+   "MERCURY"
+  ],
+  "stornncr": [
+   "NCR_SERV"
+  ],
+  "stornprim": [
+   "PRIM"
+  ],
+  "strectangle": [
+   "VCLRSL"
+  ],
+  "stringempty": [
+   "trsl"
+  ],
+  "stringfillleft": [
+   "trsl"
+  ],
+  "stringfillright": [
+   "trsl"
+  ],
+  "stringfillzero": [
+   "trsl"
+  ],
+  "stringleft": [
+   "trsl"
+  ],
+  "stringlen": [
+   "trsl"
+  ],
+  "stringreplace": [
+   "trsl"
+  ],
+  "stringright": [
+   "trsl"
+  ],
+  "stringtrimfull": [
+   "trsl"
+  ],
+  "stringtrimx": [
+   "trsl"
+  ],
+  "stroundrect": [
+   "VCLRSL"
+  ],
+  "stroundsquare": [
+   "VCLRSL"
+  ],
   "strtovalforproperty": [
    "CommonInter"
   ],
+  "stsquare": [
+   "VCLRSL"
+  ],
+  "stuff": [
+   "strlibr"
+  ],
+  "substrl": [
+   "strlibr"
+  ],
   "success": [
    "Шлюз"
+  ],
+  "suffdocs": [
+   "trsl"
+  ],
+  "suffsum": [
+   "trsl"
+  ],
+  "sumatomkkm": [
+   "kkm95"
   ],
   "sumconv": [
    "CommonInter"
@@ -18480,6 +20915,51 @@
   ],
   "svdoc_srvpay": [
    "OprInter"
+  ],
+  "sw_forceminimize": [
+   "_RSForms"
+  ],
+  "sw_hide": [
+   "_RSForms"
+  ],
+  "sw_max": [
+   "_RSForms"
+  ],
+  "sw_maximize": [
+   "_RSForms"
+  ],
+  "sw_minimize": [
+   "_RSForms"
+  ],
+  "sw_normal": [
+   "_RSForms"
+  ],
+  "sw_restore": [
+   "_RSForms"
+  ],
+  "sw_show": [
+   "_RSForms"
+  ],
+  "sw_showdefault": [
+   "_RSForms"
+  ],
+  "sw_showmaximized": [
+   "_RSForms"
+  ],
+  "sw_showminimized": [
+   "_RSForms"
+  ],
+  "sw_showminnoactive": [
+   "_RSForms"
+  ],
+  "sw_showna": [
+   "_RSForms"
+  ],
+  "sw_shownoactivate": [
+   "_RSForms"
+  ],
+  "sw_shownormal": [
+   "_RSForms"
   ],
   "switchprogrammodule": [
    "CommonInter"
@@ -18498,6 +20978,9 @@
   ],
   "symbrestcb": [
    "ReptCBCommon"
+  ],
+  "sysatomkkm": [
+   "kkm95"
   ],
   "syspayments": [
    "PaymInter"
@@ -18546,6 +21029,9 @@
   ],
   "t_as_strstat": [
    "PTInter"
+  ],
+  "tacenter": [
+   "VCLRSL"
   ],
   "tacqaccount": [
    "AcquirerObjects"
@@ -18627,6 +21113,12 @@
   ],
   "takestringaccessiblegroups": [
    "DeposInter"
+  ],
+  "taleftjustify": [
+   "VCLRSL"
+  ],
+  "tarightjustify": [
+   "VCLRSL"
   ],
   "taxcorr_asor": [
    "SPInter"
@@ -18718,8 +21210,32 @@
   "taxnds": [
    "SPInter"
   ],
+  "taxobject": [
+   "_RSForms"
+  ],
   "taxsale": [
    "SPInter"
+  ],
+  "tbleftbutton": [
+   "VCLRSL"
+  ],
+  "tbrightbutton": [
+   "VCLRSL"
+  ],
+  "tbsbutton": [
+   "VCLRSL"
+  ],
+  "tbscheck": [
+   "VCLRSL"
+  ],
+  "tbsdivider": [
+   "VCLRSL"
+  ],
+  "tbsdropdown": [
+   "VCLRSL"
+  ],
+  "tbsseparator": [
+   "VCLRSL"
   ],
   "tcardactionrsl": [
    "CommonInter"
@@ -18730,6 +21246,9 @@
   "tcbrfratelist": [
    "CommonInter"
   ],
+  "tclbdbfsigncheckrsl": [
+   "clbdbsgn"
+  ],
   "tclientlist": [
    "CommonInter"
   ],
@@ -18738,6 +21257,12 @@
   ],
   "tcltr_limpay": [
    "SbCrdInter"
+  ],
+  "tcolordialog": [
+   "_RSForms"
+  ],
+  "tcommandgroup": [
+   "_RSForms"
   ],
   "tcontractlist": [
    "CommonInter"
@@ -18748,8 +21273,14 @@
   "tcontractrsl": [
    "CommonInter"
   ],
+  "tcontrol": [
+   "_RSForms"
+  ],
   "tconvertcurrency": [
    "CommonInter"
+  ],
+  "tdbffieldrsl": [
+   "clbdbsgn"
   ],
   "tdepclient": [
    "CommonInter"
@@ -19111,11 +21642,35 @@
   "telcarry": [
    "BankInter"
   ],
+  "terrorbox": [
+   "_RSForms"
+  ],
+  "testdata": [
+   "tsric32"
+  ],
+  "testg": [
+   "dtb"
+  ],
+  "testric": [
+   "tsric32"
+  ],
   "texchangeoperation": [
    "ExchangeInter"
   ],
+  "textatomkkm": [
+   "kkm95"
+  ],
+  "tfileopen": [
+   "_RSForms"
+  ],
+  "tfolderdialog": [
+   "_RSForms"
+  ],
   "tfont": [
    "winforms"
+  ],
+  "tfontdialog": [
+   "_RSForms"
   ],
   "tgtlog": [
    "Шлюз"
@@ -19129,8 +21684,64 @@
   "theader": [
    "winforms"
   ],
+  "tindicator": [
+   "_RSForms"
+  ],
+  "tinputbox": [
+   "_RSForms"
+  ],
+  "tjkform": [
+   "dtb"
+  ],
+  "tjkpanel": [
+   "dtb"
+  ],
   "tjuridicalperson": [
    "CommonInter"
+  ],
+  "tlgactivex": [
+   "lgxs",
+   "LGXSE"
+  ],
+  "tlgband": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "tlgdef": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "tlgfield": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "tlgfile": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "tlgitog": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "tlgline": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "tlglist": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "tlgprinter": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "tlgreport": [
+   "dtb",
+   "VCLRSL"
+  ],
+  "tlgtext": [
+   "dtb",
+   "VCLRSL"
   ],
   "tline": [
    "winforms"
@@ -19142,14 +21753,38 @@
   "tloanscalcpercent": [
    "SbCrdInter"
   ],
+  "tlomcursor": [
+   "lom"
+  ],
+  "tlomftp": [
+   "lom"
+  ],
+  "tlomtmpl": [
+   "lom"
+  ],
+  "tmboth": [
+   "VCLRSL"
+  ],
+  "tmbottomright": [
+   "VCLRSL"
+  ],
+  "tmsgbox": [
+   "_RSForms"
+  ],
   "tmtoperationbase": [
    "MonTransInter"
   ],
   "tmtophistory": [
    "MonTransInter"
   ],
+  "tmtopleft": [
+   "VCLRSL"
+  ],
   "tmttransfer": [
    "MonTransInter"
+  ],
+  "tobject": [
+   "_RSForms"
   ],
   "toperlog_audit": [
    "BankInter"
@@ -19162,6 +21797,9 @@
   ],
   "toperrormessage": [
    "CommonInter"
+  ],
+  "tpbottom": [
+   "VCLRSL"
   ],
   "tpersistrecord": [
    "AcquirerObjects"
@@ -19198,6 +21836,15 @@
   ],
   "tpfrmt_telex": [
    "MesInter"
+  ],
+  "tpleft": [
+   "VCLRSL"
+  ],
+  "tpright": [
+   "VCLRSL"
+  ],
+  "tptop": [
+   "VCLRSL"
   ],
   "transfer_dep": [
    "BankInter"
@@ -19265,8 +21912,23 @@
   "treg_written_off_perc": [
    "SbCrdInter"
   ],
+  "tregex": [
+   "RtRegEx"
+  ],
+  "trepfileftp": [
+   "lom"
+  ],
+  "treport": [
+   "_RSForms"
+  ],
   "treportheader": [
    "winforms"
+  ],
+  "treportsgroup": [
+   "_RSForms"
+  ],
+  "trhorizontal": [
+   "VCLRSL"
   ],
   "trn_state_del_fact": [
    "BankInter"
@@ -19367,6 +22029,9 @@
   "trsbwindowclosingevent": [
    "RsbFormsInter"
   ],
+  "trsderror": [
+   "rsd"
+  ],
   "tru_crd": [
    "SbCrdInter"
   ],
@@ -19432,6 +22097,9 @@
   ],
   "tru_resourcereservkomiss": [
    "SbCrdInter"
+  ],
+  "trvertical": [
+   "VCLRSL"
   ],
   "ts_access_no": [
    "TSInter"
@@ -19847,20 +22515,44 @@
   "ts_wrtmethod_middle": [
    "TSInter"
   ],
+  "tsauto": [
+   "VCLRSL"
+  ],
+  "tsbuttons": [
+   "VCLRSL"
+  ],
   "tsd_percent": [
    "SbCrdInter"
   ],
   "tsd_sum": [
    "SbCrdInter"
   ],
+  "tsflatbuttons": [
+   "VCLRSL"
+  ],
+  "tsmanual": [
+   "VCLRSL"
+  ],
+  "tsnone": [
+   "VCLRSL"
+  ],
+  "tsocket": [
+   "socket"
+  ],
   "tsrest_dr_dr": [
    "SPInter"
+  ],
+  "tstabs": [
+   "VCLRSL"
   ],
   "ttable": [
    "winforms"
   ],
   "ttextrect": [
    "winforms"
+  ],
+  "twindow": [
+   "_RSForms"
   ],
   "twinform": [
    "winforms"
@@ -20045,6 +22737,9 @@
   "typeissuetokind": [
    "DeposInter"
   ],
+  "tzipfile": [
+   "unzip"
+  ],
   "ufbssignature": [
    "MesInter"
   ],
@@ -20084,6 +22779,9 @@
   "unknwcarry": [
    "BankInter"
   ],
+  "unload": [
+   "DELARUE"
+  ],
   "unlockrcwhost": [
    "RCW"
   ],
@@ -20095,6 +22793,9 @@
   ],
   "unvalidpaymentmessage": [
    "InsCarryDoc"
+  ],
+  "unzip": [
+   "unzip"
   ],
   "uol_opr_execute_step": [
    "BankInter"
@@ -20174,6 +22875,18 @@
   "utf8tooem": [
    "BankInter"
   ],
+  "v_blob": [
+   "rsd"
+  ],
+  "v_clob": [
+   "rsd"
+  ],
+  "v_wclob": [
+   "rsd"
+  ],
+  "v_wstring": [
+   "rsd"
+  ],
   "va_changedl_leg": [
    "VAInter"
   ],
@@ -20212,6 +22925,31 @@
   ],
   "vabanner_status_input": [
    "DealsInter"
+  ],
+  "val": [
+   "lom"
+  ],
+  "vc_fullscreen": [
+   "lgs_old",
+   "VCLRSL"
+  ],
+  "vc_hide": [
+   "VCLRSL"
+  ],
+  "vc_maximized": [
+   "lgs_old",
+   "VCLRSL"
+  ],
+  "vc_minimize": [
+   "lgs_old",
+   "VCLRSL"
+  ],
+  "vc_normal": [
+   "lgs_old",
+   "VCLRSL"
+  ],
+  "vc_show": [
+   "VCLRSL"
   ],
   "viewpanel": [
    "LoansGUI"
@@ -20432,6 +23170,18 @@
   "vsordlnk_k_storage": [
    "DealsInter"
   ],
+  "vt_empty": [
+   "lgxs",
+   "LGXSE"
+  ],
+  "vt_error": [
+   "lgxs",
+   "LGXSE"
+  ],
+  "vt_null": [
+   "lgxs",
+   "LGXSE"
+  ],
   "warning": [
    "Шлюз"
   ],
@@ -20446,6 +23196,9 @@
   ],
   "web_cb_insertupdateoprkdoc": [
    "BankInter"
+  ],
+  "wfhelp": [
+   "winforms"
   ],
   "wl_indoc": [
    "OprInter"
@@ -21041,6 +23794,33 @@
   "wlrdpmscrl_mode_confirm": [
    "WIdInter"
   ],
+  "wm_lbuttondblclk": [
+   "_RSForms"
+  ],
+  "wm_lbuttondown": [
+   "_RSForms"
+  ],
+  "wm_lbuttonup": [
+   "_RSForms"
+  ],
+  "wm_mbuttondblclk": [
+   "_RSForms"
+  ],
+  "wm_mbuttondown": [
+   "_RSForms"
+  ],
+  "wm_mbuttonup": [
+   "_RSForms"
+  ],
+  "wm_rbuttondblclk": [
+   "_RSForms"
+  ],
+  "wm_rbuttondown": [
+   "_RSForms"
+  ],
+  "wm_rbuttonup": [
+   "_RSForms"
+  ],
   "workdays": [
    "Календарь"
   ],
@@ -21116,6 +23896,15 @@
   ],
   "wrtreservelot": [
    "PaymInter"
+  ],
+  "wsmaximized": [
+   "VCLRSL"
+  ],
+  "wsminimized": [
+   "VCLRSL"
+  ],
+  "wsnormal": [
+   "VCLRSL"
   ],
   "xcompl_makepartynotetext": [
    "PTInter"
@@ -21338,6 +24127,9 @@
   ],
   "допровестинедопроведенныйдокумент": [
    "SbCrdInter"
+  ],
+  "если": [
+   "lom"
   ],
   "залогдрагметаллов": [
    "SbCrdInter"
@@ -22028,6 +24820,9 @@
   ],
   "циклподокументам": [
    "ReportInter"
+  ],
+  "число": [
+   "lom"
   ],
   "элементрасчетнойбазы": [
    "SbCrdInter"

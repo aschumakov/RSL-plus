@@ -1,5 +1,7 @@
 {
   "version": 3,
+  "summary": "Отчётные формы Windows: страница с колонтитулами, текст, рамки и таблицы с просмотром и печатью. Требует терминальной части winformt.",
+  "example": "import winforms;\n\nvar form = TWinForm(\"Приходный ордер\");\n\nform.Print(\"Принято от клиента\");\nform.View();",
   "classes": [
     {
       "name": "TWinForm",
@@ -136,6 +138,12 @@
           "isMethod": true,
           "signature": "View([scale: Integer])",
           "description": "Показывает форму на экране; scale задаёт масштаб, по умолчанию 100%."
+        },
+        {
+          "name": "ToPrint",
+          "isMethod": true,
+          "signature": "ToPrint()",
+          "description": "Печатает форму без просмотра; описано по имени."
         }
       ]
     },
@@ -462,7 +470,7 @@
           "description": "Линии, разделяющие ячейки заголовка."
         },
         {
-          "name": "SlitLine",
+          "name": "SplitLine",
           "isMethod": false,
           "typeName": "TLine",
           "description": "Линия между заголовком и строками таблицы."
@@ -505,6 +513,11 @@
       "name": "Rgb",
       "signature": "Rgb([red: Integer], [green: Integer], [blue: Integer]): Integer",
       "description": "Возвращает цвет по красной, зелёной и синей составляющим; каждая от 0 до 255."
+    },
+    {
+      "name": "wfHelp",
+      "signature": "wfHelp(...)",
+      "description": "Назначение по DLL не установлено."
     }
   ],
   "constants": [

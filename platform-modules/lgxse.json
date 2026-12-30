@@ -1,0 +1,205 @@
+{
+  "version": 3,
+  "summary": "Вариант lgxs с обработкой событий: те же объекты ActiveX, но макрос может получать их события.",
+  "example": "import LGXSE;\n\nvar excel = TlgActiveX(\"Excel.Application\");\nvar i = 0;\n\nwhile (i < lgCountEvents(excel))\n    println(lgEventName(excel, i));\n    i = i + 1;\nend;",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "TlgActiveX",
+      "signature": "TlgActiveX(name: String, [isNew: Bool]): Object",
+      "description": "Создаёт объект ActiveX по имени приложения, например \"Excel.Application\". Второй параметр — логический; назван по смыслу."
+    },
+    {
+      "name": "lgSetAutoConvert",
+      "signature": "lgSetAutoConvert(on: Bool)",
+      "description": "Включает преобразование типов между RSL и OLE."
+    },
+    {
+      "name": "lgSetReturnDate",
+      "signature": "lgSetReturnDate(mode: Integer)",
+      "description": "Как возвращать даты из OLE."
+    },
+    {
+      "name": "lgSetCurrency",
+      "signature": "lgSetCurrency(on: Bool)",
+      "description": "Передавать деньги в OLE типом Currency."
+    },
+    {
+      "name": "lgSetNULL",
+      "signature": "lgSetNULL(mode: Integer)",
+      "description": "Как передавать NULL в OLE."
+    },
+    {
+      "name": "lgSetANSI",
+      "signature": "lgSetANSI(on: Bool)",
+      "description": "Передавать строки в кодировке ANSI."
+    },
+    {
+      "name": "lgSetAnswer",
+      "signature": "lgSetAnswer(mode: Integer): Integer",
+      "description": "Ждать ли ответа на каждую команду; описано по имени."
+    },
+    {
+      "name": "lgSendQueue",
+      "signature": "lgSendQueue()",
+      "description": "Отправляет накопленные команды на терминал."
+    },
+    {
+      "name": "lgIP",
+      "signature": "lgIP(): String",
+      "description": "IP-адрес терминала."
+    },
+    {
+      "name": "lgMAC",
+      "signature": "lgMAC(): String",
+      "description": "MAC-адрес терминала."
+    },
+    {
+      "name": "lgUserName",
+      "signature": "lgUserName(): String",
+      "description": "Имя пользователя Windows на терминале."
+    },
+    {
+      "name": "lgOleInitialize",
+      "signature": "lgOleInitialize()",
+      "description": "Готовит OLE на терминале."
+    },
+    {
+      "name": "lgOleUnInitialize",
+      "signature": "lgOleUnInitialize()",
+      "description": "Завершает работу OLE на терминале."
+    },
+    {
+      "name": "lgStateConsoleWindow",
+      "signature": "lgStateConsoleWindow(state: Integer): Integer",
+      "description": "Меняет состояние окна терминала."
+    },
+    {
+      "name": "lgIsActive",
+      "signature": "lgIsActive(): Integer",
+      "description": "Активно ли окно терминала."
+    },
+    {
+      "name": "lgIsLiving",
+      "signature": "lgIsLiving(object: Object): Integer",
+      "description": "Работает ли ещё приложение объекта."
+    },
+    {
+      "name": "lgTest",
+      "signature": "lgTest(...)",
+      "description": "Проверочная процедура."
+    },
+    {
+      "name": "lgNameOfActiveX",
+      "signature": "lgNameOfActiveX(object: Object): String",
+      "description": "Имя приложения, с которым создан объект."
+    },
+    {
+      "name": "lgNewHandlerObject",
+      "signature": "lgNewHandlerObject(object: Object, [name: String], [prefix: String]): Integer",
+      "description": "Подключает к объекту обработчик событий; второй раз подключить нельзя. Строковые параметры названы по смыслу."
+    },
+    {
+      "name": "lgCountEvents",
+      "signature": "lgCountEvents(object: Object): Integer",
+      "description": "Число событий объекта."
+    },
+    {
+      "name": "lgEventName",
+      "signature": "lgEventName(object: Object, number: Integer): String",
+      "description": "Имя события по номеру."
+    },
+    {
+      "name": "lgEventMethod",
+      "signature": "lgEventMethod(object: Object, number: Integer): String",
+      "description": "Имя метода, который обрабатывает событие."
+    },
+    {
+      "name": "lgEventObject",
+      "signature": "lgEventObject(object: Object, number: Integer): Object",
+      "description": "Объект, метод которого обрабатывает событие."
+    },
+    {
+      "name": "lgSetHandlerEvent",
+      "signature": "lgSetHandlerEvent(object: Object, event: String, method: String, [handler: Object]): Bool",
+      "description": "Назначает событию метод-обработчик."
+    },
+    {
+      "name": "lgMessageBox",
+      "signature": "lgMessageBox(text: String, [title: String], [flags: Integer]): Integer",
+      "description": "Окно Windows с сообщением на терминале; flags — сумма констант MB_*. Порядок строк назван по образцу MessageBox."
+    },
+    {
+      "name": "lgxListenEvents",
+      "signature": "lgxListenEvents([time: Integer])",
+      "description": "Ждёт событий; F10 на терминале прерывает ожидание."
+    },
+    {
+      "name": "lgxCheckEvents",
+      "signature": "lgxCheckEvents([time: Integer])",
+      "description": "Обрабатывает накопившиеся события."
+    }
+  ],
+  "constants": [
+    {
+      "name": "VT_EMPTY",
+      "value": "",
+      "description": "Пустое значение OLE."
+    },
+    {
+      "name": "VT_NULL",
+      "value": "",
+      "description": "Значение NULL в OLE."
+    },
+    {
+      "name": "VT_ERROR",
+      "value": "",
+      "description": "Пропущенный параметр OLE."
+    },
+    {
+      "name": "MB_OK",
+      "value": "",
+      "description": "Набор кнопок окна сообщения Windows."
+    },
+    {
+      "name": "MB_OKCANCEL",
+      "value": "",
+      "description": "Набор кнопок окна сообщения Windows."
+    },
+    {
+      "name": "MB_ABORTRETRYIGNORE",
+      "value": "",
+      "description": "Набор кнопок окна сообщения Windows."
+    },
+    {
+      "name": "MB_YESNOCANCEL",
+      "value": "",
+      "description": "Набор кнопок окна сообщения Windows."
+    },
+    {
+      "name": "MB_YESNO",
+      "value": "",
+      "description": "Набор кнопок окна сообщения Windows."
+    },
+    {
+      "name": "MB_RETRYCANCEL",
+      "value": "",
+      "description": "Набор кнопок окна сообщения Windows."
+    },
+    {
+      "name": "MB_SYSTEMMODAL",
+      "value": "",
+      "description": "Поведение окна сообщения Windows."
+    },
+    {
+      "name": "MB_TASKMODAL",
+      "value": "",
+      "description": "Поведение окна сообщения Windows."
+    },
+    {
+      "name": "MB_NOFOCUS",
+      "value": "",
+      "description": "Поведение окна сообщения Windows."
+    }
+  ]
+}

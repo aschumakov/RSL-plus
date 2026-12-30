@@ -11,7 +11,7 @@ import {
     type IPlatformClass,
     platformChildren,
     platformClass
-} from "../platformReference";
+} from "../../builtins/platformReference";
 import type { RslCliCatalog } from "../../indexing/projectCatalog";
 import { type IRslQueryArguments, QueryError } from "../queryArguments";
 import type { IQueryAnswer, IQueryLine } from "../queryOutput";

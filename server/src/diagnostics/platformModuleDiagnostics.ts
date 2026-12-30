@@ -78,7 +78,7 @@ export function buildRslPlatformModuleDiagnostics(
             continue;
         }
 
-        const owners = catalog.modulesDeclaring(name);
+        const owners = catalog.modulesDescribing(name);
 
         if (owners.length !== 1) {
             /* Неизвестно каталогу или объявлено сразу в нескольких модулях. */

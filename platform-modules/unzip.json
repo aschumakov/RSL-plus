@@ -1,0 +1,68 @@
+{
+  "version": 3,
+  "summary": "Распаковка ZIP-архивов.",
+  "example": "import unzip;\n\nvar zip = TZipFile();\nvar i = 0;\n\nif (zip.Open(\"C:\\\\Temp\\\\data.zip\"))\n    while (i < zip.Count)\n        zip.UnZipFile(i, \"C:\\\\Temp\\\\\" + zip.GetZipName(i));\n        i = i + 1;\n    end;\n    zip.Close();\nend;",
+  "classes": [
+    {
+      "name": "TZipFile",
+      "summary": "Открытый ZIP-архив. Файлы нумеруются с нуля.",
+      "members": [
+        {
+          "name": "Open",
+          "isMethod": true,
+          "signature": "Open(fileName: String): Bool",
+          "description": "Открывает архив."
+        },
+        {
+          "name": "Close",
+          "isMethod": true,
+          "signature": "Close()",
+          "description": "Закрывает архив."
+        },
+        {
+          "name": "UnZipFile",
+          "isMethod": true,
+          "signature": "UnZipFile(index: Integer, target: String): Bool",
+          "description": "Распаковывает файл с номером index в target."
+        },
+        {
+          "name": "GetZipFile",
+          "isMethod": true,
+          "signature": "GetZipFile(...)",
+          "description": "Файл архива. Состав параметров по DLL не установлен."
+        },
+        {
+          "name": "GetZipName",
+          "isMethod": true,
+          "signature": "GetZipName(index: Integer): String",
+          "description": "Имя файла с номером index."
+        },
+        {
+          "name": "Count",
+          "isMethod": false,
+          "typeName": "Integer",
+          "description": "Число файлов в архиве. Только чтение."
+        }
+      ],
+      "signature": "TZipFile()"
+    }
+  ],
+  "procedures": [
+    {
+      "name": "LoadZip",
+      "signature": "LoadZip(fileName: String): Object",
+      "description": "Открывает архив и возвращает объект для работы с ним."
+    },
+    {
+      "name": "UnZip",
+      "signature": "UnZip(...): Bool",
+      "description": "Распаковывает архив без создания объекта. Принимает две строки и целое."
+    },
+    {
+      "name": "GetZipFile",
+      "signature": "GetZipFile(fileName: String, index: Integer): String",
+      "description": "Имя файла в архиве по номеру."
+    }
+  ],
+  "constants": []
+}

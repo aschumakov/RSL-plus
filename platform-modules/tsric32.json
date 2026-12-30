@@ -1,0 +1,19 @@
+{
+  "version": 3,
+  "summary": "Проверка кода (СИК, РНН) внешней библиотекой tsric32.dll.",
+  "example": "import tsric32;\n\nif (TestRic(\"123456789012\") != 0)\n    MsgBox(\"Код неверен\");\nend;",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "TestRic",
+      "signature": "TestRic(code: String): Variant",
+      "description": "Проверяет код; 0 — верен."
+    },
+    {
+      "name": "TestData",
+      "signature": "TestData(data: String, code: String): Variant",
+      "description": "Проверяет код вместе с данными владельца, например ФИО. Строку передают в кодировке ANSI."
+    }
+  ],
+  "constants": []
+}

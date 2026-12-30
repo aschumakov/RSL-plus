@@ -1,0 +1,34 @@
+{
+  "version": 3,
+  "summary": "Быстрый вывод таблицы в Excel через буфер обмена: строки копятся в памяти и вставляются за один раз. Требует терминальной части xlsclipt.d32. В проекте используется через класс xlsTable из xlsclip.mac.",
+  "example": "import xlsclips;\n\nvar table = CXlsTable(2);\n\ntable.Add(\"Счёт\", \"Остаток\");\ntable.Add(\"40817\", 100);\ntable.ToClipboard();\n/* здесь вставка на лист Excel */\ntable.RestoreClipboard();",
+  "classes": [
+    {
+      "name": "CXlsTable",
+      "summary": "Таблица для вставки в Excel. Число колонок должно быть больше нуля.",
+      "members": [
+        {
+          "name": "Add",
+          "isMethod": true,
+          "signature": "Add(...)",
+          "description": "Добавляет строку: по значению на каждую колонку."
+        },
+        {
+          "name": "ToClipboard",
+          "isMethod": true,
+          "signature": "ToClipboard(): Variant",
+          "description": "Помещает таблицу в буфер обмена терминала."
+        },
+        {
+          "name": "RestoreClipboard",
+          "isMethod": true,
+          "signature": "RestoreClipboard()",
+          "description": "Возвращает прежнее содержимое буфера обмена."
+        }
+      ],
+      "signature": "CXlsTable(columnCount: Integer)"
+    }
+  ],
+  "procedures": [],
+  "constants": []
+}

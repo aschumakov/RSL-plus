@@ -1,0 +1,19 @@
+{
+  "version": 3,
+  "summary": "Текстовый буфер обмена терминала.",
+  "example": "import clip;\n\nlgSetClipBoardData(\"текст\");\nvar text = lgGetClipBoardData();",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "lgGetClipBoardData",
+      "signature": "lgGetClipBoardData(): String",
+      "description": "Текст из буфера обмена."
+    },
+    {
+      "name": "lgSetClipBoardData",
+      "signature": "lgSetClipBoardData(text: String): Bool",
+      "description": "Помещает текст в буфер обмена. Параметр назван по смыслу."
+    }
+  ],
+  "constants": []
+}

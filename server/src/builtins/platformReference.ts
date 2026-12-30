@@ -1,45 +1,59 @@
-import * as fs from "fs";
-import * as path from "path";
-
-import {
-    RSL_STANDARD_LIBRARY,
-    type IRslBuiltinDefinition
-} from "../builtins/standardLibraryData";
-import { resolveExtensionFile } from "../paths";
-
 /**
- * Справка по платформе для агента: стандартная библиотека RSL и 73 модуля
- * поставки (rsd, BankInter, CommonInter…).
+ * Справка по платформе: стандартная библиотека RSL и модули поставки (rsd,
+ * BankInter, osfile.d32…).
  *
- * В проекте этих имён нет — они в самой платформе, — и rsl_find на
- * `RsdRecordset` или `SubStr` отвечал «не найдено». Агент шёл гадать по
- * чужим вызовам. Редактор же всё это знает: подсказки, Hover и проверки
- * берут те же данные. Здесь они печатаются одним ответом — подпись,
+ * В проекте этих имён нет — они в самой платформе. Здесь их читают ответ
+ * rsl_find и страница, которую открывает переход (platformPage): подпись,
  * описание, члены класса и Import, без которого имя не видно.
  */
 
-interface IModuleMember {
-    name: string;
-    isMethod: boolean;
-    signature?: string;
-    typeName?: string;
-    description: string;
+import * as fs from "fs";
+import * as path from "path";
+
+import { resolveExtensionFile } from "../paths";
+import type {
+    IPlatformModuleClass,
+    IPlatformModuleConstant,
+    IPlatformModuleMember,
+    IPlatformModuleProcedure,
+    IPlatformModuleVariable
+} from "./platformModuleCatalog";
+import {
+    RSL_STANDARD_LIBRARY,
+    type IRslBuiltinDefinition
+} from "./standardLibraryData";
+
+export interface IPlatformModuleText {
+    /** Зачем нужен модуль. */
+    summary?: string;
+    /** Пример кода. */
+    example?: string;
+    /** Классы модуля, описанные в стандартной библиотеке. */
+    standardClasses?: readonly string[];
+    classes?: readonly IPlatformModuleClass[];
+    procedures?: readonly IPlatformModuleProcedure[];
+    constants?: readonly IPlatformModuleConstant[];
+    variables?: readonly IPlatformModuleVariable[];
 }
 
-interface IModuleBody {
-    classes?: Array<{
-        name: string;
-        base?: string | string[];
-        summary: string;
-        members: IModuleMember[];
-    }>;
-    procedures?: Array<{ name: string; signature: string; description: string }>;
-    constants?: Array<{ name: string; value: string; typeName?: string; description: string }>;
-    variables?: Array<{ name: string; typeName?: string; description: string }>;
+export interface IPlatformModuleInfo {
+    name: string;
+    /** Файл библиотеки: `osfile.d32`. */
+    library?: string;
+    /** Состав извлечён из файла библиотеки, документации у неё нет. */
+    undocumented?: boolean;
+    body: IPlatformModuleText;
+}
+
+interface IModuleEntry {
+    name: string;
+    file: string;
+    library?: string;
+    undocumented?: boolean;
 }
 
 interface IModuleIndex {
-    modules: Record<string, { file: string }>;
+    modules: Record<string, Omit<IModuleEntry, "name">>;
 }
 
 /** Членов класса в одном ответе: у самых больших их за сотню. */
@@ -63,8 +77,8 @@ const KIND_WORD: Record<number, string> = {
 
 let platformDirectory: string | undefined | null = null;
 let owners: Map<string, string[]> | undefined;
-let index: Map<string, { name: string; file: string }> | undefined;
-const bodies = new Map<string, IModuleBody | undefined>();
+let index: Map<string, IModuleEntry> | undefined;
+const bodies = new Map<string, IPlatformModuleText | undefined>();
 
 function directory(): string | undefined {
     if (platformDirectory === null) {
@@ -107,7 +121,7 @@ function loadIndex(): void {
     for (const [name, entry] of Object.entries(
         readJson<IModuleIndex>(path.join(root, "index.json"))?.modules || {}
     )) {
-        index.set(lower(name), { name, file: entry.file });
+        index.set(lower(name), { ...entry, name });
     }
 
     for (const [name, modules] of Object.entries(
@@ -119,10 +133,13 @@ function loadIndex(): void {
     }
 }
 
-function moduleBody(moduleName: string): { name: string; body: IModuleBody } | undefined {
+/** Модуль по имени; библиотеку называют и с расширением. */
+export function platformModule(moduleName: string): IPlatformModuleInfo | undefined {
     loadIndex();
 
-    const entry = index?.get(lower(moduleName));
+    const key = lower(moduleName);
+    const library = index?.get(key.replace(/\.d32$/u, ""));
+    const entry = index?.get(key) || (library?.library ? library : undefined);
     const root = directory();
 
     if (!entry || !root) {
@@ -130,12 +147,19 @@ function moduleBody(moduleName: string): { name: string; body: IModuleBody } | u
     }
 
     if (!bodies.has(entry.name)) {
-        bodies.set(entry.name, readJson<IModuleBody>(path.join(root, entry.file)));
+        bodies.set(entry.name, readJson<IPlatformModuleText>(path.join(root, entry.file)));
     }
 
     const body = bodies.get(entry.name);
 
-    return body ? { name: entry.name, body } : undefined;
+    return body
+        ? {
+            name: entry.name,
+            library: entry.library,
+            undocumented: entry.undocumented,
+            body
+        }
+        : undefined;
 }
 
 function oneLine(text: string | undefined, width = 200): string {
@@ -144,13 +168,32 @@ function oneLine(text: string | undefined, width = 200): string {
     return flat.length > width ? flat.slice(0, width - 1) + "…" : flat;
 }
 
-function memberLine(member: IModuleMember): string {
-    const head = member.signature ||
+/** Подпись члена: `MoveNext(): Bool`, `Value: Variant`. */
+export function memberHead(member: IPlatformModuleMember): string {
+    return member.signature ||
         (member.isMethod ? member.name + "()" : member.name) +
-        (member.typeName && !member.signature ? ": " + member.typeName : "");
+        (member.typeName ? ": " + member.typeName : "");
+}
+
+/** `RSB_EV_MOUSE = 2`; значение известно не всегда. */
+export function constantHead(item: IPlatformModuleConstant): string {
+    return item.name + (item.value ? " = " + item.value : "");
+}
+
+export function variableHead(item: IPlatformModuleVariable): string {
+    return item.name + (item.typeName ? ": " + item.typeName : "");
+}
+
+export function basesOf(
+    base: string | readonly string[] | undefined
+): readonly string[] {
+    return base === undefined ? [] : typeof base === "string" ? [base] : base;
+}
+
+function memberLine(member: IPlatformModuleMember): string {
     const note = oneLine(member.description, 140);
 
-    return "  " + head + (note ? " — " + note : "");
+    return "  " + memberHead(member) + (note ? " — " + note : "");
 }
 
 function standardLines(item: IRslBuiltinDefinition, member?: string): string[] {
@@ -182,7 +225,7 @@ function standardLines(item: IRslBuiltinDefinition, member?: string): string[] {
 }
 
 function platformLines(moduleName: string, name: string, member?: string): string[] {
-    const found = moduleBody(moduleName);
+    const found = platformModule(moduleName);
 
     if (!found) {
         return [];
@@ -202,9 +245,7 @@ function platformLines(moduleName: string, name: string, member?: string): strin
 
         const members = item.members.filter(entry =>
             !member || lower(entry.name) === lower(member));
-        const bases = item.base === undefined
-            ? []
-            : Array.isArray(item.base) ? item.base : [item.base];
+        const bases = basesOf(item.base);
 
         lines.push(
             header("класс", item.name + (member ? "." + member : "")),
@@ -238,7 +279,7 @@ function platformLines(moduleName: string, name: string, member?: string): strin
     for (const item of body.constants || []) {
         if (lower(item.name) === wanted) {
             lines.push(header("константа", item.name),
-                item.name + " = " + item.value +
+                constantHead(item) +
                 (item.description ? " — " + oneLine(item.description) : ""));
         }
     }
@@ -246,7 +287,7 @@ function platformLines(moduleName: string, name: string, member?: string): strin
     for (const item of body.variables || []) {
         if (lower(item.name) === wanted) {
             lines.push(header("переменная", item.name),
-                item.name + (item.typeName ? ": " + item.typeName : "") +
+                variableHead(item) +
                 (item.description ? " — " + oneLine(item.description) : ""));
         }
     }
@@ -254,19 +295,59 @@ function platformLines(moduleName: string, name: string, member?: string): strin
     return lines;
 }
 
+/** Коротко о модуле целиком: зачем он и какие имена даёт. */
+function moduleLines(found: IPlatformModuleInfo): string[] {
+    const { name, library, body } = found;
+    const lines = [
+        "# модуль платформы " + name + " (нужен Import " + name + ")" +
+            (library ? ": библиотека " + library : ""),
+        ...(body.summary ? [body.summary] : [])
+    ];
+    const section = (title: string, items: readonly string[]): void => {
+        if (items.length > 0) {
+            lines.push(title + ":", ...items.slice(0, MEMBER_LIMIT));
+        }
+        if (items.length > MEMBER_LIMIT) {
+            lines.push("  … и ещё: " + (items.length - MEMBER_LIMIT));
+        }
+    };
+    const line = (head: string, note: string): string =>
+        "  " + head + (note ? " — " + oneLine(note, 140) : "");
+
+    section("Классы, члены — по имени класса", [
+        ...(body.standardClasses || []),
+        ...(body.classes || []).map(item => line(item.name, item.summary))
+    ].map(item => "  " + item.trim()));
+    section("Процедуры", (body.procedures || []).map(item =>
+        line(item.signature, item.description)));
+    section("Переменные", (body.variables || []).map(item =>
+        line(variableHead(item), item.description)));
+    section("Константы", (body.constants || []).map(item =>
+        line(constantHead(item), item.description)));
+
+    if (body.example) {
+        lines.push("Пример:", ...body.example.split("\n").map(item =>
+            item && "  " + item));
+    }
+
+    return lines;
+}
+
 /**
- * Что знает о имени платформа. `Класс.Член` — один член класса.
+ * Что знает о имени платформа. `Класс.Член` — один член класса, имя модуля
+ * (`osfile`, `osfile.d32`) — его состав.
  *
  * Пусто, если имя не из платформы.
  */
 export function platformReference(query: string): string[] {
+    const wanted = platformModule(query.trim());
     const [name, member] = query.trim().split(".", 2) as [string, string | undefined];
 
     if (!/^[\wЀ-ӿ]+$/u.test(name) || (member !== undefined && !/^[\wЀ-ӿ]+$/u.test(member))) {
         return [];
     }
 
-    const lines: string[] = [];
+    const lines: string[] = wanted ? moduleLines(wanted) : [];
     const standard = STANDARD.get(lower(name));
 
     if (standard && (!member || standard.children?.some(child =>
@@ -287,12 +368,8 @@ export function platformReference(query: string): string[] {
 export interface IPlatformClass {
     name: string;
     module: string;
-    bases: string[];
+    bases: readonly string[];
     summary: string;
-}
-
-function basesOf(base: string | string[] | undefined): string[] {
-    return base === undefined ? [] : Array.isArray(base) ? base : [base];
 }
 
 /** Класс платформы по имени, если он есть в справке. */
@@ -300,7 +377,7 @@ export function platformClass(name: string): IPlatformClass | undefined {
     loadIndex();
 
     for (const moduleName of owners?.get(lower(name)) || []) {
-        const found = moduleBody(moduleName);
+        const found = platformModule(moduleName);
         const item = found?.body.classes?.find(entry =>
             lower(entry.name) === lower(name));
 
@@ -329,7 +406,7 @@ export function platformChildren(name: string): IPlatformClass[] {
     const result: IPlatformClass[] = [];
 
     for (const entry of index?.values() || []) {
-        const found = moduleBody(entry.name);
+        const found = platformModule(entry.name);
 
         for (const item of found?.body.classes || []) {
             const bases = basesOf(item.base);

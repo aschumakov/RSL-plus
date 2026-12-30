@@ -1,0 +1,260 @@
+{
+  "version": 3,
+  "summary": "Отчёты и списки: объекты для вывода отчётов по полосам, итогов, таблиц и форм просмотра. Методы этих объектов DLL перечисляет не так, как другие библиотеки, поэтому здесь только имена конструкторов.",
+  "example": "import dtb;\n\nvar list = TlgList(\"Коды клиентов\");",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "TlgList",
+      "signature": "TlgList([title: String]): Object",
+      "description": "Создаёт список."
+    },
+    {
+      "name": "TlgDef",
+      "signature": "TlgDef([file: Variant], [dictionary: String]): Object",
+      "description": "Создаёт описание структуры файла по словарю."
+    },
+    {
+      "name": "TlgFile",
+      "signature": "TlgFile([file: Variant], [dictionary: String]): Object",
+      "description": "Создаёт объект для работы с файлом или таблицей."
+    },
+    {
+      "name": "TlgField",
+      "signature": "TlgField(...): Object",
+      "description": "Создаёт поле."
+    },
+    {
+      "name": "TlgPrinter",
+      "signature": "TlgPrinter([name: Variant]): Object",
+      "description": "Создаёт принтер отчёта."
+    },
+    {
+      "name": "TlgLine",
+      "signature": "TlgLine(...): Object",
+      "description": "Создаёт строку отчёта."
+    },
+    {
+      "name": "TlgBand",
+      "signature": "TlgBand(...): Object",
+      "description": "Создаёт полосу отчёта."
+    },
+    {
+      "name": "TlgItog",
+      "signature": "TlgItog(...): Object",
+      "description": "Создаёт итог отчёта."
+    },
+    {
+      "name": "TlgReport",
+      "signature": "TlgReport(...): Object",
+      "description": "Создаёт отчёт."
+    },
+    {
+      "name": "TlgText",
+      "signature": "TlgText(...): Object",
+      "description": "Создаёт текст."
+    },
+    {
+      "name": "Compare",
+      "signature": "Compare(...): Variant",
+      "description": "Сравнение; параметры по DLL не установлены."
+    },
+    {
+      "name": "lglsR",
+      "signature": "lglsR(...): Variant",
+      "description": "Выписка по рублёвому счёту. Нужно не меньше пяти параметров, счёт — строка."
+    },
+    {
+      "name": "lglsO",
+      "signature": "lglsO(...): Variant",
+      "description": "Выписка по счёту. Нужно не меньше трёх параметров, счёт — строка."
+    },
+    {
+      "name": "lgbsR",
+      "signature": "lgbsR(...): Variant",
+      "description": "Остатки по рублёвому счёту. Нужно не меньше пяти параметров, счёт — строка."
+    },
+    {
+      "name": "lgbsO",
+      "signature": "lgbsO(...): Variant",
+      "description": "Остатки по счёту. Нужно не меньше трёх параметров, счёт — строка."
+    },
+    {
+      "name": "lgbs",
+      "signature": "lgbs(...): Variant",
+      "description": "Баланс в файл. Первым задают файл вывода."
+    },
+    {
+      "name": "lgbst",
+      "signature": "lgbst(...): Variant",
+      "description": "Баланс в файл. Первым задают файл вывода."
+    },
+    {
+      "name": "GetPrinters",
+      "signature": "GetPrinters(): Variant",
+      "description": "Список принтеров."
+    },
+    {
+      "name": "lgPathList",
+      "signature": "lgPathList(path: String): Variant",
+      "description": "Список файлов каталога."
+    },
+    {
+      "name": "lgprintListObjects",
+      "signature": "lgprintListObjects()",
+      "description": "Отладочная печать созданных объектов."
+    },
+    {
+      "name": "lgHasp",
+      "signature": "lgHasp(...): Variant",
+      "description": "Служебная процедура для ключа защиты HASP."
+    },
+    {
+      "name": "lgHasp1",
+      "signature": "lgHasp1(...): Variant",
+      "description": "Служебная процедура для ключа защиты HASP."
+    },
+    {
+      "name": "lgHasp2",
+      "signature": "lgHasp2(...): Variant",
+      "description": "Служебная процедура для ключа защиты HASP."
+    },
+    {
+      "name": "lgcrc32",
+      "signature": "lgcrc32(...): Variant",
+      "description": "Служебная процедура: контрольная сумма файла."
+    },
+    {
+      "name": "lgStrHexToInt",
+      "signature": "lgStrHexToInt(text: String): Integer",
+      "description": "Число из шестнадцатеричной записи."
+    },
+    {
+      "name": "lgtest",
+      "signature": "lgtest([value: Variant]): Integer",
+      "description": "Проверочная процедура."
+    },
+    {
+      "name": "dtbSetCurrency",
+      "signature": "dtbSetCurrency(...): Variant",
+      "description": "Назначение параметров по DLL не установлено."
+    },
+    {
+      "name": "dtbDestroy",
+      "signature": "dtbDestroy(object: Object, [mode: Variant])",
+      "description": "Уничтожает объект."
+    },
+    {
+      "name": "dtbStringToValue",
+      "signature": "dtbStringToValue(value: Variant, text: String): Variant",
+      "description": "Преобразует строку text в значение нужного типа."
+    },
+    {
+      "name": "dtbValueToString",
+      "signature": "dtbValueToString(value: Variant, ...): String",
+      "description": "Преобразует значение в строку."
+    },
+    {
+      "name": "lgInitExec",
+      "signature": "lgInitExec()",
+      "description": "Готовит библиотеку к работе."
+    },
+    {
+      "name": "lgDoneExec",
+      "signature": "lgDoneExec()",
+      "description": "Завершает работу библиотеки."
+    },
+    {
+      "name": "lgMake",
+      "signature": "lgMake(...): Variant",
+      "description": "Служебная процедура; параметры целые."
+    },
+    {
+      "name": "lgUnMake",
+      "signature": "lgUnMake(value: Variant): Variant",
+      "description": "Служебная процедура, обратная lgMake."
+    },
+    {
+      "name": "dtbDefineDef",
+      "signature": "dtbDefineDef(name: Variant): Bool",
+      "description": "Назначение параметра по DLL не установлено."
+    },
+    {
+      "name": "TjkPanel",
+      "signature": "TjkPanel([name: String], [title: String]): Object",
+      "description": "Создаёт панель. Параметры названы по смыслу."
+    },
+    {
+      "name": "TjkForm",
+      "signature": "TjkForm([name: String]): Object",
+      "description": "Создаёт форму."
+    },
+    {
+      "name": "MainMenu",
+      "signature": "MainMenu(list: Object, form: String): Bool",
+      "description": "Меню из списка TlgList; form — имя формы."
+    },
+    {
+      "name": "SendKeys",
+      "signature": "SendKeys(...): Bool",
+      "description": "Посылает коды клавиш: положительные целые числа."
+    },
+    {
+      "name": "dtbPack",
+      "signature": "dtbPack(pack: Bool): Bool",
+      "description": "Параметр логический; назначение по DLL не установлено."
+    },
+    {
+      "name": "TestG",
+      "signature": "TestG(object: Object): Integer",
+      "description": "Проверочная процедура."
+    },
+    {
+      "name": "GetColorSchemInfo",
+      "signature": "GetColorSchemInfo(object: Object, number: Integer): Variant",
+      "description": "Сведения о цветовой схеме."
+    },
+    {
+      "name": "lgStringToValue",
+      "signature": "lgStringToValue(value: Variant, text: String): Variant",
+      "description": "То же, что dtbStringToValue."
+    },
+    {
+      "name": "dtbInitExec",
+      "signature": "dtbInitExec()",
+      "description": "Готовит библиотеку к работе."
+    },
+    {
+      "name": "dtbDoneExec",
+      "signature": "dtbDoneExec()",
+      "description": "Завершает работу библиотеки."
+    }
+  ],
+  "constants": [
+    {
+      "name": "BT_LOCK_SWL",
+      "value": "",
+      "description": "Вид блокировки Btrieve: одна или несколько записей, с ожиданием или без."
+    },
+    {
+      "name": "BT_LOCK_SNL",
+      "value": "",
+      "description": "Вид блокировки Btrieve: одна или несколько записей, с ожиданием или без."
+    },
+    {
+      "name": "BT_LOCK_MWL",
+      "value": "",
+      "description": "Вид блокировки Btrieve: одна или несколько записей, с ожиданием или без."
+    },
+    {
+      "name": "BT_LOCK_MNL",
+      "value": "",
+      "description": "Вид блокировки Btrieve: одна или несколько записей, с ожиданием или без."
+    },
+    {
+      "name": "BT_TRN_CONCURENT",
+      "value": "",
+      "description": "Параллельная транзакция Btrieve."
+    }
+  ]
+}

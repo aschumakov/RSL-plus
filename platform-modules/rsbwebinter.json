@@ -1,0 +1,57 @@
+{
+  "version": 3,
+  "summary": "Окна с веб-формами: собрать адрес с параметрами, показать страницу и получить ответ.",
+  "example": "import RsbWebInter;\n\nvar form = RslUrlComposer();\nform.SetUrl(\"http://localhost/form\");\nform.AddParam(\"id\", \"1\");\nform.ShowWebForm();\nvar answer = form.GetResult();",
+  "classes": [
+    {
+      "name": "RslUrlComposer",
+      "summary": "Адрес веб-формы с параметрами. Параметры методов названы по их именам.",
+      "members": [
+        {
+          "name": "SetUrl",
+          "isMethod": true,
+          "signature": "SetUrl(url: String)",
+          "description": "Задаёт адрес страницы."
+        },
+        {
+          "name": "AddParam",
+          "isMethod": true,
+          "signature": "AddParam(name: String, value: Variant)",
+          "description": "Добавляет параметр адреса."
+        },
+        {
+          "name": "SetParam",
+          "isMethod": true,
+          "signature": "SetParam(name: String, value: Variant)",
+          "description": "Меняет значение параметра."
+        },
+        {
+          "name": "RemoveParam",
+          "isMethod": true,
+          "signature": "RemoveParam(name: String)",
+          "description": "Убирает параметр."
+        },
+        {
+          "name": "ShowWebForm",
+          "isMethod": true,
+          "signature": "ShowWebForm(...)",
+          "description": "Открывает окно со страницей."
+        },
+        {
+          "name": "GetResult",
+          "isMethod": true,
+          "signature": "GetResult(): Variant",
+          "description": "Результат, который вернула форма."
+        }
+      ]
+    }
+  ],
+  "procedures": [
+    {
+      "name": "SetWebFormResult",
+      "signature": "SetWebFormResult(result: String): Integer",
+      "description": "Задаёт результат веб-формы."
+    }
+  ],
+  "constants": []
+}

@@ -22,7 +22,7 @@ import { errorSummary } from "../core/errorText";
  * поэтому предлагать его наравне со встроенными неверно — подсказка звала бы
  * имя, которого в файле нет.
  *
- * Объём: 62 модуля, 255 классов, 2353 члена и 1555 процедур — 798 КБ. Одним
+ * Объём: больше сотни модулей и тысячи имён, больше двух мегабайт. Одним
  * файлом это пришлось бы разбирать и держать в памяти целиком ради одного-двух
  * импортированных модулей (PaymInter сам по себе 186 КБ). Поэтому данные лежат
  * по файлу на модуль, а индекс (5 КБ) отвечает на вопрос «знаем ли мы такой
@@ -90,6 +90,26 @@ export interface IPlatformModuleVariable {
 
 export interface IPlatformModuleIndexEntry {
     file: string;
+    /**
+     * Файл встроенной библиотеки: `osfile.d32`.
+     *
+     * Такой модуль подключают и с расширением, и без него, а одноимённый
+     * `.mac` проекта его заслоняет: см. importsPlatformModule.
+     */
+    library?: string;
+    /**
+     * Документации у библиотеки нет: имена извлечены из её файла.
+     *
+     * Среди них много общих (iif, Load, Compare), и предлагать по такому
+     * имени подключить библиотеку нельзя: см. modulesDescribing.
+     */
+    undocumented?: boolean;
+    /**
+     * Имена библиотеки неизвестны: она лишь загружает другую (iabs).
+     *
+     * Судить по такому Import об отсутствии имени нельзя.
+     */
+    namesUnknown?: boolean;
     /**
      * Модули, без которых состав этого неполон.
      *
@@ -186,6 +206,7 @@ const SYMBOL_OWNERS_VERSION = 1;
 /** Версия списка имён ядра (build/kernel-names.js). */
 const KERNEL_NAMES_VERSION = 1;
 const DIRECTORY = "platform-modules";
+const LIBRARY_EXTENSION = /\.d32$/iu;
 
 /**
  * Состояние чтения индекса или отдельного модуля.
@@ -222,6 +243,8 @@ export class PlatformModuleCatalog {
     /** Те из них, которым макрос присваивает значение. */
     private kernelVariables: ReadonlySet<string> = new Set();
     private loaded = new Map<string, ILoadedModule>();
+    /** Модуль, которому принадлежит символ, в том числе член класса. */
+    private symbolModules = new WeakMap<RslSymbol, string>();
     private failedModules = new Set<string>();
     /** Незавершённые чтения: второй запрос того же модуля их переиспользует. */
     private pendingModules = new Map<string, Promise<void>>();
@@ -271,7 +294,7 @@ export class PlatformModuleCatalog {
     async ensureModules(moduleNames: readonly string[]): Promise<void> {
         await this.ensureIndexLoaded();
 
-        const queue = moduleNames.map(name => normalizeIdentifier(name));
+        const queue = moduleNames.map(name => this.moduleKey(name));
         const visited = new Set<string>();
 
         while (queue.length > 0) {
@@ -298,7 +321,45 @@ export class PlatformModuleCatalog {
 
     /** Знает ли каталог такой модуль; состав при этом не читается. */
     knowsModule(moduleName: string): boolean {
-        return this.entries.has(normalizeIdentifier(moduleName));
+        return this.entries.has(this.moduleKey(moduleName));
+    }
+
+    /**
+     * Ключ модуля по написанию в Import.
+     *
+     * `osfile` и `osfile.d32` — одна библиотека. Расширение снимается только
+     * у известных библиотек: чужой `.d32` остаётся неизвестным.
+     */
+    moduleKey(moduleName: string): string {
+        const key = normalizeIdentifier(moduleName);
+        const stem = key.replace(LIBRARY_EXTENSION, "");
+
+        return stem !== key && this.entries.get(stem)?.library ? stem : key;
+    }
+
+    /**
+     * Ведёт ли такой Import в модуль платформы.
+     *
+     * Библиотеку, написанную без расширения, заслоняет одноимённый файл
+     * проекта: в проекте есть свой prnfrm.mac рядом с prnfrm.d32.
+     */
+    importsPlatformModule(
+        moduleName: string,
+        hasFile: (moduleName: string) => boolean
+    ): boolean {
+        const entry = this.entries.get(this.moduleKey(moduleName));
+
+        return entry !== undefined && (
+            !entry.library ||
+            LIBRARY_EXTENSION.test(moduleName.trim()) ||
+            !hasFile(moduleName)
+        );
+    }
+
+    /** Неизвестно, какие имена даёт модуль. */
+    namesUnknown(moduleName: string): boolean {
+        return this.entries.get(this.moduleKey(moduleName))
+            ?.namesUnknown === true;
     }
 
     /**
@@ -307,7 +368,7 @@ export class PlatformModuleCatalog {
      * Имена этих модулей видны вместе с ним — см. поле imports.
      */
     importsOfModule(moduleName: string): readonly string[] {
-        return this.entries.get(normalizeIdentifier(moduleName))
+        return this.entries.get(this.moduleKey(moduleName))
             ?.imports || [];
     }
 
@@ -318,7 +379,7 @@ export class PlatformModuleCatalog {
      * означают одно и то же — доказать отсутствие члена нельзя.
      */
     membersComplete(moduleName: string): boolean {
-        return this.entries.get(normalizeIdentifier(moduleName))
+        return this.entries.get(this.moduleKey(moduleName))
             ?.membersComplete === true;
     }
 
@@ -330,11 +391,16 @@ export class PlatformModuleCatalog {
      * регистре. Пусто, если модуль каталогу неизвестен.
      */
     moduleDisplayName(moduleKey: string): string {
-        const key = normalizeIdentifier(moduleKey);
+        const key = this.moduleKey(moduleKey);
 
         return this.loaded.get(key)?.displayName ||
             this.displayNames.get(key) ||
             "";
+    }
+
+    /** Модуль символа; undefined — символ стандартной библиотеки. */
+    moduleOfSymbol(symbol: RslSymbol): string | undefined {
+        return this.symbolModules.get(symbol);
     }
 
     get ready(): boolean {
@@ -391,7 +457,7 @@ export class PlatformModuleCatalog {
     ): IPlatformSymbol | undefined {
         const key = normalizeIdentifier(baseClassName);
         const visited = new Set<string>();
-        const queue = [normalizeIdentifier(ownerModuleKey)];
+        const queue = [this.moduleKey(ownerModuleKey)];
 
         for (let position = 0; position < queue.length; position++) {
             const moduleKey = queue[position];
@@ -431,7 +497,7 @@ export class PlatformModuleCatalog {
 
         for (const moduleName of moduleNames) {
             const found = this.loaded
-                .get(normalizeIdentifier(moduleName))
+                .get(this.moduleKey(moduleName))
                 ?.resultTypes.get(key);
 
             if (found) {
@@ -454,7 +520,7 @@ export class PlatformModuleCatalog {
 
     /** Прочитан ли состав модуля; неизвестный модуль считается непрочитанным. */
     isModuleLoaded(moduleName: string): boolean {
-        return this.loaded.has(normalizeIdentifier(moduleName));
+        return this.loaded.has(this.moduleKey(moduleName));
     }
 
     /**
@@ -464,7 +530,7 @@ export class PlatformModuleCatalog {
      * этого модуля так и останется неизвестным.
      */
     moduleState(moduleName: string): RslPlatformLoadState {
-        const key = normalizeIdentifier(moduleName);
+        const key = this.moduleKey(moduleName);
 
         if (this.loaded.has(key)) {
             return "loaded";
@@ -486,7 +552,7 @@ export class PlatformModuleCatalog {
     /** Объявленные зависимости модуля; для проверок и тестов. */
     dependenciesOf(moduleName: string): readonly string[] {
         return this.entries
-            .get(normalizeIdentifier(moduleName))
+            .get(this.moduleKey(moduleName))
             ?.dependencies
             ?.map(name => normalizeIdentifier(name)) || [];
     }
@@ -498,7 +564,7 @@ export class PlatformModuleCatalog {
         const result: CompletionItem[] = [];
 
         for (const moduleName of moduleNames) {
-            const module = this.loaded.get(normalizeIdentifier(moduleName));
+            const module = this.loaded.get(this.moduleKey(moduleName));
 
             if (module) {
                 result.push(...module[field]);
@@ -516,7 +582,7 @@ export class PlatformModuleCatalog {
         const key = normalizeIdentifier(name);
 
         for (const moduleName of moduleNames) {
-            const moduleKey = normalizeIdentifier(moduleName);
+            const moduleKey = this.moduleKey(moduleName);
             const module = this.loaded.get(moduleKey);
             const symbol = module?.[field].get(key);
 
@@ -546,6 +612,17 @@ export class PlatformModuleCatalog {
      */
     modulesDeclaring(name: string): readonly string[] {
         return this.symbolOwners.get(normalizeIdentifier(name)) || [];
+    }
+
+    /**
+     * Модули, по имени из которых можно советовать Import.
+     *
+     * Библиотеки без документации сюда не входят: `iif` чаще приходит из
+     * файла проекта, который не прочитан, чем из trsl.
+     */
+    modulesDescribing(name: string): readonly string[] {
+        return this.modulesDeclaring(name).filter(owner =>
+            !this.entries.get(this.moduleKey(owner))?.undocumented);
     }
 
     /**
@@ -580,7 +657,7 @@ export class PlatformModuleCatalog {
             this.loadIndexWith(filePath => fs.readFileSync(filePath, "utf8"));
         }
 
-        const queue = moduleNames.map(name => normalizeIdentifier(name));
+        const queue = moduleNames.map(name => this.moduleKey(name));
         const visited = new Set<string>();
 
         while (queue.length > 0) {
@@ -792,10 +869,14 @@ export class PlatformModuleCatalog {
             throw new Error(`версия формата ${parsed.version}`);
         }
 
-        this.loaded.set(
-            key,
-            build(this.displayNames.get(key) || key, parsed)
-        );
+        const module = build(this.displayNames.get(key) || key, parsed);
+
+        this.loaded.set(key, module);
+        module.symbols.forEach(symbol => {
+            this.symbolModules.set(symbol, module.displayName);
+            symbol.children.forEach(child =>
+                this.symbolModules.set(child, module.displayName));
+        });
         this.revisionValue++;
     }
 

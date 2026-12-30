@@ -1,0 +1,19 @@
+{
+  "version": 3,
+  "summary": "Подмена текста SQL-запроса на лету: система выполняет свой запрос, а в Oracle уходит другой. Так меняют запросы закрытых модулей.",
+  "example": "import rsdhook;\n\nvar hook = InsertRSDReplace(\"select 1 from dual\", \"select 2 from dual\");\n/* здесь вызов, внутри которого выполняется первый запрос */\nDeleteRSDReplace(hook);",
+  "classes": [],
+  "procedures": [
+    {
+      "name": "InsertRSDReplace",
+      "signature": "InsertRSDReplace(source: String, replacement: String): Integer",
+      "description": "Заменять запрос source на replacement. Возвращает номер подмены."
+    },
+    {
+      "name": "DeleteRSDReplace",
+      "signature": "DeleteRSDReplace(hook: Integer): Bool",
+      "description": "Снимает подмену по номеру."
+    }
+  ],
+  "constants": []
+}

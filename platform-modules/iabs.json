@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "summary": "Прокладка: сама ничего не умеет, а загружает другую DLM, путь к которой берёт из ini-файла (RealDLMPath, RealDLMWorkDir). Имена процедур знает только та библиотека.",
+  "classes": [],
+  "procedures": [],
+  "constants": []
+}
