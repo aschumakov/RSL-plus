@@ -18,6 +18,7 @@ import { isMask } from "./commands/definitions";
 import { RslEditReview } from "./editReview";
 import { hidesNumbers } from "./hiddenNumbers";
 import { findRslUnit, replaceRslMacro } from "./macroEdit";
+import { messageAnswer } from "./queryCommands";
 import { RslQuerySession } from "./querySession";
 
 /**
@@ -312,6 +313,11 @@ export class RslMcpTools {
     private async find(args: ToolArguments): Promise<string[]> {
         const name = text(args, "name");
         const from = optionalText(args, "visible_from");
+
+        /* Пояснение ошибки RS-Bank и есть весь ответ: похожих имён не ищем. */
+        if (messageAnswer({ command: "def", positional: [name] })) {
+            return this.session.query("def", name);
+        }
 
         if (args.hierarchy === true) {
             return this.session.query("hierarchy", name);

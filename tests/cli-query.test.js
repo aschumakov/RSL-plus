@@ -838,7 +838,7 @@ withProject("объявления по маске: строка на файл, �
     assert.match(found.summary, /«\*конверт\*\|help\*»: 3 в файлах: 2;/u);
     assert.deepStrictEqual(found.stdout, [
         "lib/base.mac  Helper:7",
-        "z.mac  КонвертФИ:3, TRate.ПолучитьКонверт:7"
+        "z.mac  КонвертФИ:3 private, TRate.ПолучитьКонверт:7"
     ]);
     assert.deepStrictEqual(
         (await run(project, "def", "*конверт*", "--kind", "var")).stdout,
@@ -849,6 +849,85 @@ withProject("объявления по маске: строка на файл, �
     assert.doesNotMatch(found.summary, /файлов с таким именем/u);
     /* Маска — всё имя, а не его часть. */
     assert.deepStrictEqual((await run(project, "def", "elp*")).stdout, []);
+});
+
+withProject("маска видит то же, что и точное имя: Import, private, библиотека", async project => {
+    const write = (name, ...lines) => {
+        fs.mkdirSync(path.dirname(path.join(project.root, name)), { recursive: true });
+        fs.writeFileSync(path.join(project.root, name), lines.join("\r\n"), "utf8");
+    };
+
+    write("rates.mac", "Macro RateAlpha()", "End;", "Private Macro RateHidden()", "End;");
+    write("other.mac", "Macro RateOther()", "End;");
+    write("user.mac", "Import rates;", "Private Macro RateOwn()", "End;");
+
+    const names = async (...argv) => (await run(project, ...argv)).stdout.join("\n");
+
+    for (const command of [["def", "Rate*"], ["symbols", "Rate"]]) {
+        const seen = await names(...command, "--in", "user.mac");
+
+        assert.match(seen, /RateAlpha/u);
+        assert.match(seen, /RateOwn/u);
+        assert.doesNotMatch(seen, /RateOther|RateHidden/u, command.join(" "));
+        assert.match(await names(...command), /RateOther[^]*RateHidden/u);
+    }
+
+    const scoped = await run(project, "def", "Rate*", "--in", "user.mac");
+
+    assert.match(scoped.summary, /видно из user\.mac/u);
+    /* Файлы — тоже только видимые. */
+    assert.strictEqual(await names("def", "*.mac", "--in", "user.mac"),
+        "rates.mac:1  \nuser.mac:1  ");
+    assert.doesNotMatch((await run(project, "def", "other*", "--in", "user.mac"))
+        .summary, /файлов с таким именем/u);
+
+    /* Поставка, которую проект подключает, находится и маской. */
+    const library = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-mask-lib-"));
+
+    try {
+        fs.writeFileSync(path.join(library, "bank.mac"),
+            "Macro RateBank()\r\nEnd;\r\nPrivate Macro RateInner()\r\nEnd;\r\n");
+        write("user.mac", "Import rates, bank;");
+
+        const wide = await names("def", "Rate*", "--library", library);
+
+        assert.match(wide, /bank\.mac {2}RateBank:1 {2}\(библиотека\)$/u);
+        assert.doesNotMatch(wide, /RateInner/u);
+    } finally {
+        fs.rmSync(library, { recursive: true, force: true });
+    }
+});
+
+withProject("маски через |: каждая сравнивается по-своему", async project => {
+    const write = name => {
+        fs.mkdirSync(path.dirname(path.join(project.root, name)), { recursive: true });
+        fs.writeFileSync(path.join(project.root, name), "Macro Any()\r\nEnd;\r\n");
+    };
+
+    ["dir/rates.mac", "extra/another.mac", "extra/rates.mac", "double.mac.inc"]
+        .forEach(write);
+
+    const files = async mask => (await run(project, "def", mask)).stdout
+        .map(line => line.split(":")[0]);
+
+    assert.deepStrictEqual(await files("dir/*.mac|another*.mac"),
+        ["dir/rates.mac", "extra/another.mac"]);
+    /* Названное расширение — это оно и есть, забытое — любое. */
+    assert.ok(!(await files("*.mac")).includes("double.mac.inc"));
+    assert.deepStrictEqual(await files("doub*.inc"), ["double.mac.inc"]);
+    assert.deepStrictEqual(await files("dir/rates"), []);
+    assert.deepStrictEqual(await files("dir/rates*"), ["dir/rates.mac"]);
+    assert.deepStrictEqual(await files("dir/rates|extra/rates"),
+        ["dir/rates.mac", "extra/rates.mac"]);
+
+    /* Имена и файлы одним запросом. */
+    const mixed = await run(project, "def", "help*|dir/*.mac");
+
+    assert.deepStrictEqual(mixed.stdout, ["lib/base.mac  Helper:7", "dir/rates.mac:1  "]);
+    /* С точкой — член класса. */
+    assert.deepStrictEqual((await run(project, "def", "BaseDoc.*")).stdout,
+        ["lib/base.mac  BaseDoc.Print:3"]);
+    assert.notStrictEqual((await run(project, "def", "|")).code, 0);
 });
 
 withProject("точку входа шага операции зовёт ядро, а не проект", async project => {

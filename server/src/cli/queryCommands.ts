@@ -10,10 +10,9 @@ import { errorMessage } from "../core/errorText";
 import { resolveRslIndexDirectory } from "../core/indexDirectory";
 import { type IRslCheckOutput, RSL_CHECK_EXIT } from "./cliOutput";
 import {
-    declarationsByMask,
+    asksOnlyFiles,
+    byMask,
     definitions,
-    filesByMask,
-    isFileMask,
     isMask,
     outline,
     symbols,
@@ -153,7 +152,7 @@ function needsWholeProject(args: IRslQueryArguments): boolean {
     }
 
     return !(args.command === "def" && (
-        args.inFile || messageAnswer(args) || args.positional.some(isFileMask)
+        args.inFile || messageAnswer(args) || args.positional.some(asksOnlyFiles)
     ));
 }
 
@@ -164,7 +163,7 @@ function needsWholeProject(args: IRslQueryArguments): boolean {
  * одно пояснение, и без индекса он не ждёт чтения всех файлов.
  */
 export function messageAnswer(
-    args: IRslQueryArguments
+    args: Pick<IRslQueryArguments, "command" | "positional">
 ): IQueryAnswer | undefined {
     const text = args.positional.join(" ").trim();
     const message = args.command === "def" && /\s/u.test(text)
@@ -210,12 +209,8 @@ async function commandAnswer(
         case "def": {
             const name = requireName(args, "имя");
 
-            if (isFileMask(name)) {
-                return filesByMask(catalog, name);
-            }
-
             if (isMask(name)) {
-                return declarationsByMask(args, catalog, name);
+                return byMask(args, catalog, name);
             }
 
             let found = definitions(args, catalog, name);

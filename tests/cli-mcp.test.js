@@ -177,7 +177,7 @@ test("поиск: объявление с текстом, похожие име�
     /* Через name спрашивают только о сообщении: проект искать незачем. */
     assert.doesNotMatch(
         (await server.call("rsl_find", { name: "Ошибка: деление на нуль!" })).text,
-        /не найдено/u
+        /не найдено|найдено 0|проверено файлов/u
     );
 
     const usages = await server.call("rsl_usages", { name: "Helper" });

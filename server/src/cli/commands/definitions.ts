@@ -14,10 +14,10 @@ import {
     declarationLine,
     findDefinitions,
     type IUnusedLibraryAnswer,
-    hiddenDeclarations,
     type IFoundDeclaration,
-    publicDeclarations,
-    searched
+    searchedScope,
+    selectDeclarations,
+    visibleFiles
 } from "../declarations";
 import { readFullDeclarations, type RslCliCatalog } from "../../indexing/projectCatalog";
 import {
@@ -49,11 +49,7 @@ export function definitions(
 ): IQueryAnswer {
     const found = unused?.found || findDefinitions(args, catalog, name);
     const hidden = found.filter(item => item.hidden).length;
-    const where = args.inFile
-        ? "видно из " + catalog.relative(resolveFile(args.inFile, args, catalog)) +
-            " (сам файл и его Import)"
-        : searched(catalog, true) + ", включая private и вложенные" +
-            (unused?.searched || "");
+    const where = searchedScope(args, catalog) + (unused?.searched || "");
     /* Скрипту, который разбирает jsonl, нужны все. */
     const detailed = args.format === "jsonl"
         ? found.length
@@ -131,35 +127,21 @@ export function symbols(
 ): IQueryAnswer {
     const dotted = splitRslDottedName(query);
     const wanted = dotted.name;
-    const matches: Array<{ rank: number; item: IFoundDeclaration }> = [];
+    const matches = selectDeclarations(args, catalog, ({ declaration, container }) =>
+        normalizeIdentifier(declaration.name).includes(wanted) &&
+        isRslOwner(container?.name, dotted) &&
+        (!args.kind || declaration.kind === args.kind)
+    ).map(item => {
+        const at = normalizeIdentifier(item.declaration.name).indexOf(wanted);
+        const whole = item.declaration.name.length === wanted.length;
 
-    const project = new Set(catalog.files);
-
-    for (const { file, record } of [
-        ...catalog.allRecords(), ...catalog.libraryRecords()
-    ]) {
-        const own = project.has(file);
-
-        for (const item of [
-            ...publicDeclarations(file, record.declarations),
-            ...(own ? hiddenDeclarations(file, record.details?.hidden) : [])
-        ]) {
-            const name = normalizeIdentifier(item.declaration.name);
-            const at = name.indexOf(wanted);
-
-            if (at < 0 || !isRslOwner(item.container?.name, dotted) ||
-                (args.kind && item.declaration.kind !== args.kind)) {
-                continue;
-            }
-
-            matches.push({
-                rank: (name === wanted ? 0 : at === 0 ? 1 : 2) +
-                    /* Скрытые и чужие — после видимых той же точности. */
-                    (item.hidden ? 0.5 : own ? 0 : 0.25),
-                item: own ? item : { ...item, library: "used" }
-            });
-        }
-    }
+        return {
+            rank: (whole ? 0 : at === 0 ? 1 : 2) +
+                /* Скрытые и чужие — после видимых той же точности. */
+                (item.hidden ? 0.5 : item.library ? 0.25 : 0),
+            item
+        };
+    });
 
     matches.sort((left, right) =>
         left.rank - right.rank ||
@@ -175,7 +157,7 @@ export function symbols(
             (shown.length < matches.length
                 ? ", показано " + shown.length + " — уточните имя"
                 : "") +
-            "; " + searched(catalog, true) + ", включая private"
+            "; " + searchedScope(args, catalog)
         ],
         lines: shown.map(({ item }) => declarationLine(catalog, item))
     };
@@ -189,38 +171,101 @@ const NAMED_LIMIT = 60;
 /** `*` и `|` в имени RSL не бывает: это маска, `*Конверт*|*Валют*`. */
 export const isMask = (name: string): boolean => /[*|]/u.test(name);
 
-/** Маска файлов, а не объявлений: в ней есть расширение или каталог. */
-export const isFileMask = (name: string): boolean =>
-    isMask(name) && /[\\/]|\.(?:mac|inc|\*)(?:$|\|)/iu.test(name);
+/**
+ * Маска файлов, а не объявлений: в ней есть расширение или каталог.
+ * `TDoc.*` — члены класса.
+ */
+const isFileMask = (mask: string): boolean =>
+    /[\\/]|\.(?:mac|inc)$/iu.test(mask);
 
-/** Любой из вариантов через `|`, без учёта регистра. */
-const maskPattern = (mask: string, tail = ""): RegExp =>
-    new RegExp("^(?:" + mask.split("|")
-        .map(item => item.trim())
-        .filter(item => item)
-        .map(item => item
-            .replace(/[.+?^${}()[\]\\]/gu, "\\$&")
-            .replace(/\*+/gu, ".*"))
-        .join("|") + ")" + tail + "$", "iu");
+/** Файлы и объявления просят и одним запросом: `*Курс*|b15*.mac`. */
+const maskParts = (mask: string): { files: string[]; names: string[] } => {
+    const parts = mask.split("|").map(item => item.trim()).filter(item => item);
 
-/** Файлы проекта по маске (`b155*.mac`, `custom/b15*`) и о чём каждый. */
-export function filesByMask(
+    return {
+        files: parts.filter(isFileMask),
+        names: parts.filter(item => !isFileMask(item))
+    };
+};
+
+/** Только про файлы: состав всего проекта не нужен. */
+export const asksOnlyFiles = (name: string): boolean =>
+    isMask(name) && maskParts(name).names.length === 0;
+
+/**
+ * Подходит ли полное имя под одну из масок, без учёта регистра.
+ *
+ * Маска, в которой есть разделитель (`custom/b15*`, `TDoc.*`), сравнивается
+ * с полным именем, остальные — с тем, что после разделителя. Решается для
+ * каждой отдельно.
+ */
+function maskMatcher(
+    masks: readonly string[],
+    separator: "/" | "."
+): (full: string) => boolean {
+    const patterns = masks.map(mask => ({
+        whole: mask.includes(separator),
+        pattern: new RegExp("^" + mask
+            .replace(/[.+?^${}()|[\]\\]/gu, "\\$&")
+            .replace(/\*+/gu, ".*") + "$", "iu")
+    }));
+
+    return full => patterns.some(({ whole, pattern }) => pattern.test(
+        whole ? full : full.slice(full.lastIndexOf(separator) + 1)
+    ));
+}
+
+/** Объявления и файлы проекта по маске. */
+export function byMask(
+    args: IRslQueryArguments,
     catalog: RslCliCatalog,
     mask: string
 ): IQueryAnswer {
-    const pattern = maskPattern(mask.replace(/\\/gu, "/"), "(?:\\.\\w+)?");
-    const whole = /[\\/]/u.test(mask);
-    const found = catalog.files.map(file => ({
-        file, relative: catalog.relative(file)
-    })).filter(({ relative }) => pattern.test(whole
-        ? relative
-        : relative.slice(relative.lastIndexOf("/") + 1)))
+    const { files, names } = maskParts(mask);
+    const answers = [
+        ...names.length > 0 ? [declarationsByMask(args, catalog, names)] : [],
+        ...files.length > 0 ? [filesByMask(args, catalog, files)] : []
+    ];
+
+    if (answers.length === 0) {
+        throw new QueryError("пустая маска: " + mask);
+    }
+
+    return {
+        summary: answers.flatMap(item => item.summary),
+        lines: answers.flatMap(item => item.lines)
+    };
+}
+
+/** Файлы, среди которых ищет маска: весь проект или видимые из --in. */
+const maskFiles = (args: IRslQueryArguments, catalog: RslCliCatalog): string[] =>
+    args.inFile
+        ? visibleFiles(catalog, resolveFile(args.inFile, args, catalog))
+        : catalog.files;
+
+/** Файлы по маске (`b155*.mac`, `custom/b15*`) и о чём каждый. */
+function filesByMask(
+    args: IRslQueryArguments,
+    catalog: RslCliCatalog,
+    masks: readonly string[]
+): IQueryAnswer {
+    /* Расширение можно не писать, но названное — это оно и есть. */
+    const matches = maskMatcher(masks.flatMap(mask => {
+        const slashed = mask.replace(/\\/gu, "/");
+
+        return /\.(?:mac|inc|\*)$/iu.test(slashed)
+            ? [slashed] : [slashed + ".mac", slashed + ".inc"];
+    }), "/");
+    const found = maskFiles(args, catalog)
+        .map(file => ({ file, relative: catalog.relative(file) }))
+        .filter(({ relative }) => matches(relative))
         .sort((left, right) => left.relative.localeCompare(right.relative));
     const shown = found.slice(0, MASK_LIMIT);
 
     return {
         summary: [
-            "файлы проекта «" + mask + "»: " + found.length +
+            (args.inFile ? "файлы из Import " : "файлы проекта ") +
+            "«" + masks.join("|") + "»: " + found.length +
             (shown.length < found.length
                 ? ", показано " + shown.length + " — уточните маску"
                 : "") +
@@ -233,59 +278,59 @@ export function filesByMask(
 }
 
 /**
- * Объявления проекта по маске имени: файл — одна строка с именами.
+ * Объявления по маске имени: файл — одна строка с именами.
  *
  * Поиск текста на такой вопрос отвечает сотнями сообщений и комментариев, а
  * имена процедур показывают, где само дело сделано. Файлы с подходящим
  * именем названы тоже: у `ret_conv_scroll.mac` процедуры зовутся иначе.
  */
-export function declarationsByMask(
+function declarationsByMask(
     args: IRslQueryArguments,
     catalog: RslCliCatalog,
-    mask: string
+    masks: readonly string[]
 ): IQueryAnswer {
-    const pattern = maskPattern(mask);
-    const named = catalog.files
-        .filter(file => pattern.test(path.parse(file).name))
+    const fullName = ({ declaration, container }: IFoundDeclaration): string =>
+        (container?.name ? container.name + "." : "") + declaration.name;
+    const matches = maskMatcher(masks, ".");
+    const found = selectDeclarations(args, catalog, item => (args.kind
+        ? item.declaration.kind === args.kind
+        : item.declaration.kind !== "variable") && matches(fullName(item)));
+    const isNamed = maskMatcher(masks, "/");
+    const named = maskFiles(args, catalog)
+        .filter(file => isNamed(path.parse(file).name))
         .map(file => catalog.relative(file))
         .sort((left, right) => left.localeCompare(right));
-    const files: Array<{ relative: string; names: string[] }> = [];
-    let total = 0;
+    const files = new Map<string, IFoundDeclaration[]>();
 
-    for (const { file, record } of catalog.allRecords()) {
-        const names = [
-            ...publicDeclarations(file, record.declarations),
-            ...hiddenDeclarations(file, record.details?.hidden)
-        ].filter(({ declaration }) => (args.kind
-            ? declaration.kind === args.kind
-            : declaration.kind === "macro" || declaration.kind === "class") &&
-            pattern.test(declaration.name))
-            .sort((left, right) =>
-                left.declaration.startLine - right.declaration.startLine)
-            .map(({ declaration, container }) =>
-                (container?.name ? container.name + "." : "") +
-                declaration.name + ":" + (declaration.startLine + 1));
-
-        if (names.length > 0) {
-            total += names.length;
-            files.push({ relative: catalog.relative(file), names });
-        }
+    for (const item of found) {
+        files.set(item.file, [...files.get(item.file) || [], item]);
     }
 
-    files.sort((left, right) => left.relative.localeCompare(right.relative));
-
-    const shown = files.slice(0, MASK_LIMIT);
+    const rows = [...files].map(([file, items]) => ({
+        relative: catalog.relative(file),
+        library: items[0].library !== undefined,
+        names: items
+            .sort((left, right) =>
+                left.declaration.startLine - right.declaration.startLine)
+            .map(item => fullName(item) + ":" +
+                (item.declaration.startLine + 1) +
+                (item.hidden ? " private" : ""))
+    })).sort((left, right) =>
+        Number(left.library) - Number(right.library) ||
+        left.relative.localeCompare(right.relative));
+    const shown = rows.slice(0, MASK_LIMIT);
 
     return {
         summary: [
             (args.kind === "variable"
                 ? "переменные"
                 : args.kind === "class" ? "классы" : "процедуры, методы и классы") +
-            " «" + mask + "»: " + total + " в файлах: " + files.length +
-            (shown.length < files.length
+            " «" + masks.join("|") + "»: " + found.length +
+            " в файлах: " + rows.length +
+            (shown.length < rows.length
                 ? ", показано файлов " + shown.length + " — уточните маску"
                 : "") +
-            "; " + searched(catalog) + ", включая private; после имени — строка",
+            "; " + searchedScope(args, catalog) + "; после имени — строка",
             ...named.length > 0
                 ? ["файлов с таким именем " + named.length + ": " +
                     named.slice(0, NAMED_LIMIT).join(", ") +
@@ -293,8 +338,11 @@ export function declarationsByMask(
                         ? " и ещё " + (named.length - NAMED_LIMIT) : "")]
                 : []
         ],
-        lines: shown.map(({ relative, names }) =>
-            ({ file: "", line: 0, text: relative + "  " + names.join(", ") }))
+        lines: shown.map(({ relative, names, library }) => ({
+            file: "", line: 0,
+            text: relative + "  " + names.join(", ") +
+                (library ? "  (библиотека)" : "")
+        }))
     };
 }
 

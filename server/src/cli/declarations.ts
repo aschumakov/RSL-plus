@@ -95,21 +95,43 @@ export function* publicDeclarations(
     }
 }
 
-/**
- * Объявления по имени: сперва видимые через Import, затем скрытые.
- *
- * С --in порядок обратный: private самого файла заслоняет одноимённое из
- * Import, а чужие private из него не видны вовсе. Без него после проекта
- * идут модули библиотек, которые проект подключает.
- */
+/** Объявления с этим именем: где искать, решает selectDeclarations. */
 export function findDefinitions(
     args: IRslQueryArguments,
     catalog: RslCliCatalog,
     name: string
 ): IFoundDeclaration[] {
+    return selectDeclarations(args, catalog, declarationFilter(args, name));
+}
+
+/** Где искала selectDeclarations: для итога ответа. */
+export function searchedScope(
+    args: IRslQueryArguments,
+    catalog: RslCliCatalog
+): string {
+    return args.inFile
+        ? "видно из " + catalog.relative(resolveFile(args.inFile, args, catalog)) +
+            " (сам файл и его Import)"
+        : searched(catalog, true) + ", включая private и вложенные";
+}
+
+/**
+ * Подходящие объявления: сперва видимые через Import, затем скрытые.
+ *
+ * С --in порядок обратный: private самого файла заслоняет одноимённое из
+ * Import, а чужие private из него не видны вовсе. Без него после проекта
+ * идут модули библиотек, которые проект подключает.
+ *
+ * Какие файлы и какие private смотреть, решается только здесь: точное имя,
+ * часть имени и маска отличаются лишь тем, как сравнивают имя.
+ */
+export function selectDeclarations(
+    args: IRslQueryArguments,
+    catalog: RslCliCatalog,
+    matches: (item: IFoundDeclaration) => boolean
+): IFoundDeclaration[] {
     const own = args.inFile ? resolveFile(args.inFile, args, catalog) : undefined;
     const scope = own ? visibleFiles(catalog, own) : catalog.files;
-    const matches = declarationFilter(args, name);
     const visible: IFoundDeclaration[] = [];
     const hidden: IFoundDeclaration[] = [];
     /* Приватные члены классов из Import: нужны, только если другого нет. */
