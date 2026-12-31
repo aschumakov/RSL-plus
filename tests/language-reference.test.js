@@ -439,3 +439,27 @@ test("лексер собирает число целиком", () => {
     /* Минус после имени — вычитание, а не показатель степени. */
     assert.strictEqual(literalOf("count-1"), "1");
 });
+
+test("сообщение RS-Bank узнаётся с началом, кавычками и точкой", () => {
+    const {
+        findRslMessage, RSL_MESSAGE_GROUPS
+    } = require("../server/out/language/rslMessages");
+    const messages = RSL_MESSAGE_GROUPS.flatMap(group => group.messages);
+
+    for (const message of messages) {
+        for (const text of [
+            message.text,
+            message.text + ".",
+            "Ошибка: " + message.text + "!",
+            "«" + message.text + "»",
+            "main.mac(12): " + message.text.toUpperCase()
+        ]) {
+            assert.strictEqual(findRslMessage(text)?.help, message.help, text);
+        }
+    }
+
+    /* Короткий текст внутри чужой фразы — ещё не сообщение. */
+    for (const text of ["это неверный тип документа", "Ошибка: ", ":", "", "."]) {
+        assert.strictEqual(findRslMessage(text), undefined, text);
+    }
+});

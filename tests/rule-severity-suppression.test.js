@@ -20,8 +20,10 @@ const {
     RslDiagnosticEngine
 } = require("../server/out/diagnostics/diagnosticEngine");
 const {
-    normalizeRslRuleSeverity
+    normalizeRslRuleSeverity,
+    RSL_KNOWN_DIAGNOSTIC_CODES
 } = require("../server/out/core/diagnosticRules");
+const { RSL_MESSAGE_GROUPS } = require("../server/out/language/rslMessages");
 const { runRslCli } = require("../server/out/cli/main");
 const { plan: test, runPlanned } = require("./helpers/suite");
 
@@ -218,6 +220,65 @@ test("rsl-disable-file гасит весь файл", () => {
         !codesOf(inEditor(source)).includes("self-assignment"),
         "директива файла гасит все вхождения"
     );
+});
+
+test("все коды проверок и ошибок разбора есть в списке правил", () => {
+    /* Слова через дефис, которые кодами сообщений не являются. */
+    const others = new Set([
+        "core-local", "core-workspace", "unknown-variables-audit",
+        "next-line", "disable-next-line", "disable-file", "branches-throw",
+        "vscode-languageserver", "vscode-languageserver-textdocument",
+        "import-file"
+    ]);
+    const known = new Set(RSL_KNOWN_DIAGNOSTIC_CODES);
+    const unknown = [];
+    const visit = directory => {
+        for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+            const full = path.join(directory, entry.name);
+
+            if (entry.isDirectory()) {
+                visit(full);
+                continue;
+            }
+
+            for (const [, code] of fs.readFileSync(full, "utf8")
+                .matchAll(/"([a-z]+(?:-[a-z]+)+)"/gu)) {
+                if (!known.has(code) && !others.has(code)) {
+                    unknown.push(entry.name + ": " + code);
+                }
+            }
+        }
+    };
+
+    for (const name of ["parsing", "diagnostics"]) {
+        visit(path.join(__dirname, "..", "server", "src", name));
+    }
+
+    assert.deepStrictEqual(unknown, []);
+    assert.strictEqual(known.size, RSL_KNOWN_DIAGNOSTIC_CODES.length, "повторы");
+    assert.deepStrictEqual(
+        RSL_MESSAGE_GROUPS.flatMap(group => group.messages)
+            .flatMap(message => message.rules || [])
+            .filter(rule => !known.has(rule)),
+        [],
+        "правила из справки по сообщениям RS-Bank"
+    );
+});
+
+test("ошибке разбора можно задать уровень, но не подавить её комментарием", () => {
+    const source = "Const Limit;\nVar a = Limit;\nPrintln(a);\n";
+    const code = "missing-const-initializer";
+    const rules = normalizeRslRuleSeverity(
+        { [code]: "warning" }, problem => assert.fail(problem)
+    );
+
+    assert.strictEqual(severityOf(inEditor(source), code), 1);
+    assert.strictEqual(severityOf(inEditor(source, { rules }), code), 2);
+
+    const silenced = inEditor("// rsl-disable-file " + code + "\n" + source);
+
+    assert.strictEqual(severityOf(silenced, code), 1);
+    assert.ok(!codesOf(silenced).includes("unknown-suppression-code"));
 });
 
 test("неизвестный код в директиве даёт подсказку", () => {

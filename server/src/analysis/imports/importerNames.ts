@@ -142,7 +142,10 @@ export class RslImporterNames {
      * прочитан не весь, ответ — «неизвестно», то есть нет.
      */
     isNowhere(uri: string, name: string): boolean {
-        return this.index.isProjectKnown &&
+        /* Весь список файлов — один раз, а не на каждый класс. */
+        return this.links.once(
+            "project known", () => this.index.isProjectKnown
+        ) &&
             this.links.importersOf(uri).length === 0 &&
             this.exportersOf(normalizeIdentifier(name)).length === 0;
     }

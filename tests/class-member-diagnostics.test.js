@@ -1127,6 +1127,10 @@ test("присваивание методу — ошибка: «присвоен
         "Calc — метод TProbe, присвоить ему значение нельзя: " +
             "«присвоение методу объекта»"
     ]);
+    /* Перенос строки у точки обращения не прерывает. */
+    for (const line of ["o.\nCalc = 5;", "o\n.Calc = 5;", "o. // тут\n\nCalc = 5;"]) {
+        assert.strictEqual(run(line).length, 1, line);
+    }
     assert.deepStrictEqual(run("o.Size = 5;"), []);
     assert.deepStrictEqual(run("Println(o.Calc == 5);"), []);
     assert.deepStrictEqual(run("o.Calc();"), []);
@@ -1137,8 +1141,35 @@ test("присваивание методу — ошибка: «присвоен
     ), []);
 });
 
+test("имя под точкой в конце строки: «члена нет» не говорим", () => {
+    const run = (...lines) => codes(diagnose([
+        "Class TProbe()",
+        "  Macro Calc(): TProbe",
+        "    Return TProbe();",
+        "  End;",
+        "End;",
+        "Private Macro Test()",
+        "  Var o = TProbe();",
+        ...lines,
+        "End;",
+        "Test();"
+    ].join("\n")).diagnostics, "unknown-member");
+
+    /* Так выглядит незаконченная строка при наборе. */
+    assert.deepStrictEqual(run("  o.", "  Println(1);"), []);
+    assert.deepStrictEqual(run("  o."), []);
+    /* Точка в начале строки незаконченной не бывает. */
+    assert.deepStrictEqual(
+        run("  o", "    .Calc()", "    .Absent();"), ["У TProbe нет члена Absent"]);
+    /* `End.` с точкой встречается в рабочих макросах. */
+    assert.deepStrictEqual(
+        run("  If (true)", "    o = 1;", "  End.", "  Println(o);"), []);
+});
+
 test("неизвестный базовый класс — ошибка, только если ему неоткуда взяться", () => {
-    const run = (source, { neighbour = "", pending = false } = {}) => {
+    const run = (
+        source, { neighbour = "", pending = false, settings } = {}
+    ) => {
         const index = new WorkspaceIndex();
 
         index.registerWorkspaceFiles([MAIN, LIB]);
@@ -1148,7 +1179,7 @@ test("неизвестный базовый класс — ошибка, тол�
         }
 
         return codes(buildRslDiagnostics(
-            index.updateOpenModule(MAIN, source, 1), index
+            index.updateOpenModule(MAIN, source, 1), index, settings
         ), "unknown-base-class");
     };
     const kid = "Class (TParent) TKid()\nEnd;\n";
@@ -1167,24 +1198,61 @@ test("неизвестный базовый класс — ошибка, тол�
         run(kid, { neighbour: "Import main;\n" }), [], "файл подключают"
     );
     assert.deepStrictEqual(run(kid, { pending: true }), [], "проект не прочитан");
+
+    /* Проверка членов ни при чём: решает настройка про неизвестные имена. */
+    for (const [unknownVariables, count] of [["safe", 1], ["strict", 1], ["off", 0]]) {
+        for (const unknownMembers of [true, false]) {
+            assert.strictEqual(
+                run(kid, { settings: { unknownVariables, unknownMembers } }).length,
+                count,
+                unknownVariables + " " + unknownMembers
+            );
+        }
+    }
 });
 
-test("повтор параметра, свойства и метода — ошибка, прочие — предупреждение", () => {
+test("повтор имени в классе и в макросе — ошибка, непроверенное — предупреждение", () => {
     const levels = source => diagnose(source).diagnostics
         .filter(item => item.code === "duplicate-declaration")
         .map(item => item.severity);
     const inClass = (...lines) =>
         ["Class TDoc()", ...lines, "End;", ""].join("\n");
+    const inMacro = (...lines) =>
+        ["Private Macro Go(q)", ...lines, "End;", "Go(1);", ""].join("\n");
     const method = "  Macro Calc()\n    Return 1;\n  End;";
 
+    /* Запущено на RS-Bank: «переопределение идентификатора». */
+    for (const source of [
+        "Private Macro Go(p, p)\n  Return p;\nEnd;\nGo(1, 2);\n",
+        "Class TDoc(p, p)\nEnd;\n",
+        inClass("  Var a = 1;", "  Var a = 2;"),
+        inClass("  Private Var a;", "  Private Var a;"),
+        inClass(method, method),
+        inClass("  Private" + method, "  Private" + method),
+        inClass("  Var Calc;", method),
+        inMacro("  Var x;", "  Var x;", "  Return x;"),
+        inMacro("  Var q;", "  Return q;"),
+        /* Один и тот же блок — то же самое. */
+        inMacro("  If (q)", "    Var x = 1;", "    Var x = 2;", "  End;")
+    ]) {
+        assert.deepStrictEqual(levels(source), [1], source);
+    }
+
     assert.deepStrictEqual(
-        levels("Private Macro Go(p, p)\n  Return p;\nEnd;\nGo(1, 2);\n"), [1]);
-    assert.deepStrictEqual(levels(inClass("  Var a = 1;", "  Var a = 2;")), [1]);
-    assert.deepStrictEqual(levels(inClass(method, method)), [1]);
-    /* На интерпретаторе не проверено. */
-    assert.deepStrictEqual(levels(inClass("  Var Calc;", method)), [2]);
-    assert.deepStrictEqual(
-        levels("Macro Go(p)\n  Var p;\n  Return p;\nEnd;\n"), [2]);
-    assert.deepStrictEqual(
-        levels("Macro Go()\n  Var x;\n  Var x;\n  Return x;\nEnd;\n"), [2]);
+        levels(inClass("  Var Calc;", method, method)), [1, 1]);
+    /* Сравнивать надо со всеми объявлениями выше, а не только с первым. */
+    assert.deepStrictEqual(levels(inMacro(
+        "  If (q)", "    Var x = 1;", "  End;", "  Var x = 2;", "  Var x = 3;"
+    )), [1, 2]);
+
+    /* На RS-Bank не проверено. */
+    for (const source of [
+        inMacro("  If (q)", "    Var x = 1;", "  Else", "    Var x = 2;", "  End;"),
+        inMacro(
+            "  For (Var i, 0, 3)", "  End;", "  For (Var i, 0, 3)", "  End;"),
+        "Class TDoc(id)\n  Var Id = id;\nEnd;\n",
+        "Private Var x = 1;\nPrivate Var x = 2;\n"
+    ]) {
+        assert.deepStrictEqual(levels(source), [2], source);
+    }
 });

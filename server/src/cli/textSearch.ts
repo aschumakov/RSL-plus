@@ -1,5 +1,6 @@
 import * as fs from "fs";
 
+import { rslFileHeader } from "../analysis/fileHeader";
 import { decodeRslSource } from "../core/textDecoding";
 
 /**
@@ -19,6 +20,10 @@ export interface IRslTextHit {
     /** С единицы. */
     line: number;
     text: string;
+    /** Сколько пробелов стояло перед text. */
+    indent: number;
+    /** Строка — из шапки файла: по ней видно, о чём он. */
+    header: boolean;
     /** Где в строке файла начинаются совпадения, с нуля. */
     places: number[];
 }
@@ -354,7 +359,9 @@ function searchLines(
             continue;
         }
 
-        const lines = decodeRslSource(bytes).text.split(/\r\n|\r|\n/u);
+        const source = decodeRslSource(bytes).text;
+        const lines = source.split(/\r\n|\r|\n/u);
+        let header: readonly number[] | undefined;
         let count = 0;
 
         for (let at = 0; at < lines.length; at++) {
@@ -367,8 +374,14 @@ function searchLines(
             count++;
 
             if (result.total + count > skip && result.hits.length < limit) {
+                header ??= rslFileHeader(source)?.lines || [];
                 result.hits.push({
-                    file, line: at + 1, text: lines[at].trim(), places
+                    file,
+                    line: at + 1,
+                    text: lines[at].trim(),
+                    indent: lines[at].length - lines[at].trimStart().length,
+                    header: header.includes(at),
+                    places
                 });
             }
         }

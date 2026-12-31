@@ -33,8 +33,19 @@ export function cutBefore(text: string, at: number): number {
     return at;
 }
 
-/** Строка не длиннее `limit`; обрезанная кончается многоточием. */
-export function clip(text: string, limit: number): string {
+/**
+ * Строка не длиннее `limit`; обрезанная кончается многоточием.
+ *
+ * shown — место, которое должно остаться видно: у длинной строки ради него
+ * обрезается и начало.
+ */
+export function clip(text: string, limit: number, shown = 0): string {
+    if (shown > limit * 3 / 4 && text.length > limit) {
+        const from = Math.min(shown - (limit >> 1), text.length - limit + 1);
+
+        return "…" + clip(text.slice(cutBefore(text, from)), limit - 1);
+    }
+
     return text.length > limit
         ? text.slice(0, cutBefore(text, limit - 1)) + "…"
         : text;

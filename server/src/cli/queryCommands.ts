@@ -11,6 +11,8 @@ import { resolveRslIndexDirectory } from "../core/indexDirectory";
 import { type IRslCheckOutput, RSL_CHECK_EXIT } from "./cliOutput";
 import {
     definitions,
+    filesByMask,
+    isFileMask,
     outline,
     symbols,
     withLinks
@@ -27,7 +29,7 @@ import { changedFiles } from "./changedFiles";
 import { findUnusedLibraryDefinitions } from "./declarations";
 import { outputFor } from "./hiddenNumbers";
 import { platformReference } from "../builtins/platformReference";
-import { findRslMessage } from "../language/rslMessages";
+import { findRslMessage, type IRslMessage } from "../language/rslMessages";
 import { RslCliCatalog, SILENT_UNINDEXED } from "../indexing/projectCatalog";
 import {
     type IRslQueryArguments,
@@ -148,7 +150,31 @@ function needsWholeProject(args: IRslQueryArguments): boolean {
         return args.reverse;
     }
 
-    return !(args.command === "def" && args.inFile);
+    return !(args.command === "def" && (
+        args.inFile || messageAnswer(args) || args.positional.some(isFileMask)
+    ));
+}
+
+/**
+ * Ответ, если через def спросили про сообщение RS-Bank, а не про имя.
+ *
+ * В имени пробела не бывает, поэтому искать такое в проекте незачем: ответ —
+ * одно пояснение, и без индекса он не ждёт чтения всех файлов.
+ */
+export function messageAnswer(
+    args: IRslQueryArguments
+): IQueryAnswer | undefined {
+    const text = args.positional.join(" ").trim();
+    const message = args.command === "def" && /\s/u.test(text)
+        ? findRslMessage(text)
+        : undefined;
+
+    return message && { summary: [messageLine(message)], lines: [] };
+}
+
+function messageLine({ text, help, rules }: IRslMessage): string {
+    return "ошибка RSL «" + text + "»: " + help +
+        (rules ? " Проверки: " + rules.join(", ") + "." : "");
 }
 
 export async function answer(
@@ -156,23 +182,20 @@ export async function answer(
     catalog: RslCliCatalog,
     session?: ReferenceSession
 ): Promise<IQueryAnswer> {
+    const asked = messageAnswer(args);
+
+    if (asked) {
+        return asked;
+    }
+
     const found = await commandAnswer(args, catalog, session);
-    /* Ищут текст ошибки RS-Bank — сразу и что он значит. */
-    const message = args.command === "text" || args.command === "def"
+    /* Ищут текст ошибки в макросах — заодно и что он значит. */
+    const message = args.command === "text"
         ? findRslMessage(args.positional.join(" "))
         : undefined;
 
     return message
-        ? {
-            ...found,
-            summary: [
-                "ошибка RSL «" + message.text + "»: " + message.help +
-                    (message.rules
-                        ? " Проверки: " + message.rules.join(", ") + "."
-                        : ""),
-                ...found.summary
-            ]
-        }
+        ? { ...found, summary: [messageLine(message), ...found.summary] }
         : found;
 }
 
@@ -184,6 +207,11 @@ async function commandAnswer(
     switch (args.command) {
         case "def": {
             const name = requireName(args, "имя");
+
+            if (isFileMask(name)) {
+                return filesByMask(catalog, name);
+            }
+
             let found = definitions(args, catalog, name);
             /*
              * Справка по платформе — только если в проекте имени нет:

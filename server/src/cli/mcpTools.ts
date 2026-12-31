@@ -28,6 +28,8 @@ import { RslQuerySession } from "./querySession";
 
 /** Длиннее ответ делится на страницы: page — следующая. */
 const ANSWER_LIMIT = 16_000;
+/** Строки или процедуру назвали сами: второй вызов за остатком лишний. */
+const ASKED_LIMIT = 32_000;
 /** Столько найденных мест на странице: столько в неё и входит. */
 const SEARCH_PAGE = 40;
 /**
@@ -54,7 +56,7 @@ export const RSL_MCP_TOOLS = [
             "библиотеках; нет — похожие. Единственный макрос — сразу " +
             "с текстом, кого зовёт и кто зовёт его. Имена платформы " +
             "(SubStr, RsdRecordset, osfile.d32) — с составом и Import. Ответ полон, " +
-            "grep не нужен. text вместо name — где есть текст (сообщение, SQL, ошибка RSL) " +
+            "grep не нужен. b15*.mac — файлы и о чём они. text вместо name — где есть текст (сообщение, SQL, ошибка RSL) " +
             "и в каком макросе. table — кто меняет и кто читает таблицу. " +
             "page — следующая часть.",
         inputSchema: {
@@ -136,9 +138,9 @@ export const RSL_MCP_TOOLS = [
             "Прочитать .mac, .inc в верной кодировке (CP866, UTF-16): " +
             "весь, одну процедуру (macro) или строки from–to. Длинный файл " +
             "вернёт свой состав. view: outline — состав, imports — прямые " +
-            "Import, import_tree — всё дерево, check — сообщения " +
-            "проверок, quality — дефекты и что упростить, unused — " +
-            "процедуры, которые никто не вызывает.",
+            "Import, import_tree — всё дерево, check — " +
+            "проверки, quality — дефекты и что упростить, unused — " +
+            "процедуры без вызовов.",
         inputSchema: {
             type: "object",
             properties: {
@@ -206,6 +208,8 @@ interface IToolAnswer {
     page: number;
     /** Чем ещё сократить ответ, кроме page. */
     hint?: string;
+    /** Длина страницы, если не ANSWER_LIMIT. */
+    limit?: number;
 }
 
 export class RslMcpTools {
@@ -232,11 +236,11 @@ export class RslMcpTools {
             : (text: string): string => text;
 
         try {
-            const { lines, page, hint } = await this.answer(name, args);
+            const { lines, page, hint, limit } = await this.answer(name, args);
 
             return name === "rsl_edit"
                 ? firstPage(lines.map(shown))
-                : pageOf(lines.map(shown), page, hint);
+                : pageOf(lines.map(shown), page, hint, limit);
         } catch (error) {
             throw new Error(shown(errorMessage(error)));
         }
@@ -343,8 +347,11 @@ export class RslMcpTools {
             found = await this.session.query("def", name, full);
         }
 
-        /* Одна строка — только итог «не найдено»: имя могли помнить неточно. */
-        return found.length > 1 || from
+        /*
+         * Одна строка — только итог «не найдено»: имя могли помнить неточно.
+         * У маски файлов это и есть весь ответ.
+         */
+        return found.length > 1 || from || name.includes("*")
             ? found
             : [
                 ...found,
@@ -375,7 +382,12 @@ export class RslMcpTools {
                 " — состав покажет rsl_file с view: \"outline\""
             ];
         } catch (_error) {
-            return [];
+            /* `b1551` — начало имени файла: показать, какие есть. */
+            const files = name.length < 3 || isRslFileName(name)
+                ? []
+                : await this.session.query("def", name + "*");
+
+            return files.length > 1 ? files : [];
         }
     }
 
@@ -434,7 +446,13 @@ export class RslMcpTools {
                     "один макрос — macro"
                 );
             case "text":
-                return limited(await this.read(file, args), "другое место — from/to");
+                return {
+                    ...limited(
+                        await this.read(file, args), "другое место — from/to"
+                    ),
+                    limit: [args.macro, args.from, args.to].some(item => item)
+                        ? ASKED_LIMIT : undefined
+                };
             default:
                 throw new Error("неизвестный view: " + view);
         }
@@ -626,9 +644,10 @@ function numbered(lines: readonly string[], from: number, to: number): string[] 
 function pageOf(
     lines: readonly string[],
     page: number,
-    hint?: string
+    hint?: string,
+    limit = ANSWER_LIMIT
 ): string {
-    const pages = splitPages(lines);
+    const pages = splitPages(lines, limit);
 
     if (page > pages.length) {
         throw new Error("страниц в ответе: " + pages.length);
@@ -658,13 +677,16 @@ function firstPage(lines: readonly string[]): string {
 }
 
 /** По строкам; строка длиннее страницы — список мест — делится по запятым. */
-function splitPages(lines: readonly string[]): string[][] {
+function splitPages(
+    lines: readonly string[],
+    limit = ANSWER_LIMIT
+): string[][] {
     const pages: string[][] = [[]];
     let size = 0;
 
     for (const line of lines) {
         for (const part of splitLine(line)) {
-            if (size + part.length + 1 > ANSWER_LIMIT) {
+            if (size + part.length + 1 > limit) {
                 pages.push([]);
                 size = 0;
             }

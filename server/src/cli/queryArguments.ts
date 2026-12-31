@@ -16,6 +16,7 @@ import type { RslCliCatalog } from "../indexing/projectCatalog";
 
 export const RSL_QUERY_USAGE = [
     "  rsl-plus def <имя> [--kind macro|class|var] [--in <файл>] [--body] [--links] [--tree N]",
+    "  rsl-plus def \"<маска>*.mac\"   файлы и строка из шапки каждого",
     "  rsl-plus symbols <подстрока> [--limit N]",
     "  rsl-plus outline <файл.mac>",
     "  rsl-plus imports <файл.mac> [--closure] [--reverse]",

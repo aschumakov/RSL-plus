@@ -1,6 +1,7 @@
 import { CompletionItemKind } from "vscode-languageserver";
 
 import { uriKey } from "../core/identity/uriKey";
+import { isRslStepEntry, STEP_ENTRY_NOTE } from "../language/operationSteps";
 import { isAfterDot, normalizeIdentifier } from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedModule } from "../workspaceIndex";
@@ -92,6 +93,15 @@ function explainUnused(
 
     unused.forEach((item, at) => {
         const { isPrivate, kind } = item.symbol;
+
+        if (
+            kind === CompletionItemKind.Function && !isPrivate &&
+            isRslStepEntry(item.symbol.name)
+        ) {
+            item.unused = "вызовов не найдено; " + STEP_ENTRY_NOTE;
+            return;
+        }
+
         /* Приватный метод зовут и наследники из других файлов. */
         const files = isPrivate && kind !== CompletionItemKind.Method
             ? 0 : elsewhere?.[at];

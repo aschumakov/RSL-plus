@@ -174,6 +174,11 @@ test("поиск: объявление с текстом, похожие име�
     assert.doesNotMatch(
         (await server.call("rsl_find", { text: "привет" })).text, /ошибка RSL/u
     );
+    /* Через name спрашивают только о сообщении: проект искать незачем. */
+    assert.doesNotMatch(
+        (await server.call("rsl_find", { name: "Ошибка: деление на нуль!" })).text,
+        /не найдено/u
+    );
 
     const usages = await server.call("rsl_usages", { name: "Helper" });
 
@@ -418,6 +423,32 @@ test("rsl_file: чужой файл с тем же именем ответом �
 
     assert.ok(failed, text);
     assert.match(text, /файл не найден: missing\/base\.mac; .*lib\/base\.mac/u);
+});
+
+test("названные строки и маска файлов — одним ответом", async () => {
+    /* 402 строки по 45 знаков: в обычную страницу не входят. */
+    fs.writeFileSync(at("range.mac"), [
+        "\uFEFF// Проверка длинного диапазона", "Macro Range()",
+        ...Array(400).fill("    Run(); // " + "x".repeat(30)), "End;", ""
+    ].join("\r\n"));
+
+    const range = (await server.call("rsl_file", {
+        file: "range.mac", from: 1, to: 403
+    })).text;
+
+    assert.ok(range.length > 16_000, String(range.length));
+    assert.ok(range.endsWith("403\tEnd;"), range.slice(-80));
+    /* Без указания места — по-прежнему состав. */
+    assert.match((await server.call("rsl_file", { file: "range.mac" })).text,
+        /вот его состав[^]*# шапка: Проверка длинного диапазона/u);
+
+    assert.match((await server.call("rsl_find", { name: "ran*.mac" })).text,
+        /^# файлы проекта «ran\*\.mac»: 1;[^]*range\.mac:1 {2}Проверка длинного диапазона$/u);
+    /* Нет объявления, но так начинается имя файла. */
+    assert.match((await server.call("rsl_find", { name: "rang" })).text,
+        /не найдено[^]*файлы проекта «rang\*»: 1;/u);
+    assert.strictEqual((await server.call("rsl_find", { name: "zzz*" })).text,
+        "# файлы проекта «zzz*»: 0");
 });
 
 test("сервер завершается, когда клиент закрыл ввод", async () => {

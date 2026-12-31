@@ -381,11 +381,16 @@ const SHORT_TEXT = 18;
 /**
  * Сообщение RS-Bank в тексте, который ввёл человек или агент: целиком, с
  * именем после него («переопределение идентификатора log») или обрывком.
+ *
+ * Перед сообщением бывает своё начало: «Ошибка: …», «main.mac(12): …». После
+ * последнего двоеточия сообщение должно стоять целиком.
  */
 export function findRslMessage(text: string): IRslMessage | undefined {
     const wanted = plain(text);
+    const afterColon = plain(text.slice(text.lastIndexOf(":") + 1));
 
-    return MESSAGES.find(item => wanted === item.key ||
+    return MESSAGES.find(item =>
+        wanted === item.key || afterColon === item.key ||
         item.key.length >= SHORT_TEXT && wanted.includes(item.key))?.message ||
         (wanted.length >= MINIMUM_PART && wanted.includes(" ")
             ? MESSAGES.find(item => item.key.includes(wanted))?.message
@@ -398,5 +403,6 @@ function plain(text: string): string {
         /* В ядре «пропущенo имя класса» — с латинской o. */
         .replace(/(?<=[а-я])o/gu, "о")
         .replace(/\s+/gu, " ")
-        .trim();
+        /* Кавычки вокруг и точка в конце — уже не текст сообщения. */
+        .replace(/^[\s"'«“„]+|[\s"'»”.,:;!?…]+$/gu, "");
 }

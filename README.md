@@ -262,6 +262,7 @@ xargs -r -d '\n' -a files.txt rsl-plus quality --context . --format jsonl > qual
 rsl-plus def Helper                  где объявлено (макрос, класс, переменная, член класса)
 rsl-plus def RsdRecordset.MoveNext   справка по имени платформы: подпись, описание, Import
 rsl-plus def Helper --in main.mac    только то, что видно из файла через Import
+rsl-plus def "b155*.mac"             файлы по маске и о чём каждый — строка из шапки
 rsl-plus symbols Invo --limit 20     поиск по части имени
 rsl-plus outline lib/base.mac        объявления файла деревом
 rsl-plus imports main.mac --closure  что импортирует файл (и дальше по цепочке)

@@ -7,7 +7,9 @@ import {
     lowerBoundTokenIndex,
     type IRslToken
 } from "../../parsing/lexer";
-import { searched } from "../declarations";
+import {
+    hiddenDeclarations, publicDeclarations, searched
+} from "../declarations";
 import { readFullDeclarations, type RslCliCatalog } from "../../indexing/projectCatalog";
 import {
     folderScope, type IRslQueryArguments, QueryError, scopeFiles, skippedBefore
@@ -16,7 +18,8 @@ import type { IQueryAnswer, IQueryLine } from "../queryOutput";
 import {
     searchRslPattern,
     searchRslText,
-    type IRslTextHit
+    type IRslTextHit,
+    type IRslTextSearchResult
 } from "../textSearch";
 import { flatten } from "./definitions";
 
@@ -42,15 +45,30 @@ export function textMatches(
     const inside = folderScope(args.folder, catalog);
     const files = scopeFiles(inside, catalog);
     const skip = skippedBefore(args);
-    const found = args.regex
-        ? searchRslPattern(files, query, args.limit, args.word, skip)
-        : searchRslText(files, query, args.limit, args.word, skip);
+    const search = (limit: number, from: number): IRslTextSearchResult => {
+        const result = args.regex
+            ? searchRslPattern(files, query, limit, args.word, from)
+            : searchRslText(files, query, limit, args.word, from);
 
-    if (!found) {
-        throw new QueryError("выражение с ошибкой: " + query);
-    }
+        if (!result) {
+            throw new QueryError("выражение с ошибкой: " + query);
+        }
+
+        return result;
+    };
+    let found = search(Math.max(RANKED, args.limit), 0);
 
     skippedBefore(args, found.total);
+
+    /* Всё на одной странице — по файлам; иначе первым идёт главное. */
+    const ranked = found.total > args.limit && found.total <= RANKED;
+
+    if (found.total > found.hits.length && skip + args.limit > found.hits.length) {
+        found = search(args.limit, skip);
+    } else {
+        found.hits = (ranked ? byImportance(catalog, found.hits) : found.hits)
+            .slice(skip, skip + args.limit);
+    }
 
     const parsed = new Map<string, Array<{ start: number; end: number; path: string }>>();
     const last = skip + found.hits.length;
@@ -59,7 +77,7 @@ export function textMatches(
         file: catalog.relative(hit.file),
         line: hit.line,
         text: placeKind(tokens, hit) +
-            clip(hit.text, 160),
+            clip(hit.text, 160, hit.places[0] - hit.indent),
         caller: enclosingMacro(parsed, hit.file, hit.line - 1)
     }));
     const where = (inside ? " " + inside.title : "") +
@@ -72,7 +90,10 @@ export function textMatches(
             : "") +
         "; " + (inside ? "просмотрено файлов: " + files.length : searched(catalog)) +
         ", без учёта регистра; перед строкой — где в ней найдено: " +
-        "код, строка или комментарий"
+        "код, строка или комментарий" +
+        (ranked
+            ? "; сперва объявления и шапки файлов с этим текстом, затем прочее"
+            : "")
     ];
 
     if (found.total > lines.length) {
@@ -91,6 +112,60 @@ export function textMatches(
     return {
         summary, lines, next: last < found.total ? (args.page || 1) + 1 : undefined
     };
+}
+
+/** Больше стольких мест по важности не раскладываем: слишком общий текст. */
+const RANKED = 5000;
+/** Картинка или шаблон, записанные цифрами: совпадение в них случайно. */
+const ENCODED = /[0-9A-Za-z+/=]{64,}/u;
+
+/**
+ * Сперва объявления процедур и классов с этим текстом в имени и шапки
+ * файлов, в конце — закодированные данные; внутри — прежний порядок.
+ *
+ * По алфавиту каталогов первую страницу занимали сообщения одного макроса,
+ * а `Macro КонвертацияВалюты` оставалась на пятой.
+ */
+function byImportance(
+    catalog: RslCliCatalog,
+    hits: readonly IRslTextHit[]
+): IRslTextHit[] {
+    const names = new Map<string, Map<number, string>>();
+    const rank = (hit: IRslTextHit): number => {
+        if (!names.has(hit.file)) {
+            names.set(hit.file, declaredNames(catalog, hit.file));
+        }
+
+        const name = names.get(hit.file)!.get(hit.line);
+        const at = name === undefined ? -1 : hit.text.indexOf(name);
+
+        return at >= 0 && hit.places[0] - hit.indent < at + name!.length
+            ? 0
+            : hit.header ? 1 : ENCODED.test(hit.text) ? 3 : 2;
+    };
+
+    return hits
+        .map(hit => ({ hit, rank: rank(hit) }))
+        .sort((left, right) => left.rank - right.rank)
+        .map(({ hit }) => hit);
+}
+
+/** Имена процедур и классов файла по строкам (с единицы). */
+function declaredNames(
+    catalog: RslCliCatalog,
+    file: string
+): Map<number, string> {
+    const record = catalog.record(file, true);
+
+    return new Map(record
+        ? [
+            ...publicDeclarations(file, record.declarations),
+            ...hiddenDeclarations(file, record.details?.hidden)
+        ].filter(({ declaration }) =>
+            declaration.kind === "macro" || declaration.kind === "class")
+            .map(({ declaration }) =>
+                [declaration.startLine + 1, declaration.name])
+        : []);
 }
 
 interface IFileTokens {

@@ -2,7 +2,10 @@ import type { Diagnostic } from "vscode-languageserver";
 import { DiagnosticSeverity } from "vscode-languageserver";
 
 import type { IRslToken } from "../parsing/lexer";
-import { RSL_KNOWN_DIAGNOSTIC_CODES } from "../core/diagnosticRules";
+import {
+    RSL_KNOWN_DIAGNOSTIC_CODES,
+    RSL_SYNTAX_ERROR_CODES
+} from "../core/diagnosticRules";
 
 /**
  * Подавление сообщений комментариями в самом коде.
@@ -26,6 +29,7 @@ import { RSL_KNOWN_DIAGNOSTIC_CODES } from "../core/diagnosticRules";
 
 /** Коды, которые подавлять нельзя ни при каких директивах. */
 const NEVER_SUPPRESSED = new Set([
+    ...RSL_SYNTAX_ERROR_CODES,
     "missing-end",
     "extra-end",
     "missing-closing-bracket",

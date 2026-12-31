@@ -45,6 +45,7 @@
 - **extractableBlock** — Вынести выделенные операторы в отдельную процедуру.
 - **fastClassChain** — Один обход цепочки наследования для всех быстрых ответов. Тесты: chain-features, fast-full-parity.
 - **fastCompletionIndex** — Лёгкий индекс объявлений текущего текста: подсказка не ждёт полной модели. Тесты: chain-features, class-member-diagnostics, fast-completion-index, fast-completion-mutations, fast-full-parity, import-extractors.
+- **fileHeader** — О чём файл: строка из комментария, с которого он начинается. Тесты: file-header.
 - **importContextState** — Полнота Import-контекста документа.
 - **importedSymbolLookup** — Символы, видимые через Import ТЕКУЩЕГО текста.
 - **macroFileTargets** — ExecMacroFile("файл", "Процедура"): есть ли в файле такая процедура.
@@ -392,9 +393,10 @@
 - **importDirective** — Где слово Import начинает директиву, а где это обычное имя.
 - **importText** — Как имя модуля пишут в Import: с кавычками или без. Тесты: inc-modules.
 - **moduleName** — Имя модуля RSL: разбор написания и приведение к общему виду. Тесты: inc-modules, rsl-files.
+- **operationSteps** — Точки входа шага операции: процедуры, которые зовёт само ядро RS-Bank.
 - **procedureCallbackCatalog** — Описания параметров, в которых стандартная библиотека RSL принимает процедуру, ссылку @Proc или MethodRef, созданный через R2M.
 - **rslLanguageReference** — Единый справочник языка RSL. Тесты: language-reference.
-- **rslMessages** — Сообщения компилятора и интерпретатора RSL: что значат и что исправить.
+- **rslMessages** — Сообщения компилятора и интерпретатора RSL: что значат и что исправить. Тесты: language-reference, rule-severity-suppression.
 
 ## server/src/parsing
 

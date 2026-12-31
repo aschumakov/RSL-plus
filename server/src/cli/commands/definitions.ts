@@ -1,8 +1,12 @@
+import * as fs from "fs";
+
+import { rslFileHeader } from "../../analysis/fileHeader";
 import type {
     IRslDeclarationDescriptor
 } from "../../analysis/declarationExtractor";
 import { isRslOwner, splitRslDottedName } from "../../analysis/declarationPath";
 import { canonicalPath } from "../../core/identity/filePath";
+import { decodeRslSourceText } from "../../core/textDecoding";
 import { normalizeIdentifier } from "../../parsing/lexer";
 import { RSL_CHECK_EXIT } from "../cliOutput";
 import {
@@ -176,6 +180,53 @@ export function symbols(
     };
 }
 
+/** Больше файлов по маске не показываем: шапку читают из каждого. */
+const MASK_LIMIT = 300;
+
+/** Имя со звёздочкой — маска файлов: в имени RSL её не бывает. */
+export const isFileMask = (name: string): boolean => name.includes("*");
+
+/** Файлы проекта по маске (`b155*.mac`, `custom/b15*`) и о чём каждый. */
+export function filesByMask(
+    catalog: RslCliCatalog,
+    mask: string
+): IQueryAnswer {
+    const pattern = new RegExp("^" + mask.replace(/\\/gu, "/")
+        .replace(/[.+?^${}()|[\]]/gu, "\\$&")
+        .replace(/\*+/gu, ".*") + "(?:\\.\\w+)?$", "iu");
+    const whole = /[\\/]/u.test(mask);
+    const found = catalog.files.map(file => ({
+        file, relative: catalog.relative(file)
+    })).filter(({ relative }) => pattern.test(whole
+        ? relative
+        : relative.slice(relative.lastIndexOf("/") + 1)))
+        .sort((left, right) => left.relative.localeCompare(right.relative));
+    const shown = found.slice(0, MASK_LIMIT);
+
+    return {
+        summary: [
+            "файлы проекта «" + mask + "»: " + found.length +
+            (shown.length < found.length
+                ? ", показано " + shown.length + " — уточните маску"
+                : "") +
+            (shown.length > 0 ? "; после имени — строка из шапки файла" : "")
+        ],
+        lines: shown.map(({ file, relative }) => ({
+            file: relative, line: 1, text: headerText(file)
+        }))
+    };
+}
+
+function headerText(file: string): string {
+    try {
+        return rslFileHeader(
+            decodeRslSourceText(fs.readFileSync(file))
+        )?.text || "";
+    } catch (_error) {
+        return "";
+    }
+}
+
 export function outline(catalog: RslCliCatalog, file: string): IQueryAnswer {
     const full = readFullDeclarations(file);
 
@@ -205,10 +256,13 @@ export function outline(catalog: RslCliCatalog, file: string): IQueryAnswer {
 
     walk(full.declarations, 0);
 
+    const header = rslFileHeader(full.source);
+
     return {
         summary: [
             catalog.relative(file) + ": строк " +
-            full.source.split(/\r?\n/u).length + ", объявлений " + lines.length
+            full.source.split(/\r?\n/u).length + ", объявлений " + lines.length,
+            ...header ? ["шапка: " + header.text] : []
         ],
         lines
     };

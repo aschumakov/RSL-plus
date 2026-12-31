@@ -127,12 +127,19 @@ const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
         ["XorBits (...): Integer", "Исключающее «или»: XorBits(6, 3) — 5."],
         ["NotBits (...): Integer", "Побитовое отрицание: NotBits(6) — -7."],
         ["ShiftBits (...): Integer", "Сдвиг битов: ShiftBits(1, 3) — 8, ShiftBits(8, -1) — 4."],
-        ["TestBits (...): Bool", "Проверка битов."],
+        ["TestBits (...): Bool",
+            "Назначение неизвестно: на числах от 0 до 8 всегда False. " +
+            "Проверить бит можно так: AndBits(x, mask) != 0."],
         ["GenEnum (...)", "Перебор элементов объекта."],
         ["GetBuffSize (...): Integer", "Размер буфера."],
         ["SetBuffSize (...): Integer", "Задаёт размер буфера."],
-        ["GetSystemInfo (...)", "Сведения о компьютере и процессе по коду RSL_SI_…"],
-        ["GetRslInfo (...)", "Сведения об интерпретаторе по коду RSL_RI_…"],
+        ["GetSystemInfo (...)",
+            "Сведения по коду RSL_SI_… о том компьютере, где работает " +
+            "интерпретатор: на сервере приложений это сервер и его " +
+            "учётная запись, а не сотрудник. Без кода — Undefined."],
+        ["GetRslInfo (...)",
+            "Внутренний счётчик интерпретатора по коду RSL_RI_…, Integer. " +
+            "Без кода — Undefined."],
         ["RslOpenConsole (...)", "Открывает консоль."],
         ["RslCloseConsole (...)", "Закрывает консоль."],
         ["ToRSTrace (...)", "Пишет в трассировку RS."],
@@ -1431,13 +1438,13 @@ const LOCALE_CONSTANTS: readonly IRslBuiltinDefinition[] = [
 /** Коды GetSystemInfo и GetRslInfo. */
 const INFO_CONSTANTS: readonly IRslBuiltinDefinition[] = [
     ...[
-        ["RSL_SI_MAC", "MAC-адрес"],
-        ["RSL_SI_IP4", "Адрес IPv4"],
-        ["RSL_SI_COMPNAME", "Имя компьютера"],
-        ["RSL_SI_COMPNAME2", "Имя компьютера"],
-        ["RSL_SI_USERNAME", "Имя пользователя"],
-        ["RSL_SI_PID", "Номер процесса"],
-        ["RSL_SI_TID", "Номер потока"]
+        ["RSL_SI_MAC", "MAC-адрес, TArray из шести чисел"],
+        ["RSL_SI_IP4", "Адрес IPv4, TArray из четырёх чисел"],
+        ["RSL_SI_COMPNAME", "Имя компьютера без домена, String"],
+        ["RSL_SI_COMPNAME2", "Имя компьютера с доменом, String"],
+        ["RSL_SI_USERNAME", "Учётная запись процесса, String"],
+        ["RSL_SI_PID", "Номер процесса, Integer"],
+        ["RSL_SI_TID", "Номер потока, Integer"]
     ].map(([name, summary]) =>
         constant(name, summary + ": код GetSystemInfo." + UNDOCUMENTED)),
     ...[

@@ -4,6 +4,7 @@ import { pathToUri, uriToPath } from "../../core/identity/filePath";
 import { isInsideRslRoot } from "../../core/rslFiles";
 import { rslImportText } from "../../language/importText";
 import { rslModuleBaseName } from "../../language/moduleName";
+import { isRslStepEntry } from "../../language/operationSteps";
 import { lexRsl, normalizeIdentifier } from "../../parsing/lexer";
 import { key, searched } from "../declarations";
 import { platformModules } from "../platformModules";
@@ -214,10 +215,26 @@ function importers(
             catalog.relative(file) + ": импортируют файлов " + direct +
             (args.closure ? ", с учётом цепочек " + lines.length : "") +
             "; запускают через ExecMacroFile: мест " + launches.length +
-            "; закомментированные Import не считаются; " + searched(catalog)
+            "; закомментированные Import не считаются; " + searched(catalog),
+            ...lines.length + launches.length === 0
+                ? [notInSources(catalog, file)]
+                : []
         ],
         lines: [...lines, ...launches]
     };
+}
+
+/** Никто не подключает — ещё не значит, что файл не нужен. */
+function notInSources(catalog: RslCliCatalog, file: string): string {
+    const steps = (catalog.record(file, true)?.declarations || [])
+        .map(({ name }) => name)
+        .filter(isRslStepEntry);
+
+    return steps.length > 0
+        ? "есть " + steps.join(", ") + ", похоже на макрос шага операции: " +
+            "его запускает ядро RS-Bank, а какой шаг — записано в базе"
+        : "запуск из меню, операций и настроек RS-Bank записан в базе и " +
+            "отсюда не виден";
 }
 
 /** Где файл запускают: `ExecMacroFile("имя", "Процедура")`. */

@@ -166,7 +166,7 @@ export function planWorkspaceRslDiagnostics(
         ],
         [
             "unknownVariables",
-            (options.unknownVariables === "strict" ||
+            (options.unknownVariables !== "off" ||
                 options.unknownMembers) &&
                 !options.unknownVariablesAuditFile,
             isCancelled => {
@@ -181,6 +181,7 @@ export function planWorkspaceRslDiagnostics(
                     {
                         mode: options.unknownVariables,
                         checkMembers: options.unknownMembers,
+                        checkBases: options.unknownVariables !== "off",
                         knownGlobalsFile:
                             options.unknownVariablesKnownGlobalsFile,
                         /*

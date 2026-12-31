@@ -17,7 +17,7 @@ import {
     projectLibraryPaths,
     QueryError
 } from "./queryArguments";
-import { answer, runRslQuery } from "./queryCommands";
+import { answer, messageAnswer, runRslQuery } from "./queryCommands";
 import { lazy } from "./lazyModules";
 import { renderText } from "./queryOutput";
 import { ReferenceSession, withRelations } from "./referenceSession";
@@ -114,9 +114,7 @@ export class RslQuerySession {
         name: string,
         options: Partial<IRslQueryArguments> = {}
     ): Promise<string[]> {
-        /* Раньше аргументов: здесь же узнаётся о смене библиотек. */
-        const catalog = await this.freshCatalog();
-        const args: IRslQueryArguments = {
+        const argumentsNow = (): IRslQueryArguments => ({
             command,
             positional: [name],
             contextRoot: this.contextRoot,
@@ -130,7 +128,17 @@ export class RslQuerySession {
             body: false,
             count: false,
             ...options
-        };
+        });
+        /* Пояснение ошибки RS-Bank проекта не ждёт. */
+        const message = messageAnswer(argumentsNow());
+
+        if (message) {
+            return renderText(argumentsNow(), message);
+        }
+
+        /* Раньше аргументов: здесь же узнаётся о смене библиотек. */
+        const catalog = await this.freshCatalog();
+        const args = argumentsNow();
 
         try {
             return renderText(args, await answer(args, catalog, this.references));

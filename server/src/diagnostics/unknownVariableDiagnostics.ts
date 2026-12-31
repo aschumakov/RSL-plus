@@ -7,6 +7,7 @@
 
 import { RslTypeEngine } from "../analysis/typeEngine";
 import {
+    CompletionItemKind,
     Diagnostic,
     DiagnosticSeverity
 } from "vscode-languageserver";
@@ -112,6 +113,11 @@ export interface IRslUnknownVariableOptions {
      * (unknownMembers), поэтому проверка членов работает и при mode = safe.
      */
     checkMembers?: boolean;
+    /**
+     * Проверять базы классов: от настройки членов это не зависит.
+     * По умолчанию — вместе с именами, то есть в strict.
+     */
+    checkBases?: boolean;
 }
 
 /** Причина, по которой имя признано неразрешённым. */
@@ -236,7 +242,11 @@ function* unknownVariableSteps(
         })
         : undefined;
 
-    if (!checkNames && !members) {
+    /* Обходить файл ради одних баз незачем, если их в нём нет. */
+    const checkBases = (options.checkBases ?? checkNames) &&
+        hasBaseClass(module.symbolTree);
+
+    if (!checkNames && !members && !checkBases) {
         return [];
     }
 
@@ -347,7 +357,14 @@ function* unknownVariableSteps(
              */
             const found = members?.check(tokens, index, receiver);
 
-            if (found) {
+            /*
+             * Незаконченное `obj.` в конце строки — обычное состояние при
+             * наборе, и имя под ним может к нему не относиться. Сказать
+             * «такого члена нет» нельзя, а метод, которому присваивают, у
+             * класса есть: совпасть случайно он не мог.
+             */
+            if (found && (found.assignsMethod ||
+                tokens[index - 1].line === token.line)) {
                 result.push(memberFinding(module.uri, found, state));
 
                 if (result.length >= limit) {
@@ -365,7 +382,7 @@ function* unknownVariableSteps(
          */
         const isBase = isBaseClassName(tokens, index);
 
-        if (isBase ? !contextKnown : !checkNames) {
+        if (isBase ? !contextKnown || !checkBases : !checkNames) {
             continue;
         }
 
@@ -576,24 +593,18 @@ function receiverBeforeDot(
      * проверялись вовсе. Разбирать цепочку здесь незачем — это
      * сделает общий слой, — но признать её получателем надо.
      */
-    /*
-     * Точка и имя обязаны стоять в одной строке.
-     *
-     * Незаконченное `obj.` в конце строки — обычное состояние текста при
-     * наборе, и следующая строка к этому обращению не относится: иначе
-     * `end`, `return` и любое имя ниже становились «членом класса», и
-     * появлялась ошибка вида «у класса T нет члена End».
-     */
-    if (dot.line !== tokens[index].line) {
-        return undefined;
-    }
-
     const receiverIndex = previousCodeTokenIndex(tokens, dotIndex);
     const receiver = receiverIndex >= 0
         ? tokens[receiverIndex]
         : undefined;
 
-    if (!receiver || receiver.endLine !== dot.line) {
+    /*
+     * Перенос строки у точки обращения не прерывает — как и в
+     * readRslAccessChain. Кроме `End.`: такое в рабочих
+     * макросах есть, и имя под ним — следующий оператор.
+     */
+    if (receiver?.kind === "identifier" &&
+        BLOCK_WORDS.has(normalizeIdentifier(receiver.value))) {
         return undefined;
     }
 
@@ -602,10 +613,20 @@ function receiverBeforeDot(
      * `command.Execute()`. Что там за цепочка, здесь не разбирается: тип
      * такого получателя спросит общий слой.
      */
-    return receiver.kind === "identifier" ||
-        (receiver.kind === "symbol" && receiver.raw === ")")
+    return receiver?.kind === "identifier" || isSymbolToken(receiver, ")")
         ? receiver
         : undefined;
+}
+
+/** Слова, после которых точка — опечатка, а не обращение к члену. */
+const BLOCK_WORDS = new Set(["end", "else"]);
+
+/** Наследует ли в файле хоть один класс, в том числе вложенный. */
+function hasBaseClass(scope: RslSymbol): boolean {
+    return scope.children.some(child =>
+        child.kind === CompletionItemKind.Class &&
+            child.baseClassNames.length > 0 ||
+        hasBaseClass(child));
 }
 
 function memberFinding(

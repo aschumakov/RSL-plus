@@ -131,6 +131,23 @@ withProject("состав проекта — как в редакторе: сл�
     );
 });
 
+withProject("def с текстом ошибки RS-Bank проекта не читает", async project => {
+    const { RslCliCatalog } = require("../server/out/indexing/projectCatalog");
+    const { verifyAll } = RslCliCatalog.prototype;
+
+    RslCliCatalog.prototype.verifyAll = () => assert.fail("проект читают");
+
+    try {
+        const result = await run(project, "def", "Деление на нуль.");
+
+        assert.match(result.summary, /^# ошибка RSL «деление на нуль»[^\n]*$/u);
+        assert.deepStrictEqual(result.stdout, []);
+        assert.deepStrictEqual(result.stderr, []);
+    } finally {
+        RslCliCatalog.prototype.verifyAll = verifyAll;
+    }
+});
+
 withProject("def: путь, строка и сигнатура — и без индекса", async project => {
     const result = await run(project, "def", "helper");
 
@@ -741,4 +758,101 @@ withProject("неизвестное имя и неизвестный парам�
     assert.strictEqual(bad.code, 2);
 });
 
-void runPlanned();
+void withProject("текст: сперва объявления и шапки, а у длинной строки видно совпадение", async project => {
+    const write = (name, lines) => fs.writeFileSync(
+        path.join(project.root, name), "\uFEFF" + lines.join("\r\n"), "utf8"
+    );
+
+    write("a.mac", ["Macro A()", ...Array(60).fill("  MsgBox(\"ошибка конвертации\");"), "End;"]);
+    write("b.mac", ["Var hex = \"" + "0A".repeat(40) + "конверт\";"]);
+    write("y.mac", ["// Конвертация валюты вклада", "Import a;"]);
+    write("z.mac", ["Private Macro КонвертацияВалюты(sum)", "End;"]);
+
+    const first = await run(project, "text", "конверт", "--limit", "4");
+
+    assert.deepStrictEqual(first.stdout.slice(0, 3).map(line => line.split("  ")[0]),
+        ["z.mac:1", "y.mac:1", "a.mac:2"]);
+    assert.match(first.summary, /совпадений 63 .*сперва объявления и шапки/u);
+
+    /* Страницы не повторяют и не теряют места. */
+    const seen = [];
+
+    for (let page = 1; page <= 16; page++) {
+        const { stdout } = await run(
+            project, "text", "конверт", "--limit", "4", "--page", String(page)
+        );
+
+        seen.push(...stdout.filter(line => /^\w+\.mac:/u.test(line))
+            .map(line => line.split("  ")[0]));
+    }
+
+    assert.strictEqual(seen.length, 63);
+    assert.strictEqual(new Set(seen).size, 63);
+    assert.strictEqual(seen[62], "b.mac:1", "закодированные данные — в конце");
+
+    /* Всё поместилось — порядок прежний, по файлам. */
+    const all = await run(project, "text", "конверт", "--limit", "100");
+
+    assert.ok(all.stdout[0].startsWith("a.mac:2 "), all.stdout[0]);
+    assert.doesNotMatch(all.summary, /сперва/u);
+
+    write("long.mac", ["    x = \"" + "слово ".repeat(60) + "\"; // искомое тут"]);
+
+    const long = await run(project, "text", "искомое");
+
+    assert.match(long.stdout[0], /^long\.mac:1 {2}комментарий {2}….*\/\/ искомое тут$/u);
+    assert.ok(long.stdout[0].length < 200);
+});
+
+withProject("файлы по маске и шапка в составе файла", async project => {
+    fs.writeFileSync(path.join(project.root, "lib", "b155.mac"),
+        "\uFEFF// Операции с залогами\r\nMacro Run()\r\nEnd;\r\n", "utf8");
+
+    const found = await run(project, "def", "B1*.mac");
+
+    assert.strictEqual(found.code, 0);
+    assert.match(found.summary, /файлы проекта «B1\*\.mac»: 1;/u);
+    assert.deepStrictEqual(found.stdout, ["lib/b155.mac:1  Операции с залогами"]);
+    assert.strictEqual((await run(project, "def", "lib/*")).stdout.length, 3);
+    assert.strictEqual((await run(project, "def", "lib\\b1*")).stdout.length, 1);
+    /* Маска без каталога — только имя файла, точка в ней — просто точка. */
+    assert.strictEqual((await run(project, "def", "li*")).stdout.length, 0);
+    assert.strictEqual((await run(project, "def", "b1*5xmac")).stdout.length, 0);
+
+    assert.match((await run(project, "outline", "lib/b155.mac")).summary,
+        /# шапка: Операции с залогами/u);
+    assert.doesNotMatch((await run(project, "outline", "lib/base.mac")).summary, /шапка/u);
+});
+
+withProject("точку входа шага операции зовёт ядро, а не проект", async project => {
+    fs.writeFileSync(path.join(project.root, "step.mac"), [
+        "Macro ExecuteStep(doc)", "End;",
+        "Private Macro CheckStepAction()", "End;",
+        "Macro Lost()", "End;"
+    ].join("\r\n"), "utf8");
+    assert.strictEqual((await run(project, "index", "build")).code, 0);
+
+    const refs = await run(project, "refs", "ExecuteStep");
+
+    assert.match(refs.summary, /использований 0 [^]*точка входа шага операции/u);
+    assert.doesNotMatch((await run(project, "refs", "Lost")).summary, /шага операции/u);
+
+    const unused = (await run(project, "unused", "step.mac")).stdout;
+    const about = name => unused.find(line => line.includes(name));
+
+    assert.match(about("ExecuteStep"), /точка входа шага операции/u);
+    /* Закрытую процедуру ядро не вызовет. */
+    assert.doesNotMatch(about("CheckStepAction"), /шага операции/u);
+    assert.doesNotMatch(about("Lost"), /шага операции/u);
+
+    assert.match((await run(project, "imports", "step.mac", "--reverse")).summary,
+        /есть ExecuteStep, похоже на макрос шага операции/u);
+    assert.match((await run(project, "imports", "main.mac", "--reverse")).summary,
+        /записан в базе и отсюда не виден/u);
+    assert.doesNotMatch(
+        (await run(project, "imports", "lib/base.mac", "--reverse")).summary,
+        /записан в базе/u
+    );
+});
+
+runPlanned();

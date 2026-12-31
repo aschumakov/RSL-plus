@@ -4,6 +4,7 @@ import * as path from "path";
 import { isWrittenAt } from "../../analysis/flow/wordUse";
 import { clip } from "../../core/accountNumbers";
 import { pathToUri, uriToPath } from "../../core/identity/filePath";
+import { isRslStepEntry, STEP_ENTRY_NOTE } from "../../language/operationSteps";
 import {
     lexRsl,
     lowerBoundTokenIndex,
@@ -281,6 +282,14 @@ function referenceAnswer(
         "; объявление, комментарии и строки не считаются, вызовы через " +
         "ExecMacroFile считаются; " + searched(catalog)
     ];
+
+    if (
+        lines.length === 0 && !inside && !target.container &&
+        target.declaration.kind === "macro" &&
+        isRslStepEntry(target.declaration.name)
+    ) {
+        summary.push(STEP_ENTRY_NOTE);
+    }
 
     if (variable && !countOnly) {
         summary.push(
