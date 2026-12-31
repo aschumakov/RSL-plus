@@ -12,114 +12,104 @@ import {
     CompletionItemKind
 } from "vscode-languageserver";
 
+import { placeOf, RslClassTree } from "../../analysis/imports/classTree";
+import { RslImporterNames } from "../../analysis/imports/importerNames";
+import type { PlatformModuleCatalog } from "../../builtins/platformModuleCatalog";
 import { normalizeIdentifier } from "../../parsing/lexer";
 import type { IRslCatalogSymbol } from "../../indexing/workspaceCatalog";
 import type { WorkspaceIndex } from "../../workspaceIndex";
+
+/**
+ * Дерево классов проекта для навигации: предок находится так же, как в F2 и
+ * в командной строке, а если Import о нём молчит — по имени.
+ */
+export function rslNavigationClassTree(
+    index: WorkspaceIndex,
+    platform?: PlatformModuleCatalog
+): RslClassTree {
+    return new RslClassTree(index, new RslImporterNames(index, platform), true);
+}
 
 /** Классы-наследники: Go to Implementation. */
 export function findRslImplementations(
     index: WorkspaceIndex,
     className: string,
     /** Файл, из которого спрашивают: он и решает, о каком классе речь. */
-    fromUri?: string
+    fromUri?: string,
+    tree = rslNavigationClassTree(index)
 ): Location[] {
     if (!className) {
         return [];
     }
 
-    const target = fromUri
-        ? index.catalog.classDeclaringUri(fromUri, className)
-        : undefined;
+    const targets = fromUri ? tree.seenFrom(fromUri, className) : [];
+    /* Класса в проекте не видно, например он из платформы: все по имени. */
+    const heirs = targets.length > 0
+        ? targets.flatMap(target => tree.heirsOf(placeOf(target)))
+        : index.catalog.implementationsOf(className);
 
-    return subtypesOf(index, className, target)
-        .map(symbol => toLocation(symbol));
-}
-
-/**
- * Наследники именно этого класса.
- *
- * Кандидат оставляется, если его база разрешается в тот же файл. Не
- * разрешилась — кандидат остаётся тоже: спрятать настоящего наследника
- * хуже, чем показать лишнего.
- */
-function subtypesOf(
-    index: WorkspaceIndex,
-    className: string,
-    targetUri: string | undefined
-): readonly IRslCatalogSymbol[] {
-    const candidates = index.catalog.implementationsOf(className);
-
-    if (!targetUri) {
-        return candidates;
-    }
-
-    return candidates.filter(symbol => {
-        const resolved = index.catalog.classDeclaringUri(
-            symbol.uri,
-            symbol.baseClassName
-        );
-
-        return resolved === undefined || resolved === targetUri;
-    });
+    return [...new Set(heirs)].map(symbol => toLocation(symbol));
 }
 
 /** Элемент иерархии для класса под курсором. */
 export function prepareRslTypeHierarchy(
     index: WorkspaceIndex,
-    className: string
+    className: string,
+    fromUri?: string,
+    tree = rslNavigationClassTree(index)
 ): TypeHierarchyItem[] {
-    const wanted = normalizeIdentifier(className);
+    const seen = fromUri ? tree.seenFrom(fromUri, className) : [];
 
-    return index.catalog
-        .findByName(className)
-        .filter(symbol =>
-            symbol.kind === CompletionItemKind.Class &&
-            normalizeIdentifier(symbol.name) === wanted
-        )
+    return (seen.length > 0 ? seen : classesNamed(index, className))
         .map(symbol => toItem(symbol));
 }
 
-/** Родители: у RSL база одна, поэтому цепочка линейная. */
+/** Родители: у RSL база одна; несколько — если неизвестно, какая из них. */
 export function rslSupertypes(
     index: WorkspaceIndex,
-    item: TypeHierarchyItem
+    item: TypeHierarchyItem,
+    tree = rslNavigationClassTree(index)
 ): TypeHierarchyItem[] {
     const current = findClass(index, item);
 
-    if (!current || !current.baseClassName) {
-        return [];
-    }
-
-    const bases = prepareRslTypeHierarchy(index, current.baseClassName);
-    const target = index.catalog.classDeclaringUri(
-        current.uri, current.baseClassName
-    );
-
-    /* Из одноимённых — тот, что виден классу; не решилось — все, как вниз. */
-    return target ? bases.filter(base => base.uri === target) : bases;
+    return current ? tree.basesOf(current).map(base => toItem(base)) : [];
 }
 
 /** Потомки: те, у кого базовым указан этот класс. */
 export function rslSubtypes(
     index: WorkspaceIndex,
-    item: TypeHierarchyItem
+    item: TypeHierarchyItem,
+    tree = rslNavigationClassTree(index)
 ): TypeHierarchyItem[] {
-    /* Элемент иерархии знает свой файл — значит знает, о каком классе речь. */
-    return subtypesOf(index, item.name, item.uri)
-        .map(symbol => toItem(symbol));
+    /* Элемент иерархии знает своё место — значит знает, о каком классе речь. */
+    const current = findClass(index, item);
+
+    return current
+        ? tree.heirsOf(placeOf(current)).map(symbol => toItem(symbol)) : [];
 }
 
+function classesNamed(
+    index: WorkspaceIndex,
+    name: string
+): IRslCatalogSymbol[] {
+    const wanted = normalizeIdentifier(name);
+
+    return index.catalog.findByName(name).filter(symbol =>
+        symbol.kind === CompletionItemKind.Class &&
+        normalizeIdentifier(symbol.name) === wanted);
+}
+
+/** Класс на том же месте; файл успели изменить — первый с этим именем. */
 function findClass(
     index: WorkspaceIndex,
     item: TypeHierarchyItem
 ): IRslCatalogSymbol | undefined {
-    const wanted = normalizeIdentifier(item.name);
+    const inFile = classesNamed(index, item.name)
+        .filter(symbol => symbol.uri === item.uri);
+    const { line, character } = item.selectionRange.start;
 
-    return index.catalog.findByName(item.name).find(symbol =>
-        symbol.kind === CompletionItemKind.Class &&
-        symbol.uri === item.uri &&
-        normalizeIdentifier(symbol.name) === wanted
-    );
+    return inFile.find(symbol =>
+        symbol.line === line && symbol.character === character) || inFile[0];
 }
 
 function toLocation(symbol: IRslCatalogSymbol): Location {

@@ -99,6 +99,11 @@ export class RslImporterNames {
         return winner ? [winner] : this.ownersOf(uri, name);
     }
 
+    /** Файл и всё, что он подключает: в этом порядке он ищет имена. */
+    searchOrder(uri: string): Iterable<string> {
+        return this.links.searchOrder(uri).keys();
+    }
+
     /**
      * Видит ли файл через Import два объявления с этим именем и ни одного
      * своего. Имя без кавычек решает порядок Import, а для строки —

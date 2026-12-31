@@ -83,6 +83,7 @@
 
 ## server/src/analysis/imports
 
+- **baseClass** — Какой из одноимённых классов назван предком: одно правило для редактора, F2, проверок и командной строки.
 - **classTree** — Предки и наследники классов по каталогу проекта.
 - **doubledNames** — Имена, объявленные сразу в нескольких подключённых модулях.
 - **importChange** — Что изменит правка Import: удаление, добавление или перестановка.
@@ -141,7 +142,7 @@
 - **lazyModules** — Модули, которые грузятся, только когда нужны.
 - **lostCalls** — Вызовы удалённой или закрытой процедуры, о которых граф ссылок молчит.
 - **macroEdit** — Процедура целиком в тексте файла: какая это из одноимённых, где она начинается и кончается и годится ли текст, который ставят на её место. Тесты: macro-edit.
-- **main** — Команды грузятся по требованию: check тянет движок диагностики, запросы — свой набор. Тесты: cli-check, cli-query, import-advice, path-spelling, rule-severity-suppression.
+- **main** — Команды грузятся по требованию: check тянет движок диагностики, запросы — свой набор. Тесты: base-class-agreement, cli-check, cli-query, import-advice, path-spelling, rule-severity-suppression.
 - **mcpServer** — `rsl-plus mcp` — сервер Model Context Protocol на stdin/stdout.
 - **mcpTools** — Инструменты MCP: четыре действия вместо команд со своими ключами. Тесты: cli-answers, cli-project-queries, edit-review, inc-modules, library-queries.
 - **orphanCalls** — Вызовы, которые нельзя приписать объявлению: что о них ответить.
@@ -221,7 +222,7 @@
 - **semanticTokens** — Семантическая подсветка порциями. Тесты: interruptible-work, language-features, performance-regressions, scope-index.
 - **server** — Языковой сервер: запуск, связь служб, события документов.
 - **systemSpecialVariables** — Системные переменные в фигурных скобках: `{curdate}`. Тесты: special-variables.
-- **workspaceIndex** — Индекс проекта в памяти: модели файлов, Import, символы. Тесты: access-chain-types, active-closure-priority, argument-count, auto-import-catalog, builtin-names, call-hierarchy-identity и ещё 120.
+- **workspaceIndex** — Индекс проекта в памяти: модели файлов, Import, символы. Тесты: access-chain-types, active-closure-priority, argument-count, auto-import-catalog, base-class-agreement, builtin-names и ещё 121.
 
 ## server/src/diagnostics
 
@@ -348,7 +349,7 @@
 - **documentHighlights** — Подсветка всех мест имени под курсором. Тесты: language-features.
 - **hierarchyFeature** — Кто кого вызывает, кто от кого наследует и где реализация.
 - **symbolUsageHandlers** — Использования символа: подсветка вхождений, поиск ссылок, переименование.
-- **typeHierarchyProvider** — Иерархия классов и переход к реализациям. Тесты: type-hierarchy.
+- **typeHierarchyProvider** — Иерархия классов и переход к реализациям. Тесты: base-class-agreement, type-hierarchy.
 - **workspaceSymbolProvider** — Поиск символа по проекту: Ctrl+T. Тесты: interactive-features, workspace-catalog.
 
 ## server/src/features/search

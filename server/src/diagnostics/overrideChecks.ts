@@ -4,6 +4,8 @@ import {
     type Diagnostic
 } from "vscode-languageserver";
 
+import { sameUri } from "../core/identity/uriKey";
+import { uriModuleName } from "../core/uriFileName";
 import {
     countRslParameters,
     referenceParameterIndexes
@@ -62,6 +64,40 @@ function classIn(
         normalizeIdentifier(child.name) === wanted);
 }
 
+/** Класс, названный предком: свой или единственный видимый через Import. */
+function baseClass(
+    module: IIndexedModule,
+    index: WorkspaceIndex,
+    name: string
+): RslSymbol | undefined {
+    const own = classIn(module, name);
+
+    if (own) {
+        return own;
+    }
+
+    const imported = new Set(
+        index.findImportedSymbols(module.uri, name).map(item => item.uri)
+    );
+    const classes = [...imported].flatMap(uri => {
+        const found = classIn(index.getModule(uri), name);
+
+        return found ? [{ uri, found }] : [];
+    });
+
+    return classes.length === 1 && !hasTwin(index, name, classes[0].uri)
+        ? classes[0].found : undefined;
+}
+
+/** Есть ли такой же класс в файле с тем же именем: Import ведёт в оба. */
+function hasTwin(index: WorkspaceIndex, name: string, uri: string): boolean {
+    const wanted = normalizeIdentifier(uriModuleName(uri));
+
+    return index.catalog.findByName(name).some(item =>
+        item.kind === CompletionItemKind.Class && !sameUri(item.uri, uri) &&
+        normalizeIdentifier(uriModuleName(item.uri)) === wanted);
+}
+
 /** Одинаковы ли множества параметров, передаваемых по ссылке. */
 function sameReferenceParameters(left: string, right: string): boolean {
     const first = referenceParameterIndexes(left);
@@ -98,22 +134,10 @@ export function addOverrideDiagnostics(
          * встречается в нескольких файлах, и сравнение с чужим классом дало бы
          * уверенную неправду.
          */
-        const baseUri = index.catalog.classDeclaringUri(
-            module.uri,
-            derived.baseClassName
-        );
-
-        if (!baseUri) {
-            continue;
-        }
-
-        const base = classIn(
-            baseUri === module.uri ? module : index.getModule(baseUri),
-            derived.baseClassName
-        );
+        const base = baseClass(module, index, derived.baseClassName);
 
         if (!base) {
-            /* Подробной модели базового класса нет: сравнивать не с чем. */
+            /* Не определился или без подробной модели: сравнивать не с чем. */
             continue;
         }
 

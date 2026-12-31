@@ -1,3 +1,4 @@
+import type { RslClassTree } from "../../analysis/imports/classTree";
 import { classNameAt } from "./classNameAt";
 import type { RslCallHierarchyProvider } from "./callHierarchyProvider";
 import type {
@@ -7,6 +8,7 @@ import { parsedRequestDocument } from "../requestHelpers";
 import {
     findRslImplementations,
     prepareRslTypeHierarchy,
+    rslNavigationClassTree,
     rslSubtypes,
     rslSupertypes
 } from "./typeHierarchyProvider";
@@ -16,7 +18,9 @@ export function registerRslHierarchy(
     environment: IRslLanguageFeatureEnvironment,
     calls: RslCallHierarchyProvider
 ): void {
-    const { connection, index } = environment;
+    const { connection, index, resolver } = environment;
+    const tree = (): RslClassTree =>
+        rslNavigationClassTree(index, resolver.platformModuleCatalog);
 
     connection.languages.callHierarchy.onPrepare(async (
         params,
@@ -63,7 +67,8 @@ export function registerRslHierarchy(
         return findRslImplementations(
             index,
             name,
-            document.uri
+            document.uri,
+            tree()
         );
     });
 
@@ -94,17 +99,19 @@ export function registerRslHierarchy(
         );
         const items = prepareRslTypeHierarchy(
             index,
-            name
+            name,
+            document.uri,
+            tree()
         );
 
         return items.length > 0 ? items : null;
     });
 
     typeHierarchy?.onSupertypes(params =>
-        rslSupertypes(index, params.item));
+        rslSupertypes(index, params.item, tree()));
 
     typeHierarchy?.onSubtypes(params =>
-        rslSubtypes(index, params.item));
+        rslSubtypes(index, params.item, tree()));
 
     connection.languages.callHierarchy.onIncomingCalls((
         params,

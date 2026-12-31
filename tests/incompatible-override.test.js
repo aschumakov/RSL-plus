@@ -183,6 +183,22 @@ test("базовый класс в другом файле тоже сравни
     assert.strictEqual(found.length, 1, "сигнатура из зависимости учтена");
 });
 
+test("предок виден через цепочку Import и с расширением", () => {
+    const index = new WorkspaceIndex();
+    const bridge = "file:///d:/override/bridge.mac";
+
+    index.registerWorkspaceFiles([MAIN, LIBRARY, bridge]);
+    index.updateOpenModule(LIBRARY,
+        "Class Base\n  Macro Handle(a, b)\n  End;\nEnd;\n", 1);
+    index.updateOpenModule(bridge, "Import \"library.mac\";\n", 1);
+
+    const module = index.updateOpenModule(MAIN,
+        "Import bridge;\nClass(Base) Child\n  Macro Handle(a)\n  End;\nEnd;\n", 1);
+
+    assert.strictEqual(new RslDiagnosticEngine().buildLocal(module, index)
+        .filter(item => item.code === "incompatible-override").length, 1);
+});
+
 test("неоднозначный базовый класс: правило молчит", () => {
     const library = [
         "Class Base",

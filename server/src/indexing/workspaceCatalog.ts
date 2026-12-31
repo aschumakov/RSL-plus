@@ -4,7 +4,8 @@ import { positionAtOffset } from "../core/documentPosition";
 
 import {
     descriptorKind,
-    type IRslDeclarationDescriptor
+    type IRslDeclarationDescriptor,
+    type IRslDefinitionRanges
 } from "../analysis/declarationExtractor";
 import {
     normalizeModuleName,
@@ -19,7 +20,6 @@ import {
     type SymbolId
 } from "../symbols/rslSymbol";
 
-import { uriModuleName } from "../core/uriFileName";
 /**
  * Постоянный каталог символов проекта.
  *
@@ -96,6 +96,8 @@ export interface IRslCatalogSource {
     imports: readonly string[];
     fileReferences?: readonly string[];
     lex?: { lineStarts: readonly number[] };
+    /** Строки объявлений: у закрытого файла начал строк нет. */
+    definitionRanges?: IRslDefinitionRanges;
 }
 
 export interface IRslCatalogStats {
@@ -193,15 +195,20 @@ export class WorkspaceCatalog {
         const symbols: IRslCatalogSymbol[] = [];
         const exports = new Set<string>();
         const lineStarts = module.lex?.lineStarts || [0];
+        /* У открытого файла точнее текст: правка сдвигает и готовые места. */
+        const ranges = lineStarts.length > 1
+            ? undefined : module.definitionRanges;
+        const placeOf = (symbol: RslSymbol, start: number): IRslTextPlace =>
+            ranges?.get(symbol)?.start || positionAt(lineStarts, start);
 
         for (const child of module.symbolTree.children) {
-            const added = append(symbols, module.uri, child, "", lineStarts);
+            const added = append(symbols, module.uri, child, "", placeOf);
 
             if (added && !child.isPrivate) {
                 exports.add(added.normalized);
             }
 
-            appendMembers(symbols, module.uri, child, child.name, lineStarts);
+            appendMembers(symbols, module.uri, child, child.name, placeOf);
         }
 
         this.commitRecord({
@@ -665,59 +672,6 @@ export class WorkspaceCatalog {
         this.revisionValue++;
     }
 
-    /**
-     * Где объявлен класс с этим именем, если смотреть из этого файла.
-     *
-     * Имя класса само по себе адреса не даёт: `Base` бывает в двух модулях
-     * проекта, и иерархия типов смешивала их наследников. Видно из файла
-     * либо своё объявление, либо объявление импортированного модуля —
-     * этого достаточно, чтобы отличить два одноимённых класса.
-     *
-     * undefined — не определилось: имени нет вовсе или его экспортируют
-     * несколько импортированных модулей. Тогда отсеивать нельзя: спрятать
-     * настоящего наследника хуже, чем показать лишнего.
-     */
-    classDeclaringUri(
-        fromUri: string,
-        className: string
-    ): string | undefined {
-        const wanted = normalizeIdentifier(className);
-        const candidates = this.byName.get(wanted);
-
-        if (!candidates) {
-            return undefined;
-        }
-
-        const isClass = (uri: string): boolean =>
-            (candidates.get(uri) || []).some(symbol =>
-                symbol.kind === CompletionItemKind.Class);
-
-        /* Своё объявление ближе любого импортированного. */
-        if (isClass(fromUri)) {
-            return fromUri;
-        }
-
-        const imported = new Set(
-            (this.modules.get(fromUri)?.imports || [])
-                .map(name => normalizeIdentifier(name))
-        );
-        const found: string[] = [];
-
-        for (const uri of candidates.keys()) {
-            if (!isClass(uri)) {
-                continue;
-            }
-
-            const moduleName = normalizeIdentifier(uriModuleName(uri));
-
-            if (imported.has(moduleName)) {
-                found.push(uri);
-            }
-        }
-
-        return found.length === 1 ? found[0] : undefined;
-    }
-
     /** Проект сменился: каталог прежнего проекта не годится. */
     clear(): void {
         this.modules.clear();
@@ -1084,21 +1038,26 @@ export class WorkspaceCatalog {
     };
 }
 
+interface IRslTextPlace {
+    line: number;
+    character: number;
+}
+
 /** Члены класса, а у вложенного класса — и его собственные. */
 function appendMembers(
     result: IRslCatalogSymbol[],
     uri: string,
     owner: RslSymbol,
     path: string,
-    lineStarts: readonly number[]
+    placeOf: (symbol: RslSymbol, start: number) => IRslTextPlace
 ): void {
     if (owner.kind !== CompletionItemKind.Class) {
         return;
     }
 
     for (const member of owner.children) {
-        append(result, uri, member, path, lineStarts);
-        appendMembers(result, uri, member, path + "." + member.name, lineStarts);
+        append(result, uri, member, path, placeOf);
+        appendMembers(result, uri, member, path + "." + member.name, placeOf);
     }
 }
 
@@ -1134,7 +1093,7 @@ function append(
     uri: string,
     symbol: RslSymbol,
     container: string,
-    lineStarts: readonly number[]
+    placeOf: (symbol: RslSymbol, start: number) => IRslTextPlace
 ): IRslCatalogSymbol | undefined {
     if (!symbol.name) {
         return undefined;
@@ -1142,7 +1101,7 @@ function append(
 
     const start = symbol.selectionRange?.start ?? symbol.range.start;
     const end = symbol.selectionRange?.end ?? symbol.range.end;
-    const position = positionAt(lineStarts, start);
+    const position = placeOf(symbol, start);
 
     const record: IRslCatalogSymbol = {
         name: symbol.name,

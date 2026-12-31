@@ -4,6 +4,7 @@ import { sameUri, uriKey } from "../../core/identity/uriKey";
 import type { IRslCatalogSymbol } from "../../indexing/workspaceCatalog";
 import { normalizeIdentifier } from "../../parsing/lexer";
 import type { WorkspaceIndex } from "../../workspaceIndex";
+import { findRslBaseClass, type IRslBaseClass } from "./baseClass";
 import type { RslImporterNames } from "./importerNames";
 
 /** Класс проекта; вложенный — путём «Внешний.Вложенный». */
@@ -21,7 +22,9 @@ export interface IRslClassPlace {
 export class RslClassTree {
     constructor(
         private readonly index: WorkspaceIndex,
-        private readonly names: RslImporterNames
+        private readonly names: RslImporterNames,
+        /** См. IRslBaseClassSearch.byNameAlone. */
+        private readonly byNameAlone = false
     ) {}
 
     /** Свой член класса, без унаследованных. */
@@ -36,22 +39,59 @@ export class RslClassTree {
     ancestors(place: IRslClassPlace): IRslClassPlace[] {
         return this.walk([place], item => {
             const symbol = this.symbolOf(item);
-            const base = symbol && this.baseOf(symbol);
 
-            return base ? [base] : [];
+            return symbol ? this.basesOf(symbol).map(placeOf) : [];
         }).slice(1);
     }
 
     /** Наследники всех этих классов; сами они тоже в ответе. */
     withDescendants(places: readonly IRslClassPlace[]): IRslClassPlace[] {
-        return this.walk(places, item =>
-            this.index.catalog.implementationsOf(lastName(item.path))
-                .filter(heir => {
-                    const base = this.baseOf(heir);
+        return this.walk(places, item => this.heirsOf(item).map(placeOf));
+    }
 
-                    return base !== undefined && keyOf(base) === keyOf(item);
-                })
-                .map(placeOf));
+    /** Прямые наследники, в том числе те, чей предок — один из тёзок. */
+    heirsOf(place: IRslClassPlace): IRslCatalogSymbol[] {
+        const wanted = keyOf(place);
+
+        return this.index.catalog.implementationsOf(lastName(place.path))
+            .filter(heir => this.basesOf(heir)
+                .some(base => keyOf(placeOf(base)) === wanted));
+    }
+
+    /** Прямой предок; несколько — если неизвестно, какой из них. */
+    basesOf(symbol: IRslCatalogSymbol): readonly IRslCatalogSymbol[] {
+        const { found, doubtful } = this.baseOf(symbol);
+
+        return found ? [found] : doubtful;
+    }
+
+    /** Предок, если он определился; тёзки ответом не считаются. */
+    baseOf(symbol: IRslCatalogSymbol): IRslBaseClass<IRslCatalogSymbol> {
+        return symbol.baseClassName
+            ? this.find(
+                symbol.uri, symbol.baseClassName, symbol.container,
+                item => item.symbolId !== symbol.symbolId ||
+                    !sameUri(item.uri, symbol.uri)
+            )
+            : { doubtful: [] };
+    }
+
+    /**
+     * О каком классе речь, если его имя стоит в этом файле.
+     *
+     * Несколько — выбрать нельзя: файл сам объявляет одноимённые в разных
+     * областях или не видит ни одного.
+     */
+    seenFrom(uri: string, name: string): readonly IRslCatalogSymbol[] {
+        const own = this.classesNamed(name).filter(item => sameUri(item.uri, uri));
+
+        if (own.length > 0) {
+            return own;
+        }
+
+        const { found, doubtful } = this.find(uri, name, "", () => true);
+
+        return found ? [found] : doubtful;
     }
 
     classesOf(uri: string): IRslClassPlace[] {
@@ -63,7 +103,7 @@ export class RslClassTree {
         return [place, ...this.ancestors(place)].flatMap(item => {
             const symbol = this.symbolOf(item);
 
-            return symbol?.baseClassName && !this.baseOf(symbol)
+            return symbol?.baseClassName && this.basesOf(symbol).length === 0
                 ? [{ uri: item.uri, name: symbol.baseClassName }] : [];
         });
     }
@@ -94,32 +134,29 @@ export class RslClassTree {
     }
 
     /** База ищется там, где объявлен сам класс: рядом, в файле, в Import. */
-    private baseOf(symbol: IRslCatalogSymbol): IRslClassPlace | undefined {
-        if (!symbol.baseClassName) {
-            return undefined;
-        }
+    private find(
+        uri: string,
+        name: string,
+        container: string,
+        isOther: (item: IRslCatalogSymbol) => boolean
+    ): IRslBaseClass<IRslCatalogSymbol> {
+        const around = container ? normalizePath(container).split(".") : [];
 
-        const named = this.classesNamed(symbol.baseClassName)
-            .filter(item => item.symbolId !== symbol.symbolId ||
-                !sameUri(item.uri, symbol.uri));
-        const around = symbol.container ? symbol.container.split(".") : [];
-
-        for (let depth = around.length; depth >= 0; depth--) {
-            const container = around.slice(0, depth).join(".");
-            const near = named.find(item =>
-                sameUri(item.uri, symbol.uri) &&
-                samePath(item.container, container));
-
-            if (near) {
-                return placeOf(near);
-            }
-        }
-
-        const [owner] = this.names.leadsFrom(symbol.uri, symbol.baseClassName);
-        const found = owner !== undefined && named.find(item =>
-            item.container === "" && sameUri(item.uri, owner));
-
-        return found ? placeOf(found) : undefined;
+        return findRslBaseClass({
+            name,
+            named: this.classesNamed(name).filter(isOther),
+            scopes: [...around, ""].map((_part, at) =>
+                around.slice(0, around.length - at).join(".")),
+            scopeOf: item => sameUri(item.uri, uri)
+                ? normalizePath(item.container) : undefined,
+            isOpen: item => !item.container && !item.isPrivate,
+            fileOf: item => uriKey(item.uri),
+            searchOrder: () =>
+                [...this.names.searchOrder(uri)].map(item => uriKey(item)),
+            fromImporters: () =>
+                this.names.ownersOf(uri, name).map(item => uriKey(item)),
+            byNameAlone: this.byNameAlone
+        });
     }
 
     private classesNamed(name: string): IRslCatalogSymbol[] {
@@ -128,7 +165,7 @@ export class RslClassTree {
     }
 }
 
-function placeOf(symbol: IRslCatalogSymbol): IRslClassPlace {
+export function placeOf(symbol: IRslCatalogSymbol): IRslClassPlace {
     return {
         uri: symbol.uri,
         path: (symbol.container ? symbol.container + "." : "") + symbol.name

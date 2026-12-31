@@ -7,7 +7,10 @@ import {
 import { splitRslDottedName } from "../analysis/declarationPath";
 import { readRslAccessChain } from "../analysis/accessChain";
 import type { IRslClassMember } from "../analysis/fastClassChain";
+import { RslClassTree } from "../analysis/imports/classTree";
+import { RslImporterNames } from "../analysis/imports/importerNames";
 import { RslObjectDoubts } from "../analysis/objectTypeCertainty";
+import { sameUri } from "../core/identity/uriKey";
 import {
     type IRslToken,
     isSymbolToken,
@@ -133,6 +136,14 @@ export function createRslMemberChecker(
     /* Нужны только перед сообщением: в обычном файле не создаются вовсе. */
     let doubts: RslObjectDoubts | undefined;
 
+    let tree: RslClassTree | undefined;
+    const classTree = (): RslClassTree => tree ??= new RslClassTree(
+        resolver.workspaceIndex,
+        new RslImporterNames(
+            resolver.workspaceIndex, resolver.platformModuleCatalog
+        )
+    );
+
     const hasProjectDerived = (set: IRslMemberSet): boolean => {
         const level = set.levels[0];
 
@@ -167,12 +178,9 @@ export function createRslMemberChecker(
              * класс. undefined трактуем консервативно: каталог ещё не доказал,
              * что это ДРУГОЙ одноимённый класс.
              */
-            const declared = catalog.classDeclaringUri(
-                symbol.uri,
-                symbol.baseClassName
-            );
+            const { found } = classTree().baseOf(symbol);
 
-            return declared === undefined || declared === targetUri;
+            return found === undefined || sameUri(found.uri, targetUri);
         });
 
         /*

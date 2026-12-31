@@ -3,11 +3,14 @@
  * и для видимости приватных членов.
  *
  * Класс определяется файлом и местом объявления, а не именем: одноимённых в
- * проекте сотни. Предок ищется так, как его ищет код: в областях вокруг
- * самого класса, в его файле, затем в Import по порядку.
+ * проекте сотни. Который из них предок, решает findRslBaseClass — то же
+ * правило, что в редакторе.
  */
 
-import { platformClass } from "../builtins/platformReference";
+import {
+    findRslBaseClass,
+    type IRslBaseClass
+} from "../analysis/imports/baseClass";
 import { addToGroup } from "../core/groups";
 import type { IRslCatalogRecord } from "../indexing/catalogStore";
 import type { RslCliCatalog } from "../indexing/projectCatalog";
@@ -26,15 +29,12 @@ export interface ILineageFile {
     library?: IFoundDeclaration["library"];
 }
 
-interface IBaseAnswer {
-    found?: IFoundDeclaration;
-    /** Через Import предок не виден, а классов с таким именем несколько. */
-    doubtful: readonly IFoundDeclaration[];
-}
+type IBaseAnswer = IRslBaseClass<IFoundDeclaration>;
 
+/** Подключивших больше — спор одноимённых классов не решается. */
+const MAX_JUDGES = 50;
 /** Область самого файла: у вложенных областей — место их объявления. */
 const FILE_SCOPE = -1;
-const NOTHING: IBaseAnswer = { doubtful: [] };
 
 export class RslClassLineage {
     private readonly byName = new Map<string, IFoundDeclaration[]>();
@@ -43,13 +43,17 @@ export class RslClassLineage {
     /** Что может стоять вокруг класса: Macro и классы файла по порядку. */
     private readonly holders = new Map<string, IFoundDeclaration[]>();
     private readonly searchOrder = new Map<string, readonly string[]>();
+    private readonly files: readonly ILineageFile[];
+    private importers: Map<string, string[]> | undefined;
 
     /** Порядок файлов важен: из равных выбирается первый. */
     constructor(
         private readonly catalog: RslCliCatalog,
         files: Iterable<ILineageFile>
     ) {
-        for (const { file, record, library } of files) {
+        this.files = [...files];
+
+        for (const { file, record, library } of this.files) {
             const seen = new Set<number>();
 
             for (const found of allDeclarations(file, record)) {
@@ -135,49 +139,58 @@ export class RslClassLineage {
         const name = item.declaration.baseClassName;
 
         if (!name) {
-            return NOTHING;
+            return { doubtful: [] };
         }
 
         const own = keyOf(item);
-        const candidates = this.named(name).filter(other => keyOf(other) !== own);
-        const beside = candidates.filter(other => other.file === item.file);
 
-        if (beside.length > 0) {
-            for (const scope of this.scopesOf(item)) {
-                const found = beside.find(other =>
-                    this.scopesOf(other)[0] === scope);
+        return findRslBaseClass({
+            name,
+            named: this.named(name).filter(other => keyOf(other) !== own),
+            scopes: this.scopesOf(item),
+            scopeOf: other => other.file === item.file
+                ? this.scopesOf(other)[0] : undefined,
+            isOpen: other => !other.hidden && !other.container,
+            fileOf: other => other.file,
+            searchOrder: () => this.orderFrom(item.file),
+            fromImporters: () => this.broughtTo(item.file, name),
+            byNameAlone: true
+        });
+    }
 
-                if (found) {
-                    return { found, doubtful: [] };
+    /** Откуда этот класс берут файлы, подключившие данный. */
+    private broughtTo(file: string, name: string): string[] {
+        const above = new Set([file]);
+
+        for (const item of above) {
+            (this.importersOf().get(item) || [])
+                .forEach(importer => above.add(importer));
+        }
+
+        above.delete(file);
+
+        const owners = new Set(this.named(name)
+            .filter(item => !item.hidden && !item.container)
+            .map(item => item.file));
+
+        return above.size > MAX_JUDGES ? [] : [...above].flatMap(judge =>
+            this.orderFrom(judge).find(item => owners.has(item)) || []);
+    }
+
+    /** Кто кого подключает: нужно только спорным классам. */
+    private importersOf(): Map<string, string[]> {
+        if (!this.importers) {
+            this.importers = new Map();
+
+            for (const { file, record } of this.files) {
+                for (const target of record.imports.flatMap(name =>
+                    this.catalog.resolveModule(name))) {
+                    addToGroup(this.importers, target, file);
                 }
             }
         }
 
-        /* Из другого файла видны только открытые классы верхнего уровня. */
-        const open = candidates.filter(other => other.file !== item.file &&
-            !other.hidden && !other.container);
-        const platform = open.length > 0 && platformClass(name) !== undefined;
-
-        if (open.length > 1 || platform) {
-            for (const file of this.orderFrom(item.file)) {
-                const found = open.find(other => other.file === file);
-
-                if (found) {
-                    return { found, doubtful: [] };
-                }
-            }
-        }
-
-        /*
-         * Сам файл предка не подключает: его приносит тот, кто подключает
-         * файл. Единственный класс с таким именем — ответ, из нескольких
-         * выбирать нечем. Имя платформы без Import — это класс платформы.
-         */
-        return platform
-            ? NOTHING
-            : open.length === 1
-                ? { found: open[0], doubtful: [] }
-                : { doubtful: open };
+        return this.importers;
     }
 
     private orderFrom(file: string): readonly string[] {
