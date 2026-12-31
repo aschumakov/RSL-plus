@@ -11,6 +11,7 @@ import { normalizeIdentifier } from "../parsing/lexer";
 import type { RslProjectLinks } from "../analysis/projectLinks";
 import type { RslCliCatalog } from "../indexing/projectCatalog";
 import type { IRslFolderScope } from "./queryArguments";
+import { addToGroup } from "../core/groups";
 
 const SHOWN = 10;
 
@@ -28,7 +29,7 @@ export function orphanCalls(
         const file = catalog.relative(uriToPath(uri));
 
         if (!inside || inside.includes(file)) {
-            files.set(file, [...files.get(file) || [], line + 1]);
+            addToGroup(files, file, line + 1);
             count++;
         }
     }

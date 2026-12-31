@@ -34,6 +34,7 @@ import {
     readFullDeclarations,
     type RslCliCatalog
 } from "../indexing/projectCatalog";
+import { addToGroup } from "../core/groups";
 
 /**
  * Связи процедур: кого зовёт, кто зовёт, что заденет правка.
@@ -346,7 +347,7 @@ export class RslRelations {
                     continue;
                 }
 
-                byFile.set(name, [...(byFile.get(name) || []), item]);
+                addToGroup(byFile, name, item);
             }
 
             for (const [name, items] of byFile) {

@@ -30,7 +30,10 @@ export interface IFoundDeclaration {
     file: string;
     declaration: IRslDeclarationDescriptor;
     container?: { name: string };
-    /** Снаружи файла не видно: private, local или внутри Macro. */
+    /**
+     * Не видно оттуда, откуда смотрят: private, local или внутри Macro.
+     * С --in приватный член, доступный наследнику, сюда не относится.
+     */
     hidden?: boolean;
     /** Macro, внутри которого стоит объявление. */
     inside?: string;
@@ -119,8 +122,9 @@ export function searchedScope(
  * Подходящие объявления: сперва видимые через Import, затем скрытые.
  *
  * С --in порядок обратный: private самого файла заслоняет одноимённое из
- * Import, а чужие private из него не видны вовсе. Без него после проекта
- * идут модули библиотек, которые проект подключает.
+ * Import. Из чужих private видны только члены классов, от которых файл
+ * наследует, — и каждый сам по себе, что бы ещё ни нашлось. Поставка всегда
+ * помечена и идёт после проекта.
  *
  * Какие файлы и какие private смотреть, решается только здесь: точное имя,
  * часть имени и маска отличаются лишь тем, как сравнивают имя.
@@ -134,8 +138,9 @@ export function selectDeclarations(
     const scope = own ? visibleFiles(catalog, own) : catalog.files;
     const visible: IFoundDeclaration[] = [];
     const hidden: IFoundDeclaration[] = [];
-    /* Приватные члены классов из Import: нужны, только если другого нет. */
-    const inherited: IFoundDeclaration[] = [];
+    const supplied: IFoundDeclaration[] = [];
+    /* Предки классов файла: считаются, только если нашёлся чужой private. */
+    let bases: Set<string> | undefined;
 
     for (const file of scope) {
         /* Файлы по Import читаются свежими: индекс им не нужен. */
@@ -158,10 +163,27 @@ export function selectDeclarations(
         /* Файл в ответе: запись сверяется с диском, строки обязаны быть верны. */
         record = catalog.record(file, true);
 
-        if (record) {
-            for (const item of collect()) {
-                (!item.hidden ? visible : withHidden ? hidden : inherited)
-                    .push(item);
+        if (!record) {
+            continue;
+        }
+
+        const library = own && catalog.isLibraryFile(file)
+            ? "used" as const : undefined;
+
+        for (const found of collect()) {
+            const item = library ? { ...found, library } : found;
+
+            if (item.hidden && withHidden) {
+                hidden.push(item);
+            } else if (!item.hidden) {
+                (library ? supplied : visible).push(item);
+            } else if (own) {
+                bases ??= inheritedClasses(catalog, scope, own);
+
+                if (bases.has(classKey(file, item.container?.name))) {
+                    (library ? supplied : visible)
+                        .push({ ...item, hidden: undefined });
+                }
             }
         }
     }
@@ -173,9 +195,80 @@ export function selectDeclarations(
         return [...visible, ...hidden, ...library];
     }
 
-    return hidden.length + visible.length > 0
-        ? [...hidden, ...visible]
-        : inherited;
+    return [...hidden, ...visible, ...supplied];
+}
+
+const classKey = (file: string, name = ""): string =>
+    key(file) + "|" + normalizeIdentifier(name);
+
+/** Классы файла, в том числе private и объявленные внутри Macro. */
+function* fileClasses(
+    file: string,
+    record: IRslCatalogRecord
+): Iterable<IFoundDeclaration> {
+    for (const item of [
+        ...publicDeclarations(file, record.declarations),
+        ...hiddenDeclarations(file, record.details?.hidden)
+    ]) {
+        if (item.declaration.kind === "class") {
+            yield item;
+        }
+    }
+}
+
+/** Все предки классов файла: их приватные члены ему доступны. */
+function inheritedClasses(
+    catalog: RslCliCatalog,
+    scope: readonly string[],
+    own: string
+): Set<string> {
+    const classes = scope.flatMap(file => {
+        const record = catalog.record(file, true);
+
+        return record ? [...fileClasses(file, record)] : [];
+    });
+    const result = new Set<string>();
+    const pending = classes.filter(item => item.file === own);
+
+    for (const { declaration, file } of pending) {
+        const base = declaration.baseClassName &&
+            pickClass(catalog, classes, declaration.baseClassName, file);
+
+        if (base && !result.has(classKey(base.file, base.declaration.name))) {
+            result.add(classKey(base.file, base.declaration.name));
+            /* for…of дойдёт и до добавленного: предки предков. */
+            pending.push(base);
+        }
+    }
+
+    return result;
+}
+
+/**
+ * Класс, который назван предком в этом файле: свой, видимый через Import,
+ * затем любой. Чужой private-класс предком быть не может.
+ */
+export function pickClass(
+    catalog: RslCliCatalog,
+    classes: readonly IFoundDeclaration[],
+    name: string,
+    fromFile: string
+): IFoundDeclaration | undefined {
+    const wanted = normalizeIdentifier(name);
+    const candidates = classes.filter(item =>
+        normalizeIdentifier(item.declaration.name) === wanted &&
+        (!item.hidden || item.file === fromFile)
+    );
+
+    if (candidates.length <= 1) {
+        return candidates[0];
+    }
+
+    const visible = new Set(visibleFiles(catalog, fromFile).map(key));
+
+    return candidates.find(item => item.file === fromFile) ||
+        candidates.find(item => visible.has(key(item.file))) ||
+        candidates[0];
 }
 
 /** Дольше ответа не ждут: библиотека бывает и на сетевом диске. */
@@ -302,10 +395,23 @@ export function declarationLine(
         container: container?.name,
         note: item.library && "library",
         text: signature(declaration, container) +
-            (item.inside ? "  (внутри macro " + item.inside + ")" : "") +
+            (placeText(item) && "  " + placeText(item)) +
             (item.library ? LIBRARY_TITLES[item.library] : "")
     };
 }
+
+/** Чем закрыто объявление, у которого самого private не написано. */
+const placeText = ({ declaration, container, hidden, inside }: IFoundDeclaration): string =>
+    inside
+        ? "(внутри macro " + inside + ")"
+        : hidden && container && declaration.visibility === "public"
+            ? "(класс private)" : "";
+
+/** Почему объявление не видно всем: `private`, `local` или место, где стоит. */
+export const accessText = (item: IFoundDeclaration): string => [
+    item.declaration.visibility === "public" ? "" : item.declaration.visibility,
+    placeText(item)
+].filter(text => text).join(" ");
 
 /** Сигнатура в виде, близком к RSL: по ней агенту понятен вызов. */
 export function signature(

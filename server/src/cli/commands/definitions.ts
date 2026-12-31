@@ -6,11 +6,13 @@ import type {
     IRslDeclarationDescriptor
 } from "../../analysis/declarationExtractor";
 import { isRslOwner, splitRslDottedName } from "../../analysis/declarationPath";
+import { addToGroup } from "../../core/groups";
 import { canonicalPath } from "../../core/identity/filePath";
 import { decodeRslSourceText } from "../../core/textDecoding";
 import { normalizeIdentifier } from "../../parsing/lexer";
 import { RSL_CHECK_EXIT } from "../cliOutput";
 import {
+    accessText,
     declarationLine,
     findDefinitions,
     type IUnusedLibraryAnswer,
@@ -303,7 +305,7 @@ function declarationsByMask(
     const files = new Map<string, IFoundDeclaration[]>();
 
     for (const item of found) {
-        files.set(item.file, [...files.get(item.file) || [], item]);
+        addToGroup(files, item.file, item);
     }
 
     const rows = [...files].map(([file, items]) => ({
@@ -313,8 +315,8 @@ function declarationsByMask(
             .sort((left, right) =>
                 left.declaration.startLine - right.declaration.startLine)
             .map(item => fullName(item) + ":" +
-                (item.declaration.startLine + 1) +
-                (item.hidden ? " private" : ""))
+                [item.declaration.startLine + 1, accessText(item)]
+                    .filter(part => part).join(" "))
     })).sort((left, right) =>
         Number(left.library) - Number(right.library) ||
         left.relative.localeCompare(right.relative));

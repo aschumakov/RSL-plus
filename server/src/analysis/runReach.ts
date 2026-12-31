@@ -19,6 +19,7 @@ import type { RslCallEffects } from "./callEffects";
 import { visibleDeclaration } from "./calledDeclaration";
 import { collectRslCallSites, type IRslCallSite } from "./callSiteFacts";
 import { collectCodeUnits } from "./codeUnits";
+import { addToGroup } from "../core/groups";
 
 /** Запускают процедуру, имя которой бывает известно только при работе. */
 const CALL_BY_NAME = new Set([
@@ -117,7 +118,7 @@ export class RslRunReach {
             const name = normalizeIdentifier(node.name || "");
 
             if (name) {
-                own.set(name, [...own.get(name) || [], node]);
+                addToGroup(own, name, node);
             }
         }
 

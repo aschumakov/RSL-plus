@@ -1,6 +1,7 @@
 import * as path from "path";
 
 import type { IRslQueryArguments } from "./queryArguments";
+import { addToGroup } from "../core/groups";
 
 /**
  * Ответ команды: строки и их печать.
@@ -108,7 +109,7 @@ function groupedReferences(lines: readonly IQueryLine[]): string[] {
         for (const line of group) {
             const folder = path.posix.dirname(line.file);
 
-            folders.set(folder, [...(folders.get(folder) || []), place(line)]);
+            addToGroup(folders, folder, place(line));
         }
 
         for (const places of folders.values()) {

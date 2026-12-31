@@ -3,9 +3,8 @@ import {
     declarationLine,
     hiddenDeclarations,
     type IFoundDeclaration,
-    key,
-    searched,
-    visibleFiles
+    pickClass,
+    searched
 } from "../declarations";
 import {
     type IPlatformClass,
@@ -303,25 +302,4 @@ function platformHierarchy(
         summary: [parts.join(", ") + "; " + searched(catalog)],
         lines
     };
-}
-
-/** Класс по имени: сперва среди видимых из файла, затем любой. */
-function pickClass(
-    catalog: RslCliCatalog,
-    classes: readonly IFoundDeclaration[],
-    name: string,
-    fromFile: string
-): IFoundDeclaration | undefined {
-    const candidates = classes.filter(item =>
-        normalizeIdentifier(item.declaration.name) === name
-    );
-
-    if (candidates.length <= 1) {
-        return candidates[0];
-    }
-
-    const visible = new Set(visibleFiles(catalog, fromFile).map(key));
-
-    return candidates.find(item => visible.has(key(item.file))) ||
-        candidates[0];
 }

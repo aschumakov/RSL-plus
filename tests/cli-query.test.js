@@ -898,6 +898,82 @@ withProject("маска видит то же, что и точное имя: Imp
     }
 });
 
+withProject("приватный член виден наследнику, что бы ещё ни нашлось", async project => {
+    const write = (name, ...lines) =>
+        fs.writeFileSync(path.join(project.root, name), "\uFEFF" + lines.join("\r\n"), "utf8");
+
+    write("doc.mac", "Class TDoc()", "  Macro ReadDoc()", "  End;",
+        "  Private Macro Secret()", "  End;", "End;",
+        "Class TAlien()", "  Private Macro SecretAlien()", "  End;", "End;");
+    write("child.mac", "Import doc;", "Class (TDoc) TChild()", "End;");
+    write("grand.mac", "Import child;", "Macro Host()",
+        "  Class (TChild) TGrand()", "  End;", "End;");
+    write("plain.mac", "Import child;", "Macro Q()", "End;");
+    /* Одноимённый класс другого файла наследником TDoc не делает. */
+    write("twin.mac", "Import doc;", "Private Class TDoc()", "End;",
+        "Class (TDoc) TOwn()", "End;");
+
+    const both = ["doc.mac  TDoc.ReadDoc:2, TDoc.Secret:4 private"];
+    const open = ["doc.mac  TDoc.ReadDoc:2"];
+    const find = async (...argv) => (await run(project, "def", ...argv)).stdout;
+
+    for (const heir of ["child.mac", "grand.mac"]) {
+        assert.deepStrictEqual(await find("TDoc.*", "--in", heir), both, heir);
+        assert.deepStrictEqual(
+            await find("TDoc.Sec*|TDoc.Read*", "--in", heir), both, heir);
+        assert.deepStrictEqual(await find("Secret*", "--in", heir),
+            ["doc.mac  TDoc.Secret:4 private"], heir);
+    }
+
+    for (const stranger of ["plain.mac", "twin.mac"]) {
+        assert.deepStrictEqual(await find("TDoc.*", "--in", stranger), open, stranger);
+        assert.deepStrictEqual(await find("TDoc.Sec*", "--in", stranger), [], stranger);
+        assert.deepStrictEqual(await find("Secret", "--in", stranger), [], stranger);
+    }
+
+    const exact = await run(project, "def", "Secret", "--in", "child.mac");
+
+    assert.deepStrictEqual(exact.stdout, ["doc.mac:4  private macro TDoc.Secret()"]);
+    assert.doesNotMatch(exact.summary, /не видны/u);
+});
+
+withProject("поставка помечена и идёт после проекта и с --in", async project => {
+    const library = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-supply-"));
+
+    try {
+        fs.writeFileSync(path.join(library, "abank.mac"), "Macro RateBank()\r\nEnd;\r\n");
+        fs.writeFileSync(path.join(project.root, "zrates.mac"), "Macro RateZ()\r\nEnd;\r\n");
+        fs.writeFileSync(path.join(project.root, "user.mac"), "Import abank, zrates;\r\n");
+
+        const find = async (...argv) => (await run(project, ...argv,
+            "--in", "user.mac", "--library", library)).stdout;
+        const mask = await find("def", "Rate*");
+
+        assert.strictEqual(mask[0], "zrates.mac  RateZ:1");
+        assert.match(mask[1], /abank\.mac {2}RateBank:1 {2}\(библиотека\)$/u);
+        assert.match((await find("symbols", "Rate"))[1],
+            /macro RateBank\(\) {2}\(библиотека\)$/u);
+        assert.match((await find("def", "RateBank"))[0], / {2}\(библиотека\)$/u);
+    } finally {
+        fs.rmSync(library, { recursive: true, force: true });
+    }
+});
+
+withProject("маска называет, чем закрыто объявление", async project => {
+    fs.writeFileSync(path.join(project.root, "z.mac"), [
+        "Macro OuterR()", "  Macro InnerR()", "  End;", "End;",
+        "Local Macro LocalR()", "End;",
+        "Private Class TInnR()", "  Macro OpenR()", "  End;", "End;"
+    ].join("\r\n"));
+
+    assert.deepStrictEqual((await run(project, "def", "*nR|*rR|*lR|Open*")).stdout, [
+        "z.mac  OuterR:1, InnerR:2 (внутри macro OuterR), LocalR:5 local, " +
+        "TInnR:7 private, TInnR.OpenR:8 (класс private)"
+    ]);
+    assert.deepStrictEqual((await run(project, "def", "OpenR")).stdout,
+        ["z.mac:8  macro TInnR.OpenR()  (класс private)"]);
+});
+
 withProject("маски через |: каждая сравнивается по-своему", async project => {
     const write = name => {
         fs.mkdirSync(path.dirname(path.join(project.root, name)), { recursive: true });

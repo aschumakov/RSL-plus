@@ -502,6 +502,12 @@ export class RslCliCatalog {
         return [...files.values()];
     }
 
+    /** Файл поставки: лежит в библиотеке, а не в проекте. */
+    isLibraryFile(file: string): boolean {
+        return !isInsideRslRoot(this.contextRoot, file) &&
+            this.libraryPaths.some(library => isInsideRslRoot(library, file));
+    }
+
     /**
      * Файл модуля по имени из Import: проект, затем библиотеки.
      *
