@@ -473,6 +473,11 @@ class RenameCheck {
         for (const { line, objects, start } of this.memberPlaces(module)) {
             for (const chain of objects) {
                 const isRenamed = renamed.has(start);
+
+                if (isRenamed && this.hasNewMember(module, chain, start)) {
+                    return this.captured(module.uri, line);
+                }
+
                 const other = doubts.of(chain).classes.find(item =>
                     this.isHeir(item) ? !isRenamed
                         : isRenamed && this.hasOldMember(item));
@@ -531,6 +536,23 @@ class RenameCheck {
     private isHeir({ uri, symbol: { name } }: IIndexedSymbol): boolean {
         return this.heirs.some(heir => sameUri(heir.uri, uri) &&
             normalizeIdentifier(heir.path) === normalizeIdentifier(name));
+    }
+
+    /**
+     * Есть ли у объекта член с новым именем. Наследников верхнего уровня уже
+     * проверил withoutReading, а класс внутри Macro каталог не знает.
+     */
+    private hasNewMember(
+        module: IIndexedModule,
+        chain: readonly IRslAccessSegment[],
+        offset: number
+    ): boolean {
+        const owner = chain.length > 0 ? this.resolver.typeOfChain(
+            module.uri, module.symbolTree, chain
+        )?.found : undefined;
+
+        return owner !== undefined && this.resolver
+            .memberOf(module, owner, this.newName, offset) !== undefined;
     }
 
     /** Есть ли у класса член с тем же старым именем — свой или от предка. */

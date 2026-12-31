@@ -1091,6 +1091,16 @@ export class WorkspaceIndex {
     }
 
     /**
+     * То же для запомненного ответа: правка тела двигает объявление, а
+     * горячего набора, по которому ответ сверяют, не меняет.
+     */
+    live(found: IIndexedSymbol): IIndexedSymbol {
+        const symbol = this.liveSymbol(found.uri, found.symbol);
+
+        return symbol === found.symbol ? found : { ...found, symbol };
+    }
+
+    /**
      * Диапазон объявления по его межфайловой идентичности.
      *
      * Пусто, если модели файла в памяти нет или объявления в ней больше

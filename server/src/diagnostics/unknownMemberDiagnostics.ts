@@ -18,8 +18,8 @@ import {
     normalizeIdentifier
 } from "../parsing/lexer";
 import { isRslVariableSymbol } from "./nameCheckScopes";
-import type { RslScopeResolver } from "../scopeResolver";
-import type { IIndexedModule } from "../workspaceIndex";
+import { RSL_BUILTIN_URI, type RslScopeResolver } from "../scopeResolver";
+import type { IIndexedModule, IIndexedSymbol } from "../workspaceIndex";
 import {
     findRslMemberSetMember,
     getRslMemberSet,
@@ -407,7 +407,14 @@ export function createRslMemberChecker(
              */
             doubts ||= new RslObjectDoubts(module, resolver);
 
-            if (!doubts.of(readRslAccessChain(tokens, index - 1)).isCertain) {
+            const chain = readRslAccessChain(tokens, index - 1);
+
+            if (
+                !doubts.of(chain).isCertain ||
+                !isSetOf(set, resolver.typeOfChain(
+                    module.uri, module.symbolTree, chain
+                )?.found, module)
+            ) {
                 return undefined;
             }
 
@@ -447,6 +454,19 @@ export function createRslMemberChecker(
             };
         }
     };
+}
+
+/**
+ * Тот ли это класс. Состав найден по имени, а процедура другого файла отдаёт
+ * и объект закрытого класса, у которого через Import виден открытый тёзка.
+ */
+function isSetOf(
+    { levels: [level] }: IRslMemberSet,
+    found: IIndexedSymbol | undefined,
+    module: IIndexedModule
+): boolean {
+    return !found || !level || sameUri(found.uri, level.kind === "own"
+        ? module.uri : level.value.moduleUri || RSL_BUILTIN_URI);
 }
 
 /** Метод класса из .mac: у платформенных справка путает метод и свойство. */

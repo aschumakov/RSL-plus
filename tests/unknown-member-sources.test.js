@@ -21,6 +21,7 @@ const assert = require("assert");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
 const { getDefaults } = require("../server/out/defaults");
+const { buildRslDiagnostics } = require("../server/out/diagnostics");
 const {
     PlatformModuleCatalog
 } = require("../server/out/builtins/platformModuleCatalog");
@@ -327,6 +328,44 @@ test("состав и его полнота — один ответ на все�
         "подсказка обязана предлагать тот член, который проверка признаёт: " +
             members.slice(0, 8).join(", ")
     );
+});
+
+test("класс объекта — закрытый тёзка: сообщения о чужом классе нет", () => {
+    const [main, kid] = ["main", "kid"]
+        .map(name => "file:///d:/member/" + name + "2.mac");
+    const open = "Class TDoc()\n  Macro GetFee()\n  End;\nEnd;\n";
+    const twin = "Import main2;\nPrivate Class TDoc()\n  Macro Own()\n  End;\nEnd;\n";
+    const found = (text, use, isOpen) => {
+        const index = new WorkspaceIndex();
+
+        index.registerWorkspaceFiles([main, kid, URI]);
+        index.updateExternalModule(main, open, 1);
+        index[isOpen ? "updateOpenModule" : "updateExternalModule"](
+            kid, twin + text, 1
+        );
+
+        return buildRslDiagnostics(
+            index.updateOpenModule(URI, "Import kid2;\n" + use, 1), index
+        ).filter(item => item.code === "unknown-member")
+            .map(item => item.message);
+    };
+
+    for (const isOpen of [false, true]) {
+        assert.deepStrictEqual(found(
+            "Macro TKid(): TDoc\n  return TDoc();\nEnd;\n",
+            "Macro A()\n  Var k = TKid();\n  k.Own();\nEnd;\n", isOpen
+        ), []);
+        assert.deepStrictEqual(found(
+            "Class TBox()\n  Var d: TDoc;\nEnd;\n",
+            "Macro A()\n  Var b = TBox();\n  b.d.Own();\nEnd;\n", isOpen
+        ), []);
+        /* Член предка-тёзки есть, а у открытого класса — нет. */
+        assert.deepStrictEqual(found(
+            "Class (TDoc) TKid()\nEnd;\n",
+            "Macro A()\n  Var k = TKid();\n  k.Own();\n  k.GetFee();\nEnd;\n",
+            isOpen
+        ), ["У TKid нет члена GetFee"]);
+    }
 });
 
 void runPlanned();

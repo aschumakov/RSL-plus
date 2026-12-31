@@ -68,8 +68,6 @@ export interface IRslSymbolInit {
     baseClassNames?: readonly string[];
     /** См. IRslDeclarationDescriptor.returnHints. */
     returnHints?: readonly string[];
-    /** См. IRslDeclarationDescriptor.returnClass. */
-    returnClass?: RslSymbol;
     children?: RslSymbol[];
 }
 
@@ -160,8 +158,6 @@ export class RslSymbol {
     readonly baseClassNames: readonly string[];
     /** Сводка return Macro без объявленного типа результата. */
     readonly returnHints: readonly string[];
-    /** Приватный класс, объект которого Macro отдаёт наружу. */
-    readonly returnClass: RslSymbol | undefined;
     readonly children: readonly RslSymbol[];
 
     constructor(init: IRslSymbolInit) {
@@ -193,7 +189,6 @@ export class RslSymbol {
         this.returnHints = init.returnHints && init.returnHints.length > 0
             ? Object.freeze([...init.returnHints])
             : NO_RETURN_HINTS;
-        this.returnClass = init.returnClass;
         this.children = Object.freeze([...(init.children || [])]);
         Object.freeze(this);
     }

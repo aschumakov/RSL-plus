@@ -549,7 +549,7 @@ export class WorkspaceCatalog {
                 built.occurrences
             );
 
-            if (added && descriptor.visibility !== "private") {
+            if (added && !added.isPrivate) {
                 built.exports.add(added.normalized);
             }
 
@@ -1164,7 +1164,7 @@ function appendDescriptor(
         line: descriptor.startLine,
         character: descriptor.startCharacter,
         container,
-        isPrivate: descriptor.visibility === "private",
+        isPrivate: descriptor.visibility !== "public",
         baseClassName: descriptor.baseClassName || ""
     };
 

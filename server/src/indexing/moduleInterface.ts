@@ -128,11 +128,15 @@ export function computeRslModuleInterface(
         level: number,
         member = false
     ): void => {
-        if (symbol.isPrivate && !(member && symbol.visibility === "private")) {
+        if (
+            symbol.isPrivate && symbol.kind !== CompletionItemKind.Class &&
+            !(member && symbol.visibility === "private")
+        ) {
             /*
-             * Непубличное снаружи не видно вовсе — ни само, ни его члены.
-             * Исключение — приватный член класса: он доступен наследнику,
-             * и его правка меняет проверки в файле наследника.
+             * Непубличное снаружи не видно вовсе. Исключения — приватный член
+             * класса, доступный наследнику, и закрытый класс, объекты и
+             * наследники которого видны: их правка меняет проверки в других
+             * файлах.
              *
              * И ещё ExecSql: выполнит ли она запрос с массивом, решает
              * приватная addParams, которой она его отдаёт.
@@ -171,15 +175,6 @@ export function computeRslModuleInterface(
          */
         for (const hint of symbol.returnHints) {
             mix(hint, ITEM_MARK);
-        }
-
-        if (symbol.returnClass) {
-            mix(symbol.returnClass.name, FIELD_MARK);
-            mix(symbol.returnClass.baseClassName, FIELD_MARK);
-
-            for (const member of symbol.returnClass.children) {
-                append(member, level + 2, true);
-            }
         }
 
         for (const child of symbol.children) {

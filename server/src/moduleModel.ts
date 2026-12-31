@@ -5,7 +5,7 @@
  * объявления, чтобы тысячи файлов помещались в память.
  */
 
-import { normalizeIdentifier, type IRslLexResult } from "./parsing/lexer";
+import type { IRslLexResult } from "./parsing/lexer";
 import {
     type IRslParseResult,
     parseRslSyntax
@@ -149,19 +149,6 @@ export function createExternalModuleSummaryFromOpenModel(
     const definitionRanges = model.definitionRanges
         ? new Map<RslSymbol, IExternalLocationRange>()
         : undefined;
-    /*
-     * Приватные классы файла — кандидаты в returnClass: внешняя сводка их
-     * не содержит, а Macro, отдающий такой объект, должен везти класс с
-     * собой. См. IRslDeclarationDescriptor.returnClass.
-     */
-    const privateClasses = new Map<string, RslSymbol>();
-
-    for (const child of model.symbolTree.children) {
-        if (child.kind === CompletionItemKind.Class && child.isPrivate) {
-            privateClasses.set(normalizeIdentifier(child.name), child);
-        }
-    }
-
     return {
         kind: "external",
         source: "",
@@ -169,8 +156,7 @@ export function createExternalModuleSummaryFromOpenModel(
         symbolTree: withoutCallableParameters(
             model.symbolTree,
             model.definitionRanges,
-            definitionRanges,
-            privateClasses
+            definitionRanges
         ),
         syntax: EMPTY_PARSE_RESULT,
         lex: EMPTY_LEX_RESULT,
@@ -190,39 +176,31 @@ function withoutCallableParameters(
     symbol: RslSymbol,
     /* Диапазоны прежнего дерева и карта, которую заполняет обход. */
     source: IRslDefinitionRanges | undefined,
-    target: Map<RslSymbol, IExternalLocationRange> | undefined,
-    privateClasses?: ReadonlyMap<string, RslSymbol>
+    target: Map<RslSymbol, IExternalLocationRange> | undefined
 ): RslSymbol {
     const children = isCallableKind(symbol.kind)
         ? []
         : symbol.children
             /*
-             * Непубличное во внешнюю сводку не входит — кроме приватных
-             * членов класса: их видит наследник из другого файла. Правило
-             * то же, что у компактного сканирования: иначе состав файла
-             * зависел бы от того, открывали его или нет.
+             * Непубличное во внешнюю сводку не входит — кроме закрытых
+             * классов и приватных членов: их видит наследник из другого
+             * файла. Правило то же, что у компактного сканирования: иначе
+             * состав файла зависел бы от того, открывали его или нет.
              */
-            .filter(child => !child.isPrivate || (
+            .filter(child => !child.isPrivate ||
+                child.kind === CompletionItemKind.Class || (
                 symbol.kind === CompletionItemKind.Class &&
                 child.visibility === "private"
             ))
             .map(child => withoutCallableParameters(
                 child,
                 source,
-                target,
-                privateClasses
+                target
             ));
     const sameChildren = children.length === symbol.children.length &&
         children.every((child, at) => child === symbol.children[at]);
-    const returned = symbol.returnClass || returnedPrivateClass(
-        symbol,
-        privateClasses
-    );
-    const returnClass = returned
-        ? withoutCallableParameters(returned, source, target)
-        : undefined;
 
-    const compacted = sameChildren && returnClass === symbol.returnClass
+    const compacted = sameChildren
         ? symbol
         : new RslSymbol({
         id: symbol.id,
@@ -242,7 +220,6 @@ function withoutCallableParameters(
         parameter: symbol.isParameter,
         baseClassName: symbol.baseClassName,
         returnHints: symbol.returnHints,
-        returnClass,
         children
     });
     const range = source?.get(symbol);
@@ -256,28 +233,6 @@ function withoutCallableParameters(
     }
 
     return compacted;
-}
-
-/** Приватный класс, который называет сводка return этого Macro. */
-function returnedPrivateClass(
-    symbol: RslSymbol,
-    privateClasses: ReadonlyMap<string, RslSymbol> | undefined
-): RslSymbol | undefined {
-    if (!privateClasses || privateClasses.size === 0 || symbol.isPrivate) {
-        return undefined;
-    }
-
-    for (const hint of symbol.returnHints) {
-        const found = privateClasses.get(
-            normalizeIdentifier(hint.slice(hint.indexOf(":") + 1))
-        );
-
-        if (found) {
-            return found;
-        }
-    }
-
-    return undefined;
 }
 
 export function compactOpenModuleModel(

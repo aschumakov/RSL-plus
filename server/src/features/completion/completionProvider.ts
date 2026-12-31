@@ -712,7 +712,7 @@ export class RslCompletionProvider {
             const from = imported.uri.replace(/^.*[/\\]/, "");
 
             for (const symbol of imported.symbolTree.children) {
-                if (symbol.visibility === "private") {
+                if (symbol.isPrivate) {
                     continue;
                 }
 

@@ -150,7 +150,7 @@ export class RslVariableTypes extends RslResolverPart {
             tree,
             token.value,
             offset
-        );
+        ).typeName;
 
         return this.parts.classes.isResolvableTypeName(uri, tree, assigned)
             ? assigned
@@ -247,7 +247,7 @@ export class RslVariableTypes extends RslResolverPart {
             symbol.name,
             offset,
             symbol
-        );
+        ).typeName;
 
         return this.parts.classes.isResolvableTypeName(uri, tree, assigned)
             ? assigned

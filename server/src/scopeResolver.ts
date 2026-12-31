@@ -237,6 +237,17 @@ export class RslScopeResolver {
         return this.parts.members.typeOfMember(uri, symbolTree, owner, segment);
     }
 
+    /** Член с этим именем у класса или у его предка. */
+    memberOf(
+        { symbolTree, uri }: IIndexedModule,
+        owner: IIndexedSymbol,
+        name: string,
+        offset: number
+    ): IIndexedSymbol | undefined {
+        return this.parts.hierarchy
+            .resolveMemberInHierarchy(uri, symbolTree, offset, owner, name);
+    }
+
     /**
      * Обычное разрешение имени: только то, что видно компилятору в этой точке.
      */

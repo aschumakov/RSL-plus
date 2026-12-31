@@ -189,9 +189,10 @@ function typeAt(context, text, shift) {
             .find(item => item.name.toLowerCase() === name);
 
         assert.deepStrictEqual(byName("svc").returnHints, ["call:CSvc"]);
-        assert.strictEqual(byName("svc").returnClass.name, "CSvc");
+        /* Класс закрыт, но объект его видно: он среди объявлений файла. */
+        assert.strictEqual(byName("csvc").visibility, "private");
         assert.ok(
-            byName("svc").returnClass.children.some(item => item.name === "Send")
+            byName("csvc").children.some(item => item.name === "Send")
         );
         assert.deepStrictEqual(byName("wrap").returnHints, ["call:Factory"]);
         /* Литерал — сводки нет; ветки с разными классами — сводка есть, а
@@ -201,10 +202,6 @@ function typeAt(context, text, shift) {
             byName("mixed").returnHints.sort(),
             ["call:COther", "call:CSvc"]
         );
-        /* Публичная процедура в сводке — класс не нужен: её и так видно. */
-        assert.strictEqual(byName("wrap").returnClass, undefined);
-        /* Приватный класс в общий список объявлений не попал. */
-        assert.ok(!snapshot.declarations.some(item => item.name === "CSvc"));
     });
 
     await test("сводка: присваивание внутри Macro важнее соседних", () => {
@@ -238,7 +235,8 @@ function typeAt(context, text, shift) {
             .find(item => item.name === "svc");
 
         assert.ok(svc.returnHints.length > 0, "сводка потеряна");
-        assert.strictEqual(svc.returnClass && svc.returnClass.name, "CSvc");
+        assert.ok(closed.symbolTree.children
+            .some(item => item.name === "CSvc" && item.isPrivate));
     });
 
     await test("правка return меняет интерфейс модуля", () => {

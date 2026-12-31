@@ -376,6 +376,20 @@ test("только что добавленный Import уже действуе�
     );
 });
 
+test("закрытые классы подключённого файла не предлагаются", async () => {
+    const registry = createRegistry({
+        source: "Import lib;\nMacro Work()\n  TDo\nEnd;",
+        others: {
+            [REMOTE]: ["Private", "Local", ""].map(word =>
+                word + " Class TDoc" + word + "()\nEnd;").join("\n")
+        }
+    });
+    const labels = (await completeItems(registry, "  TDo"))
+        .map(item => item.label).filter(label => /^TDoc/.test(label));
+
+    assert.deepStrictEqual(labels, ["TDoc"]);
+});
+
 test("удалённый Import перестаёт действовать", async () => {
     const registry = createRegistry({
         source: [

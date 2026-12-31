@@ -237,10 +237,15 @@ export class RslObjectDoubts {
         const { module, resolver } = this;
         const { symbolTree } = module;
         const chain = uri === module.uri ? this.valueAt(offset) : [];
-        /* `T = S` вывод типа не разбирает: чей там объект, скажет цепочка. */
-        const found = typeName
-            ? resolver.resolveTypeName(module.uri, symbolTree, typeName)
-            : resolver.typeOfChain(module.uri, symbolTree, chain)?.found;
+        /*
+         * `T = S` вывод типа не разбирает: чей там объект, скажет цепочка. Она
+         * же отличит закрытый класс чужого файла от открытого тёзки.
+         */
+        const exact = chain.length > 0
+            ? resolver.typeOfChain(module.uri, symbolTree, chain)?.found
+            : undefined;
+        const found = exact || typeName &&
+            resolver.resolveTypeName(module.uri, symbolTree, typeName);
 
         return united([
             this.of(chain), { isCertain: true, classes: found ? [found] : [] }

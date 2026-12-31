@@ -82,7 +82,7 @@ function baseClass(
     const classes = [...imported].flatMap(uri => {
         const found = classIn(index.getModule(uri), name);
 
-        return found ? [{ uri, found }] : [];
+        return found && !found.isPrivate ? [{ uri, found }] : [];
     });
 
     return classes.length === 1 && !hasTwin(index, name, classes[0].uri)

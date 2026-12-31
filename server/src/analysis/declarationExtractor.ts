@@ -88,14 +88,6 @@ export interface IRslDeclarationDescriptor {
      * результата по его return иначе нечем. См. scanRslReturnHints.
      */
     returnHints?: string[];
-    /**
-     * Приватный класс файла, объект которого макрос отдаёт наружу.
-     *
-     * Синглтон возвращает объект Private-класса: имя класса другим файлам
-     * не видно, а объект и его члены — видны. Такой класс в объявления
-     * файла не входит, поэтому едет здесь, вместе с макросом.
-     */
-    returnClass?: IRslDeclarationDescriptor;
     baseClassName?: string;
     typeName?: string;
     /**
@@ -119,7 +111,8 @@ export interface IRslDeclarationDescriptor {
 
 /**
  * Объявление, которого снаружи файла не видно: private, local или вложенное
- * в Macro.
+ * в Macro. Закрытый класс файла — не здесь, а среди declarations: снаружи
+ * видны его объекты и наследники.
  *
  * Через Import до него не дойти, поэтому среди declarations его нет: там оно
  * стало бы ложной целью перехода и Ctrl+T. Но человек и агент спрашивают
@@ -182,7 +175,10 @@ interface IBlockFrame {
 }
 
 export interface ICompactDeclarationOptions {
-    /** Outline видит private/local, external summary хранит только exports. */
+    /**
+     * Outline видит все private и local, внешняя сводка — лишь закрытые классы
+     * и приватные члены: см. isExternal.
+     */
     includePrivate?: boolean;
     /** Fast Snapshot передаёт уже готовый lexer result без второго прохода. */
     tokens?: readonly IRslToken[];
@@ -217,8 +213,6 @@ export interface ICompactDeclarationOptions {
      * declarations (см. IRslHiddenDeclaration).
      */
     includeDetails?: boolean;
-    /** Не искать приватные классы для returnClass: внутренний вызов. */
-    skipReturnClasses?: boolean;
     /**
      * Не собирать сводку return вовсе.
      *
@@ -449,13 +443,17 @@ export function extractCompactDeclarations(
          * В RSL приватное закрыто от чужих, но не от наследников, а наследник
          * часто живёт в другом файле. Без этих членов в сводке строгий режим
          * объявлял унаследованное поле неопределённым. От посторонних их
-         * закрывает visibility: см. canAccessPrivateMembers. Приватное имя
-         * модуля и LOCAL не видны никому снаружи и в сводку не входят.
+         * закрывает visibility: см. canAccessPrivateMembers.
+         *
+         * Закрытый класс тоже попадает, хотя через Import его не взять:
+         * снаружи видны его объекты и наследники. Без него предком открытого
+         * класса оказывался одноимённый из другого файла, и F2 правил чужой
+         * метод. Остальное приватное и LOCAL снаружи не видно никому.
          */
         const isInheritable = modifier === "private" && !insideMacro &&
             currentClass !== undefined;
         const isExternal = options.includePrivate === true ||
-            !privateModifier || isInheritable;
+            !privateModifier || isInheritable || keyword === "class";
 
         if (keyword === "macro" || keyword === "class") {
             const classHeader = keyword === "class"
@@ -616,20 +614,6 @@ export function extractCompactDeclarations(
 
     if (options.skipReturnHints !== true) {
         markReturnHints(rootSymbols, collectRslReturnFacts(sourceTokens));
-    }
-
-    if (
-        options.includePrivate !== true &&
-        options.skipReturnClasses !== true &&
-        options.skipReturnHints !== true
-    ) {
-        attachReturnClasses(rootSymbols, sourceTokens, () => extractCompactDeclarations(text, {
-            ...options,
-            tokens: sourceTokens,
-            includePrivate: true,
-            includeDetails: false,
-            skipReturnClasses: true
-        }).declarations);
     }
 
     return {
@@ -1075,106 +1059,6 @@ function markReturnHints(
 
         markReturnHints(item.children, facts);
     }
-}
-
-/**
- * Приватные классы, которые публичные Macro отдают наружу.
- *
- * Полный состав с приватным читается вторым проходом и только тогда, когда
- * сводка return назвала имя, которого среди публичных объявлений нет: у
- * подавляющего большинства файлов второго прохода не бывает.
- */
-function attachReturnClasses(
-    descriptors: readonly IRslDeclarationDescriptor[],
-    tokens: readonly IRslToken[],
-    readAll: () => readonly IRslDeclarationDescriptor[]
-): void {
-    const known = new Set(descriptors.map(item => normalizeIdentifier(item.name)));
-    let classes: Set<string> | undefined;
-    /*
-     * Второй проход нужен, только если return называет класс этого файла.
-     * Чаще return зовёт процедуру другого модуля (`return execSQLselect(…)`):
-     * её среди публичных объявлений тоже нет, и прежде на каждом таком
-     * файле состав читался дважды — каталог проекта строился на 1,5 с
-     * дольше. Имена классов файла собираются одним просмотром токенов.
-     */
-    const wanted = descriptors.filter(item =>
-        item.kind === "macro" &&
-        item.returnHints?.some(hint => {
-            const name = normalizeIdentifier(hint.slice(hint.indexOf(":") + 1));
-
-            if (known.has(name)) {
-                return false;
-            }
-
-            classes ??= classNamesOf(tokens);
-            return classes.has(name);
-        })
-    );
-
-    if (wanted.length === 0) {
-        return;
-    }
-
-    const privateClasses = new Map<string, IRslDeclarationDescriptor>();
-
-    for (const item of readAll()) {
-        if (item.kind === "class" && item.visibility !== "public") {
-            privateClasses.set(normalizeIdentifier(item.name), item);
-        }
-    }
-
-    for (const item of wanted) {
-        for (const hint of item.returnHints || []) {
-            const found = privateClasses.get(
-                normalizeIdentifier(hint.slice(hint.indexOf(":") + 1))
-            );
-
-            if (found) {
-                item.returnClass = found;
-                break;
-            }
-        }
-    }
-}
-
-/** classNamesIn для последнего массива токенов: см. collectRslReturnFacts. */
-function classNamesOf(tokens: readonly IRslToken[]): Set<string> {
-    if (lastClassNames?.tokens !== tokens) {
-        lastClassNames = { tokens, names: classNamesIn(tokens) };
-    }
-
-    return lastClassNames.names;
-}
-
-let lastClassNames: {
-    tokens: readonly IRslToken[];
-    names: Set<string>;
-} | undefined;
-
-/** Имена всех классов файла: `Class [(База)] Имя`, без разбора остального. */
-function classNamesIn(tokens: readonly IRslToken[]): Set<string> {
-    const names = new Set<string>();
-
-    for (let index = 0; index < tokens.length; index++) {
-        const token = tokens[index];
-
-        if (
-            token.kind !== "identifier" ||
-            token.value.length !== 5 ||
-            normalizeIdentifier(token.value) !== "class"
-        ) {
-            continue;
-        }
-
-        const header = readClassDeclarationHeader(tokens, index + 1);
-
-        if (header) {
-            names.add(normalizeIdentifier(header.nameToken.value));
-        }
-    }
-
-    return names;
 }
 
 /** Имя ближайшего объемлющего Macro. */
@@ -1827,9 +1711,6 @@ function buildChildren(
             parameter: descriptor.isParameter,
             baseClassName: descriptor.baseClassName,
             returnHints: descriptor.returnHints,
-            returnClass: descriptor.returnClass
-                ? buildChildren([descriptor.returnClass], id, definitionRanges)[0]
-                : undefined,
             children: buildChildren(descriptor.children, id, definitionRanges)
         });
         definitionRanges.set(symbol, {
@@ -1949,13 +1830,15 @@ class SyntaxDeclarationExtractor {
     /**
      * Не входит ли объявление во внешний состав.
      *
-     * Приватный член класса входит: его видит наследник из другого файла.
+     * Приватный член класса и закрытый класс входят: см. isExternal у
+     * компактного сканера.
      */
     private isHidden(
         visibility: RslSymbolVisibility,
-        container: IRslDeclarationDescriptor | undefined
+        container: IRslDeclarationDescriptor | undefined,
+        isClass = false
     ): boolean {
-        return this.externalOnly && visibility !== "public" &&
+        return this.externalOnly && !isClass && visibility !== "public" &&
             !(visibility === "private" && container?.kind === "class");
     }
 
@@ -2019,7 +1902,7 @@ class SyntaxDeclarationExtractor {
         isClass: boolean
     ): void {
         const visibility = nodeVisibility(node);
-        if (!node.name || this.isHidden(visibility, container)) {
+        if (!node.name || this.isHidden(visibility, container, isClass)) {
             return;
         }
         const nameToken = this.findNameToken(node);

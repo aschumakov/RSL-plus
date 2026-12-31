@@ -138,8 +138,9 @@ export interface IRslReferenceShardStats {
  * 10: ссылки на функции библиотек.
  * 11: каталоги библиотек, с которыми ссылки посчитаны.
  * 12: имена внутри With; ExecMacroFile с неизвестным файлом.
+ * 16: предок открытого класса — закрытый класс того же файла.
  */
-const SHARD_VERSION = 15;
+const SHARD_VERSION = 16;
 const DEFAULT_BUCKETS = 64;
 const SAVE_DEBOUNCE_MS = 3000;
 

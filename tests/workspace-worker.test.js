@@ -1305,7 +1305,7 @@ function writeModule(directory, name, source) {
              * Версия 8 — private строкой выше объявления, 9 — длинные значения
              * не обрываются посреди номера счёта.
              */
-            assert.strictEqual(parsed.version, 16);
+            assert.strictEqual(parsed.version, 17);
             assert.deepStrictEqual(
                 Object.keys(parsed.entries[0]).sort(),
                 [

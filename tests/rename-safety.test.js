@@ -459,6 +459,62 @@ test("смена регистра конфликтом не считается",
     }, "CALC", { open: ["main.mac", "lib.mac"] }), undefined);
 });
 
+/*
+ * Закрытый класс соседнего файла. Через Import его не взять, но его объекты и
+ * наследники видны, и ответ не вправе зависеть от того, открыт ли файл.
+ */
+const DOC = "Class TDoc()\n  Macro ^GetFee()\n  End;\nEnd;\n";
+const TWIN = "Import main;\nPrivate " + DOC.replace("^", "");
+const USE = "Import kid;\nVar k = TKid();\nk.GetFee();\n";
+
+for (const [name, kid, use, expected] of [
+    ["предок — закрытый тёзка", TWIN + "Class (TDoc) TKid()\nEnd;\n", USE, USE],
+    ["предок — LOCAL", TWIN.replace("Private", "Local") +
+        "Class (TDoc) TKid()\nEnd;\n", USE, USE],
+    ["между классом и предком закрытый класс", "Import main;\n" +
+        "Private Class (TDoc) TMid()\nEnd;\nClass (TMid) TKid()\nEnd;\n",
+    USE, USE.replace("GetFee", "NewFee")],
+    ["у закрытого наследника имя занято", "Import main;\n" +
+        "Private Class (TDoc) TKid()\n  Macro NewFee()\n  End;\nEnd;\n" +
+        "Macro Run()\n  TKid().GetFee();\nEnd;\n", "", /NewFee здесь уже занято/],
+    ["у класса внутри Macro имя занято", "Import main;\nMacro Run()\n" +
+        "  Class (TDoc) TKid()\n    Macro NewFee()\n    End;\n  End;\n" +
+        "  TKid().GetFee();\nEnd;\n", "", /NewFee здесь уже занято/],
+    ["поле закрытого класса", TWIN + "Class TBox()\n  Var d: TDoc;\nEnd;\n",
+        ...Array(2).fill("Import kid;\nVar b = TBox();\nb.d.GetFee();\n")],
+    ["переменная закрытого класса", TWIN + "Var d: TDoc;\n",
+        ...Array(2).fill("Import kid;\nd.GetFee();\n")],
+    ["процедура отдаёт объект закрытого класса",
+        TWIN + "Macro TKid()\n  return TDoc();\nEnd;\n", USE, USE],
+    ["то же через вторую процедуру", TWIN + "Macro Make()\n  return TDoc();\n" +
+        "End;\nMacro TKid()\n  return Make();\nEnd;\n", USE, USE],
+    ["то же с объявленным типом",
+        TWIN + "Macro TKid(): TDoc\n  return TDoc();\nEnd;\n", USE, USE],
+    ["то же, присвоено позже", TWIN + "Macro TKid()\n  return TDoc();\nEnd;\n",
+        ...Array(2).fill("Import kid;\nVar k;\nk = TKid();\nk.GetFee();\n")],
+    ["то же в поле класса", TWIN + "Macro TKid()\n  return TDoc();\nEnd;\n",
+        ...Array(2).fill("Import kid;\nClass TBox()\n  Var k;\n  Macro Go()\n" +
+            "    this.k = TKid();\n    this.k.GetFee();\n  End;\nEnd;\n")]
+]) {
+    test("закрытый класс и F2: " + name, async () => {
+        for (const open of [["main.mac"], ["main.mac", "kid.mac"]]) {
+            const { conflict, texts } = await renameSymbol(
+                { "main.mac": DOC, "kid.mac": kid, "use.mac": use },
+                "NewFee", { open }
+            );
+
+            if (expected instanceof RegExp) {
+                assert.match(conflict || "", expected, String(open));
+                continue;
+            }
+
+            assert.strictEqual(conflict, undefined, String(open));
+            assert.strictEqual(texts["use.mac"], expected, String(open));
+            assert.strictEqual(texts["kid.mac"], kid, String(open));
+        }
+    });
+}
+
 test("имя проверяется в файле, где символ объявлен", async () => {
     assert.match(
         await symbolConflict({

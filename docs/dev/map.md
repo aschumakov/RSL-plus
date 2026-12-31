@@ -210,7 +210,7 @@
 ## server/src
 
 - **defaults** — Встроенные символы стандартной библиотеки: готовый каталог. Тесты: access-chain-types, chain-features, diagnostics-cache-lanes, diagnostics, extended-language-features, fast-completion и ещё 15.
-- **diagnostics** — Точка входа диагностик. Тесты: class-member-diagnostics, diagnostic-rules, diagnostic-visibility, diagnostics, execution-flow, expression-checks и ещё 24.
+- **diagnostics** — Точка входа диагностик. Тесты: class-member-diagnostics, diagnostic-rules, diagnostic-visibility, diagnostics, execution-flow, expression-checks и ещё 25.
 - **execMacroDefinition** — Имена макросов и файлов в строках: ExecMacro, ExecMacroFile, Import. Тесты: catalog-warmup, import-extractors, import-file-definition.
 - **folding** — Строит folding ranges на общем RSL token stream. Тесты: language-reference, parser-regressions.
 - **interfaces** — Общие типы сервера; настройки — из shared/protocol.

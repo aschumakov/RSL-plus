@@ -234,7 +234,7 @@ export class RslClassResolver extends RslResolverPart {
             }
 
             const symbol = module.symbolTree.children.find(item =>
-                item.kind === CompletionItemKind.Class &&
+                item.kind === CompletionItemKind.Class && !item.isPrivate &&
                 normalizeIdentifier(item.name) === wanted
             );
 

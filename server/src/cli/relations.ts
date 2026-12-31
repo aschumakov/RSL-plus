@@ -944,7 +944,7 @@ function isDeclaredElsewhere(
 
     for (const found of [...catalog.allRecords(), ...catalog.libraryRecords()]) {
         if (uriKey(found.record.uri) !== own && found.record.declarations.some(item =>
-            (item.kind === "macro" || item.kind === "class") &&
+            item.kind !== "variable" && item.visibility === "public" &&
             normalizeIdentifier(item.name) === wanted)) {
             return true;
         }

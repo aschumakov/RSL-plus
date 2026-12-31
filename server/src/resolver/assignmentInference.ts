@@ -12,7 +12,7 @@ import {
     normalizeIdentifier
 } from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
-import type { IIndexedModule } from "../workspaceIndex";
+import type { IIndexedModule, IIndexedSymbol } from "../workspaceIndex";
 import {
     isRslOtherBranch,
     rslOwnClassLine,
@@ -21,6 +21,7 @@ import {
 } from "./codePlaces";
 import type { IRslSyntaxNode } from "../parsing/syntaxTree";
 import { RslResolverPart } from "./resolverPart";
+import { isSameRslClass } from "./returnTypeInference";
 import { getScopeChain, isAssignableObject } from "./scopeLookup";
 import { endsStatement, isInsideAssignedValue } from "./tokenLookup";
 
@@ -59,6 +60,40 @@ type RslAnswers<T> = WeakMap<object, Map<unknown, {
     returnInference: boolean;
     answer: T;
 }>>;
+
+/**
+ * Тип из присваивания.
+ *
+ * Имени мало: закрытый класс, объект которого отдаёт чужая процедура, и
+ * открытый класс из Import бывают тёзками. Имя и класс идут вместе, одним
+ * расчётом: два обхода цепочки `S = S.Step()` множили бы друг друга на каждом
+ * звене.
+ */
+export interface IRslAssignedType {
+    typeName: string;
+    /** Сам класс; нет — известно лишь имя. */
+    found?: IIndexedSymbol;
+    /** Одноимённых классов несколько, и какой из них здесь, не сказать. */
+    isMixed?: boolean;
+}
+
+const UNKNOWN_TYPE: IRslAssignedType = { typeName: "" };
+
+/** Общий тип двух присваиваний; undefined — типы разные. */
+function sharedType(
+    left: IRslAssignedType,
+    right: IRslAssignedType
+): IRslAssignedType | undefined {
+    if (normalizeIdentifier(left.typeName) !==
+        normalizeIdentifier(right.typeName)) {
+        return undefined;
+    }
+
+    return left.isMixed || right.isMixed || left.found && right.found &&
+        !isSameRslClass(left.found, right.found)
+        ? { typeName: right.typeName, isMixed: true }
+        : { typeName: right.typeName, found: right.found || left.found };
+}
 
 /** Дальше цепочку `S = S.Next()` не раскручиваем: стек не бесконечен. */
 const MAXIMUM_CHAIN = 200;
@@ -133,7 +168,7 @@ export class RslAssignmentInference extends RslResolverPart {
     >();
 
     /** Тип присваивания: его спрашивает каждое обращение к переменной ниже. */
-    private assignedTypes: RslAnswers<string> = new WeakMap();
+    private assignedTypes: RslAnswers<IRslAssignedType> = new WeakMap();
 
     /**
      * Ответ valuesAt без места вопроса: он один на все обращения к
@@ -142,7 +177,7 @@ export class RslAssignmentInference extends RslResolverPart {
     private splitValues: RslAnswers<IRslSplitValues> = new WeakMap();
 
     /** Что переменной дают чужие макросы: ответ один на весь макрос. */
-    private outerTypes: RslAnswers<string | undefined> = new WeakMap();
+    private outerTypes: RslAnswers<IRslAssignedType | undefined> = new WeakMap();
 
     /** Места `имя =` по имени: собираются по первому вопросу. */
     private writesByModule = new WeakMap<
@@ -177,20 +212,20 @@ export class RslAssignmentInference extends RslResolverPart {
         receiverName: string,
         offset: number,
         declaredSymbol?: RslSymbol
-    ): string {
+    ): IRslAssignedType {
         for (const assignments of this.assignmentsOf(
             module, tree, receiverName, offset, declaredSymbol
         )) {
-            const typeName = this.assignedTypeAt(
+            const assigned = this.assignedTypeAt(
                 module, tree, assignments, offset, declaredSymbol
             );
 
-            if (typeName) {
-                return typeName;
+            if (assigned.typeName) {
+                return assigned;
             }
         }
 
-        return "";
+        return UNKNOWN_TYPE;
     }
 
     /** Присваивания имени — от внутренней области к внешней. */
@@ -230,11 +265,11 @@ export class RslAssignmentInference extends RslResolverPart {
         const known = this.assignmentsOf(module, tree, name, offset, symbol);
         const assignments = known.find(item => this.assignedTypeAt(
             module, tree, item, offset, symbol
-        )) || known[0] || [];
+        ).typeName) || known[0] || [];
         const own = this.reachingType(module, tree, assignments, offset);
         const typeName = normalizeIdentifier(this.assignedTypeAt(
             module, tree, assignments, offset, symbol
-        ));
+        ).typeName);
 
         const owner = symbol && !symbol.isPrivate && rslPlaceAt(
             module, symbol.selectionRange.start
@@ -337,7 +372,7 @@ export class RslAssignmentInference extends RslResolverPart {
             offset: item.offset,
             place: item.place,
             uri: module.uri,
-            typeName: this.assignedTypeOf(module, tree, item)
+            typeName: this.assignedTypeOf(module, tree, item).typeName
         })));
         const isSame = (item: { typeName: string }): boolean =>
             normalizeIdentifier(item.typeName) === typeName;
@@ -424,7 +459,7 @@ export class RslAssignmentInference extends RslResolverPart {
             if (field
                 ? field.uri === homeUri && field.symbol.id === symbol.id
                 : isAfterDot(tokens, at) &&
-                    this.assignedTypeOf(module, tree, item) !== "") {
+                    this.assignedTypeOf(module, tree, item).typeName !== "") {
                 result.push(item);
             }
         }
@@ -477,11 +512,11 @@ export class RslAssignmentInference extends RslResolverPart {
         assignments: readonly IConstructorAssignment[],
         offset: number,
         symbol?: RslSymbol
-    ): string {
+    ): IRslAssignedType {
         const own = this.reachingType(module, tree, assignments, offset);
 
         if (own.isFinal) {
-            return own.typeName;
+            return own;
         }
 
         const { owner, inClass } = rslPlaceAt(module, offset);
@@ -494,12 +529,11 @@ export class RslAssignmentInference extends RslResolverPart {
             )
         );
 
-        if (outer === undefined || outer && own.typeName &&
-            normalizeIdentifier(outer) !== normalizeIdentifier(own.typeName)) {
-            return "";
+        if (outer?.typeName && own.typeName) {
+            return sharedType(own, outer) || UNKNOWN_TYPE;
         }
 
-        return outer || own.typeName;
+        return !outer ? UNKNOWN_TYPE : outer.typeName ? outer : own;
     }
 
     /** Тип из других макросов; undefined — они расходятся. */
@@ -510,7 +544,7 @@ export class RslAssignmentInference extends RslResolverPart {
         owner: IRslSyntaxNode,
         inClass?: IRslSyntaxNode,
         symbol?: RslSymbol
-    ): string | undefined {
+    ): IRslAssignedType | undefined {
         const others = assignments.filter(({ place }) => place.owner !== owner);
         /*
          * Полю тип даёт свой класс, а если он молчит — ближайший предок:
@@ -532,22 +566,23 @@ export class RslAssignmentInference extends RslResolverPart {
         module: IIndexedModule,
         tree: RslSymbol,
         assignments: readonly IConstructorAssignment[]
-    ): string | undefined {
-        let result = "";
+    ): IRslAssignedType | undefined {
+        let result = UNKNOWN_TYPE;
 
         for (const assignment of assignments) {
             if (assignment.isPlain) {
                 continue;
             }
 
-            const typeName = this.assignedTypeOf(module, tree, assignment);
+            const assigned = this.assignedTypeOf(module, tree, assignment);
+            const shared = result.typeName
+                ? sharedType(result, assigned) : assigned;
 
-            if (!typeName || result && normalizeIdentifier(result) !==
-                normalizeIdentifier(typeName)) {
+            if (!shared?.typeName) {
                 return undefined;
             }
 
-            result = typeName;
+            result = shared;
         }
 
         return result;
@@ -574,9 +609,9 @@ export class RslAssignmentInference extends RslResolverPart {
         tree: RslSymbol,
         assignments: readonly IConstructorAssignment[],
         offset: number
-    ): { typeName: string; isFinal: boolean; from: number } {
+    ): IRslAssignedType & { isFinal: boolean; from: number } {
         const { owner } = rslPlaceAt(module, offset);
-        let typeName = "";
+        let result = UNKNOWN_TYPE;
 
         for (
             let index = upperBoundAssignmentOffset(assignments, offset) - 1;
@@ -598,33 +633,34 @@ export class RslAssignmentInference extends RslResolverPart {
                 continue;
             }
 
-            const found = this.assignedTypeOf(module, tree, assignment);
+            const assigned = this.assignedTypeOf(module, tree, assignment);
+            const shared = result.typeName
+                ? sharedType(result, assigned) : assigned;
 
             /*
              * Тип этой ветки неизвестен — значит неизвестен и общий: именно она
              * могла выполниться последней.
              */
-            if (!found || typeName && normalizeIdentifier(typeName) !==
-                normalizeIdentifier(found)) {
-                return { typeName: "", isFinal: true, from: 0 };
+            if (!shared?.typeName) {
+                return { ...UNKNOWN_TYPE, isFinal: true, from: 0 };
             }
 
-            typeName = found;
+            result = shared;
 
             if (!place.isBranch ||
                 place.start <= offset && offset <= place.end) {
-                return { typeName, isFinal: true, from: assignment.offset };
+                return { ...result, isFinal: true, from: assignment.offset };
             }
         }
 
-        return { typeName, isFinal: false, from: -1 };
+        return { ...result, isFinal: false, from: -1 };
     }
 
     private assignedTypeOf(
         module: IIndexedModule,
         tree: RslSymbol,
         assignment: IConstructorAssignment
-    ): string {
+    ): IRslAssignedType {
         /* Дерево набираемого текста новее модели: ответ по нему не общий. */
         return this.remembered(
             this.assignedTypes,
@@ -638,28 +674,34 @@ export class RslAssignmentInference extends RslResolverPart {
         module: IIndexedModule,
         tree: RslSymbol,
         assignment: IConstructorAssignment
-    ): string {
-        if (assignment.chain) {
+    ): IRslAssignedType {
+        const { bareClass, callee, chain, offset } = assignment;
+        const { members, returns, variables } = this.parts;
+
+        if (chain) {
             return this.memberResultType(module, tree, assignment);
         }
 
-        if (assignment.bareClass) {
-            return this.parts.variables.bareClassName(
-                module.uri,
-                tree,
-                assignment.bareClass,
-                assignment.offset
-            );
+        if (bareClass) {
+            return { typeName: variables
+                .bareClassName(module.uri, tree, bareClass, offset) };
         }
 
-        return assignment.callee
-            ? this.parts.returns.getCallableResultType(
-                module.uri,
-                tree,
-                assignment.callee,
-                assignment.offset
-            )
-            : "";
+        if (!callee) {
+            return UNKNOWN_TYPE;
+        }
+
+        const typeName = returns
+            .getCallableResultType(module.uri, tree, callee, offset);
+        const found = members.typeOfChain(
+            module.uri, tree, [{ call: true, name: callee, start: offset }]
+        )?.found;
+
+        return {
+            typeName,
+            found: found && normalizeIdentifier(found.symbol.name) ===
+                normalizeIdentifier(typeName) ? found : undefined
+        };
     }
 
     /**
@@ -675,23 +717,23 @@ export class RslAssignmentInference extends RslResolverPart {
         module: IIndexedModule,
         tree: RslSymbol,
         assignment: IConstructorAssignment
-    ): string {
+    ): IRslAssignedType {
         const { chain } = assignment;
 
         if (!chain?.length) {
-            return "";
+            return UNKNOWN_TYPE;
         }
 
         if (this.memberTypeGuard.has(assignment) ||
             this.memberTypeGuard.size >= MAXIMUM_CHAIN) {
             this.parts.guardHits++;
-            return "";
+            return UNKNOWN_TYPE;
         }
 
         this.memberTypeGuard.add(assignment);
         try {
             return this.parts.members
-                .typeOfChain(module.uri, tree, chain)?.typeName || "";
+                .typeOfChain(module.uri, tree, chain) || UNKNOWN_TYPE;
         } finally {
             this.memberTypeGuard.delete(assignment);
         }

@@ -50,8 +50,7 @@ export function* rslOwnedDeclarations(
     owner?: IRslDeclarationDescriptor
 ): Iterable<IRslOwnedDeclaration> {
     for (const declaration of declarations) {
-        const hidden = isPrivate ||
-            !!container && declaration.visibility !== "public";
+        const hidden = isPrivate || declaration.visibility !== "public";
 
         yield { declaration, container, owner, isPrivate: hidden };
 

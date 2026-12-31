@@ -40,6 +40,9 @@ export interface IRslAccessSegment {
     from: number;
 }
 
+/** Всё, что нужно, чтобы узнать тип звена. */
+export type RslAccessStep = Pick<IRslAccessSegment, "call" | "name" | "start">;
+
 const OPENING = new Set(["(", "[", "{"]);
 const CLOSING = new Set([")", "]", "}"]);
 

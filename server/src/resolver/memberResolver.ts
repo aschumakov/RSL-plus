@@ -1,8 +1,8 @@
 import { CompletionItemKind } from "vscode-languageserver";
 
 import {
-    type IRslAccessSegment,
-    readRslAccessChain
+    readRslAccessChain,
+    type RslAccessStep
 } from "../analysis/accessChain";
 import { isRslType } from "../language/rslLanguageReference";
 import {
@@ -12,6 +12,7 @@ import {
 } from "../parsing/lexer";
 import type { RslSymbol } from "../symbols/rslSymbol";
 import type { IIndexedSymbol } from "../workspaceIndex";
+import type { IRslAssignedType } from "./assignmentInference";
 import { RSL_BUILTIN_URI } from "./resolvedSymbol";
 import { RslResolverPart } from "./resolverPart";
 import {
@@ -89,7 +90,7 @@ export class RslMemberResolver extends RslResolverPart {
     typeOfChain(
         uri: string,
         tree: RslSymbol,
-        chain: readonly IRslAccessSegment[]
+        chain: readonly RslAccessStep[]
     ): IRslValueType | undefined {
         const [first, ...rest] = chain;
         let current = first.call
@@ -109,7 +110,7 @@ export class RslMemberResolver extends RslResolverPart {
         uri: string,
         tree: RslSymbol,
         owner: IIndexedSymbol,
-        { call, name, start }: IRslAccessSegment
+        { call, name, start }: RslAccessStep
     ): IRslValueType | undefined {
         const member = this.parts.hierarchy
             .resolveMemberInHierarchy(uri, tree, start, owner, name);
@@ -124,7 +125,7 @@ export class RslMemberResolver extends RslResolverPart {
     private typeOfCall(
         uri: string,
         tree: RslSymbol,
-        { name, start }: IRslAccessSegment
+        { name, start }: RslAccessStep
     ): IRslValueType | undefined {
         const called = this.parts.names.resolveName(
             uri, tree, name, start, isCallableSymbol
@@ -157,14 +158,47 @@ export class RslMemberResolver extends RslResolverPart {
         const home = isAssignableObject(value.symbol)
             ? this.index.getModule(value.uri) : undefined;
 
-        return this.typeNamed(uri, tree, !home
-            ? returns.resultTypeOf(value)
-            : value.uri === uri
-                /* Полю этого файла тип мог дать и `this.field = Doc();`. */
-                ? variables.effectiveTypeName(uri, tree, value.symbol, offset)
-                : variables.declarationTypeName(
-                    home.uri, home.symbolTree, value.symbol
-                ), value);
+        if (!home) {
+            const found = returns.returnedClassOf(value);
+
+            return found ? { typeName: found.symbol.name, found }
+                : this.typeNamed(uri, tree, returns.resultTypeOf(value), value);
+        }
+
+        if (value.uri !== uri) {
+            return this.typeNamed(uri, tree, variables.declarationTypeName(
+                home.uri, home.symbolTree, value.symbol
+            ), value);
+        }
+
+        if (variables.declaredTypeOf(home, value.symbol, value.symbol)) {
+            return this.typeNamed(uri, tree, variables
+                .effectiveTypeName(uri, tree, value.symbol, offset), value);
+        }
+
+        /* Полю этого файла тип мог дать и `this.field = Doc();`. */
+        const assigned = this.parts.assignments.inferAssignedType(
+            home, tree, value.symbol.name, offset, value.symbol
+        );
+
+        return this.parts.classes
+            .isResolvableTypeName(uri, tree, assigned.typeName)
+            ? this.typeAssigned(uri, tree, assigned, value)
+            : this.typeNamed(uri, tree, value.symbol.typeName, value);
+    }
+
+    /** То же, но тип дало присваивание: чей это класс, оно знает само. */
+    private typeAssigned(
+        uri: string,
+        tree: RslSymbol,
+        { found, isMixed, typeName }: IRslAssignedType,
+        declared?: IIndexedSymbol
+    ): IRslValueType | undefined {
+        return isMixed
+            ? { typeName }
+            : found
+                ? { typeName: found.symbol.name, found: this.index.live(found) }
+                : this.typeNamed(uri, tree, typeName, declared);
     }
 
     private typeNamed(
@@ -201,16 +235,10 @@ export class RslMemberResolver extends RslResolverPart {
         const { classes } = this.parts;
         const home = declared.uri === uri
             ? undefined : this.index.getModule(declared.uri);
-        const returned = declared.symbol.returnClass;
 
         return home && classes.findClassSymbol(
             home.uri, home.symbolTree, typeName
-        ) || (
-            home && returned && normalizeIdentifier(returned.name) ===
-                normalizeIdentifier(typeName)
-                ? { uri: home.uri, symbolId: returned.id, symbol: returned }
-                : classes.findClassSymbol(uri, tree, typeName)
-        );
+        ) || classes.findClassSymbol(uri, tree, typeName);
     }
 
     private typeOfName(
@@ -285,7 +313,7 @@ export class RslMemberResolver extends RslResolverPart {
          * позиции символа чужого модуля к нашему token stream отношения не
          * имеют. Символ из Import или каталога уже несёт готовый тип.
          */
-        let typeName = this.parts.variables.declaredTypeOf(
+        const typeName = this.parts.variables.declaredTypeOf(
             module,
             receiverSymbol?.symbol,
             receiverObject
@@ -299,13 +327,17 @@ export class RslMemberResolver extends RslResolverPart {
          * присваивание» вернуло бы состав типа, к которому приведения не было.
          */
         if (!typeName && module && (!receiverSymbol || receiverObject)) {
-            typeName = this.parts.assignments.inferAssignedType(
+            const assigned = this.parts.assignments.inferAssignedType(
                 module,
                 tree,
                 name,
                 offset,
                 receiverObject
             );
+
+            if (assigned.typeName) {
+                return this.typeAssigned(uri, tree, assigned, receiverSymbol);
+            }
         }
 
         /*
