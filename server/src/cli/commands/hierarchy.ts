@@ -1,11 +1,7 @@
 import { normalizeIdentifier } from "../../parsing/lexer";
-import {
-    declarationLine,
-    hiddenDeclarations,
-    type IFoundDeclaration,
-    pickClass,
-    searched
-} from "../declarations";
+import { RslClassLineage } from "../classLineage";
+import { declarationLine, searched } from "../declarations";
+import { type IFoundDeclaration, placeKey } from "../foundDeclarations";
 import {
     type IPlatformClass,
     platformChildren,
@@ -24,33 +20,22 @@ export function hierarchy(
     catalog: RslCliCatalog,
     name: string
 ): IQueryAnswer {
-    const classes: IFoundDeclaration[] = [];
-
-    for (const { file, record } of catalog.allRecords()) {
-        for (const declaration of record.declarations) {
-            if (declaration.kind === "class") {
-                classes.push({ file, declaration });
-            }
-        }
-
-        /* Private-классы и классы внутри Macro — такие же наследники. */
-        for (const item of hiddenDeclarations(file, record.details?.hidden)) {
-            if (item.declaration.kind === "class") {
-                classes.push(item);
-            }
-        }
-    }
-
-    const wanted = normalizeIdentifier(name);
-    const roots = classes.filter(item =>
-        normalizeIdentifier(item.declaration.name) === wanted
-    );
+    /* Private-классы и классы внутри Macro — такие же наследники. */
+    const lineage = new RslClassLineage(catalog, [
+        ...catalog.allRecords(),
+        ...catalog.libraryRecords()
+            .map(item => ({ ...item, library: "used" as const }))
+    ]);
+    const named = lineage.named(name);
+    /* Закрытый класс поставки спрашивают, только если другого нет. */
+    const known = named.filter(item => !item.library || !item.hidden);
+    const roots = known.length > 0 ? known : named;
 
     if (roots.length === 0) {
         const platform = platformClass(name);
 
         if (platform) {
-            return platformHierarchy(args, catalog, classes, platform);
+            return platformHierarchy(args, catalog, lineage, platform);
         }
 
         throw new QueryError("класс не найден: " + name, 1);
@@ -58,131 +43,140 @@ export function hierarchy(
 
     const both = !args.up && !args.down;
     const lines: IQueryLine[] = [];
+    /* Одноимённые классы — разные деревья: считать надо в каждом своё. */
+    const ancestors = new Set<string>();
+    const direct = new Set<string>();
+    const descendants = new Set<string>();
+    const place = (line: IQueryLine): string =>
+        line.file + ":" + line.line + ":" + line.text;
 
     for (const root of roots) {
-        if (args.up || both) {
-            /* Предки: от ближайшего к дальнему, со знаком глубины. */
-            const chain: IFoundDeclaration[] = [];
-            const seen = new Set<string>([wanted]);
-            let current = root;
+        const chain = args.up || both ? ancestorLines(catalog, lineage, root) : [];
 
-            while (current.declaration.baseClassName) {
-                const base = normalizeIdentifier(current.declaration.baseClassName);
-
-                if (seen.has(base)) {
-                    break;
-                }
-
-                seen.add(base);
-                const next = pickClass(catalog, classes, base, current.file);
-
-                if (!next) {
-                    const platform = platformClass(current.declaration.baseClassName);
-
-                    if (platform) {
-                        platformAncestors(platform).forEach(item => chain.push({
-                            file: "",
-                            declaration: {
-                                ...current.declaration,
-                                name: platformClassText(item),
-                                baseClassName: undefined
-                            }
-                        }));
-                        break;
-                    }
-
-                    chain.push({
-                        file: "",
-                        declaration: {
-                            ...current.declaration,
-                            name: current.declaration.baseClassName,
-                            baseClassName: undefined
-                        }
-                    });
-                    break;
-                }
-
-                chain.push(next);
-                current = next;
-            }
-
-            chain.reverse().forEach((item, index) => lines.push({
-                ...(item.file
-                    ? declarationLine(catalog, item)
-                    : {
-                        file: "",
-                        line: 0,
-                        text: item.declaration.name.startsWith("class ")
-                            ? item.declaration.name
-                            : "class " + item.declaration.name +
-                                "  (не найден в проекте)"
-                    }),
-                depth: index,
-                note: "ancestor"
-            }));
-        }
-
-        const rootDepth = lines.filter(line => line.note === "ancestor").length;
-
+        chain.forEach((line, depth) => {
+            ancestors.add(place(line));
+            lines.push({ ...line, depth, note: "ancestor" });
+        });
         lines.push({
-            ...declarationLine(catalog, root),
-            depth: rootDepth,
-            note: "self"
+            ...declarationLine(catalog, root), depth: chain.length, note: "self"
         });
 
         if (args.down || both) {
-            const descend = (parent: string, depth: number, seen: Set<string>): void => {
-                for (const item of classes) {
-                    const base = item.declaration.baseClassName;
+            for (const line of descendantLines(
+                catalog, lineage, root, chain.length + 1
+            )) {
+                descendants.add(place(line));
 
-                    if (!base || normalizeIdentifier(base) !== parent) {
-                        continue;
-                    }
-
-                    const own = normalizeIdentifier(item.declaration.name);
-
-                    if (seen.has(own)) {
-                        continue;
-                    }
-
-                    lines.push({
-                        ...declarationLine(catalog, item),
-                        depth,
-                        note: "descendant"
-                    });
-                    descend(own, depth + 1, new Set([...seen, own]));
+                if (line.depth === chain.length + 1) {
+                    direct.add(place(line));
                 }
-            };
 
-            descend(wanted, rootDepth + 1, new Set([wanted]));
+                lines.push(line);
+            }
         }
     }
 
-    const place = (line: IQueryLine): string => line.file + ":" + line.line;
-    const own = lines.find(line => line.note === "self");
-    const descendants = lines.filter(line => line.note === "descendant");
     const parts = [roots[0].declaration.name + ": объявлений " + roots.length];
 
     if (args.up || both) {
-        parts.push("предков " + lines.filter(line => line.note === "ancestor").length);
+        parts.push("предков " + ancestors.size);
     }
 
     if (args.down || both) {
-        const direct = descendants.filter(line =>
-            line.depth === (own?.depth || 0) + 1
-        );
-
         parts.push(
-            "прямых наследников " + new Set(direct.map(place)).size,
-            "всего " + new Set(descendants.map(place)).size
+            "прямых наследников " + direct.size, "всего " + descendants.size
         );
     }
 
     return {
-        summary: [parts.join(", ") + "; " + searched(catalog)],
+        summary: [parts.join(", ") + "; " + searched(catalog, true)],
         lines
     };
 }
+
+/** Предки от дальнего к ближнему; цепочка продолжается и в платформе. */
+function ancestorLines(
+    catalog: RslCliCatalog,
+    lineage: RslClassLineage,
+    root: IFoundDeclaration
+): IQueryLine[] {
+    const chain: IQueryLine[] = [];
+    const seen = new Set([placeOf(root)]);
+    const outside = (text: string): void => {
+        chain.push({ file: "", line: 0, text });
+    };
+
+    for (let current = root; current.declaration.baseClassName;) {
+        const base = current.declaration.baseClassName;
+        const next = lineage.base(current);
+
+        if (!next) {
+            const count = lineage.doubtfulBases(current).length;
+            const platform = count === 0 ? platformClass(base) : undefined;
+
+            if (platform) {
+                platformAncestors(platform)
+                    .forEach(item => outside(platformClassText(item)));
+            } else {
+                outside("class " + base + (count > 0
+                    ? "  (одноимённых классов " + count +
+                        ", какой из них — по Import не видно)"
+                    : "  (не найден в проекте)"));
+            }
+
+            break;
+        }
+
+        if (seen.has(placeOf(next))) {
+            break;
+        }
+
+        seen.add(placeOf(next));
+        chain.push(declarationLine(catalog, next));
+        current = next;
+    }
+
+    return chain.reverse();
+}
+
+/** Наследники, каждый сразу за своим предком. */
+function descendantLines(
+    catalog: RslCliCatalog,
+    lineage: RslClassLineage,
+    root: IFoundDeclaration,
+    from: number
+): IQueryLine[] {
+    const lines: IQueryLine[] = [];
+    const descend = (
+        parent: IFoundDeclaration,
+        depth: number,
+        seen: ReadonlySet<string>
+    ): void => {
+        for (const { item, sure } of lineage.heirs(parent)) {
+            if (seen.has(placeOf(item))) {
+                continue;
+            }
+
+            const line = declarationLine(catalog, item);
+
+            lines.push({
+                ...line,
+                text: line.text + (sure
+                    ? "" : "  (предок — один из одноимённых, какой — не видно)"),
+                depth,
+                note: "descendant"
+            });
+            descend(item, depth + 1, new Set([...seen, placeOf(item)]));
+        }
+    };
+
+    descend(root, from, new Set([placeOf(root)]));
+
+    return lines;
+}
+
+const placeOf = ({ file, declaration }: IFoundDeclaration): string =>
+    placeKey(file, declaration.selectionStart);
 
 /** Строка класса платформы в иерархии. */
 function platformClassText(item: IPlatformClass): string {
@@ -222,7 +216,7 @@ function platformAncestors(start: IPlatformClass): IPlatformClass[] {
 function platformHierarchy(
     args: IRslQueryArguments,
     catalog: RslCliCatalog,
-    classes: readonly IFoundDeclaration[],
+    lineage: RslClassLineage,
     root: IPlatformClass
 ): IQueryAnswer {
     const both = !args.up && !args.down;
@@ -265,23 +259,18 @@ function platformHierarchy(
                 }
             }
 
-            for (const item of classes) {
-                const base = item.declaration.baseClassName;
-                const own = normalizeIdentifier(item.declaration.name);
+            for (const item of lineage.platformHeirs(parent)) {
+                const below = descendantLines(catalog, lineage, item, depth + 1);
 
-                if (
-                    base &&
-                    normalizeIdentifier(base) === normalizeIdentifier(parent) &&
-                    !seen.has(own)
-                ) {
-                    projectCount++;
-                    lines.push({
+                projectCount += 1 + below.length;
+                lines.push(
+                    {
                         ...declarationLine(catalog, item),
                         depth,
                         note: "descendant"
-                    });
-                    descend(item.declaration.name, depth + 1, new Set([...seen, own]));
-                }
+                    },
+                    ...below
+                );
             }
         };
 
@@ -299,7 +288,7 @@ function platformHierarchy(
     }
 
     return {
-        summary: [parts.join(", ") + "; " + searched(catalog)],
+        summary: [parts.join(", ") + "; " + searched(catalog, true)],
         lines
     };
 }

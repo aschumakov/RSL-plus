@@ -15,10 +15,9 @@ import {
     declarationLine,
     findDefinitions,
     findUnusedLibraryDefinitions,
-    type IFoundDeclaration,
-    key,
     searched
 } from "../declarations";
+import { type IFoundDeclaration, key } from "../foundDeclarations";
 import { readFullDeclarations, type RslCliCatalog } from "../../indexing/projectCatalog";
 import {
     folderScope,

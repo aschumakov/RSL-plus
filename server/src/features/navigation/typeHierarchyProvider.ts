@@ -90,7 +90,13 @@ export function rslSupertypes(
         return [];
     }
 
-    return prepareRslTypeHierarchy(index, current.baseClassName);
+    const bases = prepareRslTypeHierarchy(index, current.baseClassName);
+    const target = index.catalog.classDeclaringUri(
+        current.uri, current.baseClassName
+    );
+
+    /* Из одноимённых — тот, что виден классу; не решилось — все, как вниз. */
+    return target ? bases.filter(base => base.uri === target) : bases;
 }
 
 /** Потомки: те, у кого базовым указан этот класс. */

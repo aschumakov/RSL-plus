@@ -7,9 +7,8 @@ import {
     lowerBoundTokenIndex,
     type IRslToken
 } from "../../parsing/lexer";
-import {
-    hiddenDeclarations, publicDeclarations, searched
-} from "../declarations";
+import { searched } from "../declarations";
+import { hiddenDeclarations, publicDeclarations } from "../foundDeclarations";
 import { readFullDeclarations, type RslCliCatalog } from "../../indexing/projectCatalog";
 import {
     folderScope, type IRslQueryArguments, QueryError, scopeFiles, skippedBefore

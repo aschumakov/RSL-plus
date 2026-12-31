@@ -569,6 +569,103 @@ withProject("hierarchy: предки и потомки", async project => {
     ]);
 });
 
+withProject("hierarchy: одноимённые классы — разные деревья", async project => {
+    const write = (name, ...lines) =>
+        fs.writeFileSync(path.join(project.root, name), lines.join("\r\n"), "utf8");
+    const tree = async (...argv) => (await run(project, "hierarchy", ...argv));
+
+    write("a.mac", "Import top;", "Class (TTop) TDoc()", "End;");
+    write("top.mac", "Class TTop()", "End;");
+    write("b.mac", "Private Class TDoc()", "End;", "Class (TDoc) ChildB()", "End;");
+    write("c.mac", "Import a;", "Class (TDoc) ChildA()", "End;");
+
+    const both = await tree("TDoc");
+
+    /* Глубина второго дерева от первого не зависит. */
+    assert.deepStrictEqual(both.stdout, [
+        "top.mac:1  class TTop()",
+        "  a.mac:2  class (TTop) TDoc()",
+        "    c.mac:2  class (TDoc) ChildA()",
+        "b.mac:1  private class TDoc()",
+        "  b.mac:3  class (TDoc) ChildB()"
+    ]);
+    assert.match(both.summary, /предков 1, прямых наследников 2, всего 2/u);
+
+    /* Предка не видно, а кандидатов несколько: так и сказано. */
+    write("d1.mac", "Class TTwo()", "End;");
+    write("d2.mac", "Class TTwo()", "End;");
+    write("part.mac", "Class (TTwo) TPart()", "End;");
+    assert.match((await tree("TPart")).stdout[0], /^class TTwo {2}\(одноимённых классов 2, /u);
+    assert.strictEqual((await tree("TTwo")).stdout
+        .filter(line => /TPart.*один из одноимённых/u.test(line)).length, 2);
+
+    /* Кандидат один — он и предок, хотя Import в файле нет. */
+    fs.rmSync(path.join(project.root, "d2.mac"));
+    assert.deepStrictEqual((await tree("TPart")).stdout,
+        ["d1.mac:1  class TTwo()", "  part.mac:1  class (TTwo) TPart()"]);
+
+    /* Цепочка по кругу обход не зацикливает. */
+    write("ring.mac", "Class (TRingB) TRingA()", "End;", "Class (TRingA) TRingB()", "End;");
+    assert.strictEqual((await tree("TRingA")).code, 0);
+});
+
+withProject("hierarchy: класс внутри Macro — предок только там", async project => {
+    const write = (name, ...lines) =>
+        fs.writeFileSync(path.join(project.root, name), lines.join("\r\n"), "utf8");
+    const up = async name =>
+        (await run(project, "hierarchy", name, "--up")).stdout[0].split("  ")[0];
+
+    write("rates.mac", "Class TDoc()", "  Private Macro Secret()", "  End;", "End;");
+    write("user.mac", "Import rates;", "Macro LocalContext()", "  Class TDoc()", "  End;",
+        "  Class (TDoc) TInner()", "  End;", "End;", "Class (TDoc) TOuter()", "End;");
+
+    assert.strictEqual(await up("TOuter"), "rates.mac:1");
+    assert.strictEqual(await up("TInner"), "user.mac:3");
+    /* И приватные методы настоящего предка доступны. */
+    assert.deepStrictEqual(
+        (await run(project, "def", "TDoc.Sec*", "--in", "user.mac")).stdout,
+        ["rates.mac  TDoc.Secret:2 private"]);
+
+    /* Методы Show у двух классов — разные области. */
+    write("twins.mac",
+        "Class TA()", "  Macro Show()", "    Class TB()", "    End;",
+        "    Class (TB) TB1()", "    End;", "  End;", "End;",
+        "Class TC()", "  Macro Show()", "    Class TB()", "    End;",
+        "    Class (TB) TB2()", "    End;", "  End;", "End;");
+    assert.strictEqual(await up("TB1"), "twins.mac:3");
+    assert.strictEqual(await up("TB2"), "twins.mac:11");
+});
+
+withProject("hierarchy: подключённая поставка входит в дерево", async project => {
+    const library = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-vendor-"));
+
+    try {
+        fs.writeFileSync(path.join(library, "vend.mac"),
+            "Class TVendor()\r\nEnd;\r\nPrivate Class (TVendor) TMiddle()\r\nEnd;\r\n");
+        fs.writeFileSync(path.join(library, "stray.mac"),
+            "Class (TVendor) TStray()\r\nEnd;\r\n");
+        fs.writeFileSync(path.join(project.root, "consumer.mac"),
+            "Import vend;\r\nClass (TVendor) TVendorKid()\r\nEnd;\r\n");
+
+        const tree = async name => (await run(
+            project, "hierarchy", name, "--library", library
+        )).stdout.map(line => line.replace(/\S*[\\/](?=vend\.mac)/u, ""));
+
+        assert.deepStrictEqual(await tree("TVendorKid"), [
+            "vend.mac:1  class TVendor()  (библиотека)",
+            "  consumer.mac:2  class (TVendor) TVendorKid()"
+        ]);
+        /* Неподключённый stray.mac в дерево не попадает. */
+        assert.deepStrictEqual(await tree("TVendor"), [
+            "vend.mac:1  class TVendor()  (библиотека)",
+            "  consumer.mac:2  class (TVendor) TVendorKid()",
+            "  vend.mac:3  private class (TVendor) TMiddle()  (библиотека)"
+        ]);
+    } finally {
+        fs.rmSync(library, { recursive: true, force: true });
+    }
+});
+
 withProject("hierarchy: класс платформы — предки по справке и наследники в проекте", async project => {
     fs.writeFileSync(
         path.join(project.root, "mypay.mac"),

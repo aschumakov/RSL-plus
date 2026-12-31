@@ -16,11 +16,10 @@ import {
     declarationLine,
     findDefinitions,
     type IUnusedLibraryAnswer,
-    type IFoundDeclaration,
     searchedScope,
-    selectDeclarations,
-    visibleFiles
+    selectDeclarations
 } from "../declarations";
+import { type IFoundDeclaration, visibleFiles } from "../foundDeclarations";
 import { readFullDeclarations, type RslCliCatalog } from "../../indexing/projectCatalog";
 import {
     type IRslQueryArguments,

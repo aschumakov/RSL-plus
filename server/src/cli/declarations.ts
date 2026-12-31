@@ -5,20 +5,21 @@
  * сигнатуру строкой ответа.
  */
 
-import * as path from "path";
-
 import type {
-    IRslDeclarationDescriptor,
-    IRslHiddenDeclaration
+    IRslDeclarationDescriptor
 } from "../analysis/declarationExtractor";
-import {
-    isRslOwner,
-    rslOwnedDeclarations,
-    splitRslDottedName
-} from "../analysis/declarationPath";
+import { isRslOwner, splitRslDottedName } from "../analysis/declarationPath";
 import { normalizeIdentifier } from "../parsing/lexer";
 import type { IRslCatalogRecord } from "../indexing/catalogStore";
 import type { RslCliCatalog } from "../indexing/projectCatalog";
+import { RslClassLineage } from "./classLineage";
+import {
+    hiddenDeclarations,
+    type IFoundDeclaration,
+    placeKey,
+    publicDeclarations,
+    visibleFiles
+} from "./foundDeclarations";
 import { type IRslQueryArguments, resolveFile } from "./queryArguments";
 import type { IQueryLine } from "./queryOutput";
 
@@ -26,76 +27,12 @@ import type { IQueryLine } from "./queryOutput";
  * Объявления проекта: поиск по имени и запись строкой ответа.
  */
 
-export interface IFoundDeclaration {
-    file: string;
-    declaration: IRslDeclarationDescriptor;
-    container?: { name: string };
-    /**
-     * Не видно оттуда, откуда смотрят: private, local или внутри Macro.
-     * С --in приватный член, доступный наследнику, сюда не относится.
-     */
-    hidden?: boolean;
-    /** Macro, внутри которого стоит объявление. */
-    inside?: string;
-    /** Файл библиотеки; unused — проект до него через Import не доходит. */
-    library?: "used" | "unused";
-}
-
-/** Объявления файла, не видимые снаружи: см. IRslHiddenDeclaration. */
-export function* hiddenDeclarations(
-    file: string,
-    hidden: readonly IRslHiddenDeclaration[] | undefined
-): Iterable<IFoundDeclaration> {
-    for (const item of hidden || []) {
-        const end = item.selectionStart + item.name.length;
-
-        yield {
-            file,
-            hidden: true,
-            inside: item.inside,
-            container: item.container ? { name: item.container } : undefined,
-            declaration: {
-                ...item,
-                isProperty: item.kind === "variable" && !!item.container,
-                start: item.selectionStart,
-                end,
-                selectionEnd: end,
-                endLine: item.startLine,
-                endCharacter: item.startCharacter + item.name.length,
-                children: []
-            }
-        };
-    }
-}
-
 /** Сколько файлов просмотрено: довод, что ответ полон. */
 export function searched(catalog: RslCliCatalog, withLibraries = false): string {
     const libraries = withLibraries ? catalog.libraryRecords().length : 0;
 
     return "проверено файлов: " + catalog.files.length +
         (libraries > 0 ? " и модулей библиотек " + libraries : "");
-}
-
-/**
- * Объявления, видимые снаружи файла: верхний уровень и члены классов.
- *
- * Локальные переменные макросов агенту по имени не нужны: их не
- * импортируют, и `def` по ним дал бы шум из каждого второго файла.
- */
-export function* publicDeclarations(
-    file: string,
-    declarations: readonly IRslDeclarationDescriptor[]
-): Iterable<IFoundDeclaration> {
-    for (const { declaration, container, isPrivate } of
-        rslOwnedDeclarations(declarations)) {
-        yield {
-            file,
-            declaration,
-            container: container ? { name: container } : undefined,
-            /* Приватный член виден только наследникам класса. */
-            hidden: isPrivate || undefined
-        };
-    }
 }
 
 /** Объявления с этим именем: где искать, решает selectDeclarations. */
@@ -180,7 +117,7 @@ export function selectDeclarations(
             } else if (own) {
                 bases ??= inheritedClasses(catalog, scope, own);
 
-                if (bases.has(classKey(file, item.container?.name))) {
+                if (bases.has(placeKey(file, item.ownerStart))) {
                     (library ? supplied : visible)
                         .push({ ...item, hidden: undefined });
                 }
@@ -198,77 +135,34 @@ export function selectDeclarations(
     return [...hidden, ...visible, ...supplied];
 }
 
-const classKey = (file: string, name = ""): string =>
-    key(file) + "|" + normalizeIdentifier(name);
-
-/** Классы файла, в том числе private и объявленные внутри Macro. */
-function* fileClasses(
-    file: string,
-    record: IRslCatalogRecord
-): Iterable<IFoundDeclaration> {
-    for (const item of [
-        ...publicDeclarations(file, record.declarations),
-        ...hiddenDeclarations(file, record.details?.hidden)
-    ]) {
-        if (item.declaration.kind === "class") {
-            yield item;
-        }
-    }
-}
-
 /** Все предки классов файла: их приватные члены ему доступны. */
 function inheritedClasses(
     catalog: RslCliCatalog,
     scope: readonly string[],
     own: string
 ): Set<string> {
-    const classes = scope.flatMap(file => {
+    const lineage = new RslClassLineage(catalog, scope.flatMap(file => {
         const record = catalog.record(file, true);
 
-        return record ? [...fileClasses(file, record)] : [];
-    });
+        return record ? [{ file, record }] : [];
+    }));
     const result = new Set<string>();
-    const pending = classes.filter(item => item.file === own);
+    const pending = lineage.classesOf(own);
 
-    for (const { declaration, file } of pending) {
-        const base = declaration.baseClassName &&
-            pickClass(catalog, classes, declaration.baseClassName, file);
+    for (const item of pending) {
+        /* Какой из одноимённых виден предку, решает порядок Import файла. */
+        const base = lineage.base(item) || lineage.doubtfulBases(item)[0];
+        const place = base &&
+            placeKey(base.file, base.declaration.selectionStart);
 
-        if (base && !result.has(classKey(base.file, base.declaration.name))) {
-            result.add(classKey(base.file, base.declaration.name));
+        if (place && !result.has(place)) {
+            result.add(place);
             /* for…of дойдёт и до добавленного: предки предков. */
             pending.push(base);
         }
     }
 
     return result;
-}
-
-/**
- * Класс, который назван предком в этом файле: свой, видимый через Import,
- * затем любой. Чужой private-класс предком быть не может.
- */
-export function pickClass(
-    catalog: RslCliCatalog,
-    classes: readonly IFoundDeclaration[],
-    name: string,
-    fromFile: string
-): IFoundDeclaration | undefined {
-    const wanted = normalizeIdentifier(name);
-    const candidates = classes.filter(item =>
-        normalizeIdentifier(item.declaration.name) === wanted &&
-        (!item.hidden || item.file === fromFile)
-    );
-
-    if (candidates.length <= 1) {
-        return candidates[0];
-    }
-
-    const visible = new Set(visibleFiles(catalog, fromFile).map(key));
-
-    return candidates.find(item => item.file === fromFile) ||
-        candidates.find(item => visible.has(key(item.file))) ||
-        candidates[0];
 }
 
 /** Дольше ответа не ждут: библиотека бывает и на сетевом диске. */
@@ -345,27 +239,6 @@ function libraryDeclarations(
     return [...publicDeclarations(file, record.declarations)]
         .filter(item => !item.hidden && matches(item))
         .map(item => ({ ...item, library }));
-}
-
-/** Файл и всё, что он импортирует: где ищет имена код этого файла. */
-export function visibleFiles(catalog: RslCliCatalog, file: string): string[] {
-    const result = [file];
-    const visited = new Set<string>([key(file)]);
-
-    for (let at = 0; at < result.length; at++) {
-        const record = catalog.record(result[at], true);
-
-        for (const name of record?.imports || []) {
-            for (const target of catalog.resolveModule(name)) {
-                if (!visited.has(key(target))) {
-                    visited.add(key(target));
-                    result.push(target);
-                }
-            }
-        }
-    }
-
-    return result;
 }
 
 const LIBRARY_TITLES = {
@@ -464,10 +337,4 @@ export function signature(
         (declaration.typeName && declaration.typeIsDeclared
             ? ": " + declaration.typeName
             : "") + value;
-}
-
-export function key(file: string): string {
-    const resolved = path.resolve(file);
-
-    return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }

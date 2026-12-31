@@ -167,4 +167,12 @@ test("одноимённые базовые классы из разных мо�
         [LEGACY_CHILD],
         "иерархия вниз тоже различает одноимённые классы"
     );
+
+    const [child] = prepareRslTypeHierarchy(index, "LegacyChild");
+
+    assert.deepStrictEqual(
+        rslSupertypes(index, child).map(item => item.uri),
+        [LEGACY],
+        "и вверх — только предок, который виден классу"
+    );
 });

@@ -36,6 +36,8 @@ export interface IRslOwnedDeclaration {
     declaration: IRslDeclarationDescriptor;
     /** «Внешний.Вложенный»; пусто у верхнего уровня. */
     container: string;
+    /** Сам этот класс. */
+    owner?: IRslDeclarationDescriptor;
     /** Приватно само или один из его классов. */
     isPrivate: boolean;
 }
@@ -44,19 +46,21 @@ export interface IRslOwnedDeclaration {
 export function* rslOwnedDeclarations(
     declarations: readonly IRslDeclarationDescriptor[],
     container = "",
-    isPrivate = false
+    isPrivate = false,
+    owner?: IRslDeclarationDescriptor
 ): Iterable<IRslOwnedDeclaration> {
     for (const declaration of declarations) {
         const hidden = isPrivate ||
             !!container && declaration.visibility !== "public";
 
-        yield { declaration, container, isPrivate: hidden };
+        yield { declaration, container, owner, isPrivate: hidden };
 
         if (declaration.kind === "class") {
             yield* rslOwnedDeclarations(
                 declaration.children.filter(member => !member.isParameter),
                 (container && container + ".") + declaration.name,
-                hidden
+                hidden,
+                declaration
             );
         }
     }
