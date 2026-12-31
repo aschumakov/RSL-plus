@@ -68,6 +68,24 @@ export function trailingReturnType(
     return signature ? TRAILING_TYPE.exec(signature)?.[1] : undefined;
 }
 
+/**
+ * Пометка имён, которых нет в руководстве.
+ *
+ * Имя и тип результата взяты из таблицы, по которой ядро (RSScript.dll)
+ * заводит свои имена, назначение — по самому имени. Параметры в таблице не
+ * записаны, поэтому вместо них многоточие и числа аргументов не проверяем.
+ * Знать такие имена всё равно надо: без них верный вызов выглядит
+ * неопределённым, а занятое ядром имя — свободным.
+ */
+const UNDOCUMENTED = " В руководстве не описано.";
+
+function undocumented(
+    items: readonly (readonly [string, string])[]
+): IRslBuiltinDefinition[] {
+    return items.map(([signature, summary]) =>
+        procedure(signature, summary + UNDOCUMENTED));
+}
+
 /*
  * Каталог хранит только факты, необходимые IDE: имена, сигнатуры, типы и
  * короткие собственные описания. Текст руководства и ссылки на него сюда не
@@ -88,6 +106,39 @@ export function trailingReturnType(
  * механической.
  */
 const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
+    ...undocumented([
+        ["Flush (...)", "Сброс буферов."],
+        ["ClearBlob (...): Bool", "Работа с полем BLOB."],
+        ["RewindBlob (...): Bool", "Работа с полем BLOB."],
+        ["ProcessConTrn (...): Bool", "Вариант ProcessTrn."],
+        ["GetBigInt (...): Bool", "Вводит значение BigInt."],
+        ["InDouble (...)", "Назначение неизвестно."],
+        ["InMoney (...)", "Назначение неизвестно."],
+        ["Message2 (...)", "Вариант Message."],
+        ["RslWait (...)", "Ожидание."],
+        ["ansi_to_oem (...): String", "Перекодирует строку из CP1251 в CP866."],
+        ["oem_to_ansi (...): String", "Перекодирует строку из CP866 в CP1251."],
+        ["ansi_to_utf8 (...): String", "Перекодирует строку из CP1251 в UTF-8."],
+        ["oem_to_utf8 (...): String", "Перекодирует строку из CP866 в UTF-8."],
+        ["utf8_to_oem (...): String", "Перекодирует строку из UTF-8 в CP866."],
+        ["utf8_to_ansi (...): String", "Перекодирует строку из UTF-8 в CP1251."],
+        ["AndBits (...): Integer", "Побитовое «и»: AndBits(6, 3) — 2."],
+        ["OrBits (...): Integer", "Побитовое «или»: OrBits(6, 3) — 7."],
+        ["XorBits (...): Integer", "Исключающее «или»: XorBits(6, 3) — 5."],
+        ["NotBits (...): Integer", "Побитовое отрицание: NotBits(6) — -7."],
+        ["ShiftBits (...): Integer", "Сдвиг битов: ShiftBits(1, 3) — 8, ShiftBits(8, -1) — 4."],
+        ["TestBits (...): Bool", "Проверка битов."],
+        ["GenEnum (...)", "Перебор элементов объекта."],
+        ["GetBuffSize (...): Integer", "Размер буфера."],
+        ["SetBuffSize (...): Integer", "Задаёт размер буфера."],
+        ["GetSystemInfo (...)", "Сведения о компьютере и процессе по коду RSL_SI_…"],
+        ["GetRslInfo (...)", "Сведения об интерпретаторе по коду RSL_RI_…"],
+        ["RslOpenConsole (...)", "Открывает консоль."],
+        ["RslCloseConsole (...)", "Закрывает консоль."],
+        ["ToRSTrace (...)", "Пишет в трассировку RS."],
+        ["SendNotify (...): Integer", "Отправляет уведомление."]
+    ]),
+
     /* Ввод данных с клавиатуры. */
     procedure(
         "GetInt (id [, prompt, len [, hide] ]): Bool",
@@ -238,18 +289,6 @@ const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
         "Round (val:Variant [, pos:Integer] , [round:Integer]):Money",
         "Округляет значение до заданной точности."
     ),
-    procedure(
-        "MakeDouble (p1:Integer, p2:Integer, p3:Integer):Double",
-        "Собирает Double из трёх полей."
-    ),
-    procedure(
-        "MakeMoney (p1:Integer, p2:Integer, p3:Integer):Money",
-        "Собирает Money из трёх полей."
-    ),
-    procedure(
-        "SplitMoney (mn:Money, p1:@Integer, p2:@Integer, p3:@Integer)",
-        "Разбирает Money на три целых числа."
-    ),
 
     /* Математические процедуры. */
     procedure("Exp (number): Double", "Вычисляет экспоненту."),
@@ -326,15 +365,15 @@ const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
         "StrSubst (sourse, strToFind, strToReplace): String",
         "Заменяет подстроки."
     ),
-    procedure("ToOEM (string [, mode])", "Конвертирует строку из ANSI в OEM."),
+    procedure("ToOEM (string [, mode]): String", "Конвертирует строку из ANSI в OEM."),
     procedure(
-        "ToANSI (string [, mode])",
+        "ToANSI (string [, mode]): String",
         "Конвертирует строку из OEM в ANSI."
     ),
 
     /* Параметры процедур. */
     procedure(
-        "GetParm (num, var)",
+        "GetParm (num, var): Bool",
         "Читает фактический параметр вызывающей процедуры."
     ),
     procedure(
@@ -342,7 +381,7 @@ const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
         "Проверяет, является ли параметр выходным."
     ),
     procedure(
-        "SetParm (num, expression)",
+        "SetParm (num, expression): Bool",
         "Записывает фактический параметр вызывающей процедуры."
     ),
     procedure(
@@ -352,7 +391,7 @@ const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
 
     /* Запуск программ и меню. */
     procedure(
-        "Run (prog, parm, init, finish:String)",
+        "Run (prog, parm, init, finish:String): Integer",
         "Запускает внешнюю программу."
     ),
     procedure(
@@ -495,7 +534,7 @@ const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
     procedure("Delete (id, bool): Bool", "Удаляет текущую запись."),
     procedure("GetPos (id)", "Возвращает физическую позицию текущей записи."),
     procedure(
-        "GetDirect (id [, recpos])",
+        "GetDirect (id [, recpos]): Bool",
         "Читает запись по физической позиции."
     ),
     procedure("GetEQ (id): Bool", "Ищет запись с равным ключом."),
@@ -508,11 +547,11 @@ const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
         "Накладывает структуру на таблицу базы данных."
     ),
     procedure(
-        "PackVarBuff (file [, size])",
+        "PackVarBuff (file [, size]): Integer",
         "Упаковывает переменную часть записи."
     ),
     procedure(
-        "UnPackVarBuff (file)",
+        "UnPackVarBuff (file): Integer",
         "Распаковывает переменную часть записи."
     ),
     procedure(
@@ -552,7 +591,7 @@ const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
     ),
     procedure("CopyBlob ()", "Копирует запись вместе с полем BLOB."),
     procedure(
-        "KeyNum (id [, newkey])",
+        "KeyNum (id [, newkey]): Integer",
         "Возвращает или задаёт номер текущего ключа."
     ),
     procedure(
@@ -588,7 +627,7 @@ const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
     ),
     procedure("WriteBlob (file, value)", "Записывает значение в поле BLOB."),
     procedure(
-        "ReadBlob (file, value)",
+        "ReadBlob (file, value): Bool",
         "Читает очередное значение поля BLOB."
     ),
     procedure(
@@ -626,10 +665,6 @@ const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
 
     /* Объекты и классы. */
     procedure(
-        "ClrObj (asName:String, className:String):Object",
-        "Создаёт объект CLR-класса className из сборки asName."
-    ),
-    procedure(
         "WeakRef (obj:Object):Object",
         "Возвращает слабую ссылку на объект: она не продлевает его жизнь."
     ),
@@ -663,7 +698,7 @@ const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
         "Проверяет принадлежность объекта классу."
     ),
     procedure(
-        "GenPropID (obj, propName)",
+        "GenPropID (obj, propName): Integer",
         "Возвращает индекс свойства объекта."
     ),
     procedure(
@@ -777,13 +812,13 @@ const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
         "SetExitFlag (code:Integer)",
         "Задаёт режим просмотра результата без выхода."
     ),
-    procedure("MemSize()", "Возвращает объём свободной памяти."),
+    procedure("MemSize(): Integer", "Возвращает объём свободной памяти."),
     procedure("Version()", "Возвращает номер версии RSL."),
     procedure(
-        "CurrentLine ([ line ])",
+        "CurrentLine ([ line ]): Integer",
         "Возвращает или задаёт номер строки вывода."
     ),
-    procedure("UserNumber ()", "Возвращает номер пользователя в сети."),
+    procedure("UserNumber (): Integer", "Возвращает номер пользователя в сети."),
     procedure("Random ([ integer ]): Integer", "Возвращает случайное число."),
     procedure(
         "SetDefMoneyPrec (newVal:Integer):Integer",
@@ -816,11 +851,11 @@ const PROCEDURE_DEFINITIONS: readonly IRslBuiltinDefinition[] = [
         "Запускает системный модуль подсистемы."
     ),
     procedure(
-        "IsStandAlone",
+        "IsStandAlone: Bool",
         "Определяет двухуровневый режим работы приложения."
     ),
     procedure(
-        "TestEvent ([pause])",
+        "TestEvent ([pause]): Integer",
         "Возвращает код нажатой клавиши или ноль."
     ),
     procedure(
@@ -1370,7 +1405,8 @@ const CLASS_VALUES: readonly IRslBuiltinDefinition[] = [
 const VALUE_CONSTANTS: readonly IRslBuiltinDefinition[] = [
     valueConstant("Null", "Пусто."),
     valueConstant("NullVal", "Нулевое значение."),
-    valueConstant("OptVal", "Умалчиваемое значение.")
+    valueConstant("OptVal", "Умалчиваемое значение."),
+    valueConstant("NullObj", "Пустая ссылка на объект." + UNDOCUMENTED)
 ];
 
 /*
@@ -1387,7 +1423,28 @@ const LOCALE_CONSTANTS: readonly IRslBuiltinDefinition[] = [
     constant("LOCALE_STIME", "Разделитель времени."),
     constant("LOCALE_SLONGDATE", "Формат даты."),
     constant("LOCALE_SSHORTDATE", "Короткий формат даты."),
-    constant("LOCALE_STIMEFORMAT", "Формат времени.")
+    constant("LOCALE_STIMEFORMAT", "Формат времени."),
+    constant("LOCALE_SENGLANGUAGE",
+        "Название языка по-английски." + UNDOCUMENTED)
+];
+
+/** Коды GetSystemInfo и GetRslInfo. */
+const INFO_CONSTANTS: readonly IRslBuiltinDefinition[] = [
+    ...[
+        ["RSL_SI_MAC", "MAC-адрес"],
+        ["RSL_SI_IP4", "Адрес IPv4"],
+        ["RSL_SI_COMPNAME", "Имя компьютера"],
+        ["RSL_SI_COMPNAME2", "Имя компьютера"],
+        ["RSL_SI_USERNAME", "Имя пользователя"],
+        ["RSL_SI_PID", "Номер процесса"],
+        ["RSL_SI_TID", "Номер потока"]
+    ].map(([name, summary]) =>
+        constant(name, summary + ": код GetSystemInfo." + UNDOCUMENTED)),
+    ...[
+        "ROL_SIZE", "AOL_SIZE", "UOL_SIZE", "ADD_SIZE", "AR_SIZE",
+        "UCL_SIZE", "IOL_SIZE", "WRL_SIZE", "BOL_SIZE", "CAPACITY"
+    ].map(name =>
+        constant("RSL_RI_" + name, "Код GetRslInfo." + UNDOCUMENTED))
 ];
 
 /*
@@ -1469,6 +1526,7 @@ export const RSL_STANDARD_LIBRARY: readonly IRslBuiltinDefinition[] =
         ...MESSAGE_BOX_CONSTANTS,
         ...VALUE_CONSTANTS,
         ...LOCALE_CONSTANTS,
+        ...INFO_CONSTANTS,
         ...GLOBAL_VARIABLES,
         ...CLASS_VALUES
     ]);

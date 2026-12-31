@@ -103,12 +103,24 @@ function generatedNodes(language) {
             path: "repository.modificators",
             find: grammar => grammar.repository.modificators,
             apply: node => {
-                /* CONST и KEY — не модификаторы видимости, но пишутся там же. */
+                /*
+                 * CONST — не модификатор видимости, но пишется там же.
+                 * CPDOS и CPWIN задают кодировку строк ниже по файлу.
+                 */
                 node.match = wordPattern([
-                    ...DECLARATION_MODIFIERS,
-                    "const",
-                    ...FILE_RECORD_SPECIFIERS
+                    ...DECLARATION_MODIFIERS, "const", "cpdos", "cpwin"
                 ]);
+            }
+        },
+        {
+            /*
+             * Слова режима служебные только внутри File и Record: в
+             * остальном коде key, write и sort — обычные имена.
+             */
+            path: "repository.file_specifiers",
+            find: grammar => grammar.repository.file_specifiers,
+            apply: node => {
+                node.match = wordPattern(FILE_RECORD_SPECIFIERS);
             }
         },
         {

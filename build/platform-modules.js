@@ -427,7 +427,7 @@ function fixDependencies(index, modules, owners) {
     if (changed) {
         fs.writeFileSync(
             INDEX_FILE,
-            `${JSON.stringify(index, null, 1)}\n`,
+            `${JSON.stringify(index, null, 2)}\n`,
             "utf8"
         );
     }

@@ -597,7 +597,7 @@ test("переименование задевает файлы, в которы�
 
     assert.match(await symbolConflict(user(
         "Import main;\nMacro Run()\n  Return Mod(1);\nEnd;\n"
-    ), "Mod"), /Mod здесь уже занято/u, "встроенная функция");
+    ), "Mod"), /Mod занято встроенной процедурой/u, "встроенная функция");
     assert.match(await symbolConflict(user(
         "Import main, base;\nClass (Base) Child()\n  Macro Run()\n" +
             "    Return Old();\n  End;\nEnd;\n"
@@ -652,7 +652,7 @@ test("новое имя перехватило бы уже существующ�
                 "Macro Run()\n  Return Before() + Calc();\nEnd;\n"
         }, "Calc"],
         ["встроенная функция", {
-            "main.mac": "Macro ^Before(x)\n  Return 2;\nEnd;\n" +
+            "main.mac": "Private Macro ^Before(x)\n  Return 2;\nEnd;\n" +
                 "Macro Run()\n  Return Before(1) + Mod(7, 2);\nEnd;\n"
         }, "Mod"],
         ["неявно объявленная переменная", {
@@ -1133,6 +1133,7 @@ test("случайные With: F2 не меняет, какие имена на 
 test("открытое имя верхнего уровня не может быть встроенным", async () => {
     for (const [main, name] of [
         ["Var ^Old;\n", "Log"], ["Macro ^Old()\nEnd;\n", "GetTime"],
+        ["Macro ^Old()\nEnd;\n", "Mod"],
         ["Const ^Old = 1;\n", "FileName"], ["Class ^Old()\nEnd;\n", "Abs"]
     ]) {
         assert.match(await symbolConflict({ "main.mac": main }, name) || "",
@@ -1140,7 +1141,7 @@ test("открытое имя верхнего уровня не может бы
     }
 
     for (const [main, name] of [
-        ["Private Var ^Old;\n", "Log"], ["Macro ^Old()\nEnd;\n", "Mod"],
+        ["Private Var ^Old;\n", "Log"],
         ["Private Macro ^Old()\nEnd;\n", "GetTime"],
         ["Macro Run()\n  Var ^Old = 1;\n  Return Old;\nEnd;\n", "Log"],
         ["Class Doc()\n  Var ^Old;\nEnd;\n", "FileName"]

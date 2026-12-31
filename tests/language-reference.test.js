@@ -296,6 +296,32 @@ test("TextMate-грамматика генерируется из справоч
         /append/i.test(words),
         "Спецификатор APPEND обязан попасть в подсветку из справочника"
     );
+
+    /* key, write и sort — имена; служебные они только в File и Record. */
+    const { modificators, file_record: declaration } = grammar.repository;
+
+    assert.ok(!/key|write|sort/u.test(modificators.match), modificators.match);
+    assert.ok(declaration.patterns.some(item =>
+        item.include === "#file_specifiers"));
+
+    const begin = new RegExp(declaration.begin.replace("(?i)", ""), "iu");
+
+    assert.ok(begin.test("Record acc (\"account.dbt\") key 2;"));
+    assert.ok(!begin.test("Macro Go(key, sort:Record)"));
+
+    /* Все виды чисел из руководства — и L, как пишет поставка. */
+    const numbers = grammar.repository.numbers.patterns
+        .map(item => new RegExp("^(?:" + item.match + ")$", "u"));
+
+    for (const text of [
+        "2345", "4356.234", "345.", ".1234", "1231.2341e-23", "4000L",
+        "$146", "$765.23", "#F2", "#125ab2"
+    ]) {
+        assert.ok(numbers.some(item => item.test(text)), text);
+    }
+
+    assert.ok(!/invalid\.illegal\.placeholder/u.test(words),
+        "знак % в строке RSL ничего не значит");
 });
 
 test("каталог прикладных модулей проходит проверки генератора", () => {

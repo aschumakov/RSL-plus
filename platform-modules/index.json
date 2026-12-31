@@ -265,7 +265,7 @@
     "RCW": {
       "file": "rcw.json",
       "classes": 7,
-      "procedures": 15,
+      "procedures": 17,
       "constants": 0,
       "imports": [
         "rslx"
@@ -373,7 +373,7 @@
     "rslx": {
       "file": "rslx.json",
       "classes": 1,
-      "procedures": 7,
+      "procedures": 17,
       "constants": 0,
       "membersComplete": true
     },

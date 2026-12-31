@@ -51,10 +51,10 @@ export const RSL_MCP_TOOLS = [
         description:
             "Где объявлено имя RSL (макрос, класс, метод, переменная в " +
             ".mac, .inc): место, параметры; в проекте, включая private, и в " +
-            "библиотеках; нет точного — похожие. Единственный макрос — сразу " +
+            "библиотеках; нет — похожие. Единственный макрос — сразу " +
             "с текстом, кого зовёт и кто зовёт его. Имена платформы " +
             "(SubStr, RsdRecordset, osfile.d32) — с составом и Import. Ответ полон, " +
-            "grep не нужен. text вместо name — где есть текст (сообщение, SQL) " +
+            "grep не нужен. text вместо name — где есть текст (сообщение, SQL, ошибка RSL) " +
             "и в каком макросе. table — кто меняет и кто читает таблицу. " +
             "page — следующая часть.",
         inputSchema: {
@@ -66,7 +66,7 @@ export const RSL_MCP_TOOLS = [
                 },
                 text: {
                     type: "string",
-                    description: "Текст; с table — колонка в её запросах"
+                    description: "Текст; с table — колонка"
                 },
                 table: { type: "string", description: "dparty_dbt" },
                 word: { type: "boolean", description: "Целым словом" },

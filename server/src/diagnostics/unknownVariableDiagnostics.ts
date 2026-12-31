@@ -23,6 +23,7 @@ import {
     type IRslWorkSlice
 } from "../core/timeSlice";
 import {
+    isSymbolToken,
     normalizeIdentifier,
     previousCodeTokenIndex,
     type IRslToken
@@ -120,8 +121,11 @@ export type RslUnknownVariableReason =
 
 export interface IRslUnknownVariableFinding {
     uri: string;
-    /** Член класса, которого у него нет; иначе — имя. */
-    kind?: "member";
+    /**
+     * Члена у класса нет; член — метод, а ему присваивают; база класса.
+     * Пусто — обычное имя.
+     */
+    kind?: "member" | "method" | "base";
     /** Класс получателя: только у находок о членах. */
     className?: string;
     /** Члена нет наверняка: см. IRslMemberFinding. */
@@ -258,7 +262,8 @@ function* unknownVariableSteps(
      */
     const fileRanges = collectRslFileRecordRanges(module);
     const result: IRslUnknownVariableFinding[] = [];
-    const reason: RslUnknownVariableReason = isFullyKnownImportContext(state)
+    const contextKnown = isFullyKnownImportContext(state);
+    const reason: RslUnknownVariableReason = contextKnown
         ? "no-declaration"
         : "incomplete-context";
     const limit = options.limit ?? Number.POSITIVE_INFINITY;
@@ -280,17 +285,18 @@ function* unknownVariableSteps(
     /* Имена от подключивших: состав проекта читается по первому вопросу. */
     let importerNames: RslImporterNames | undefined;
     const fromImporters = new Map<string, boolean>();
+    const importers = (): RslImporterNames =>
+        importerNames ||= new RslImporterNames(
+            resolver.workspaceIndex, resolver.platformModuleCatalog
+        );
     const comesFromImporters = (name: string): boolean => {
         const index = resolver.workspaceIndex;
         const key = normalizeIdentifier(name);
         let found = fromImporters.get(key);
 
         if (found === undefined) {
-            importerNames ||= new RslImporterNames(
-                index, resolver.platformModuleCatalog
-            );
             found = index.ensureImportersKnown() &&
-                importerNames.comesFromEveryImporter(module.uri, name);
+                importers().comesFromEveryImporter(module.uri, name);
             fromImporters.set(key, found);
         }
 
@@ -352,8 +358,18 @@ function* unknownVariableSteps(
             continue;
         }
 
+        /*
+         * Имя базы ищется снаружи класса, и неизвестная база — ошибка сама
+         * по себе. Поэтому оно проверяется и без strict, но только когда
+         * видно всё, откуда класс мог прийти.
+         */
+        const isBase = isBaseClassName(tokens, index);
+
+        if (isBase ? !contextKnown : !checkNames) {
+            continue;
+        }
+
         if (
-            !checkNames ||
             !isRslExpressionIdentifier(tokens, index, declarationStarts) ||
             known.has(normalizeIdentifier(token.value))
         ) {
@@ -399,11 +415,14 @@ function* unknownVariableSteps(
             continue;
         }
 
-        if (comesFromImporters(token.value)) {
+        if (isBase
+            ? !importers().isNowhere(module.uri, token.value)
+            : comesFromImporters(token.value)) {
             continue;
         }
 
-        const enclosing = facts && enclosingRslClassScope(facts, token.start);
+        const enclosing = !isBase && facts &&
+            enclosingRslClassScope(facts, token.start);
 
         if (enclosing) {
             let basesKnown = knownAncestry.get(enclosing);
@@ -422,6 +441,8 @@ function* unknownVariableSteps(
 
         result.push({
             uri: module.uri,
+            kind: isBase ? "base" : undefined,
+            isCertain: isBase,
             name: token.value,
             start: token.start,
             end: token.end,
@@ -478,19 +499,52 @@ export function buildUnknownVariableDiagnostics(
          * переменная, а компилятор на всё это отвечает «неопределенный
          * идентификатор».
          */
-        message: finding.kind === "member"
-            ? `У ${finding.className} нет члена ${finding.name}`
-            : `Идентификатор ${finding.name} не определён`,
+        ...codeAndMessage(finding),
         source: "RSL parser",
-        code: finding.kind === "member"
-            ? "unknown-member"
-            : "unknown-variable",
         data: {
             start: finding.start,
             end: finding.end,
             name: finding.name
         }
     }));
+}
+
+function codeAndMessage(
+    { kind, name, className }: IRslUnknownVariableFinding
+): { code: string; message: string } {
+    switch (kind) {
+        case "member":
+            return {
+                code: "unknown-member",
+                message: `У ${className} нет члена ${name}`
+            };
+        case "method":
+            return {
+                code: "assignment-to-method",
+                message: `${name} — метод ${className}, присвоить ему ` +
+                    "значение нельзя: «присвоение методу объекта»"
+            };
+        case "base":
+            return {
+                code: "unknown-base-class",
+                message: `Базовый класс ${name} не найден: макрос не ` +
+                    "запустится, «неверное имя базового класса»"
+            };
+        default:
+            return {
+                code: "unknown-variable",
+                message: `Идентификатор ${name} не определён`
+            };
+    }
+}
+
+/** Имя в скобках заголовка: `Class (База) Имя`. */
+function isBaseClassName(tokens: readonly IRslToken[], index: number): boolean {
+    const bracket = previousCodeTokenIndex(tokens, index);
+
+    return isSymbolToken(tokens[bracket], "(") && normalizeIdentifier(
+        tokens[previousCodeTokenIndex(tokens, bracket)]?.value || ""
+    ) === "class";
 }
 
 /** Получатель перед точкой: имя, к члену которого обращаются. */
@@ -561,7 +615,7 @@ function memberFinding(
 ): IRslUnknownVariableFinding {
     return {
         uri,
-        kind: "member",
+        kind: found.assignsMethod ? "method" : "member",
         className: found.className,
         isCertain: found.isCertain,
         name: found.name,

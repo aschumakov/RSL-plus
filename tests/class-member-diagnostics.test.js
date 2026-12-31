@@ -1106,3 +1106,85 @@ test("предки класса — по текущему тексту, а не 
         ["Kid", "Middle"]
     );
 });
+
+test("присваивание методу — ошибка: «присвоение методу объекта»", () => {
+    const run = (line, extra = "") => codes(diagnose([
+        "Class TProbe()",
+        "  Var Size;",
+        "  Macro Calc()",
+        "    Return 1;",
+        "  End;",
+        "End;",
+        extra,
+        "Private Macro Test()",
+        "  Var o = TProbe();",
+        "  " + line,
+        "End;",
+        "Test();"
+    ].join("\n")).diagnostics, "assignment-to-method");
+
+    assert.deepStrictEqual(run("o.Calc = 5;"), [
+        "Calc — метод TProbe, присвоить ему значение нельзя: " +
+            "«присвоение методу объекта»"
+    ]);
+    assert.deepStrictEqual(run("o.Size = 5;"), []);
+    assert.deepStrictEqual(run("Println(o.Calc == 5);"), []);
+    assert.deepStrictEqual(run("o.Calc();"), []);
+    /* У наследника Calc — свойство, и в переменной может быть он. */
+    assert.deepStrictEqual(run(
+        "o.Calc = 5;",
+        "Class (TProbe) TKid()\n  Var Calc;\nEnd;"
+    ), []);
+});
+
+test("неизвестный базовый класс — ошибка, только если ему неоткуда взяться", () => {
+    const run = (source, { neighbour = "", pending = false } = {}) => {
+        const index = new WorkspaceIndex();
+
+        index.registerWorkspaceFiles([MAIN, LIB]);
+
+        if (!pending) {
+            index.updateExternalModule(LIB, neighbour, 1);
+        }
+
+        return codes(buildRslDiagnostics(
+            index.updateOpenModule(MAIN, source, 1), index
+        ), "unknown-base-class");
+    };
+    const kid = "Class (TParent) TKid()\nEnd;\n";
+
+    assert.deepStrictEqual(run(kid), [
+        "Базовый класс TParent не найден: макрос не запустится, " +
+            "«неверное имя базового класса»"
+    ]);
+    assert.deepStrictEqual(run(kid + "Class TParent()\nEnd;\n"), []);
+    assert.deepStrictEqual(run("Class (TArray) TKid()\nEnd;\n"), []);
+    assert.deepStrictEqual(run("Import absent;\n" + kid), [], "Import не найден");
+    assert.deepStrictEqual(
+        run(kid, { neighbour: "Class TParent()\nEnd;\n" }), [], "класс рядом"
+    );
+    assert.deepStrictEqual(
+        run(kid, { neighbour: "Import main;\n" }), [], "файл подключают"
+    );
+    assert.deepStrictEqual(run(kid, { pending: true }), [], "проект не прочитан");
+});
+
+test("повтор параметра, свойства и метода — ошибка, прочие — предупреждение", () => {
+    const levels = source => diagnose(source).diagnostics
+        .filter(item => item.code === "duplicate-declaration")
+        .map(item => item.severity);
+    const inClass = (...lines) =>
+        ["Class TDoc()", ...lines, "End;", ""].join("\n");
+    const method = "  Macro Calc()\n    Return 1;\n  End;";
+
+    assert.deepStrictEqual(
+        levels("Private Macro Go(p, p)\n  Return p;\nEnd;\nGo(1, 2);\n"), [1]);
+    assert.deepStrictEqual(levels(inClass("  Var a = 1;", "  Var a = 2;")), [1]);
+    assert.deepStrictEqual(levels(inClass(method, method)), [1]);
+    /* На интерпретаторе не проверено. */
+    assert.deepStrictEqual(levels(inClass("  Var Calc;", method)), [2]);
+    assert.deepStrictEqual(
+        levels("Macro Go(p)\n  Var p;\n  Return p;\nEnd;\n"), [2]);
+    assert.deepStrictEqual(
+        levels("Macro Go()\n  Var x;\n  Var x;\n  Return x;\nEnd;\n"), [2]);
+});

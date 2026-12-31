@@ -5,13 +5,18 @@
  * вкладке только для чтения. Текст готовит сервер: builtins/platformPage.
  */
 
-import { workspace, type ExtensionContext } from "vscode";
+import {
+    commands, Uri, window, workspace, type ExtensionContext
+} from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 
-import type { RslLibraryScheme } from "../../shared/protocol/libraryPage";
+import type {
+    RslLibraryScheme, RslMessagesPage
+} from "../../shared/protocol/libraryPage";
 import { sendRslRequest } from "./rslRequests";
 
 const SCHEME: RslLibraryScheme = "rsl-library";
+const MESSAGES: RslMessagesPage = "#messages";
 
 export function registerLibraryPages(
     context: ExtensionContext,
@@ -23,6 +28,15 @@ export function registerLibraryPages(
                 await sendRslRequest(client, "rsl/libraryPage", {
                     module: uri.query
                 }) ?? "// Справки по этому модулю нет"
+        }),
+        commands.registerCommand("rsl.showMessages", async () => {
+            const page = await workspace.openTextDocument(Uri.from({
+                scheme: SCHEME,
+                path: "/Сообщения RSL (справка).mac",
+                query: MESSAGES
+            }));
+
+            await window.showTextDocument(page);
         })
     );
 }

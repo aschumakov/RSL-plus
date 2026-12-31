@@ -162,6 +162,19 @@ test("поиск: объявление с текстом, похожие име�
         /совпадений 1 в файлах: 1;[^]*lib\/base\.mac:2 {2}комментарий {2}\/\/ Привет {2}\/\/ в Helper/u
     );
 
+    /* Текст ошибки RS-Bank: сразу и что он значит, каким бы полем ни искали. */
+    for (const key of ["name", "text"]) {
+        assert.match(
+            (await server.call("rsl_find", {
+                [key]: "Переопределение идентификатора log"
+            })).text,
+            /ошибка RSL «переопределение идентификатора»: Имя уже занято[^]*builtin-redefinition/u
+        );
+    }
+    assert.doesNotMatch(
+        (await server.call("rsl_find", { text: "привет" })).text, /ошибка RSL/u
+    );
+
     const usages = await server.call("rsl_usages", { name: "Helper" });
 
     assert.match(usages.text, /использований 1 в файлах: 1/u);

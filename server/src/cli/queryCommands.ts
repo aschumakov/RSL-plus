@@ -27,6 +27,7 @@ import { changedFiles } from "./changedFiles";
 import { findUnusedLibraryDefinitions } from "./declarations";
 import { outputFor } from "./hiddenNumbers";
 import { platformReference } from "../builtins/platformReference";
+import { findRslMessage } from "../language/rslMessages";
 import { RslCliCatalog, SILENT_UNINDEXED } from "../indexing/projectCatalog";
 import {
     type IRslQueryArguments,
@@ -151,6 +152,31 @@ function needsWholeProject(args: IRslQueryArguments): boolean {
 }
 
 export async function answer(
+    args: IRslQueryArguments,
+    catalog: RslCliCatalog,
+    session?: ReferenceSession
+): Promise<IQueryAnswer> {
+    const found = await commandAnswer(args, catalog, session);
+    /* Ищут текст ошибки RS-Bank — сразу и что он значит. */
+    const message = args.command === "text" || args.command === "def"
+        ? findRslMessage(args.positional.join(" "))
+        : undefined;
+
+    return message
+        ? {
+            ...found,
+            summary: [
+                "ошибка RSL «" + message.text + "»: " + message.help +
+                    (message.rules
+                        ? " Проверки: " + message.rules.join(", ") + "."
+                        : ""),
+                ...found.summary
+            ]
+        }
+        : found;
+}
+
+async function commandAnswer(
     args: IRslQueryArguments,
     catalog: RslCliCatalog,
     session?: ReferenceSession

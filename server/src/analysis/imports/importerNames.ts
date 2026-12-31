@@ -135,6 +135,18 @@ export class RslImporterNames {
             this.leadsFrom(importer, name).length > 0);
     }
 
+    /**
+     * Неоткуда ли имени взяться: файл никто не подключает, и открыто его не
+     * объявляет ни один файл проекта. Меньшего для слов «такого нет» мало:
+     * сотни классов поставки наследуют то, что подключил сосед. Пока проект
+     * прочитан не весь, ответ — «неизвестно», то есть нет.
+     */
+    isNowhere(uri: string, name: string): boolean {
+        return this.index.isProjectKnown &&
+            this.links.importersOf(uri).length === 0 &&
+            this.exportersOf(normalizeIdentifier(name)).length === 0;
+    }
+
     /** Подключён ли файл — самим этим или через другие. */
     sees(from: string, uri: string): boolean {
         return this.links.searchOrder(from).has(uri);

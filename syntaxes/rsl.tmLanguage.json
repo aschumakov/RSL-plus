@@ -28,6 +28,9 @@
          }
       },
       {
+         "include": "#file_record"
+      },
+      {
          "include": "#rsl_types"
       },
       {
@@ -103,7 +106,7 @@
          "name": "keyword.operator.logical.rsl"
       },
       "rsl_types": {
-         "match": "[:]\\s*[@]?\\s*[\\w]{2,}",
+         "match": "[:]\\s*[@]?\\s*[^\\W\\d]\\w+",
          "name": "storage.type.rsl"
       },
       "constant_global": {
@@ -111,7 +114,7 @@
          "name": "constant.other.rsl"
       },
       "modificators": {
-         "match": "(?i)\\b(private|append|dialog|normal|const|local|write|blob|sort|btr|dbf|key|mem|txt)\\b",
+         "match": "(?i)\\b(private|const|cpdos|cpwin|local)\\b",
          "name": "storage.modifier.rsl"
       },
       "function_call": {
@@ -226,7 +229,19 @@
       "numbers": {
          "patterns": [
             {
-               "match": "\\b((0(x|X)[0-9a-fA-F]([0-9a-fA-F']*[0-9a-fA-F])?)|(0(b|B)[01]([01']*[01])?)|(([0-9]([0-9']*[0-9])?\\.?[0-9]*([0-9']*[0-9])?)|(\\.[0-9]([0-9']*[0-9])?))((e|E)(\\+|-)?[0-9]([0-9']*[0-9])?)?)(L|l|UL|ul|u|U|F|f|ll|LL|ull|ULL)?\\b",
+               "match": "\\$[0-9]+(?:\\.[0-9]*)?",
+               "name": "constant.numeric.rsl"
+            },
+            {
+               "match": "#[0-9a-fA-F]+\\b",
+               "name": "constant.numeric.rsl"
+            },
+            {
+               "match": "\\b[0-9]+(?:\\.[0-9]*)?(?:[eE][+-]?[0-9]+)?[lL]?(?!\\w)",
+               "name": "constant.numeric.rsl"
+            },
+            {
+               "match": "\\B\\.[0-9]+(?:[eE][+-]?[0-9]+)?(?!\\w)",
                "name": "constant.numeric.rsl"
             }
          ]
@@ -312,31 +327,15 @@
       "operators": {
          "patterns": [
             {
-               "match": "(?<![\\w$])(sizeof)(?![\\w$])",
-               "name": "keyword.operator.sizeof.rsl"
-            },
-            {
-               "match": "--",
-               "name": "keyword.operator.decrement.rsl"
-            },
-            {
-               "match": "\\+\\+",
-               "name": "keyword.operator.increment.rsl"
-            },
-            {
                "match": "!=|<=|>=|==|<|>",
                "name": "keyword.operator.comparison.rsl"
-            },
-            {
-               "match": "&|\\||\\^|~",
-               "name": "keyword.operator.rsl"
             },
             {
                "match": "=",
                "name": "keyword.operator.assignment.rsl"
             },
             {
-               "match": "%|\\*|/|-|\\+",
+               "match": "\\*|/|-|\\+|@",
                "name": "keyword.operator.rsl"
             }
          ]
@@ -360,9 +359,6 @@
                "patterns": [
                   {
                      "include": "#string_escaped_char"
-                  },
-                  {
-                     "include": "#string_placeholder"
                   },
                   {
                      "include": "#line_continuation_character"
@@ -397,28 +393,12 @@
       "string_escaped_char": {
          "patterns": [
             {
-               "match": "(?x)\\\\ (\n\\\\             |\n[abefnprtv'\"?]   |\n[0-3]\\d{,2}     |\n[4-7]\\d?        |\nx[a-fA-F0-9]{,2} |\nu[a-fA-F0-9]{,4} |\nU[a-fA-F0-9]{,8} )",
+               "match": "(?x)\\\\ (\n\\\\             |\n[abefnprtv'\"?]   |\n[0-3]\\d{,2}     |\n[4-7]\\d?        |\n[xX][a-fA-F0-9]{,2} |\nu[a-fA-F0-9]{,4} |\nU[a-fA-F0-9]{,8} )",
                "name": "constant.character.escape.rsl"
             },
             {
                "match": "\\\\.",
                "name": "invalid.illegal.unknown-escape.rsl"
-            }
-         ]
-      },
-      "string_placeholder": {
-         "patterns": [
-            {
-               "match": "(?x) %\n(\\d+\\$)?                           # field (argument #)\n[#0\\- +']*                          # flags\n[,;:_]?                              # separator character (AltiVec)\n((-?\\d+)|\\*(-?\\d+\\$)?)?          # minimum field width\n(\\.((-?\\d+)|\\*(-?\\d+\\$)?)?)?    # precision\n(hh|h|ll|l|j|t|z|q|L|vh|vl|v|hv|hl)? # length modifier\n[diouxXDOUeEfFgGaACcSspn%]           # conversion type",
-               "name": "constant.other.placeholder.rsl"
-            },
-            {
-               "match": "(%)(?!\"\\s*(PRI|SCN))",
-               "captures": {
-                  "1": {
-                     "name": "invalid.illegal.placeholder.rsl"
-                  }
-               }
             }
          ]
       },
@@ -466,6 +446,39 @@
                "include": "#block_comment"
             }
          ]
+      },
+      "file_record": {
+         "begin": "(?i)\\b(file|record)\\b(?=\\s+\\w+\\s*\\()",
+         "beginCaptures": {
+            "1": {
+               "name": "storage.type.rsl"
+            }
+         },
+         "end": "(?=;)|$",
+         "patterns": [
+            {
+               "include": "#comments"
+            },
+            {
+               "include": "#file_specifiers"
+            },
+            {
+               "include": "#operators"
+            },
+            {
+               "include": "#numbers"
+            },
+            {
+               "include": "#strings"
+            },
+            {
+               "include": "#function_call"
+            }
+         ]
+      },
+      "file_specifiers": {
+         "match": "(?i)\\b(append|dialog|normal|write|blob|sort|btr|dbf|key|mem|txt)\\b",
+         "name": "storage.modifier.rsl"
       }
    },
    "scopeName": "source.mac"

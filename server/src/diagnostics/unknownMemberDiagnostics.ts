@@ -6,6 +6,7 @@ import {
 } from "../analysis/ownClasses";
 import { splitRslDottedName } from "../analysis/declarationPath";
 import { readRslAccessChain } from "../analysis/accessChain";
+import type { IRslClassMember } from "../analysis/fastClassChain";
 import { RslObjectDoubts } from "../analysis/objectTypeCertainty";
 import {
     type IRslToken,
@@ -49,6 +50,8 @@ import {
 export interface IRslMemberFinding {
     name: string;
     className: string;
+    /** Член есть, но это метод, а ему присваивают значение. */
+    assignsMethod: boolean;
     /** Видны ли все наследники: у класса из поставки они могут быть там же. */
     isCertain: boolean;
     start: number;
@@ -352,7 +355,12 @@ export function createRslMemberChecker(
                 typeByStart.set(token.start, member?.typeName || "");
             }
 
-            if (!proven || member) {
+            /* `o.M = 5` проверено запуском: «присвоение методу объекта». */
+            const assignsMethod = !!member &&
+                isSymbolToken(tokens[index + 1], "=") &&
+                isDeclaredMethod(member);
+
+            if (!proven || member && !assignsMethod) {
                 return undefined;
             }
 
@@ -420,6 +428,7 @@ export function createRslMemberChecker(
             return {
                 name: token.value,
                 className: typeName,
+                assignsMethod,
                 isCertain: !set.levels.some(level =>
                     level.kind !== "own" && !!level.value.moduleUri &&
                     resolver.workspaceIndex.isLibraryFile(level.value.moduleUri)),
@@ -430,6 +439,14 @@ export function createRslMemberChecker(
             };
         }
     };
+}
+
+/** Метод класса из .mac: у платформенных справка путает метод и свойство. */
+function isDeclaredMethod(member: IRslClassMember): boolean {
+    return !!member.moduleUri && (
+        member.symbol?.kind === CompletionItemKind.Method ||
+        member.symbol?.kind === CompletionItemKind.Function
+    );
 }
 
 /** `(S).Go()` — то же, что `S.Go()`: получатель — само имя. */

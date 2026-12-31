@@ -10,7 +10,10 @@ import { CompletionItemKind } from "vscode-languageserver";
 
 import { getDefaults } from "../defaults";
 import type { RslSymbol } from "../symbols/rslSymbol";
-import type { RslLibraryScheme } from "../../../shared/protocol/libraryPage";
+import { RSL_MESSAGE_GROUPS } from "../language/rslMessages";
+import type {
+    RslLibraryScheme, RslMessagesPage
+} from "../../../shared/protocol/libraryPage";
 import type { BuiltinSymbol } from "./builtinSymbol";
 import {
     basesOf,
@@ -25,6 +28,7 @@ import {
 export const RSL_STANDARD_PAGE = "";
 
 const SCHEME: RslLibraryScheme = "rsl-library";
+const MESSAGES: RslMessagesPage = "#messages";
 const WIDTH = 78;
 
 interface IPageLine {
@@ -52,6 +56,10 @@ const pages = new Map<string, IRslLibraryPage>();
 
 /** Страница модуля; пустое имя — встроенные имена RSL. */
 export function rslLibraryPage(moduleName: string): IRslLibraryPage | undefined {
+    if (moduleName === MESSAGES) {
+        return messagesPage();
+    }
+
     const found = moduleName === RSL_STANDARD_PAGE
         ? undefined
         : platformModule(moduleName);
@@ -250,6 +258,26 @@ function modulePage(
         }
 
         page.declare(item.name, item.name, constantHead(item));
+    }
+
+    return page.page();
+}
+
+function messagesPage(): IRslLibraryPage {
+    const page = new PageWriter();
+
+    page.add("// Сообщения компилятора и интерпретатора RSL");
+    page.note("Найдите текст ошибки через Ctrl+F. В квадратных скобках — " +
+        "проверка расширения, которая находит то же до запуска.");
+
+    for (const { title, messages } of RSL_MESSAGE_GROUPS) {
+        page.section(title);
+
+        for (const { text, help, rules } of messages) {
+            page.add("// «" + text + "»");
+            page.note(help + (rules ? " [" + rules.join(", ") + "]" : ""), "    ");
+            page.add("");
+        }
     }
 
     return page.page();

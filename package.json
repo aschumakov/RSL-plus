@@ -153,6 +153,10 @@
             "title": "RSL: Очистить индекс"
          },
          {
+            "command": "rsl.showMessages",
+            "title": "RSL: Сообщения компилятора и что они значат"
+         },
+         {
             "command": "rsl.showServerStatus",
             "title": "RSL: Show Language Server Status"
          },

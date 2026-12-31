@@ -8,7 +8,10 @@
 /** Схема адреса страницы; имя модуля — в query. */
 export type RslLibraryScheme = "rsl-library";
 
+/** Страница сообщений RS-Bank: стоит на месте имени модуля. */
+export type RslMessagesPage = "#messages";
+
 export interface IRslLibraryPageRequest {
-    /** Имя модуля; пусто — встроенные имена RSL. */
+    /** Имя модуля или RslMessagesPage; пусто — встроенные имена RSL. */
     module: string;
 }

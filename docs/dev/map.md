@@ -394,6 +394,7 @@
 - **moduleName** — Имя модуля RSL: разбор написания и приведение к общему виду. Тесты: inc-modules, rsl-files.
 - **procedureCallbackCatalog** — Описания параметров, в которых стандартная библиотека RSL принимает процедуру, ссылку @Proc или MethodRef, созданный через R2M.
 - **rslLanguageReference** — Единый справочник языка RSL. Тесты: language-reference.
+- **rslMessages** — Сообщения компилятора и интерпретатора RSL: что значат и что исправить.
 
 ## server/src/parsing
 

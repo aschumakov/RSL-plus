@@ -26,7 +26,8 @@ const RAISED = new Map<string, RslQualityLevel>([
  */
 const DEFECTS = new Set([
     "ambiguous-reference", "argument-count", "argument-type",
-    "assignment-to-constant", "binary-file", "class-parameter-in-method",
+    "assignment-to-constant", "assignment-to-method", "binary-file",
+    "class-parameter-in-method",
     "condition-assignment", "conflicting-import", "constant-condition",
     "duplicate-branch-condition", "duplicate-operand",
     "incompatible-override", "member-on-scalar-type",

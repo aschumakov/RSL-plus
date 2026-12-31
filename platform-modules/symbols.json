@@ -378,6 +378,9 @@
   "addcategforobject": [
    "BankInter"
   ],
+  "addclearhandler": [
+   "RCW"
+  ],
   "addcomissfromconcom": [
    "InsCarryDoc"
   ],
@@ -1209,6 +1212,9 @@
   ],
   "by_order_sign_pay": [
    "FMInter"
+  ],
+  "cacheactivexids": [
+   "rslx"
   ],
   "cafree": [
    "VCLRSL"
@@ -2772,6 +2778,9 @@
   "clred": [
    "VCLRSL",
    "winforms"
+  ],
+  "clrobj": [
+   "rslx"
   ],
   "clrrmtonrelease": [
    "RCW"
@@ -10659,8 +10668,14 @@
   "makedocidbyappkind": [
    "FMInter"
   ],
+  "makedouble": [
+   "rslx"
+  ],
   "makeground": [
    "CommonInter"
+  ],
+  "makemoney": [
+   "rslx"
   ],
   "makeoperation": [
    "SbCrdInter"
@@ -11063,6 +11078,9 @@
   ],
   "meskind_request": [
    "MesInter"
+  ],
+  "mespeek": [
+   "rslx"
   ],
   "mfr_bankincabs": [
    "PaymInter"
@@ -17699,6 +17717,9 @@
   "relative": [
    "rsd"
   ],
+  "remclearhandler": [
+   "RCW"
+  ],
   "remotecarry": [
    "BankInter"
   ],
@@ -19295,6 +19316,9 @@
   "setcaption": [
    "CFormInter"
   ],
+  "setclientmode": [
+   "rslx"
+  ],
   "setcounter": [
    "CommonInter"
   ],
@@ -20784,6 +20808,9 @@
   "splitfullinn": [
    "BankInter"
   ],
+  "splitmoney": [
+   "rslx"
+  ],
   "splitpersidstr": [
    "CommonInter"
   ],
@@ -21726,6 +21753,9 @@
   "terrorbox": [
    "_RSForms"
   ],
+  "testax": [
+   "rslx"
+  ],
   "testdata": [
    "tsric32"
   ],
@@ -21941,6 +21971,9 @@
   ],
   "transferpaymentinunclose": [
    "WIdInter"
+  ],
+  "transferrep": [
+   "rslx"
   ],
   "transliteration": [
    "CommonInter"
@@ -23061,6 +23094,9 @@
   ],
   "viewpanel": [
    "LoansGUI"
+  ],
+  "viewrep": [
+   "rslx"
   ],
   "vo_action_step_accept": [
    "PsInter"

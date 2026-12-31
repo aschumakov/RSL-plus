@@ -894,6 +894,39 @@ function onErrorNameStarts(module: IIndexedModule): ReadonlySet<number> {
 
 const onErrorStartsByRoot = new WeakMap<object, ReadonlySet<number>>();
 
+/**
+ * Повтор, который компилятор не принимает: «переопределение идентификатора».
+ *
+ * Запуском проверены два параметра, два свойства и два метода с одним
+ * именем. Прочие пары — свойство и метод, повтор Var — не проверены.
+ */
+function isRejectedRedefinition(
+    module: IIndexedModule,
+    scope: RslSymbol,
+    first: RslSymbol,
+    second: RslSymbol
+): boolean {
+    if (scope.kind === CompletionItemKind.Class) {
+        return first.kind === second.kind &&
+            !first.isPrivate && !second.isPrivate &&
+            (first.kind === CompletionItemKind.Method ||
+                first.kind === CompletionItemKind.Property);
+    }
+
+    if (scope.kind !== CompletionItemKind.Function &&
+        scope.kind !== CompletionItemKind.Method) {
+        return false;
+    }
+
+    const signature = findSignatureRange(
+        cachedSignificantTokens(module.lex.tokens),
+        scope
+    );
+
+    return !!signature && [first, second].every(({ range }) =>
+        signature.start < range.start && range.end <= signature.end);
+}
+
 /** Повторные имена внутри одной области видимости. */
 export function addDuplicateDeclarationDiagnostics(
     module: IIndexedModule,
@@ -927,12 +960,20 @@ export function addDuplicateDeclarationDiagnostics(
 
         items.slice(1).forEach(item => {
             const nameRange = findObjectNameRange(module, item);
+            const rejected = isRejectedRedefinition(
+                module, scope, items[0], item
+            );
             result.push(createOffsetDiagnostic(
                 module,
                 nameRange.start,
                 nameRange.end,
-                DiagnosticSeverity.Warning,
-                `Имя ${item.name} повторно объявлено в той же области видимости`,
+                rejected
+                    ? DiagnosticSeverity.Error
+                    : DiagnosticSeverity.Warning,
+                `Имя ${item.name} повторно объявлено в той же области ` +
+                    "видимости" + (rejected
+                    ? ": макрос не запустится, «переопределение идентификатора»"
+                    : ""),
                 "duplicate-declaration"
             ));
         });

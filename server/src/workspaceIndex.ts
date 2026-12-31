@@ -1211,6 +1211,12 @@ export class WorkspaceIndex {
 
     get areImportsEnabled(): boolean { return this.importsEnabled; }
     get workspaceFilesReady(): boolean { return this.files.ready; }
+
+    /** Каждый ли файл проекта уже в каталоге: сразу после запуска — нет. */
+    get isProjectKnown(): boolean {
+        return this.ensureImportersKnown() && this.files.ready &&
+            this.files.values().every(uri => this.catalogValue.has(uri));
+    }
     get size(): number { return this.modules.size; }
     get revision(): number { return this.revisionValue; }
     get importCacheSize(): number { return this.importContexts.size; }

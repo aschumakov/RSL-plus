@@ -11,7 +11,9 @@
  *
  *   — имя читают без объявления не меньше чем в трёх разных файлах;
  *   — объявляют его гораздо реже, чем читают: иначе это обычное имя, для
- *     которого в поставке просто забыли Import.
+ *     которого в поставке просто забыли Import;
+ *   — класс, от которого в поставке наследуют, а описания нет нигде,
+ *     берётся и по одному файлу.
  *
  * Сюда же входят имена текстовых модулей .inc и .ext: плагин такие файлы не
  * читает, и без списка каждая их константа считалась бы неопределённой.
@@ -94,6 +96,7 @@ function readModule(file) {
     addAll(snapshot.declarations);
 
     const used = new Set();
+    const bases = new Set();
     let declaring = false;
 
     tokens.forEach((token, at) => {
@@ -110,6 +113,11 @@ function readModule(file) {
 
         if (DECLARATIONS.has(name)) {
             declaring = true;
+        } else if (
+            isSymbol(before, "(") &&
+            normalizeIdentifier(tokens[at - 2]?.value || "") === "class"
+        ) {
+            bases.add(name);
         } else if (isSymbol(before, ".") || isSymbol(before, ":")) {
             /* Член или тип. */
         } else if (
@@ -129,6 +137,7 @@ function readModule(file) {
             .filter(item => item.visibility === "public")
             .map(item => normalizeIdentifier(item.name))),
         own,
+        bases,
         used: [...used].filter(name => !own.has(name)),
         imports: snapshot.imports.map(name => {
             const base = path.posix.basename(
@@ -204,6 +213,11 @@ function main() {
     }
 
     for (const item of modules) {
+        [...item.bases]
+            .filter(name => unknown(name) && !item.own.has(name) &&
+                !exported.has(name))
+            .forEach(name => names.add(name));
+
         if (item.text) {
             [...item.exported].filter(unknown).forEach(name => names.add(name));
         }

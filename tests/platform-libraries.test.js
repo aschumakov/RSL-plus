@@ -187,6 +187,9 @@ test("имя модуля без Import не видно, а с Import работ
         ["RCW", "Var f = GetObjProps(Null);\nf.Size;", "GetObjProps", ".Size"],
         ["rslx", "Var f = TRslEvHandler();\nf.Clear();", "TRslEvHandler", ""],
         ["rslx", "Var f = ActiveX(\"a\");", "ActiveX", ""],
+        /* В ядре они лежат в таблице rslx, рядом с ActiveX. */
+        ["rslx", "Var f = ClrObj(\"a\", \"b\");", "ClrObj", ""],
+        ["rslx", "Var f = MakeMoney(1, 2, 3);", "MakeMoney", ""],
         ["rsd", "Print(RSDBP_OUT);", "RSDBP_OUT", ""]
     ];
 
@@ -305,6 +308,14 @@ test("у каждого имени платформы есть строка на
     assert.strictEqual(rslLibraryPage("nosuchmodule"), undefined);
     assert.strictEqual(
         getDefaults().findSymbol("TArray").kind, CompletionItemKind.Class);
+});
+
+test("страница сообщений RSL открывается по своему адресу", () => {
+    const { text } = rslLibraryPage("#messages");
+
+    assert.match(text, /«переопределение идентификатора»[^]*Private/u);
+    assert.ok(text.split("\n").every(line => !line || line.startsWith("//") ||
+        line.startsWith("    //")), "страница — одни комментарии");
 });
 
 test("rsl_find отвечает по имени библиотеки", () => {

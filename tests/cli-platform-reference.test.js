@@ -67,7 +67,7 @@ function testProjectFirst() {
     const both = def("GetParm");
 
     assert.match(both, /^filter\.mac:2 .*CFilter\.getParm\(n\)$/mu);
-    assert.match(both, /^GetParm \(num, var\) — /mu);
+    assert.match(both, /^GetParm \(num, var\): Bool — /mu);
     assert.doesNotMatch(def("CFilter.GetParm"), /встроенное/u);
     console.log("[OK] имя проекта — без справки, незнакомое — «не найдено»");
 }
