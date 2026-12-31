@@ -13,7 +13,7 @@ const {
     filterClosedOutputFormDiagnostics
 } = require("../server/out/diagnostics/diagnosticEngine");
 const {
-    findRslReferences
+    findRslReferencesInWorkspace
 } = require("../server/out/analysis/references");
 const {
     buildSelectionRanges,
@@ -31,6 +31,7 @@ const {
     collectFormatSpecifierTokenStarts,
     parseOutputForms
 } = require("../server/out/parsing/outputFormParser");
+const { ReferenceIndex } = require("../server/out/analysis/referenceIndex");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
 const {
     buildRslSemanticTokens,
@@ -38,7 +39,7 @@ const {
 } = require("../server/out/semanticTokens");
 const { parseRslSyntax } = require("../server/out/parsing/syntaxParser");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
-const { test } = require("./helpers/suite");
+const { plan: test, runPlanned } = require("./helpers/suite");
 
 function createModule(index, uri, source, open = true) {
     return open
@@ -135,17 +136,17 @@ test("Quick Fix добавляет '+' после первого строков�
     assert.deepStrictEqual(edit.range.start, edit.range.end);
 });
 
-test("Find All References находит объявление и вызов", () => {
+test("Find All References находит объявление и вызов", async () => {
     const index = new WorkspaceIndex();
     const library = "Macro Shared(value)\nEnd;";
     const main = "Import library;\nMacro Test()\n Shared(1);\nEnd;";
-    /* Синхронный helper работает по открытым моделям; workspace-поиск — async. */
     createModule(index, "file:///library.mac", library, true);
     createModule(index, "file:///main.mac", main);
     const resolver = new RslScopeResolver(index);
-    const references = findRslReferences(
+    const references = await findRslReferencesInWorkspace(
         index,
         resolver,
+        new ReferenceIndex(),
         "file:///main.mac",
         main.indexOf("Shared"),
         true
@@ -156,14 +157,15 @@ test("Find All References находит объявление и вызов", ()
     assert.ok(references.some(item => item.uri === "file:///main.mac"));
 });
 
-test("Find All References умеет исключать объявление", () => {
+test("Find All References умеет исключать объявление", async () => {
     const index = new WorkspaceIndex();
     const source = "Macro Shared()\nEnd;\nMacro Test()\n Shared();\nEnd;";
     createModule(index, "file:///main.mac", source);
     const resolver = new RslScopeResolver(index);
-    const references = findRslReferences(
+    const references = await findRslReferencesInWorkspace(
         index,
         resolver,
+        new ReferenceIndex(),
         "file:///main.mac",
         source.lastIndexOf("Shared"),
         false
@@ -658,3 +660,5 @@ test("локальные символы разрешаются без загру
         "Локальное объявление обязано выигрывать у импортированного"
     );
 });
+
+void runPlanned();

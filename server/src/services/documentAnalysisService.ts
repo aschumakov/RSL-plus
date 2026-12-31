@@ -449,7 +449,7 @@ export class DocumentAnalysisService {
 
         this.openedVersions.set(document.uri, document.version);
         /* Ввод текста — самый частый признак того, что пользователь работает. */
-        this.noteInteractiveActivity();
+        this.interactive.noteEdit();
         /*
          * Отложенные фазы относятся к прежней версии текста. Совпадение версий
          * их и так не пропустит, но AST прежней версии незачем держать в

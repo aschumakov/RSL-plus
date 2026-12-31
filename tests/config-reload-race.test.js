@@ -29,6 +29,7 @@ const {
 } = require("../server/out/indexing/workspaceModuleResolver");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 function workspace(files) {
     const root = fs.realpathSync(
@@ -50,12 +51,7 @@ function workspace(files) {
             fs.mkdirSync(path.dirname(full), { recursive: true });
             fs.writeFileSync(full, text);
         },
-        dispose: () => fs.rmSync(root, {
-            recursive: true,
-            force: true,
-            maxRetries: 20,
-            retryDelay: 25
-        })
+        dispose: () => removeTree(root)
     };
 }
 

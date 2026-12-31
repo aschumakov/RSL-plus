@@ -16,6 +16,7 @@ const { canonicalPath } = require("../server/out/core/identity/filePath");
 const { pathToFileURL } = require("url");
 
 const out = name => require("../server/out/" + name);
+const { removeTree } = require("./helpers/temp");
 const { RslReferenceGraph } = out("analysis/referenceGraph");
 const { RslReferenceGraphService } = out("application/referenceGraphService");
 const { buildRslReferenceGraph } = out("application/referenceGraphBuilder");
@@ -41,7 +42,7 @@ const write = (name, ...lines) =>
     fs.writeFileSync(at(name), lines.join("\r\n") + "\r\n");
 
 function reset() {
-    fs.rmSync(PROJECT, { recursive: true, force: true });
+    removeTree(PROJECT);
     fs.mkdirSync(PROJECT);
     write("base.mac", "Macro Helper(a, b)", "End;", "", "Macro Other()", "End;");
     write("middle.mac", "Import base;", "Macro Middle()", "  Helper(1, 2);", "End;");
@@ -441,7 +442,9 @@ test("поставку обновили между запусками редак
         const service = new RslReferenceGraphService({
             referenceIndex,
             catalogStore: new RslCatalogStore({ saveDebounceMs: 3_600_000 }),
-            isOpen: () => false, log: message => logs.push(message)
+            isOpen: () => false, log: message => logs.push(message),
+            /* Мелкую пачку сервер считает через десять секунд: ждать нечего. */
+            smallBatchDelayMs: 1
         });
 
         service.configure(path.join(session.indexDirectory, "graph-delivery"), {
@@ -504,7 +507,7 @@ test("поставку обновили между запусками редак
         }
     }
 
-    fs.rmSync(ROOT, { recursive: true, force: true, maxRetries: 20, retryDelay: 25 });
+    removeTree(ROOT);
     console.log("\nПройдено: " + (tests.length - failed) + ", провалено: " + failed);
     process.exitCode = failed > 0 ? 1 : 0;
 })();

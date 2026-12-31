@@ -243,24 +243,6 @@ export function rslImportDefinitionOf(
         .map(uri => fileStartLocation(uri));
 }
 
-/**
- * Переход по имени модуля только по каталогу проекта.
- *
- * Оставлено для клиентов без resolver: обхода диска здесь нет, поэтому до
- * готовности каталога ответа тоже нет. Настоящий сервер ходит через
- * resolveModuleFile — см. interactiveHandlers.
- */
-export function findRslImportModuleDefinition(
-    context: IRslInteractiveContext,
-    index: WorkspaceIndex
-): Location | Location[] | undefined {
-    const target = rslImportReferenceAt(context);
-
-    return target
-        ? rslImportDefinitionOf(index.resolveWorkspaceFile(target.moduleName))
-        : undefined;
-}
-
 /** Начало файла: у макромодуля нет объявления, к которому можно было бы вести. */
 function fileStartLocation(uri: string): Location {
     return Location.create(uri, {

@@ -10,13 +10,13 @@
 
 const assert = require("assert");
 const fs = require("fs");
-const os = require("os");
 const path = require("path");
 const { execFileSync } = require("child_process");
 
 const HOOK = path.join(__dirname, "..", "claude-plugin", "hooks", "guard-encoding.js");
 const { verdict } = require(HOOK);
-const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-hook-"));
+const { temporaryDirectory } = require("./helpers/temp");
+const ROOT = temporaryDirectory("rsl-hook-");
 
 /* «Привет» в CP866. */
 const CP866 = Buffer.from([0x8F, 0xE0, 0xA8, 0xA2, 0xA5, 0xE2]);

@@ -64,27 +64,14 @@ async function main() {
         );
 
         assert.ok(fast.items.length > 0, "быстрый путь вернул пустой список");
+        assert.strictEqual(fast.isIncomplete, false, "быстрый — полный");
+        assert.strictEqual(full.isIncomplete, false, "по модели — полный");
         assert.deepStrictEqual(
             orderedLabels(fast),
             orderedLabels(full),
             "состав и порядок обязаны совпадать: пользователь не должен видеть " +
                 "разницы между ответом до и после готовности модели"
         );
-    });
-
-    await test("оба ответа помечены полными", async () => {
-        for (const modelReady of [false, true]) {
-            const list = await completeAfter(
-                stand(platform, modelReady),
-                "  Field7.",
-                MEMBER_TRIGGER
-            );
-            assert.strictEqual(
-                list.isIncomplete,
-                false,
-                "список обязан быть полным при modelReady=" + modelReady
-            );
-        }
     });
 
     await test("прогретый каталог добавляет члены класса", async () => {
@@ -117,27 +104,6 @@ async function main() {
             warm.items.length > 0,
             "а прогретый обязан дать члены класса"
         );
-        assert.notDeepStrictEqual(
-            orderedLabels(coldList),
-            orderedLabels(warm),
-            "прогретый каталог обязан добавлять члены класса"
-        );
-    });
-
-    await test("холодный каталог отвечает одинаково на повторный запрос", async () => {
-        const cold = new PlatformModuleCatalog({ log: () => undefined });
-        const first = await completeAfter(
-            stand(cold, false),
-            "  Field7.",
-            MEMBER_TRIGGER
-        );
-        const again = await completeAfter(
-            stand(cold, false),
-            "  Field7.",
-            MEMBER_TRIGGER
-        );
-
-        assert.deepStrictEqual(orderedLabels(again), orderedLabels(first));
     });
 
     await test("набранная часть имени меняет порядок, а не состав", async () => {

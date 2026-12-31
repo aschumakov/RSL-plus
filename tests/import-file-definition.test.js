@@ -18,7 +18,8 @@ const assert = require("assert");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
 const {
-    findRslImportModuleDefinition
+    rslImportDefinitionOf,
+    rslImportReferenceAt
 } = require("../server/out/features/interactiveAnswers");
 const {
     createRslInteractiveContext
@@ -92,7 +93,11 @@ function stand(source, options = {}) {
                 () => false
             );
 
-            return findRslImportModuleDefinition(context, index);
+            const target = rslImportReferenceAt(context);
+
+            return target && rslImportDefinitionOf(
+                index.resolveWorkspaceFile(target.moduleName)
+            );
         }
     };
 }

@@ -25,6 +25,7 @@ Module._load = function (request, ...rest) {
 };
 
 const { removeLegacyIndexCache } = require("../client/out/commands/clearIndex");
+const { removeTree } = require("./helpers/temp");
 
 Module._load = load;
 
@@ -46,7 +47,7 @@ Module._load = load;
     await removeLegacyIndexCache(undefined);
     await removeLegacyIndexCache({ fsPath: path.join(storage, "нет") });
 
-    fs.rmSync(storage, { recursive: true, force: true });
+    removeTree(storage);
     console.log("[OK] прежний кэш удалён, чужие файлы остались");
     console.log("\nПройдено: 1");
 })().catch(error => {

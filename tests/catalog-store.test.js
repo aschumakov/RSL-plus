@@ -33,6 +33,7 @@ const {
     RslCatalogRestore
 } = require("../server/out/indexing/catalogRestore");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTreeAsync } = require("./helpers/temp");
 
 const FILES = 12;
 
@@ -225,12 +226,7 @@ test("сохранённый состав возвращается в катал
          * Сохранение отложено таймером: без ожидания уборка сносит каталог
          * прямо под записью, и тест падает не на том, что проверяет.
          */
-        await fs.promises.rm(project.directory, {
-            recursive: true,
-            force: true,
-            maxRetries: 10,
-            retryDelay: 50
-        });
+        await removeTreeAsync(project.directory);
     }
 });
 
@@ -317,12 +313,7 @@ test("восстановленный каталог сверяется обхо�
         );
     } finally {
         await next?.flush?.();
-        await fs.promises.rm(project.directory, {
-            recursive: true,
-            force: true,
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(project.directory);
     }
 });
 
@@ -399,12 +390,7 @@ test("изменившийся файл перечитывается, остал
          * Сохранение отложено таймером: без ожидания уборка сносит каталог
          * прямо под записью, и тест падает не на том, что проверяет.
          */
-        await fs.promises.rm(project.directory, {
-            recursive: true,
-            force: true,
-            maxRetries: 10,
-            retryDelay: 50
-        });
+        await removeTreeAsync(project.directory);
     }
 });
 
@@ -492,12 +478,7 @@ test("правка во время сохранения не теряется", 
     } finally {
         fs.promises.rename = originalRename;
         await store.flush();
-        await fs.promises.rm(project.directory, {
-            recursive: true,
-            force: true,
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(project.directory);
     }
 });
 
@@ -539,12 +520,7 @@ test("удалённый файл не возвращается в катало�
          * Сохранение отложено таймером: без ожидания уборка сносит каталог
          * прямо под записью, и тест падает не на том, что проверяет.
          */
-        await fs.promises.rm(project.directory, {
-            recursive: true,
-            force: true,
-            maxRetries: 10,
-            retryDelay: 50
-        });
+        await removeTreeAsync(project.directory);
     }
 });
 
@@ -596,12 +572,7 @@ test("повреждённая запись пропускается, а не р
          * Сохранение отложено таймером: без ожидания уборка сносит каталог
          * прямо под записью, и тест падает не на том, что проверяет.
          */
-        await fs.promises.rm(project.directory, {
-            recursive: true,
-            force: true,
-            maxRetries: 10,
-            retryDelay: 50
-        });
+        await removeTreeAsync(project.directory);
     }
 });
 
@@ -674,11 +645,9 @@ test("неизменённые в git файлы после перезапуск
         await session(first);
         assert.strictEqual(first.length, project.files.length, "первый — всё");
 
-        /* Без изменений — ни одного чтения. */
-        const second = [];
-        const secondStore = await session(second);
-        assert.deepStrictEqual(second, [], "без изменений: " + second.join());
-        assert.strictEqual(secondStore.gitTrustedFiles, project.files.length);
+        const committed = await fs.promises.readFile(
+            project.files[1].file, "utf8"
+        );
 
         /*
          * Незакоммиченная правка той же длины: дата и размер её не выдают,
@@ -694,11 +663,13 @@ test("неизменённые в git файлы после перезапуск
             "Macro Pulled4()\nEnd;\n",
             "utf8"
         );
-        git(project.directory, "add", path.basename(project.files[4].file));
-        git(project.directory, "commit", "-q", "-m", "pull");
+        git(project.directory, "commit", "-q", "-m", "pull", "--",
+            path.basename(project.files[4].file));
 
         const third = [];
-        await session(third);
+        const { gitTrustedFiles } = await session(third);
+        /* Остальным поверили на слово git: ни одного лишнего чтения. */
+        assert.strictEqual(gitTrustedFiles, project.files.length - 2);
         assert.deepStrictEqual(
             [...third].sort(),
             [project.files[1].uri, project.files[4].uri].sort(),
@@ -709,18 +680,16 @@ test("неизменённые в git файлы после перезапуск
          * Правка в незакоммиченном файле записана без хэша; возврат файла к
          * закоммиченному виду снова требует чтения.
          */
-        git(project.directory, "checkout", "--", path.basename(project.files[1].file));
+        await fs.promises.writeFile(
+            project.files[1].file, committed, "utf8"
+        );
 
         const fourth = [];
         await session(fourth);
         assert.deepStrictEqual(fourth, [project.files[1].uri], fourth.join());
     } finally {
-        await fs.promises.rm(project.directory, {
-            recursive: true, force: true, maxRetries: 10, retryDelay: 50
-        });
-        await fs.promises.rm(storeDirectory, {
-            recursive: true, force: true, maxRetries: 10, retryDelay: 50
-        });
+        await removeTreeAsync(project.directory);
+        await removeTreeAsync(storeDirectory);
     }
 });
 

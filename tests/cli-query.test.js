@@ -16,6 +16,7 @@ const path = require("path");
 
 const { runRslCli } = require("../server/out/cli/main");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 const BASE = [
     "Class BaseDoc(id)",
@@ -93,12 +94,7 @@ function withProject(name, action) {
         try {
             await action(project);
         } finally {
-            fs.rmSync(project.root, {
-                recursive: true,
-                force: true,
-                maxRetries: 10,
-                retryDelay: 50
-            });
+            removeTree(project.root);
         }
     });
 }
@@ -662,7 +658,7 @@ withProject("hierarchy: подключённая поставка входит �
             "  vend.mac:3  private class (TVendor) TMiddle()  (библиотека)"
         ]);
     } finally {
-        fs.rmSync(library, { recursive: true, force: true });
+        removeTree(library);
     }
 });
 
@@ -991,7 +987,7 @@ withProject("маска видит то же, что и точное имя: Imp
         assert.match(wide, /bank\.mac {2}RateBank:1 {2}\(библиотека\)$/u);
         assert.doesNotMatch(wide, /RateInner/u);
     } finally {
-        fs.rmSync(library, { recursive: true, force: true });
+        removeTree(library);
     }
 });
 
@@ -1052,7 +1048,7 @@ withProject("поставка помечена и идёт после проек
             /macro RateBank\(\) {2}\(библиотека\)$/u);
         assert.match((await find("def", "RateBank"))[0], / {2}\(библиотека\)$/u);
     } finally {
-        fs.rmSync(library, { recursive: true, force: true });
+        removeTree(library);
     }
 });
 

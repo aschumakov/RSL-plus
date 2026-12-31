@@ -28,6 +28,7 @@ const {
     resolveRslWorkspaceRoots
 } = require("../server/out/indexing/workspaceModuleResolver");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 const SOURCE = "Macro Helper()\n  return 1;\nEnd;\n";
 
@@ -35,15 +36,6 @@ function scratch(prefix) {
     return canonicalPath(
         fs.mkdtempSync(path.join(os.tmpdir(), prefix))
     );
-}
-
-function removeTree(directory) {
-    fs.rmSync(directory, {
-        recursive: true,
-        force: true,
-        maxRetries: 20,
-        retryDelay: 25
-    });
 }
 
 /** Кладёт файл, создавая каталоги по пути. */

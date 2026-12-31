@@ -20,6 +20,7 @@ const {
     buildRslReferenceGraph
 } = require("../server/out/application/referenceGraphBuilder");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 const base = fs.realpathSync.native(
     fs.mkdtempSync(path.join(os.tmpdir(), "rsl-paths-"))
@@ -203,7 +204,5 @@ test("папка в имени файла: обе косые черты в лю�
 
 (async () => {
     await runPlanned();
-    fs.rmSync(base, {
-        recursive: true, force: true, maxRetries: 20, retryDelay: 25
-    });
+    removeTree(base);
 })();

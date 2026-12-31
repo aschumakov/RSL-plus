@@ -13,7 +13,8 @@
  * либо звали разрешение имени, либо строили ответ, но не проходили путь целиком.
  *
  * Здесь путь проходится целиком, дважды: с пустым каталогом и с построенным, —
- * и ответы сравниваются между собой.
+ * и ответы сравниваются между собой. Все написания имени и отсутствующий файл
+ * проверяет module-resolver: разрешение имени там то же самое.
  */
 
 const assert = require("assert");
@@ -42,6 +43,7 @@ const {
     TextDocument
 } = require("../server/node_modules/vscode-languageserver-textdocument");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 const HELPER = "Macro Helper()\n  return 1;\nEnd;\n";
 
@@ -49,15 +51,6 @@ function scratch(prefix) {
     return canonicalPath(
         fs.mkdtempSync(path.join(os.tmpdir(), prefix))
     );
-}
-
-function removeTree(directory) {
-    fs.rmSync(directory, {
-        recursive: true,
-        force: true,
-        maxRetries: 20,
-        retryDelay: 25
-    });
 }
 
 function put(root, relative, text = HELPER) {
@@ -235,79 +228,6 @@ test("два одноимённых файла: ответ одинаков до
             after,
             before,
             "построение каталога не имеет права изменить ответ"
-        );
-    } finally {
-        board.dispose();
-    }
-});
-
-test("один файл: ответ одинаков до и после каталога", async () => {
-    const board = stand(
-        { "lib/single.mac": HELPER },
-        'Import "single.mac";\n\nMacro Run()\nEnd;\n'
-    );
-
-    try {
-        const before = urisOf(await board.definitionAt("single.mac"));
-
-        assert.deepStrictEqual(
-            before,
-            [board.uriOf("lib/single.mac")],
-            "с пустым каталогом переход обязан работать"
-        );
-
-        board.discover();
-
-        assert.deepStrictEqual(
-            urisOf(await board.definitionAt("single.mac")),
-            before,
-            "и не измениться после обхода"
-        );
-    } finally {
-        board.dispose();
-    }
-});
-
-test("обычное имя без кавычек ведёт себя так же", async () => {
-    const board = stand(
-        { "lib/plain.mac": HELPER },
-        "Import plain;\n\nMacro Run()\nEnd;\n"
-    );
-
-    try {
-        const before = urisOf(await board.definitionAt("plain;"));
-
-        assert.deepStrictEqual(before, [board.uriOf("lib/plain.mac")]);
-
-        board.discover();
-
-        assert.deepStrictEqual(
-            urisOf(await board.definitionAt("plain;")),
-            before
-        );
-    } finally {
-        board.dispose();
-    }
-});
-
-test("несуществующий модуль молчит и до, и после каталога", async () => {
-    const board = stand(
-        { "lib/other.mac": HELPER },
-        'Import "nosuchmodule.mac";\n\nMacro Run()\nEnd;\n'
-    );
-
-    try {
-        assert.deepStrictEqual(
-            urisOf(await board.definitionAt("nosuchmodule.mac")),
-            [],
-            "файла нет — перехода нет"
-        );
-
-        board.discover();
-
-        assert.deepStrictEqual(
-            urisOf(await board.definitionAt("nosuchmodule.mac")),
-            []
         );
     } finally {
         board.dispose();

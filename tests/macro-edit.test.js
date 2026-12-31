@@ -19,6 +19,7 @@ const { findRslUnit, replaceRslMacro } =
 const { lexRsl } = require("../server/out/parsing/lexer");
 const { assertVaried, randomFrom } = require("./helpers/random");
 const { test } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 const replace = (source, name, next) => {
     const { start, end, text } = replaceRslMacro(source, name, "a.mac", next);
@@ -187,5 +188,5 @@ test("права и ссылка на файл переживают правку
     assert.deepStrictEqual(fs.readdirSync(root)
         .filter(name => name.endsWith(".tmp")), []);
     fs.chmodSync(file, 0o644);
-    fs.rmSync(root, { recursive: true, force: true });
+    removeTree(root);
 });

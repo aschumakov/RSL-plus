@@ -30,6 +30,7 @@ const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { run } = require("./helpers/rslInterpreter");
 const { assertVaried, randomFrom } = require("./helpers/random");
 const { test } = require("./helpers/suite");
+const { sampleCount } = require("./test-mode");
 
 const URI = "file:///d:/refactor/main.mac";
 const TOOLS_URI = "file:///d:/refactor/tools.mac";
@@ -56,7 +57,7 @@ const TOOLS = [
     "  Return stock;", "End;",
     "End;", ""
 ].join("\n");
-const PROGRAMS = 2500;
+const PROGRAMS = sampleCount(2500);
 /** Процедуры, которые меняют аргумент, общую переменную или ничего. */
 const HEAD = [
     "Var common = 3;", "Var list;",

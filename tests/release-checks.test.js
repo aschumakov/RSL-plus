@@ -11,22 +11,22 @@
 
 const assert = require("assert");
 const fs = require("fs");
-const os = require("os");
 const path = require("path");
 
 const { createSqlCallScan } = require("../server/out/analysis/sql/sqlCalls");
 const { runRslCheck } = require("../server/out/cli/checkCommand");
 const { lexRsl, syntaxTokens } = require("../server/out/parsing/lexer");
 const { test } = require("./helpers/suite");
+const { temporaryDirectory } = require("./helpers/temp");
 
 process.env.RSL_PLUS_INDEX_DIR =
-    fs.mkdtempSync(path.join(os.tmpdir(), "rsl-release-index-"));
+    temporaryDirectory("rsl-release-index-");
 
 const STRICT = JSON.stringify({ diagnostics: { unknownVariables: "strict" } });
 
 /** Сообщения первого файла: «код:строка», по порядку. */
 function check(files, wanted) {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-release-"));
+    const root = temporaryDirectory("rsl-release-");
 
     fs.writeFileSync(path.join(root, "rsl-plus.json"), STRICT);
 
@@ -315,7 +315,7 @@ test("доказанная ошибка показана ошибкой, сом�
         ],
         "target.mac": ["Macro Own()", "End;"]
     };
-    const library = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-release-lib-"));
+    const library = temporaryDirectory("rsl-release-lib-");
 
     fs.writeFileSync(path.join(library, "base.mac"),
         "Class TFar()\r\n  Macro Known()\r\n  End;\r\nEnd;\r\n");

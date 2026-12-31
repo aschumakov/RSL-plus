@@ -30,15 +30,7 @@ const {
     findRslReferencesInWorkspace
 } = require("../server/out/analysis/references");
 const { plan: test, runPlanned } = require("./helpers/suite");
-
-function removeTree(directory) {
-    fs.rmSync(directory, {
-        recursive: true,
-        force: true,
-        maxRetries: 20,
-        retryDelay: 25
-    });
-}
+const { removeTree } = require("./helpers/temp");
 
 /**
  * Проект: библиотека с искомым именем и файлы, которые её зовут.

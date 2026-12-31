@@ -13,7 +13,10 @@
 
 const assert = require("assert");
 
-const { findRslReferences } = require("../server/out/analysis/references");
+const {
+    findRslReferencesInWorkspace
+} = require("../server/out/analysis/references");
+const { ReferenceIndex } = require("../server/out/analysis/referenceIndex");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { plan: test, runPlanned } = require("./helpers/suite");
@@ -40,8 +43,8 @@ function project(userSource) {
 
     index.registerWorkspaceFiles([LIB, USER]);
     /*
-     * Оба документа открыты: у внешней сводки нет потока токенов, а быстрый
-     * путь поиска обходит именно открытые модели.
+     * Оба документа открыты: у внешней сводки нет потока токенов, и поиск
+     * пошёл бы за текстом на диск.
      */
     index.updateOpenModule(LIB, LIB_SOURCE, 1);
     index.updateOpenModule(USER, userSource, 1);
@@ -51,12 +54,7 @@ function project(userSource) {
     return index;
 }
 
-/**
- * Использования Handler из lib среди ОТКРЫТЫХ документов.
- *
- * Берётся быстрый путь поиска: он не требует ни постоянных хранилищ, ни
- * обхода диска, а проверяется здесь именно разбор мест вызова.
- */
+/** Использования Handler из lib: оба документа открыты, диск не нужен. */
 async function referencesToHandler(userSource) {
     const index = project(userSource);
     const resolver = new RslScopeResolver(index);
@@ -64,9 +62,10 @@ async function referencesToHandler(userSource) {
     const target = lib.symbolTree.children
         .find(symbol => symbol.name === "Handler");
 
-    const found = findRslReferences(
+    const found = await findRslReferencesInWorkspace(
         index,
         resolver,
+        new ReferenceIndex(),
         LIB,
         target.selectionRange.start,
         false
@@ -76,38 +75,6 @@ async function referencesToHandler(userSource) {
         .filter(item => item.uri === USER)
         .map(item => item.range.start.line);
 }
-
-test("обычный вызов по-прежнему находится", async () => {
-    const lines = await referencesToHandler(
-        "Import lib;\nMacro Run()\n  return Handler(1);\nEnd;\n"
-    );
-
-    assert.deepStrictEqual(lines, [2]);
-});
-
-test("ExecMacro со строкой находится", async () => {
-    const lines = await referencesToHandler(
-        'Import lib;\nMacro Run()\n  return ExecMacro("Handler", 1);\nEnd;\n'
-    );
-
-    assert.deepStrictEqual(
-        lines,
-        [2],
-        "вызов строкой — такое же использование"
-    );
-});
-
-test("ExecMacroFile с именем файла находится", async () => {
-    const lines = await referencesToHandler(
-        'Macro Run()\n  return ExecMacroFile("lib.mac", "Handler");\nEnd;\n'
-    );
-
-    assert.deepStrictEqual(
-        lines,
-        [1],
-        "файл назван прямо, Import для этого не нужен"
-    );
-});
 
 test("обработчик в известной позиции находится", async () => {
     const lines = await referencesToHandler(
@@ -149,7 +116,7 @@ test("имя из чужого модуля не притягивается", as
     assert.deepStrictEqual(lines, []);
 });
 
-test("несколько форм в одном файле", async () => {
+test("обычный вызов, ExecMacro и ExecMacroFile находятся", async () => {
     const lines = await referencesToHandler([
         "Import lib;",
         "Macro Run()",

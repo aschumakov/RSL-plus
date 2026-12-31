@@ -134,24 +134,11 @@ export function parseRslProjectConfig(
 }
 
 /**
- * Подходит ли путь под шаблоны исключения.
+ * Скомпилированные шаблоны исключения.
  *
  * Шаблоны простые: `*` — любые символы кроме разделителя, `**` — любые,
  * включая разделитель. Полноценный glob здесь не нужен, а вводить зависимость
  * ради трёх правил тем более.
- */
-export function isExcludedByRslConfig(
-    relativePath: string,
-    patterns: readonly string[]
-): boolean {
-    return matchesRslExcludePatterns(
-        relativePath,
-        compileRslExcludePatterns(patterns)
-    );
-}
-
-/**
- * Скомпилированные шаблоны исключения.
  *
  * Компилируются ОДИН раз на политику. Прежде выражение собиралось на
  * каждый проверяемый путь, а спрашивают проверку на каждую запись

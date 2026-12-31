@@ -27,6 +27,7 @@ const {
     extractCompactDeclarations
 } = require("../server/out/analysis/declarationExtractor");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTreeAsync } = require("./helpers/temp");
 
 /* Файлов заведомо больше прежнего предела сканирования. */
 const FILES = 700;
@@ -112,16 +113,7 @@ test("экспорт за пределом сканирования находи
                 index.size
         );
     } finally {
-        await fs.promises.rm(project.directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(project.directory);
     }
 });
 
@@ -143,16 +135,7 @@ test("без каталога работает прежнее сканирова
             "то, что лежит в пределах сканирования, обязано находиться и так"
         );
     } finally {
-        await fs.promises.rm(project.directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(project.directory);
     }
 });
 
@@ -175,16 +158,7 @@ test("частично достроенный каталог не отменяе
             "файл вне каталога обязан находиться сканированием"
         );
     } finally {
-        await fs.promises.rm(project.directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(project.directory);
     }
 });
 
@@ -218,16 +192,7 @@ test("ответ отменённого поиска не запоминаетс
             "следующий поиск не имеет права взять отменённый ответ за готовый"
         );
     } finally {
-        await fs.promises.rm(project.directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(project.directory);
     }
 });
 

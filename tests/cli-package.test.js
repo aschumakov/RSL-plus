@@ -26,6 +26,7 @@ const path = require("path");
 const zlib = require("zlib");
 const { execFileSync, spawnSync } = require("child_process");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 /*
  * npm на Windows — это npm.cmd, а .cmd без оболочки не запускается: spawnSync
@@ -39,15 +40,6 @@ const ROOT = path.join(__dirname, "..");
 /** Каталог для временных файлов проверки. */
 function scratch(prefix) {
     return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-}
-
-function removeTree(directory) {
-    fs.rmSync(directory, {
-        recursive: true,
-        force: true,
-        maxRetries: 20,
-        retryDelay: 25
-    });
 }
 
 /**

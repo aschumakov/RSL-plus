@@ -33,6 +33,7 @@ const { ReferenceIndex } = require("../server/out/analysis/referenceIndex");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 const ROOT = "file:///d:/proj/";
 
@@ -451,7 +452,7 @@ async function renameSymbol(
             ) : ""
         };
     } finally {
-        fs.rmSync(directory, { recursive: true, force: true });
+        removeTree(directory);
     }
 }
 

@@ -10,36 +10,57 @@
 
 const assert = require("assert");
 const fs = require("fs");
-const os = require("os");
 const path = require("path");
 const { execFileSync } = require("child_process");
+const { runCli } = require("./helpers/cli");
+const { plan: test, runPlanned } = require("./helpers/suite");
+const { temporaryDirectory } = require("./helpers/temp");
 
-const CLI = path.join(__dirname, "..", "bin", "rsl-plus.js");
-const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-change-problems-"));
+const ROOT = temporaryDirectory("rsl-change-problems-");
 
-process.env.RSL_PLUS_INDEX_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-change-index-"));
+process.env.RSL_PLUS_INDEX_DIR = temporaryDirectory("rsl-change-index-");
 
 const write = (name, lines) => fs.writeFileSync(path.join(ROOT, name), lines.join("\r\n") + "\r\n");
 const git = (...args) => execFileSync("git", [
     "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false", ...args
 ], { cwd: ROOT, stdio: "pipe" });
-const changes = () => execFileSync(process.execPath, [CLI, "changes", "HEAD", "--context", ROOT], {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"]
-});
 
-write("main.mac", [
+async function changes() {
+    const { status, stdout, stderr } =
+        await runCli(["changes", "HEAD", "--context", ROOT]);
+
+    assert.strictEqual(status, 0, stderr);
+
+    return stdout;
+}
+
+/**
+ * Сценарии на разных файлах: один коммит и одна проверка на всех.
+ *
+ * Каждый запуск git стоит на Windows до секунды. Сценарий пишет файлы «до»,
+ * отдаёт управление, пишет «после» и получает общий ответ.
+ */
+const scenarios = [];
+const scenario = (title, body) => scenarios.push({ title, steps: body() });
+
+const COMMITTED = [
     "Macro Run()",
     "    var oldUnused = 1;",
     "    var fixedLater = 2;",
     "    return 0;",
     "End;"
-]);
-git("init", "-q");
-git("add", "-A");
-git("commit", "-qm", "1");
+];
 
-function testOnlyNew() {
+test("исходное состояние закоммичено", () => {
+    write("main.mac", COMMITTED);
+    write("fixed.mac", COMMITTED);
+    scenarios.forEach(({ steps }) => steps.next());
+    git("init", "-q");
+    git("add", "-A");
+    git("commit", "-qm", "1");
+});
+
+test("показаны новые ошибки; давнее — нет, исправленное исчезло", async () => {
     write("main.mac", [
         "// строка сверху сдвигает всё ниже",
         "Macro Run()",
@@ -50,69 +71,36 @@ function testOnlyNew() {
         "End;"
     ]);
 
-    const out = changes();
+    write("fixed.mac", COMMITTED.map(line =>
+        line.replace("return 0", "return fixedLater")));
 
-    /* fixedLater теперь читается: его «не используется» исчезло. */
-    assert.match(out, /^# проверка изменённых файлов: новых ошибок [1-9]\d*, предупреждений 0; исчезло прежних: 1; давние не показаны$/mu);
+    const out = await changes();
+
+    /* fixedLater теперь читается в обоих: его «не используется» исчезло. */
+    assert.match(out, /^# проверка изменённых файлов: новых ошибок [1-9]\d*, предупреждений 0; исчезло прежних: 2; давние не показаны$/mu);
     assert.match(out, /^main\.mac:5 {2}E /mu);
-    assert.doesNotMatch(out, /oldUnused/u);
-    console.log("[OK] показаны только новые ошибки, давнее предупреждение — нет");
-}
+    assert.doesNotMatch(out, /oldUnused|^fixed\.mac:\d+ {2}[EW] /mu);
+});
 
-function testFixed() {
-    write("main.mac", [
-        "Macro Run()",
-        "    var oldUnused = 1;",
-        "    var fixedLater = 2;",
-        "    return fixedLater;",
-        "End;"
-    ]);
+test("без изменений проверки нет", async () => {
+    write("main.mac", COMMITTED);
+    write("fixed.mac", COMMITTED);
+    assert.doesNotMatch(await changes(), /проверка изменённых/u);
+});
 
-    assert.match(changes(), /новых ошибок 0, предупреждений 0; исчезло прежних: 1;/u);
-    console.log("[OK] исправленное предупреждение считается исчезнувшим");
-}
-
-function testUnchanged() {
-    git("checkout", "--", "main.mac");
-    assert.doesNotMatch(changes(), /проверка изменённых/u);
-    console.log("[OK] без изменений проверки нет");
-}
-
-function testDeletedFile() {
+scenario("удалён весь файл: вызовы через ExecMacroFile названы", function* () {
     write("lib.mac", ["Macro Rate(a)", "    return a;", "End;"]);
     write("caller.mac", [
         "Macro Go()", '    ExecMacroFile("lib.mac", "Rate", 1);', "End;"
     ]);
-    git("add", "-A");
-    git("commit", "-qm", "2");
+    yield;
     fs.rmSync(path.join(ROOT, "lib.mac"));
 
-    assert.match(changes(),
+    assert.match((yield),
         /lib\.mac {2}\/\/ удалена: macro Rate\(a\)\r?\n {2}остались вызовы без объявления: 1: caller\.mac:2/u);
-    git("checkout", "--", "lib.mac");
-    console.log("[OK] удалён весь файл: вызовы через ExecMacroFile названы");
-}
+});
 
-/**
- * Сценарии на разных файлах: один коммит и одна проверка на всех.
- *
- * Каждый запуск git стоит на Windows секунды. Сценарий пишет файлы «до»,
- * отдаёт управление, пишет «после» и получает общий ответ.
- */
-function testTogether(scenarios) {
-    const running = scenarios.map(scenario => scenario());
-
-    running.forEach(item => item.next());
-    git("add", "-A");
-    git("commit", "-qm", "together");
-    running.forEach(item => item.next());
-
-    const answer = changes();
-
-    running.forEach(item => assert.ok(item.next(answer).done));
-}
-
-function* testChangedCaller() {
+scenario("зовущий файл тоже изменён: прежнее место вызова узнано", function* () {
     const heir = name => [
         "Class TBase()", "    Macro Cost(a)", "        return a;", "    End;", "End;",
         "Class (TBase) TChild()", "    Macro " + name + "(a)", "        return 0;",
@@ -131,10 +119,9 @@ function* testChangedCaller() {
 
     assert.match((yield),
         /удалён метод: macro TChild\.Cost\(a\)\r?\n {2}теперь зовут TBase\.Cost из kin\.mac: 1: user\.mac:6/u);
-    console.log("[OK] зовущий файл тоже изменён: прежнее место вызова узнано");
-}
+});
 
-function* testEditedCallLines() {
+scenario("строку вызова правили тоже: вызов узнан", function* () {
     const kin = name => [
         "Class TOld()", "    Macro Cost(a)", "        return a;", "    End;", "End;",
         "Class (TOld) TNew()", "    Macro " + name + "(a)", "        return 0;",
@@ -175,10 +162,9 @@ function* testEditedCallLines() {
         "kin2.mac: 1: " + places[5] +
         " (звали ли раньше удалённое, точно не видно)"
     ), answer);
-    console.log("[OK] строку вызова правили тоже: вызов узнан");
-}
+});
 
-function* testRenamedNamesakes() {
+scenario("одноимённые методы двух классов: вызовы не потеряны", function* () {
     const kin = (first, second) => [
         "Class TRoot()", "    Macro Rate(a)", "        return a;", "    End;",
         "End;",
@@ -209,11 +195,9 @@ function* testRenamedNamesakes() {
             "(звали ли раньше удалённое, точно не видно)"
         ), answer);
     }
+});
 
-    console.log("[OK] одноимённые методы двух классов: вызовы не потеряны");
-}
-
-function* testOtherProcedure() {
+scenario("вызов из другой процедуры назван предположением", function* () {
     const kin = name => [
         "Class TOne()", "    Macro Fee(a)", "        return a;", "    End;", "End;",
         "Class (TOne) TTwo()", `    Macro ${name}(a)`, "        return 0;",
@@ -246,10 +230,9 @@ function* testOtherProcedure() {
     assert.match(answer, /теперь зовут TOne\.Fee из kin4\.mac: 2: user4\.mac:4, user5\.mac:4 \(звали ли раньше удалённое, точно не видно\)/u);
     /* В той же процедуре сомневаться не в чем. */
     assert.match(answer, /теперь зовут TOne\.Fee из kin4\.mac: 1: user6\.mac:4\n/u);
-    console.log("[OK] вызов из другой процедуры назван предположением");
-}
+});
 
-function* testNamesakeFolders() {
+scenario("одноимённые файлы в разных каталогах не смешаны", function* () {
     fs.mkdirSync(path.join(ROOT, "a"));
     fs.mkdirSync(path.join(ROOT, "b"));
     write("a/part.mac", ["Macro Same(a)", "    return a;", "End;"]);
@@ -267,17 +250,17 @@ function* testNamesakeFolders() {
     /* Второй вызов как вёл в b, так и ведёт. */
     assert.match(answer, /удалена: macro Same\(a\)\n {2}остались вызовы без объявления: 1: runs\.mac:2\n {2}ExecMacroFile возьмёт одноимённую из b\/part\.mac: 1: runs\.mac:4 \(звали ли раньше удалённое, точно не видно\)/u);
     assert.doesNotMatch(answer, /runs\.mac:3/u);
-    console.log("[OK] одноимённые файлы в разных каталогах не смешаны");
-}
+});
 
-testOnlyNew();
-testFixed();
-testUnchanged();
-testDeletedFile();
-testTogether([
-    testChangedCaller,
-    testEditedCallLines,
-    testRenamedNamesakes,
-    testOtherProcedure,
-    testNamesakeFolders
-]);
+let together;
+
+scenarios.forEach(({ title, steps }) => test(title, async () => {
+    if (!together) {
+        scenarios.forEach(item => item.steps.next());
+        together = await changes();
+    }
+
+    assert.ok(steps.next(together).done);
+}));
+
+void runPlanned();

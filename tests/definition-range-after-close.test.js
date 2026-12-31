@@ -28,6 +28,7 @@ const {
     RslDefinitionProvider
 } = require("../server/out/features/navigation/definitionProvider");
 const { test } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 const SOURCE = [
     "Macro Run(value)",
@@ -156,7 +157,7 @@ function find(tree, ...names) {
             );
         } finally {
             fs.promises.readFile = originalReadFile;
-            fs.rmSync(directory, { recursive: true, force: true });
+            removeTree(directory);
         }
     });
 })();

@@ -149,52 +149,6 @@ function referenceTarget(
     };
 }
 
-/** Совместимый быстрый поиск только по уже открытым полным моделям. */
-export function findRslReferences(
-    index: WorkspaceIndex,
-    resolver: RslScopeResolver,
-    uri: string,
-    offset: number,
-    includeDeclaration: boolean,
-    isCancelled: () => boolean = () => false
-): Location[] {
-    const sourceModule = index.getModule(uri);
-
-    if (!sourceModule || isCancelled()) {
-        return [];
-    }
-
-    const target = resolver.resolveAt(uri, sourceModule.symbolTree, offset);
-
-    if (!target || isCancelled()) {
-        return [];
-    }
-
-    const wanted = referenceTarget(
-        new RslImporterNames(index, resolver.platformModuleCatalog),
-        index.getModule(target.uri)?.symbolTree || sourceModule.symbolTree,
-        target.uri,
-        target.symbol,
-        includeDeclaration
-    );
-    const result: Location[] = [];
-    const seen = new Set<string>();
-
-    for (const module of index.getOpenModules()) {
-        collectModuleReferences(
-            module,
-            index,
-            resolver,
-            wanted,
-            result,
-            seen,
-            isCancelled
-        );
-    }
-
-    return result.sort(compareLocations);
-}
-
 /**
  * Workspace References с точным file-index и ограничением по Import-графу.
  * Локальные переменные и параметры никогда не запускают workspace scan.

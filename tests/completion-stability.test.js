@@ -187,26 +187,6 @@ const WORKSPACE = [
     }
 ];
 
-test("готовность модели не меняет уже открытый список", async () => {
-    const stand = createCompletionRegistry({
-        uri: MAIN,
-        source: SOURCE,
-        modelReady: false,
-        workspace: WORKSPACE
-    });
-    const fast = await completeAfter(stand, "  counter");
-
-    /* Модель этой версии готова: источник сменился, текст — нет. */
-    stand.index.updateOpenModule(MAIN, SOURCE, 2);
-    const afterModel = await completeAfter(stand, "  counter");
-
-    assert.deepStrictEqual(
-        orderedLabels(afterModel),
-        orderedLabels(fast),
-        "повторный запрос по тому же тексту обязан дать тот же список"
-    );
-});
-
 test("имя модуля в Import предлагается и до готовности модели", async () => {
     const source = "Import \nMacro Test()\n  Var a = 1;\nEnd;\n";
     const stand = createCompletionRegistry({
@@ -338,7 +318,7 @@ test("пустой ответ до готовности модели не зап
     );
 });
 
-test("notifyParsed не меняет уже открытый список", async () => {
+test("готовность модели не меняет уже открытый список", async () => {
     const stand = createCompletionRegistry({
         uri: MAIN,
         source: SOURCE,

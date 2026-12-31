@@ -34,8 +34,9 @@ const { sameUri } = require("../server/out/core/identity/uriKey");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { assertVaried, randomFrom } = require("./helpers/random");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { sampleCount } = require("./test-mode");
 
-const PROJECTS = Number(process.env.RSL_F2_PROJECTS || 1500);
+const PROJECTS = Number(process.env.RSL_F2_PROJECTS || sampleCount(1500));
 const FILES = ["one", "two", "three", "four"];
 const NAMES = ["Calc", "Rate", "Save", "Abs"];
 const BROKEN_DOT = ". // дальше\n        ";

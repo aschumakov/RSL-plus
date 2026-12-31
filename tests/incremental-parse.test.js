@@ -23,7 +23,7 @@ const { lexRsl } = require("../server/out/parsing/lexer");
 const {
     extractDeclarationsFromSyntax
 } = require("../server/out/analysis/declarationExtractor");
-const { isFullTestRun } = require("./test-mode");
+const { sampleCount } = require("./test-mode");
 const { randomFrom } = require("./helpers/random");
 const { test } = require("./helpers/suite");
 
@@ -479,9 +479,8 @@ test("маленький файл идёт полным путём", () => {
  * Направленные мутации: правки в разные места файла. Каждая, если пошла
  * точечным путём, обязана дать в точности то же, что полный разбор.
  *
- * В полном наборе их сто, в быстром двадцать: каждая сверка — это разбор
- * файла на 400 процедур дважды и сравнение четырёх подписей, и сто таких
- * сверок занимают больше времени, чем весь остальной быстрый набор.
+ * Каждая сверка — это разбор файла на 400 процедур дважды и сравнение
+ * четырёх подписей: сто таких сверок идут двадцать секунд.
  */
 test("направленные мутации совпадают с полным разбором", () => {
     let applied = 0;
@@ -490,7 +489,7 @@ test("направленные мутации совпадают с полным
     /* Своя «случайность»: тест обязан быть повторяемым. */
     const random = randomFrom(12345);
 
-    const attempts = isFullTestRun() ? 100 : 20;
+    const attempts = sampleCount(100, 20);
 
     for (let attempt = 0; attempt < attempts; attempt++) {
         const at = Math.floor(

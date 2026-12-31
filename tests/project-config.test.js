@@ -14,7 +14,8 @@
 const assert = require("assert");
 
 const {
-    isExcludedByRslConfig,
+    compileRslExcludePatterns,
+    matchesRslExcludePatterns,
     parseRslProjectConfig
 } = require("../server/out/config/projectConfig");
 const { buildRslModuleStub } = require("../server/out/features/codeActions/stubGenerator");
@@ -94,27 +95,29 @@ test("dialect больше не публичная настройка", () => {
     );
 });
 
-const PATTERNS = ["archive/**", "old/**", "*.bak.mac"];
+const PATTERNS = compileRslExcludePatterns(
+    ["archive/**", "old/**", "*.bak.mac"]
+);
 
 test("шаблоны исключения работают", () => {
-    assert.ok(isExcludedByRslConfig("archive/2020/a.mac", PATTERNS));
-    assert.ok(isExcludedByRslConfig("archive", PATTERNS), "и сам каталог");
-    assert.ok(isExcludedByRslConfig("old/a.mac", PATTERNS));
-    assert.ok(isExcludedByRslConfig("lib.bak.mac", PATTERNS));
+    assert.ok(matchesRslExcludePatterns("archive/2020/a.mac", PATTERNS));
+    assert.ok(matchesRslExcludePatterns("archive", PATTERNS), "и сам каталог");
+    assert.ok(matchesRslExcludePatterns("old/a.mac", PATTERNS));
+    assert.ok(matchesRslExcludePatterns("lib.bak.mac", PATTERNS));
 });
 
 test("лишнего шаблоны не исключают", () => {
-    assert.ok(!isExcludedByRslConfig("macro/a.mac", PATTERNS));
-    assert.ok(!isExcludedByRslConfig("archived/a.mac", PATTERNS));
-    assert.ok(!isExcludedByRslConfig("sub/old/a.mac", PATTERNS));
+    assert.ok(!matchesRslExcludePatterns("macro/a.mac", PATTERNS));
+    assert.ok(!matchesRslExcludePatterns("archived/a.mac", PATTERNS));
+    assert.ok(!matchesRslExcludePatterns("sub/old/a.mac", PATTERNS));
 });
 
 test("без шаблонов не исключается ничего", () => {
-    assert.ok(!isExcludedByRslConfig("archive/a.mac", []));
+    assert.ok(!matchesRslExcludePatterns("archive/a.mac", compileRslExcludePatterns([])));
 });
 
 test("разделитель пути значения не имеет", () => {
-    assert.ok(isExcludedByRslConfig("archive\\2020\\a.mac", PATTERNS));
+    assert.ok(matchesRslExcludePatterns("archive\\2020\\a.mac", PATTERNS));
 });
 
 const SOURCE = [

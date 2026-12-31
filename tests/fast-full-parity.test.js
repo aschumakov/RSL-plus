@@ -23,6 +23,8 @@
  *
  * И вторая половина: если оба пути разрешили символ, это обязан быть один и
  * тот же символ. Разные ответы на один вопрос хуже отсутствия ответа.
+ * Быстрый путь проверяется настоящим входом интерактивных ответов, полный —
+ * моделью, Hover и подписью.
  */
 
 const assert = require("assert");
@@ -43,6 +45,24 @@ const {
     collectRslClassMembers
 } = require("../server/out/analysis/fastClassChain");
 const { RslTypeEngine } = require("../server/out/analysis/typeEngine");
+const {
+    resolveRslReference
+} = require("../server/out/features/interactiveReferenceResolver");
+const {
+    createRslInteractiveContext
+} = require("../server/out/features/interactiveContext");
+const {
+    createFastDocumentSnapshot
+} = require("../server/out/services/fastDocumentSnapshot");
+const {
+    buildRslHoverContent
+} = require("../server/out/features/hoverFormatter");
+const {
+    buildRslSignatureHelp
+} = require("../server/out/features/signatureHelpProvider");
+const {
+    TextDocument
+} = require("../server/node_modules/vscode-languageserver-textdocument");
 const { plan: test, runPlanned } = require("./helpers/suite");
 
 const URI = "file:///d:/parity/main.mac";
@@ -139,7 +159,32 @@ test("после точки ни один путь не показывает о�
         ["нетипизированный параметр", [
             "Macro T(param)",
             "  param.m"
-        ].join("\n"), "  param.m"]
+        ].join("\n"), "  param.m"],
+        /* Перед точкой скобка: получателя «не нашли» — и шёл общий список. */
+        ["вызов процедуры", [
+            "Import rsd;",
+            "Macro GetRecordset(): RsdRecordset",
+            "End;",
+            "Macro T()",
+            "  GetRecordset()."
+        ].join("\n"), "  GetRecordset()."],
+        ["вызов метода", [
+            "Import rsd;",
+            "Macro T()",
+            "  Var cmd: RsdCommand;",
+            "  cmd.Execute()."
+        ].join("\n"), "  cmd.Execute()."],
+        ["поле поля", [
+            "Class TChild",
+            "  Var Value;",
+            "End;",
+            "Class THolder",
+            "  Var Child: TChild;",
+            "End;",
+            "Macro T()",
+            "  Var obj: THolder;",
+            "  obj.Child."
+        ].join("\n"), "  obj.Child."]
     ];
 
     for (const [label, source, marker] of cases) {
@@ -158,32 +203,6 @@ test("после точки ни один путь не показывает о�
                 answer.fullLabels.slice(0, 8).join(", ")
         );
     }
-});
-
-test("известный класс: оба пути дают его члены", async () => {
-    const answer = await bothPaths(
-        [
-            "Import rsd;",
-            "Macro T()",
-            "  Var rs: RsdRecordset;",
-            "  rs.m"
-        ].join("\n"),
-        "  rs.m"
-    );
-
-    assert.strictEqual(
-        answer.fast.kind,
-        "resolved-members",
-        "быстрый путь обязан узнать класс"
-    );
-    assert.ok(
-        answer.fastLabels.some(label => /^movenext$/iu.test(label)),
-        "быстрый: " + answer.fastLabels.slice(0, 8).join(", ")
-    );
-    assert.ok(
-        answer.fullLabels.some(label => /^movenext$/iu.test(label)),
-        "полный: " + answer.fullLabels.slice(0, 8).join(", ")
-    );
 });
 
 test("неизвестный тип: пустой member-only, а не общий список", async () => {
@@ -208,7 +227,7 @@ test("неизвестный тип: пустой member-only, а не общи�
     );
 });
 
-test("состав у обоих путей один и тот же", async () => {
+test("известный класс: состав у обоих путей один и тот же", async () => {
     /*
      * Не просто «оба непусты»: состав обязан совпасть по именам. Разные
      * наборы означали бы, что у путей разные представления о классе.
@@ -225,6 +244,7 @@ test("состав у обоих путей один и тот же", async () =
     const fast = [...answer.fastLabels].map(item => item.toLowerCase()).sort();
     const full = [...answer.fullLabels].map(item => item.toLowerCase()).sort();
 
+    assert.ok(full.includes("movenext"), full.slice(0, 8).join(", "));
     assert.deepStrictEqual(
         fast,
         full,
@@ -235,42 +255,99 @@ test("состав у обоих путей один и тот же", async () =
     );
 });
 
-test("тождество символа: оба пути указывают на один член", async () => {
+test("тождество символа: все пути ведут к одному члену", async () => {
     /*
-     * Вторая половина совпадения: если символ разрешили оба, это обязан быть
-     * один и тот же член одного и того же класса.
+     * Быстрый путь на члене цепочки искал имя среди обычных и мог ответить про
+     * совсем другое объявление. Теперь такой вопрос он отдаёт модели, а
+     * простой получатель обязан узнать сам.
      */
     const source = [
         "Import rsd;",
+        "Class TChild",
+        "  Var Value: TStream;",
+        "End;",
+        "Class THolder",
+        "  Var Child: TChild;",
+        "End;",
+        "Macro GetRecordset(): RsdRecordset",
+        "End;",
         "Macro T()",
         "  Var rs: RsdRecordset;",
+        "  Var cmd: RsdCommand;",
+        "  Var obj: THolder;",
         "  rs.MoveNext();",
+        "  GetRecordset().MoveNext();",
+        "  cmd.Execute().MoveNext();",
+        "  obj.Child.Value;",
         "End;",
         ""
     ].join("\n");
-    const answer = await bothPaths(source, "  rs.MoveNext");
-    const engine = new RslTypeEngine(answer.index, answer.resolver);
-    const at = source.indexOf("rs.MoveNext");
-    const viaResolver = answer.resolver.resolveMemberReference(
-        URI,
-        answer.module.symbolTree,
-        at,
-        "MoveNext"
-    );
-    const viaEngine = engine.resolveMember(URI, at, "MoveNext");
+    const { index, module, resolver } = await bothPaths(source, "  rs.MoveNext");
+    const engine = new RslTypeEngine(index, resolver);
+    const document = TextDocument.create(URI, "rsl", 1, source);
 
-    assert.ok(viaResolver, "resolver обязан разрешить член");
-    assert.ok(viaEngine, "TypeEngine обязан разрешить тот же член");
-    assert.strictEqual(
-        viaEngine.symbol.name.toLowerCase(),
-        viaResolver.symbol.name.toLowerCase()
-    );
-    assert.strictEqual(viaEngine.uri, viaResolver.uri);
+    for (const [marker, member, fastKind, type] of [
+        ["  rs.MoveNext", "MoveNext", "resolved", "RsdRecordset"],
+        ["  GetRecordset().MoveNext", "MoveNext", "needs-model", "RsdRecordset"],
+        ["  cmd.Execute().MoveNext", "MoveNext", "needs-model", "RsdRecordset"],
+        ["  obj.Child.Value", "Value", "needs-model", "TChild"]
+    ]) {
+        const at = source.indexOf(marker) + marker.length - member.length;
+        /* Место в последнем слове получателя; у цепочки там скобка. */
+        const receiver = fastKind === "resolved" ? at - 2 : at;
+        const viaEngine = engine.resolveMember(URI, receiver, member);
+        const viaResolver = resolver.resolveAt(URI, module.symbolTree, at);
+        /* Модель контексту НЕ даётся: это и есть путь до её готовности. */
+        const fast = resolveRslReference(createRslInteractiveContext(
+            {
+                index,
+                resolver,
+                getFastDocumentSnapshot: createFastDocumentSnapshot,
+                getCurrentModule: () => undefined
+            },
+            document,
+            at + 1,
+            () => false
+        ), index, resolver);
 
-    /* И тип получателя у движка тот же класс, что нашла подсказка. */
-    const type = engine.resolveReceiverType(URI, source.indexOf("rs.Move") + 3);
+        assert.strictEqual(viaEngine?.symbol.name, member, marker);
+        assert.strictEqual(viaResolver?.symbol.name, member, marker);
+        assert.strictEqual(viaResolver.symbol.id, viaEngine.symbol.id, marker);
+        assert.strictEqual(
+            engine.resolveReceiverType(URI, at).name, type, marker
+        );
+        assert.strictEqual(fast.kind, fastKind, marker);
 
-    assert.strictEqual(type.name, "RsdRecordset");
+        if (fast.kind === "resolved") {
+            assert.strictEqual(fast.reference.origin, "member", marker);
+            assert.strictEqual(fast.reference.name, member, marker);
+
+            /* Тот же метод, названный строкой: R2M(rs, "MoveNext"). */
+            const byName = resolver.resolveMemberReference(
+                URI, module.symbolTree, receiver, member
+            );
+
+            assert.strictEqual(byName?.symbol.id, viaEngine.symbol.id, marker);
+            assert.strictEqual(byName.uri, viaEngine.uri, marker);
+        }
+
+        assert.ok(
+            buildRslHoverContent(index, viaResolver.uri, viaResolver.symbol)
+                .value.includes(member + (member === "Value" ? ":" : "(")),
+            marker
+        );
+
+        /* Подпись на том же месте — про тот же член; у поля её нет. */
+        const help = buildRslSignatureHelp(
+            module, resolver, at + member.length + 1
+        );
+
+        assert.strictEqual(
+            help?.signatures[0].label.startsWith("MoveNext("),
+            member === "MoveNext" ? true : undefined,
+            marker
+        );
+    }
 });
 
 void runPlanned();

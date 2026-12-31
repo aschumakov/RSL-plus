@@ -10,18 +10,16 @@
 
 const assert = require("assert");
 const fs = require("fs");
-const os = require("os");
 const path = require("path");
-const { spawnSync } = require("child_process");
 
 const { RslMcpTools } = require("../server/out/cli/mcpTools");
+const { runCli } = require("./helpers/cli");
+const { temporaryDirectory } = require("./helpers/temp");
 
-const CLI = path.join(__dirname, "..", "bin", "rsl-plus.js");
-const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-lib-project-"));
-const LIBRARY = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-lib-delivery-"));
+const ROOT = temporaryDirectory("rsl-lib-project-");
+const LIBRARY = temporaryDirectory("rsl-lib-delivery-");
 
-process.env.RSL_PLUS_INDEX_DIR =
-    fs.mkdtempSync(path.join(os.tmpdir(), "rsl-lib-index-"));
+process.env.RSL_PLUS_INDEX_DIR = temporaryDirectory("rsl-lib-index-");
 
 function write(root, name, lines) {
     const file = path.join(root, name);
@@ -59,56 +57,50 @@ write(ROOT, "main.mac", [
 write(ROOT, "shared.mac", ["Macro SharedMacro()", "End;"]);
 write(ROOT, "copy.mac", ["Macro Twice(x)", "End;"]);
 
-function run(command, ...args) {
-    const { status, stdout, stderr } = spawnSync(
-        process.execPath, [CLI, command, ...args, "--context", ROOT],
-        { encoding: "utf8" }
-    );
-
-    return { status, stdout, stderr };
-}
+const run = (command, ...args) =>
+    runCli([command, ...args, "--context", ROOT], ROOT);
 
 async function main() {
-    const chained = run("def", "OraCommand").stdout;
+    const chained = (await run("def", "OraCommand")).stdout;
 
     assert.match(chained, /объявлений 1;.*модулей библиотек 2/u);
     assert.match(chained, /ora_lib\.mac:1 .*\(библиотека\)/u);
-    assert.match(run("def", "OraHidden").stdout, /не найдено/u,
+    assert.match((await run("def", "OraHidden")).stdout, /не найдено/u,
         "приватное из поставки не вызвать");
     console.log("[OK] def: функция поставки по цепочке Import");
 
-    const both = run("def", "Twice").stdout;
+    const both = (await run("def", "Twice")).stdout;
 
     assert.match(both, /объявлений 2/u);
     assert.match(both, /^copy\.mac:1 [^(]*\(x\)$/mu, "своё — без пометки");
     assert.match(both, /ora_lib\.mac:6 .*\(библиотека\)/u);
-    assert.match(run("symbols", "Comm").stdout, /OraCommand/u);
+    assert.match((await run("symbols", "Comm")).stdout, /OraCommand/u);
 
-    const platform = run("def", "ActiveX").stdout;
+    const platform = (await run("def", "ActiveX")).stdout;
 
     assert.match(platform, /ora_lib\.mac:8 .*\(библиотека\)/u);
     assert.match(platform, /rslx/u, "справка не пропадает");
     console.log("[OK] копия в проекте не скрывает исходную из поставки");
 
     assert.match(
-        run("def", "LonelyMacro").stdout,
+        (await run("def", "LonelyMacro")).stdout,
         /lonely\.mac:1 .*проект этот файл не подключает/u
     );
-    assert.match(run("def", "NoSuchMacro").stdout,
+    assert.match((await run("def", "NoSuchMacro")).stdout,
         /не найдено.*библиотеки просмотрены целиком, файлов 3/u);
     console.log("[OK] файл поставки, до которого проект не доходит");
 
-    const used = run("refs", "OraCommand");
+    const used = await run("refs", "OraCommand");
 
     assert.strictEqual(used.status, 0, used.stderr);
     assert.match(used.stdout, /использований 2 в файлах: 1/u);
     assert.doesNotMatch(used.stdout, /не учтены вызовы/u);
-    assert.match(run("refs", "Twice").stdout, /copy\.mac:1/u,
+    assert.match((await run("refs", "Twice")).stdout, /copy\.mac:1/u,
         "спрашивают о своём, а не о библиотечном");
-    assert.match(run("refs", "NoSuchMacro").stderr, /объявление не найдено/u);
+    assert.match((await run("refs", "NoSuchMacro")).stderr, /объявление не найдено/u);
     console.log("[OK] refs: вызовы функции поставки посчитаны");
 
-    assert.strictEqual(run("index", "build").status, 0);
+    assert.strictEqual((await run("index", "build")).status, 0);
 
     const names = path.join(
         new RslMcpTools(ROOT).session.indexDirectory, "library-names-v1.json"
@@ -116,9 +108,9 @@ async function main() {
 
     /* Первый вопрос читает файлы, второй берёт имена из индекса. */
     for (let round = 0; round < 2; round++) {
-        assert.match(run("def", "LonelyMacro").stdout,
+        assert.match((await run("def", "LonelyMacro")).stdout,
             /lonely\.mac:1 .*проект этот файл не подключает/u);
-        assert.match(run("def", "NoSuchMacro").stdout,
+        assert.match((await run("def", "NoSuchMacro")).stdout,
             /не найдено.*библиотеки просмотрены целиком, файлов 3/u);
         assert.ok(fs.existsSync(names), "имена поставки лежат в индексе");
     }
@@ -128,15 +120,15 @@ async function main() {
         "Macro LonelyMacro(a, b)", "End;", "Macro LatelyAdded()", "End;"
     ]);
     write(LIBRARY, "Other/fresh.mac", ["Macro FreshMacro()", "End;"]);
-    assert.match(run("def", "LatelyAdded").stdout, /lonely\.mac:3 /u);
-    assert.match(run("def", "FreshMacro").stdout, /fresh\.mac:1 /u);
+    assert.match((await run("def", "LatelyAdded")).stdout, /lonely\.mac:3 /u);
+    assert.match((await run("def", "FreshMacro")).stdout, /fresh\.mac:1 /u);
     console.log("[OK] имена поставки из индекса сверяются с диском");
 
-    const linked = run("def", "SharedMacro", "--links").stdout;
+    const linked = (await run("def", "SharedMacro", "--links")).stdout;
 
     assert.match(linked, /зовут: мест 1/u);
     assert.doesNotMatch(linked, /не учтены/u);
-    assert.match(run("refs", "OraCommand", "--impact").stdout, /напрямую: мест 2/u);
+    assert.match((await run("refs", "OraCommand", "--impact")).stdout, /напрямую: мест 2/u);
     console.log("[OK] граф ссылок знает цепочку через поставку");
 
     const tools = new RslMcpTools(ROOT);
@@ -159,7 +151,7 @@ async function main() {
     const pattern = "macro\\s+\\w*command\\s*\\([^)]*string";
 
     assert.match(
-        run("text", "macro\\s+s\\w+\\(", "--regex").stdout, /совпадений 1 [^]*shared\.mac:1/u
+        (await run("text", "macro\\s+s\\w+\\(", "--regex")).stdout, /совпадений 1 [^]*shared\.mac:1/u
     );
     assert.match(
         await tools.call("rsl_find", {
@@ -167,9 +159,9 @@ async function main() {
         }),
         /совпадений 1 [^]*ora_lib\.mac:1/u
     );
-    assert.match(run("text", "Comm", "--regex", "--word").stdout, /совпадений 0/u);
-    assert.match(run("text", "macro(", "--regex").stderr, /выражение с ошибкой/u);
-    assert.match(run("text", "macro(").stdout, /совпадений 2/u,
+    assert.match((await run("text", "Comm", "--regex", "--word")).stdout, /совпадений 0/u);
+    assert.match((await run("text", "macro(", "--regex")).stderr, /выражение с ошибкой/u);
+    assert.match((await run("text", "macro(")).stdout, /совпадений 2/u,
         "без ключа скобка — просто скобка");
     console.log("[OK] text: регулярное выражение и каталог поставки");
 
@@ -184,7 +176,7 @@ async function main() {
         /совпадений 1 /u, "файл из двух каталогов — один"
     );
 
-    const moved = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-lib-moved-"));
+    const moved = temporaryDirectory("rsl-lib-moved-");
 
     write(moved, "total.mac", ["Macro OraCommand(sql, limit)", "End;"]);
     write(ROOT, "rsl-plus.json", [

@@ -32,6 +32,7 @@ const {
 } = require("../server/out/services/settingsService");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
+const { removeTreeAsync } = require("./helpers/temp");
 
 const defaults = {
     imports: { enabled: true },
@@ -178,16 +179,7 @@ async function testPerformanceLogger() {
         assert.strictEqual(typeof operation.heapUsedAfterBytes, "number");
         assert.strictEqual(typeof operation.rssAfterBytes, "number");
     } finally {
-        await fs.promises.rm(directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(directory);
     }
 }
 

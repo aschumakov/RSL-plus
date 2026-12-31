@@ -22,6 +22,7 @@ const {
     rslSupertypes
 } = require("../server/out/features/navigation/typeHierarchyProvider");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 const DOC = "Class TDoc()\nEnd;\n";
 const KID = "Class (TDoc) TKid()\nEnd;\n";
@@ -161,7 +162,7 @@ for (const [title, files, expected, base = "TDoc"] of CASES) {
                     expected.length > 1 ? /одноимённых классов 2/u : /платформа/u);
             }
         } finally {
-            fs.rmSync(root, { recursive: true, force: true });
+            removeTree(root);
         }
     });
 }

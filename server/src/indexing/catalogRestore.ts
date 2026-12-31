@@ -135,18 +135,3 @@ export class RslCatalogRestore {
         await this.slice.yieldNow();
     }
 }
-
-/** Перенести готовый список записей: удобство для проверок. */
-export async function restoreRslCatalogRecords(
-    catalog: WorkspaceCatalog,
-    records: readonly IRslCatalogRecord[],
-    options: IRslCatalogRestoreOptions
-): Promise<number> {
-    const restore = new RslCatalogRestore(catalog, options);
-
-    for (const record of records) {
-        await restore.add(record);
-    }
-
-    return restore.count;
-}

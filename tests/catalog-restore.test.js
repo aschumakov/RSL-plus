@@ -15,7 +15,6 @@ const {
     WorkspaceCatalog
 } = require("../server/out/indexing/workspaceCatalog");
 const {
-    restoreRslCatalogRecords,
     RslCatalogRestore,
     RSL_CATALOG_RESTORE_SLICE_MS
 } = require("../server/out/indexing/catalogRestore");
@@ -52,10 +51,21 @@ function records(files, perFile) {
     return result;
 }
 
+/** Перенести записи так, как это делает сервер: по одной. */
+async function restoreRecords(catalog, saved, options) {
+    const restore = new RslCatalogRestore(catalog, options);
+
+    for (const record of saved) {
+        await restore.add(record);
+    }
+
+    return restore.count;
+}
+
 test("состав переносится целиком", async () => {
     const catalog = new WorkspaceCatalog();
     const saved = records(40, 4);
-    const restored = await restoreRslCatalogRecords(catalog, saved, {
+    const restored = await restoreRecords(catalog, saved, {
         isOpen: () => false
     });
 
@@ -71,7 +81,7 @@ test("открытый документ не перезаписывается с
     const catalog = new WorkspaceCatalog();
     const saved = records(10, 2);
     const open = saved[3].uri;
-    const restored = await restoreRslCatalogRecords(catalog, saved, {
+    const restored = await restoreRecords(catalog, saved, {
         isOpen: uri => uri === open
     });
 
@@ -89,7 +99,7 @@ async function longestStretch(saved, sliceMs) {
     const gaps = [];
     let last = process.hrtime.bigint();
 
-    await restoreRslCatalogRecords(catalog, saved, {
+    await restoreRecords(catalog, saved, {
         isOpen: () => false,
         sliceMs,
         onYield: () => {
@@ -154,7 +164,7 @@ test("один патологически большой файл перенос
     const gaps = [];
     let last = process.hrtime.bigint();
 
-    const restored = await restoreRslCatalogRecords(catalog, huge, {
+    const restored = await restoreRecords(catalog, huge, {
         isOpen: () => false,
         onYield: () => {
             gaps.push(Number(process.hrtime.bigint() - last) / 1e6);
@@ -226,15 +236,6 @@ test("порции не ломают тождество одноимённых �
         5,
         "у каждого свой symbolId: " +
             found.map(item => item.symbolId).join(", ")
-    );
-});
-
-test("пустой список переносить нечего", async () => {
-    const catalog = new WorkspaceCatalog();
-
-    assert.strictEqual(
-        await restoreRslCatalogRecords(catalog, [], { isOpen: () => false }),
-        0
     );
 });
 

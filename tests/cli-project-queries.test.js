@@ -7,11 +7,11 @@
 
 const assert = require("assert");
 const fs = require("fs");
-const os = require("os");
 const path = require("path");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { temporaryDirectory } = require("./helpers/temp");
 
-const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-queries-"));
+const ROOT = temporaryDirectory("rsl-queries-");
 const PROJECT = path.join(ROOT, "project");
 
 process.env.RSL_PLUS_INDEX_DIR = path.join(ROOT, "index");

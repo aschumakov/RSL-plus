@@ -29,6 +29,7 @@ const {
 } = require("../server/out/moduleModel");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { test } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 function externalSource(macroCount) {
     const chunks = ["Import shared, helpers;"];
@@ -50,16 +51,7 @@ function withWorkspace(action) {
     const service = new CompactModuleWorkerService({ log: () => undefined });
     return action({ directory, service }).finally(async () => {
         await service.dispose();
-        fs.rmSync(directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        removeTree(directory);
     });
 }
 
@@ -488,16 +480,7 @@ function writeModule(directory, name, source) {
                 );
             })().finally(async () => {
                 await service.dispose();
-                fs.rmSync(directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+                removeTree(directory);
             });
         }
     );
@@ -524,16 +507,7 @@ function writeModule(directory, name, source) {
                     assert.strictEqual(response.status, "failed");
                 })
                 .finally(() => {
-                    fs.rmSync(directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+                    removeTree(directory);
                 });
         }
     );
@@ -1105,18 +1079,7 @@ function writeModule(directory, name, source) {
         return action({ directory, cacheFile })
             .finally(() => {
                 configureCompactModuleCache(undefined);
-                /*
-                 * Повторы обязательны: запись кэша могла ещё держать файл, и на
-                 * Windows rmdir тогда падает с ENOTEMPTY. Без maxRetries тест
-                 * падал примерно один раз из четырёх — на уборке, а не на
-                 * проверке.
-                 */
-                fs.rmSync(directory, {
-                    recursive: true,
-                    force: true,
-                    maxRetries: 10,
-                    retryDelay: 20
-                });
+                removeTree(directory);
             });
     }
 

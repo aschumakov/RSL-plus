@@ -30,6 +30,7 @@ const {
     findRslReferencesInWorkspace
 } = require("../server/out/analysis/references");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTreeAsync } = require("./helpers/temp");
 
 const LIBRARY = "Macro SharedHelper(value)\n  return value;\nEnd;\n";
 
@@ -202,16 +203,7 @@ test("повторный поиск не читает неизменившиес
          * миганием, а не подмена readFile.
          */
         await settle();
-        await fs.promises.rm(project.directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(project.directory);
     }
 });
 
@@ -267,16 +259,7 @@ test("изменение файла отменяет его запись", async
          * миганием, а не подмена readFile.
          */
         await settle();
-        await fs.promises.rm(project.directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(project.directory);
     }
 });
 
@@ -359,16 +342,7 @@ test("подменённый файл той же длины и даты не о
          * миганием, а не подмена readFile.
          */
         await settle();
-        await fs.promises.rm(project.directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(project.directory);
     }
 });
 
@@ -416,7 +390,7 @@ test("другие библиотеки — записи считаются за
         await store.lookup(uri, "alpha"), undefined, "запись в памяти"
     );
     await settle();
-    await fs.promises.rm(project.directory, { recursive: true, force: true });
+    await removeTreeAsync(project.directory);
 });
 
 test("пересчёт одного имени не оставляет другое от старого текста", async () => {
@@ -484,12 +458,7 @@ test("пересчёт одного имени не оставляет друг�
         );
     } finally {
         await store.flush();
-        await fs.promises.rm(project.directory, {
-            recursive: true,
-            force: true,
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(project.directory);
     }
 });
 
@@ -549,16 +518,7 @@ test("запись переживает перезапуск", async () => {
          * миганием, а не подмена readFile.
          */
         await settle();
-        await fs.promises.rm(project.directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(project.directory);
     }
 });
 
@@ -607,16 +567,7 @@ test("отсутствие ссылок тоже запоминается", asyn
          * миганием, а не подмена readFile.
          */
         await settle();
-        await fs.promises.rm(project.directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(project.directory);
     }
 });
 
@@ -663,16 +614,7 @@ test("отменённый поиск ничего не запоминает", a
          * миганием, а не подмена readFile.
          */
         await settle();
-        await fs.promises.rm(project.directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(project.directory);
     }
 });
 

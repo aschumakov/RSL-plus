@@ -14,6 +14,7 @@ const { spawnSync } = require("child_process");
 
 const { readRslGitSnapshot } = require("../server/out/indexing/gitSnapshot");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 const CLI = path.join(__dirname, "..", "bin", "rsl-plus.js");
 
@@ -96,5 +97,5 @@ test("git не установлен: сверка чтением, changes наз
 (async () => {
     await runPlanned();
 
-    fs.rmSync(outside, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    removeTree(outside);
 })();

@@ -1,5 +1,6 @@
 import { RSL_READ_AHEAD } from "../core/readAhead";
 import { systemRslClock, type IRslClock } from "../core/clock";
+import { InteractiveActivityGate } from "../core/interactiveActivityGate";
 import type { WorkspaceIndex } from "../workspaceIndex";
 import type { IRslFileStamp } from "../core/fileStamp";
 import type { ICompactModuleResponse } from "./compactModuleProtocol";
@@ -122,9 +123,14 @@ export class RslCatalogWarmupService {
     private skipped = 0;
     private total = 0;
     private readonly clock: IRslClock;
+    private readonly interactive: InteractiveActivityGate;
 
     constructor(private readonly options: IRslCatalogWarmupOptions) {
         this.clock = options.clock || systemRslClock;
+        this.interactive = new InteractiveActivityGate(
+            options.idleMs ?? DEFAULT_IDLE_MS,
+            this.clock
+        );
     }
 
     /**
@@ -154,6 +160,22 @@ export class RslCatalogWarmupService {
      * достроенный до половины.
      */
     suspend(): void {
+        this.interactive.note();
+        this.waitForQuiet();
+    }
+
+    /** Правка текста: просветов для обхода не будет, см. окно тишины. */
+    noteEdit(): void {
+        this.interactive.noteEdit();
+        this.waitForQuiet();
+    }
+
+    private waitForQuiet(): void {
+        /* Запросы идут слишком долго: сейчас просвет для фоновой работы. */
+        if (!this.interactive.isBusy()) {
+            return;
+        }
+
         this.suspended = true;
         this.clearTimer();
         this.armIdleTimer();
@@ -409,7 +431,7 @@ export class RslCatalogWarmupService {
                 this.idleTimer = undefined;
                 this.resume();
             },
-            this.options.idleMs ?? DEFAULT_IDLE_MS
+            this.interactive.remainingMs()
         );
     }
 

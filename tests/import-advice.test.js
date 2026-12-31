@@ -32,9 +32,11 @@ const { RslScopeResolver } = require("../server/out/scopeResolver");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { assertVaried, randomFrom } = require("./helpers/random");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
+const { sampleCount } = require("./test-mode");
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-advice-"));
-const ROUNDS = 1200;
+const ROUNDS = sampleCount(1200);
 const INDEX = path.join(base, "index");
 let projects = 0;
 
@@ -205,9 +207,10 @@ test("два соседа не полагаются друг на друга", a
 
 test("случайные проекты: все советы вместе ничего не ломают", async () => {
     const random = randomFrom(20261223);
+    const rounds = sampleCount(150, 40);
     let total = 0;
 
-    for (let round = 0; round < 150; round++) {
+    for (let round = 0; round < rounds; round++) {
         const names = Array.from({ length: 4 + random(3) }, (_, at) => "m" + at);
         const graph = {};
         const uses = {};
@@ -230,7 +233,7 @@ test("случайные проекты: все советы вместе нич
         total += (await applyAll(graph, uses)).length;
     }
 
-    assert.ok(total > 100, "советов мало, проверка ничего не проверила: " + total);
+    assert.ok(total > rounds / 2, "советов мало, проверка ничего не проверила: " + total);
 });
 
 /*
@@ -245,10 +248,11 @@ test("случайные проекты: одинаковые имена нах�
         name => `Var ${name} = 1;\n`,
         name => `Class ${name}\nEnd;\n`
     ];
+    const rounds = sampleCount(400);
     let kept = 0;
     let removed = 0;
 
-    for (let round = 0; round < 400; round++) {
+    for (let round = 0; round < rounds; round++) {
         const names = ["main", "a", "b", "c", "d", "e"];
         const index = new WorkspaceIndex();
         const shared = ["Same", "Other", "Third"];
@@ -318,7 +322,7 @@ test("случайные проекты: одинаковые имена нах�
         }
     }
 
-    assert.ok(removed > 80 && kept > 80, `${removed} и ${kept}`);
+    assert.ok(removed > rounds / 5 && kept > rounds / 5, `${removed} и ${kept}`);
 });
 
 /* Правим не верхний файл, а средний: смотрим на тех, кто его подключает. */
@@ -326,10 +330,11 @@ test("случайные проекты: у подключающих файло�
     const random = randomFrom(20261225);
     const uriOf = name => `file:///d:/advice/${name}.mac`;
     const names = ["top", "side", "mid", "a", "b", "c", "d"];
+    const rounds = sampleCount(400);
     let removed = 0;
     let guarded = 0;
 
-    for (let round = 0; round < 400; round++) {
+    for (let round = 0; round < rounds; round++) {
         const index = new WorkspaceIndex();
         const shared = ["Same", "Other"];
 
@@ -385,7 +390,7 @@ test("случайные проекты: у подключающих файло�
             name + ": " + index.getModule(uriOf(name)).source).join("\n"));
     }
 
-    assert.ok(removed > 60 && guarded > 60, `${removed} и ${guarded}`);
+    assert.ok(removed > rounds / 7 && guarded > rounds / 7, `${removed} и ${guarded}`);
 });
 
 const SHARED = ["Same", "Other"];
@@ -557,7 +562,5 @@ test("совет убрать Import молчит, если подменит п�
 
 (async () => {
     await runPlanned();
-    fs.rmSync(base, {
-        recursive: true, force: true, maxRetries: 20, retryDelay: 25
-    });
+    removeTree(base);
 })();

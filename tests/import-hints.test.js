@@ -26,6 +26,7 @@ const {
     removeRedundantImportsFixRefactor,
     removeUnusedImportsRefactor
 } = require("../server/out/features/codeActions/importSourceActions");
+const { removeTree } = require("./helpers/temp");
 
 let failed = 0;
 let passed = 0;
@@ -346,7 +347,7 @@ const context = (stand, start = 0) => ({
                 "конфликт целиком внутри both: там о нём и скажут"
             );
         } finally {
-            fs.rmSync(root, { recursive: true, force: true });
+            removeTree(root);
         }
     });
 

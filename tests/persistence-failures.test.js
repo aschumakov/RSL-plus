@@ -42,20 +42,12 @@ const {
     CompactModuleCache
 } = require("../server/out/indexing/compactModuleCache");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 function scratch(prefix) {
     return canonicalPath(
         fs.mkdtempSync(path.join(os.tmpdir(), prefix))
     );
-}
-
-function removeTree(directory) {
-    fs.rmSync(directory, {
-        recursive: true,
-        force: true,
-        maxRetries: 20,
-        retryDelay: 25
-    });
 }
 
 /**

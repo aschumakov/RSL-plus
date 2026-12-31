@@ -37,6 +37,7 @@ const {
 const { RslScopeResolver } = require("../server/out/scopeResolver");
 const { getDefaults } = require("../server/out/defaults");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 const ROOT = "file:///d:/ctx/";
 const MAIN = ROOT + "main.mac";
@@ -52,12 +53,7 @@ function cleanup() {
     }
 
     for (const root of created.splice(0)) {
-        fs.rmSync(root, {
-            recursive: true,
-            force: true,
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        removeTree(root);
     }
 }
 

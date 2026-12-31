@@ -10,12 +10,11 @@
 
 const assert = require("assert");
 const fs = require("fs");
-const os = require("os");
 const path = require("path");
 const { pathToFileURL } = require("url");
+const { temporaryDirectory } = require("./helpers/temp");
 
-process.env.RSL_PLUS_INDEX_DIR =
-    fs.mkdtempSync(path.join(os.tmpdir(), "rsl-inc-index-"));
+process.env.RSL_PLUS_INDEX_DIR = temporaryDirectory("rsl-inc-index-");
 
 const { collectRslMacFiles } = require("../server/out/config/projectFiles");
 const { RslMcpTools } = require("../server/out/cli/mcpTools");
@@ -32,7 +31,7 @@ const {
 } = require("../server/out/features/fileRenameProvider");
 const { plan: test, runPlanned } = require("./helpers/suite");
 
-const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-inc-"));
+const ROOT = temporaryDirectory("rsl-inc-");
 const uriOf = name => pathToFileURL(path.join(ROOT, name)).toString();
 const FILES = {
     "consts.inc": "Const RG_FOREX = 20;\nMacro FromInc()\nEnd;\n",

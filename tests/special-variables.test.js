@@ -13,7 +13,6 @@
 
 const assert = require("assert");
 const fs = require("fs");
-const os = require("os");
 const path = require("path");
 
 const { lexRsl } = require("../server/out/parsing/lexer");
@@ -33,6 +32,7 @@ const {
     PlatformModuleCatalog
 } = require("../server/out/builtins/platformModuleCatalog");
 const { test } = require("./helpers/suite");
+const { temporaryDirectory } = require("./helpers/temp");
 
 const MAIN = "file:///main.mac";
 
@@ -259,7 +259,7 @@ async function main() {
 
     await test("список известных имён снимает замечание", () => {
         const file = path.join(
-            fs.mkdtempSync(path.join(os.tmpdir(), "rsl-known-")),
+            temporaryDirectory("rsl-known-"),
             "known.txt"
         );
         fs.writeFileSync(file, "# имена банка\n{txtfile}\n", "utf8");

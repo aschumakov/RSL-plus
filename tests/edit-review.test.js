@@ -10,14 +10,14 @@
 
 const assert = require("assert");
 const fs = require("fs");
-const os = require("os");
 const path = require("path");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { temporaryDirectory } = require("./helpers/temp");
 
-const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-edit-review-"));
+const ROOT = temporaryDirectory("rsl-edit-review-");
 
 process.env.RSL_PLUS_INDEX_DIR =
-    fs.mkdtempSync(path.join(os.tmpdir(), "rsl-edit-review-index-"));
+    temporaryDirectory("rsl-edit-review-index-");
 
 const { RslMcpTools } = require("../server/out/cli/mcpTools");
 
@@ -336,8 +336,8 @@ test("вызовы метода, молча доставшиеся базово�
 });
 
 test("базовый класс из библиотеки: вызов, ушедший в него, назван", async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-edit-heir-"));
-    const library = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-edit-lib-"));
+    const root = temporaryDirectory("rsl-edit-heir-");
+    const library = temporaryDirectory("rsl-edit-lib-");
     const put = (folder, name, lines) =>
         fs.writeFileSync(path.join(folder, name), lines.join("\r\n") + "\r\n");
 

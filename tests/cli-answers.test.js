@@ -11,19 +11,19 @@
 
 const assert = require("assert");
 const fs = require("fs");
-const os = require("os");
 const path = require("path");
 const { execFileSync } = require("child_process");
 
 const { RslMcpTools } = require("../server/out/cli/mcpTools");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { temporaryDirectory } = require("./helpers/temp");
 
-const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-answers-"));
+const ROOT = temporaryDirectory("rsl-answers-");
 const IIN = "990101" + "300123";
 const IBAN = "KZ12" + "345K" + "ZT00" + "1234" + "5678";
 
 process.env.RSL_PLUS_INDEX_DIR =
-    fs.mkdtempSync(path.join(os.tmpdir(), "rsl-answers-index-"));
+    temporaryDirectory("rsl-answers-index-");
 
 function write(name, lines) {
     fs.writeFileSync(path.join(ROOT, name), lines.join("\r\n") + "\r\n");

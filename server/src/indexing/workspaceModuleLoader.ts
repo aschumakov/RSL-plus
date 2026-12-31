@@ -240,7 +240,16 @@ export class WorkspaceModuleLoader {
     /** Фоновая индексация уступает короткому всплеску запросов редактора. */
     noteInteractiveActivity(): void {
         this.interactive.note();
+        this.deferBackground();
+    }
 
+    /** Правка текста: фоновая загрузка ждёт, пока человек не остановится. */
+    noteEdit(): void {
+        this.interactive.noteEdit();
+        this.deferBackground();
+    }
+
+    private deferBackground(): void {
         if (this.indexingMode === "workspaceIdle") {
             this.clearIdleTimer();
             this.applyIndexingMode();

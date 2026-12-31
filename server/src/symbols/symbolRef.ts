@@ -31,26 +31,6 @@ export function rslSymbolRef(uri: string, symbol: RslSymbol): IRslSymbolRef {
 }
 
 /**
- * Одно ли это объявление.
- *
- * URI сравнивается идентичностью файла, а не строкой: см. core/identity.
- * Сравнение вынесено сюда, чтобы места, соединяющие межфайловые связи, не
- * повторяли его каждое по-своему.
- */
-export function sameRslSymbolRef(
-    left: IRslSymbolRef | undefined,
-    right: IRslSymbolRef | undefined,
-    sameUri: (left: string, right: string) => boolean
-): boolean {
-    if (!left || !right) {
-        return left === right;
-    }
-
-    return left.symbolId === right.symbolId &&
-        sameUri(left.uri, right.uri);
-}
-
-/**
  * Объявление с этим номером в дереве символов.
  *
  * Номер устроен как путь — `module/3:alpha/6:count`, — поэтому спуск идёт по

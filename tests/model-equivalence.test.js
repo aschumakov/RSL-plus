@@ -40,6 +40,7 @@ const {
 } = require("./helpers/modelComparators");
 const { randomFrom } = require("./helpers/random");
 const { test } = require("./helpers/suite");
+const { sampleCount } = require("./test-mode");
 
 /** Полная модель по тексту, без единой переиспользованной части. */
 function buildFromScratch(uri, source) {
@@ -197,6 +198,7 @@ test("серия правок даёт ту же модель, что расчё
     const uri = "file:///incremental.mac";
     const random = randomFrom(20260814);
     /* Файл больше порога точечного лексирования: иначе путь не включится. */
+    const rounds = sampleCount(60, 15);
     let source = baseSource(700);
     assert.ok(
         source.length > 50_000,
@@ -230,7 +232,7 @@ test("серия правок даёт ту же модель, что расчё
         version
     );
 
-    for (let round = 0; round < 60; round++) {
+    for (let round = 0; round < rounds; round++) {
         const insert = EDITS[Math.floor(random() * EDITS.length)];
         const at = Math.floor(random() * source.length);
         source = source.slice(0, at) + insert + source.slice(at);

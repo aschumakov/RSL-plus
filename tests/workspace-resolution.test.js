@@ -38,6 +38,7 @@ const {
 } = require("../server/out/analysis/references");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { isFullTestRun } = require("./test-mode");
+const { removeTree, removeTreeAsync } = require("./helpers/temp");
 
 function createDocument(uri, version, source) {
     const lineStarts = [0];
@@ -520,16 +521,7 @@ async function testWorkspaceLoaderUsesActiveImports() {
         assert.deepStrictEqual(loaded, [files[1]]);
         assert.strictEqual(loader.mode, "activeImports");
     } finally {
-        await fs.promises.rm(directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(directory);
     }
 }
 
@@ -575,16 +567,7 @@ async function testActiveDocumentPreemptsQueuedModules() {
             "Новая активная ветвь должна обгонять старую очередь"
         );
     } finally {
-        await fs.promises.rm(directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(directory);
     }
 }
 
@@ -1282,16 +1265,7 @@ async function testReferenceIndexDetectsSameLengthEdit() {
             "Имени, которого в файле уже нет, находиться не должно"
         );
     } finally {
-        fs.rmSync(directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        removeTree(directory);
     }
 }
 
@@ -1468,16 +1442,7 @@ async function testReferenceIndexIsLazyPersistentAndTargeted() {
         assert.ok(!limited.has(graphUris[3]));
     } finally {
         fs.promises.readFile = originalReadFile;
-        await fs.promises.rm(directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(directory);
     }
 }
 
@@ -1521,16 +1486,7 @@ async function testImportedSymbolLoadsOnDemand() {
             1
         );
     } finally {
-        await fs.promises.rm(directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(directory);
     }
 }
 
@@ -1594,16 +1550,7 @@ async function testAutoImportSearchLoadsOnlyExporter() {
         assert.strictEqual(index.getModule(uris[1]), undefined);
         assert.strictEqual(index.getModule(uris[2]), undefined);
     } finally {
-        await fs.promises.rm(directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(directory);
     }
 }
 
@@ -1638,16 +1585,7 @@ async function testServerSideWorkspaceDiscovery() {
         assert.deepStrictEqual(names, ["lib.MAC", "main.mac"]);
         service.dispose();
     } finally {
-        await fs.promises.rm(directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(directory);
     }
 }
 

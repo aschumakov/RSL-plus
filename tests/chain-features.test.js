@@ -14,7 +14,8 @@
  * Второе: `cmd.Execute().MoooveNext()` не проверялся: получателя не нашли,
  * значит и состав не спросили.
  *
- * Здесь закреплено и то, и другое — на реальных вызовах, а не на помощниках.
+ * Здесь — тип получателя цепочки, её границы при наборе и проверка описок.
+ * Общие имена после точки, в том числе после цепочки, — в fast-full-parity.
  */
 
 const assert = require("assert");
@@ -38,21 +39,9 @@ const {
 const {
     collectUnknownVariables
 } = require("../server/out/diagnostics/unknownVariableDiagnostics");
-const {
-    buildRslFastMemberCompletions
-} = require("../server/out/features/completion/fastCompletionProvider");
-const {
-    getFastCompletionIndex
-} = require("../server/out/analysis/fastCompletionIndex");
-const {
-    collectRslClassMembers
-} = require("../server/out/analysis/fastClassChain");
 const { plan: test, runPlanned } = require("./helpers/suite");
 
 const URI = "file:///d:/chainfeat/main.mac";
-
-/** Имена, которых после точки не бывает ни при каком незнании. */
-const GLOBALS = ["MakeArray", "MsgBox", "StrLen"];
 
 const SOURCE = [
     "Import rsd;",
@@ -90,42 +79,18 @@ async function board() {
         const resolver = new RslScopeResolver(index, getDefaults(), catalog);
 
         stand = {
-            index,
             module,
-            resolver,
-            engine: new RslTypeEngine(index, resolver),
-            snapshot: {
-                uri: URI,
-                version: 1,
-                text: SOURCE,
-                lex: module.lex
-            }
+            engine: new RslTypeEngine(index, resolver)
         };
     }
 
     return stand;
 }
 
-/** Что покажут оба пути в позиции сразу за написанной цепочкой. */
+/** Тип получателя и его состав в позиции сразу за написанной цепочкой. */
 async function afterChain(marker) {
-    const { module, resolver, engine, snapshot } = await board();
+    const { engine } = await board();
     const offset = SOURCE.indexOf(marker) + marker.length;
-    const fastIndex = getFastCompletionIndex(snapshot);
-    const fast = buildRslFastMemberCompletions(
-        snapshot,
-        offset,
-        className => collectRslClassMembers(className, {
-            resolver,
-            uri: URI,
-            imports: module.imports,
-            fastIndex,
-            offset
-        }),
-        fastIndex
-    );
-    const resolverItems = resolver
-        .getCompletions(URI, module.symbolTree, offset)
-        .map(item => String(item.label));
     const type = engine.resolveReceiverType(URI, offset, true);
     const options = engine.memberOptions(URI, offset);
     const set = type.kind === "class"
@@ -133,8 +98,6 @@ async function afterChain(marker) {
         : undefined;
 
     return {
-        fast,
-        resolverItems,
         type,
         chained: set && set.resolved
             ? rslMemberSetCompletions(set, options).map(item =>
@@ -148,33 +111,6 @@ const CHAINS = [
     ["cmd.Execute().", "RsdRecordset"],
     ["obj.Child.", "TChild"]
 ];
-
-test("после цепочки ни один путь не показывает общих имён", async () => {
-    /*
-     * Главное нарушение, которое здесь и закрывается: перед точкой стояла
-     * закрывающая скобка, получателя «не нашли» — и вызывающий добирал общий
-     * список. То есть `GetRecordset().` предлагал MakeArray.
-     */
-    for (const [marker] of CHAINS) {
-        const answer = await afterChain(marker);
-        const fastLabels = answer.fast.kind === "resolved-members"
-            ? answer.fast.items.map(item => String(item.label))
-            : [];
-
-        for (const name of GLOBALS) {
-            assert.ok(
-                !fastLabels.some(label =>
-                    label.toLowerCase() === name.toLowerCase()),
-                marker + ": быстрый путь показал «" + name + "»"
-            );
-            assert.ok(
-                !answer.resolverItems.some(label =>
-                    label.toLowerCase() === name.toLowerCase()),
-                marker + ": резолвер показал «" + name + "»"
-            );
-        }
-    }
-});
 
 test("тип получателя цепочки определяется", async () => {
     for (const [marker, expected] of CHAINS) {
@@ -191,23 +127,6 @@ test("тип получателя цепочки определяется", asyn
             marker + ": состав обязан быть непустым"
         );
     }
-});
-
-test("состав по цепочке — тот же общий набор", async () => {
-    const answer = await afterChain("cmd.Execute().");
-    const { engine } = await board();
-    const offset = SOURCE.indexOf("cmd.Execute().") +
-        "cmd.Execute().".length;
-    const byName = rslMemberSetCompletions(
-        getRslMemberSet("RsdRecordset", engine.memberOptions(URI, offset)),
-        engine.memberOptions(URI, offset)
-    ).map(item => String(item.label));
-
-    assert.deepStrictEqual(
-        [...answer.chained].sort(),
-        [...byName].sort(),
-        "состав по цепочке и по имени класса обязан совпадать"
-    );
 });
 
 test("при наборе цепочка не переходит через перевод строки", async () => {
@@ -301,6 +220,16 @@ test("описка в члене по цепочке находится", async 
             .map(item => item.name);
 
         assert.deepStrictEqual(found, expected, label);
+
+        /* На что ругается проверка, того не видит и слой типов — и наоборот. */
+        const member = expected[0] || "MoveNext";
+
+        assert.strictEqual(
+            !!new RslTypeEngine(index, resolver)
+                .resolveMember(uri, source.indexOf(member), member),
+            expected.length === 0,
+            label
+        );
     }
 });
 

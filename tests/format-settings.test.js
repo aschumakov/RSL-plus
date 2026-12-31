@@ -25,6 +25,7 @@ const {
     RslEditorConfigService
 } = require("../server/out/services/editorConfigService");
 const { test } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 const EDITOR = { tabSize: 4, insertSpaces: true };
 
@@ -266,16 +267,7 @@ test("ближний .editorconfig важнее дальнего", () => {
         "в корне действует корневая секция"
     );
 
-    fs.rmSync(root, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+    removeTree(root);
 });
 
 test("без .editorconfig ответ пустой, а не выдуманный", () => {

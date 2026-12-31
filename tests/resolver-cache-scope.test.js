@@ -228,35 +228,9 @@ test("ревизия документа не меняется от чужого 
     );
 });
 
-test("правка тела подключённого модуля ревизию не меняет", () => {
-    /*
-     * То, ради чего заведён отпечаток интерфейса. Соседний файл видит от
-     * модуля только Import и публичные объявления с подписями; что написано
-     * внутри Macro — его дело, и ни один вывод в соседнем файле от этого не
-     * меняется.
-     */
-    const board = stand();
-    const before = board.index.getSemanticRevision(MAIN);
-
-    board.index.updateExternalModule(
-        LIB,
-        LIB_SOURCE.replace(
-            "  return DeepValue();",
-            "  Var unused = 1;\n  return DeepValue();"
-        ),
-        2
-    );
-
-    assert.strictEqual(
-        board.index.getSemanticRevision(MAIN),
-        before,
-        "тело чужого Macro снаружи не видно"
-    );
-});
-
 test("правка return подключённого модуля ревизию меняет", () => {
     /*
-     * Исключение из правила выше: по return Macro без объявленного типа
+     * Тело чужого Macro снаружи не видно (см. early-cutoff), но по return Macro без объявленного типа
      * соседний файл выводит тип результата, и сводка return входит в
      * интерфейс. См. scanRslReturnHints.
      */

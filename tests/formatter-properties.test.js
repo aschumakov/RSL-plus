@@ -14,6 +14,7 @@ const { FormatCode } = require("../server/out/features/formatting/format");
 const { lexRsl } = require("../server/out/parsing/lexer");
 const { assertVaried, randomFrom } = require("./helpers/random");
 const { test } = require("./helpers/suite");
+const { sampleCount } = require("./test-mode");
 
 const NAMES = [
     "a", "sum", "Документ", "operationDate", "rsClientAccountNumberFull", "x1"
@@ -115,7 +116,7 @@ const OPTIONS = [
     { insertSpaces: true, spaceAroundOperators: false, maxLineLength: 80 },
     { insertSpaces: true, alignAssignments: false }
 ];
-const EXAMPLES = 1500;
+const EXAMPLES = sampleCount(1500);
 
 test("форматирование не меняет код на случайных примерах", () => {
     const random = randomFrom(20261223);

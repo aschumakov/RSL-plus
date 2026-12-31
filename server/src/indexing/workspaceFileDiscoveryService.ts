@@ -12,7 +12,7 @@ import {
 } from "../config/searchPolicy";
 import * as fs from "fs";
 import * as path from "path";
-import { filePathKey } from "../core/identity/uriKey";
+import { filePathKey, uriKey } from "../core/identity/uriKey";
 import { isRslFileName } from "../language/moduleName";
 
 import type { InitializeParams, WorkspaceFolder } from "vscode-languageserver/node";
@@ -23,7 +23,7 @@ import {
 } from "./workspaceModuleResolver";
 
 import { errorMessage } from "../core/errorText";
-import { yieldToEventLoop } from "../core/eventLoop";
+import { createWorkSlice } from "../core/timeSlice";
 export interface IWorkspaceFileDiscoveryOptions {
     log(message: string): void;
     performance?: PerformanceLogger;
@@ -207,6 +207,10 @@ export class WorkspaceFileDiscoveryService {
         this.interactive.note();
     }
 
+    noteEdit(): void {
+        this.interactive.noteEdit();
+    }
+
     dispose(): void {
         this.generation++;
         if (this.timer) clearTimeout(this.timer);
@@ -231,7 +235,7 @@ export class WorkspaceFileDiscoveryService {
             : undefined;
         const files: string[] = [];
         const directories = this.rootPaths();
-        let processedSinceYield = 0;
+        const slice = createWorkSlice();
 
         try {
             while (directories.length > 0 && generation === this.generation) {
@@ -261,14 +265,18 @@ export class WorkspaceFileDiscoveryService {
                     if (entry.isDirectory()) {
                         directories.push(full);
                     } else if (entry.isFile() && isRslFileName(entry.name)) {
-                        files.push(pathToUri(full));
+                        const uri = pathToUri(full);
+
+                        files.push(uri);
+                        /*
+                         * Ключ файла считается здесь, порциями: регистрация
+                         * всего списка идёт одним куском и берёт готовый.
+                         */
+                        uriKey(uri);
                     }
                 }
 
-                if (++processedSinceYield >= 8) {
-                    processedSinceYield = 0;
-                    await yieldToEventLoop();
-                }
+                await slice.yieldIfNeeded();
             }
 
             if (generation === this.generation) {

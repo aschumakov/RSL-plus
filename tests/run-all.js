@@ -1,13 +1,11 @@
 "use strict";
 
 /**
- * Прогон тестов: быстрый набор и полный.
+ * Прогон тестов: быстрый набор, полный и полный со всеми примерами.
  *
- * Файлов полсотни, и раньше они запускались строго по одному: сто секунд, из
- * которых половина уходила на ожидание таймеров и на два дифференциальных
- * прогона. Теперь работа разложена:
+ * Работа разложена:
  *
- *   parallel — функциональные файлы, четыре процесса разом;
+ *   parallel — функциональные файлы, несколько процессов разом;
  *   serial   — то, что меряет время или конкуренцию задач: по одному и в
  *              тишине, иначе соседний процесс искажает замер;
  *   fullOnly — длинные дифференциальные и фаззинг-проверки, а также
@@ -18,11 +16,18 @@
  *
  *   node tests/run-all.js          — полный набор
  *   node tests/run-all.js --fast   — быстрый набор
+ *   node tests/run-all.js --all    — полный, и случайных примеров не десятая
+ *                                    часть, а все: перед выпуском версии
+ *   --unless-passed                — не запускать, если на этом же коде
+ *                                    полный набор уже прошёл (сборка VSIX)
  */
 
 const fs = require("fs");
 const path = require("path");
 const { spawn } = require("child_process");
+const {
+    isBuildCurrent, passedRun, rememberPassedRun, sourceFingerprint
+} = require("./helpers/passedRun");
 
 const TESTS_DIRECTORY = __dirname;
 /*
@@ -89,8 +94,7 @@ const SERIAL = new Set([
  * каждый раз.
  */
 const FULL_ONLY = new Set([
-    "lexer-incremental-differential.test.js",
-    "lexer-incremental-fuzz.test.js",
+    "lexer-incremental.test.js",
     "model-equivalence.test.js",
     "parse-resume.test.js",
     "workspace-worker.test.js",
@@ -112,6 +116,8 @@ const SERIAL_ONLY_IN_FULL = new Set([
 ]);
 
 const fast = process.argv.includes("--fast");
+const everySample = process.argv.includes("--all");
+const ROOT = path.join(TESTS_DIRECTORY, "..");
 const files = fs.readdirSync(TESTS_DIRECTORY)
     .filter(name => name.endsWith(".test.js"))
     .filter(name => !fast || !FULL_ONLY.has(name))
@@ -124,9 +130,17 @@ const files = fs.readdirSync(TESTS_DIRECTORY)
  * держит всю группу: остальные процессы уже закончили, а он ещё идёт.
  */
 const LONGEST_FIRST = [
-    "lexer-incremental-fuzz.test.js",
-    "lexer-incremental-differential.test.js",
+    "catalog-store.test.js",
+    "library-lifecycle.test.js",
+    "cli-change-problems.test.js",
+    "cli-mcp.test.js",
+    "generic-lsp-client.test.js",
+    "cli-package.test.js",
+    "refactoring-properties.test.js",
+    "import-advice.test.js",
+    "rename-projects.test.js",
     "model-equivalence.test.js",
+    "lexer-incremental.test.js",
     "diagnostics.test.js",
     "class-member-diagnostics.test.js"
 ];
@@ -184,7 +198,7 @@ function runFile(file) {
             env: {
                 ...process.env,
                 /* Тесты роста и бюджетов смотрят на это значение. */
-                RSL_TESTS: fast ? "fast" : "full",
+                RSL_TESTS: fast ? "fast" : everySample ? "all" : "full",
                 /*
                  * Личные настройки VS Code (библиотеки поставки) не должны
                  * менять ответы тестов: без этого CLI их читает.
@@ -268,6 +282,20 @@ async function runSerial(list) {
 
 async function main() {
     const startedAt = Date.now();
+    const fingerprint = sourceFingerprint(ROOT);
+
+    if (process.argv.includes("--unless-passed")) {
+        const passed = passedRun(ROOT, fingerprint);
+
+        if (passed) {
+            console.log(
+                "Полный набор уже прошёл на этом коде: " + passed.at +
+                ", файлов " + passed.files + ". Запустить снова: npm test"
+            );
+
+            return;
+        }
+    }
 
     console.log(
         (fast ? "Быстрый" : "Полный") + " набор: " + files.length +
@@ -289,6 +317,14 @@ async function main() {
         );
         failures.forEach(result => console.error("  " + result.file));
         process.exit(1);
+    }
+
+    /* Файлы правили на ходу или собрано не то — прошёл уже не этот код. */
+    if (!fast && sourceFingerprint(ROOT) === fingerprint &&
+        isBuildCurrent(ROOT)) {
+        rememberPassedRun(ROOT, {
+            fingerprint, files: results.length, at: new Date().toLocaleString("ru")
+        });
     }
 
     console.log(

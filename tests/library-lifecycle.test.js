@@ -15,15 +15,15 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
+const { sampleCount } = require("./test-mode");
 
 const { runRslQuery } = require("../server/out/cli/queryCommands");
 const { RslQuerySession } = require("../server/out/cli/querySession");
 
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-lib-life-"));
 
-process.on("exit", () => fs.rmSync(ROOT, {
-    recursive: true, force: true, maxRetries: 20, retryDelay: 50
-}));
+process.on("exit", () => removeTree(ROOT));
 
 const macro = (...names) => names.map(name => "Macro " + name + "()\r\nEnd;\r\n")
     .join("");
@@ -123,8 +123,18 @@ const MODES = [
     { title: "без графа", build: "catalog", questions: QUESTIONS }
 ];
 
+let scenarios = 0;
+
 function scenario(title, change) {
-    for (const mode of MODES) {
+    /*
+     * Без графа — те же вопросы по тому же составу, только короче путь. В
+     * обычном прогоне так идёт каждый третий сценарий, перед выпуском — все:
+     * сценарий трижды строит индекс, и это почти всё время файла.
+     */
+    const modes = scenarios++ % 3 === 0 || sampleCount(3) === 3
+        ? MODES : MODES.slice(0, 1);
+
+    for (const mode of modes) {
         test(title + " — " + mode.title, async () => {
             const place = stage();
             const project = place.at("project");

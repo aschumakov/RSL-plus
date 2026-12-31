@@ -22,6 +22,7 @@ const {
     CompactModuleWorkerService
 } = require("../server/out/indexing/compactModuleWorkerService");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 function withWorkspace(action) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-coalesce-"));
@@ -29,12 +30,7 @@ function withWorkspace(action) {
 
     return action({ directory, service }).finally(async () => {
         await service.dispose();
-        fs.rmSync(directory, {
-            recursive: true,
-            force: true,
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        removeTree(directory);
     });
 }
 

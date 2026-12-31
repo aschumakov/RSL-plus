@@ -22,9 +22,8 @@ const assert = require("assert");
 const {
     findRslSymbolById,
     rslSymbolRef,
-    sameRslSymbolRef
+    rslSymbolRefKey
 } = require("../server/out/symbols/symbolRef");
-const { sameUri } = require("../server/out/core/identity/uriKey");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { test } = require("./helpers/suite");
 
@@ -221,7 +220,7 @@ test("одинаковость идентичности учитывает фа�
     const expected = process.platform === "win32" ||
         process.platform === "darwin";
 
-    assert.strictEqual(sameRslSymbolRef(left, right, sameUri), expected);
-    assert.strictEqual(sameRslSymbolRef(left, left, sameUri), true);
-    assert.strictEqual(sameRslSymbolRef(left, undefined, sameUri), false);
+    assert.strictEqual(
+        rslSymbolRefKey(left) === rslSymbolRefKey(right), expected
+    );
 });

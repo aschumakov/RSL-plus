@@ -32,6 +32,7 @@ const {
     DEFAULT_SETTINGS
 } = require("./completion-harness");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 /*
  * Файлы стенда лежат на диске: полный путь перехода по имени модуля в Import
@@ -580,14 +581,5 @@ test("подсказка параметров показывает правле�
 (async () => {
     await runPlanned();
 
-    fs.rmSync(WORKSPACE, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+    removeTree(WORKSPACE);
 })();

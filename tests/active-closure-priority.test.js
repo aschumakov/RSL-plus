@@ -26,6 +26,7 @@ const {
     WorkspaceModuleLoader
 } = require("../server/out/indexing/workspaceModuleLoader");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 const ROOT = "file:///d:/active/";
 const MAIN = ROOT + "main.mac";
@@ -55,12 +56,7 @@ function makeLibrary() {
 
 function cleanup() {
     for (const root of created.splice(0)) {
-        fs.rmSync(root, {
-            recursive: true,
-            force: true,
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        removeTree(root);
     }
 }
 

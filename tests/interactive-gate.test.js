@@ -137,3 +137,83 @@ test("по умолчанию берутся системные часы", () =>
         "без внедрённых часов шлюз обязан работать так же"
     );
 });
+
+/** Отметки каждые every мс в течение total; когда окно было закрыто. */
+function openMoments(gate, clock, total, every) {
+    const open = [];
+
+    for (let at = 0; at < total; at += 10) {
+        if (at % every === 0) {
+            gate.note();
+        }
+
+        if (!gate.isBusy()) {
+            open.push(at);
+        }
+
+        clock.advance(10);
+    }
+
+    return open;
+}
+
+test("непрерывные запросы не откладывают фоновую работу бесконечно", () => {
+    for (const every of [10, 50, 300]) {
+        const clock = fakeClock();
+        const open = openMoments(
+            new InteractiveActivityGate(500, clock), clock, 20000, every
+        );
+
+        assert.ok(open.length > 0, "просвета нет, запросы раз в " + every);
+        assert.strictEqual(open[0], 3000, "первые три секунды — тишина");
+        /* Просвет настоящий: полсекунды подряд, а не миг между отметками. */
+        assert.ok(open.includes(3490), "просвет короче: раз в " + every);
+        /* И человеку он мешает редко. */
+        assert.ok(open.length * 10 / 20000 < 0.2, "просветов много");
+    }
+});
+
+test("обычная пауза предел не тратит", () => {
+    const clock = fakeClock();
+    const gate = new InteractiveActivityGate(500, clock);
+
+    /* Две секунды работы, пауза — и череда начинается заново. */
+    for (let round = 0; round < 3; round++) {
+        assert.deepStrictEqual(openMoments(gate, clock, 2000, 100), []);
+        clock.advance(500);
+        assert.strictEqual(gate.isBusy(), false);
+    }
+});
+
+test("пауза длиннее предела остаётся паузой", () => {
+    const clock = fakeClock();
+    const gate = new InteractiveActivityGate(5000, clock);
+
+    gate.note();
+    clock.advance(4999);
+
+    assert.strictEqual(gate.isBusy(), true);
+});
+
+test("пока человек правит текст, просветов нет", () => {
+    const clock = fakeClock();
+    const gate = new InteractiveActivityGate(500, clock);
+
+    /* Минута набора; между нажатиями — запросы подсказки и подсветки. */
+    for (let at = 0; at < 60000; at += 50) {
+        if (at % 400 === 0) {
+            gate.noteEdit();
+        } else {
+            gate.note();
+        }
+
+        assert.strictEqual(gate.isBusy(), true, "просвет на " + at + " мс");
+        clock.advance(50);
+    }
+
+    /* И начатый при просмотре просвет первая же правка закрывает. */
+    openMoments(gate, clock, 2800, 50);
+    assert.strictEqual(gate.isBusy(), false);
+    gate.noteEdit();
+    assert.strictEqual(gate.remainingMs(), 500);
+});

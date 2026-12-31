@@ -35,6 +35,7 @@ const {
 const { RslScopeResolver } = require("../server/out/scopeResolver");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { test } = require("./helpers/suite");
+const { temporaryDirectory } = require("./helpers/temp");
 
 const MAIN = "file:///main.mac";
 
@@ -79,7 +80,7 @@ function offsetOf(source, position) {
 
 function temporaryFile(contents) {
     const file = path.join(
-        fs.mkdtempSync(path.join(os.tmpdir(), "rsl-plus-")),
+        temporaryDirectory("rsl-plus-"),
         "known-globals.txt"
     );
     if (contents !== undefined) {
@@ -211,9 +212,7 @@ async function main() {
             );
 
             /* Индекс есть, а файл состава испорчен. */
-            const directory = fs.mkdtempSync(
-                path.join(os.tmpdir(), "rsl-plus-catalog-")
-            );
+            const directory = temporaryDirectory("rsl-plus-catalog-");
             fs.writeFileSync(
                 path.join(directory, "index.json"),
                 JSON.stringify({

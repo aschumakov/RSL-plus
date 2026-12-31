@@ -25,6 +25,7 @@ const {
     RslLibraryModuleIndex
 } = require("../server/out/indexing/libraryModuleIndex");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 const created = [];
 
@@ -48,12 +49,7 @@ function makeTree(prefix, files) {
 
 function cleanup() {
     for (const root of created.splice(0)) {
-        fs.rmSync(root, {
-            recursive: true,
-            force: true,
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        removeTree(root);
     }
 }
 

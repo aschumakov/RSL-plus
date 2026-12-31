@@ -23,6 +23,7 @@ const {
     WorkspaceFileDiscoveryService
 } = require("../server/out/indexing/workspaceFileDiscoveryService");
 const { test } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 /** Каталог проекта на диске. */
 function workspace(files) {
@@ -41,12 +42,7 @@ function workspace(files) {
         root,
         write: (relative, text) =>
             fs.writeFileSync(path.join(root, relative), text),
-        dispose: () => fs.rmSync(root, {
-            recursive: true,
-            force: true,
-            maxRetries: 20,
-            retryDelay: 25
-        })
+        dispose: () => removeTree(root)
     };
 }
 

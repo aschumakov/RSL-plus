@@ -19,6 +19,7 @@ const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
 const { pathToFileURL } = require("url");
+const { removeTree } = require("./helpers/temp");
 
 const SERVER = path.join(__dirname, "..", "server", "out", "server.js");
 const TIMEOUT_MS = 30000;
@@ -147,7 +148,11 @@ async function poll(action, accept) {
             return last;
         }
 
-        await new Promise(done => setTimeout(done, 500));
+        /*
+         * Чаще окна тишины сервера (InteractiveActivityGate): загрузка проекта
+         * обязана начаться, даже если клиент спрашивает без остановки.
+         */
+        await new Promise(done => setTimeout(done, 100));
     }
 
     return last;
@@ -370,9 +375,9 @@ async function testFileWithoutFolder(library, indexDirectory) {
         console.error(error);
     } finally {
         server.proc.kill();
-        fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-        fs.rmSync(library, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-        fs.rmSync(indexDirectory, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+        removeTree(root);
+        removeTree(library);
+        removeTree(indexDirectory);
     }
 
     if (failed) {

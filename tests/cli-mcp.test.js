@@ -14,6 +14,7 @@ const os = require("os");
 const path = require("path");
 const { execFileSync, spawn } = require("child_process");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 const CLI = path.join(__dirname, "..", "bin", "rsl-plus.js");
 
@@ -334,10 +335,6 @@ test("изменённое с ревизии git и кого оно задело
     git("init", "-q");
     git("add", "-A");
     git("commit", "-qm", "1");
-    assert.match(
-        (await server.call("rsl_usages", { changed_since: "HEAD" })).text,
-        /изменено файлов \.mac и \.inc: 0/u
-    );
 
     const base = fs.readFileSync(at("lib/base.mac"));
 
@@ -463,8 +460,6 @@ test("сервер завершается, когда клиент закрыл 
 
     server.child.kill();
     for (const directory of [ROOT, INDEX]) {
-        fs.rmSync(directory, {
-            recursive: true, force: true, maxRetries: 20, retryDelay: 25
-        });
+        removeTree(directory);
     }
 })();

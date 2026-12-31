@@ -13,15 +13,14 @@ const os = require("os");
 const path = require("path");
 const { pathToFileURL } = require("url");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-read-race-"));
 const INDEX = path.join(ROOT, "index");
 
 process.env.RSL_PLUS_INDEX_DIR = INDEX;
 /* Удалённый файл ещё держит антивирус: папка пустеет не сразу. */
-const remove = directory => fs.rmSync(directory, {
-    recursive: true, force: true, maxRetries: 20, retryDelay: 50
-});
+const remove = directory => removeTree(directory);
 
 process.on("exit", () => remove(ROOT));
 

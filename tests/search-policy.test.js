@@ -31,6 +31,7 @@ const {
 } = require("../server/out/indexing/workspaceModuleResolver");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 /** Корень диска этой платформы с прямым слешем: `D:/` или `/`. */
 const ROOT = path.resolve("/").replace(/\\/gu, "/");
@@ -60,12 +61,7 @@ function workspace(files) {
 
     return {
         root,
-        dispose: () => fs.rmSync(root, {
-            recursive: true,
-            force: true,
-            maxRetries: 20,
-            retryDelay: 25
-        })
+        dispose: () => removeTree(root)
     };
 }
 

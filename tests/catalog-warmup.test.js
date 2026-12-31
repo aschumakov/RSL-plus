@@ -37,6 +37,7 @@ const {
     buildRslFileRenameEdit
 } = require("../server/out/features/fileRenameProvider");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 const FILES = {
     "lib.mac": [
@@ -129,16 +130,7 @@ test("каталог знает имена файлов, которые нико
         "достройка не загружает модель в хранилище"
     );
 
-    fs.rmSync(project.directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+    removeTree(project.directory);
 });
 
 test("позиция символа в каталоге — настоящая строка, а не первая", async () => {
@@ -160,16 +152,7 @@ test("позиция символа в каталоге — настоящая �
     assert.strictEqual(field.line, 5, "поле класса — на шестой строке");
     assert.strictEqual(field.container, "Base", "владелец записан");
 
-    fs.rmSync(project.directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+    removeTree(project.directory);
 });
 
 test("у записи каталога есть устойчивое тождество", async () => {
@@ -202,16 +185,7 @@ test("у записи каталога есть устойчивое тожде�
         "идентификатор не зависит от того, каким путём файл попал в каталог"
     );
 
-    fs.rmSync(project.directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+    removeTree(project.directory);
 });
 
 test("файл без строковых ссылок перечитывается, а прочитанный — нет", async () => {
@@ -246,16 +220,7 @@ test("файл без строковых ссылок перечитываетс
         "второй раз те же файлы не читаются"
     );
 
-    fs.rmSync(project.directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+    removeTree(project.directory);
 });
 
 test("открытый файл фоновым чтением не перезаписывается", async () => {
@@ -283,16 +248,7 @@ test("открытый файл фоновым чтением не переза�
         "версия с диска не вытеснила версию редактора"
     );
 
-    fs.rmSync(project.directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+    removeTree(project.directory);
 });
 
 /* ─── Строковые ссылки ───────────────────────────────────────────────────── */
@@ -360,16 +316,7 @@ test("переименование правит ExecMacroFile и не трога
         "правится строка ExecMacroFile, а не MsgBox"
     );
 
-    fs.rmSync(project.directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+    removeTree(project.directory);
 });
 
 test("путь в ссылке сохраняется при переименовании", async () => {
@@ -406,16 +353,7 @@ test("путь в ссылке сохраняется при переимено�
         "каталог и двойной слеш остались как написаны: " + JSON.stringify(changes[0].newText)
     );
 
-    fs.rmSync(project.directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+    removeTree(project.directory);
 });
 
 test("удалённый файл уходит из ссылок", async () => {
@@ -438,16 +376,7 @@ test("удалённый файл уходит из ссылок", async () => {
         "запись ушла вместе с файлом"
     );
 
-    fs.rmSync(project.directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+    removeTree(project.directory);
 });
 
 test("смена проекта очищает каталог", async () => {
@@ -464,16 +393,7 @@ test("смена проекта очищает каталог", async () => {
     assert.strictEqual(index.catalog.stats.modules, 0, "каталог очищен");
     assert.deepStrictEqual(index.catalog.findByName("LibraryHelper"), []);
 
-    fs.rmSync(project.directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+    removeTree(project.directory);
 });
 
 /* ─── Порционность и бюджет ──────────────────────────────────────────────── */
@@ -564,16 +484,7 @@ test("порция не занимает основной поток дольш�
         "непрерывная занятость потока: " + longest.toFixed(0) + " мс"
     );
 
-    fs.rmSync(project.directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+    removeTree(project.directory);
 });
 
 test("правка приостанавливает обход, тишина возвращает", async () => {
@@ -629,16 +540,45 @@ test("правка приостанавливает обход, тишина в�
     );
 
     service.stop();
-    fs.rmSync(project.directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
+    removeTree(project.directory);
+});
+
+test("просмотр без остановки обход не отменяет, а набор — откладывает", async () => {
+    const project = createProject();
+    const doneAfter = async signal => {
+        const clock = createRslVirtualClock(0);
+        const index = new WorkspaceIndex();
+
+        index.registerWorkspaceFiles(project.all);
+
+        const service = new RslCatalogWarmupService({
+            index,
+            read: uri => Promise.resolve({
+                id: 1, uri, generation: 0, status: "indexed", mtimeMs: 0,
+                fingerprint: "x", sourceLength: 10, declarations: [],
+                imports: [], fileReferences: [], reused: false
+            }),
+            clock, concurrency: 1, budgetMs: 0.0001, pauseMs: 10, idleMs: 100
         });
+
+        service.add(project.all);
+
+        /* Пять секунд сигналов чаще, чем пауза. */
+        for (let at = 0; at < 5000; at += 50) {
+            service[signal]();
+            await clock.advance(50);
+        }
+
+        const { done } = service.progress;
+
+        service.stop();
+
+        return done;
+    };
+
+    assert.ok(await doneAfter("suspend") > 0, "просмотр: обход не начался");
+    assert.strictEqual(await doneAfter("noteEdit"), 0, "набор: обход мешал");
+    removeTree(project.directory);
 });
 
 void runPlanned();

@@ -13,6 +13,9 @@
  */
 
 const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const { pathToFileURL } = require("url");
 
 const lexerModule = require("../server/out/parsing/lexer");
 const { WorkspaceIndex } = require("../server/out/workspaceIndex");
@@ -23,13 +26,14 @@ const {
     TextDocument
 } = require("../server/node_modules/vscode-languageserver-textdocument");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { temporaryDirectory } = require("./helpers/temp");
 
 const USER = "file:///d:/rename/user.mac";
 const OLD = "file:///d:/rename/lib.mac";
 const NEW = "file:///d:/rename/other.mac";
 
 /** Правки в файле-пользователе при переименовании lib.mac -> other.mac. */
-async function renameWith(source, options = {}) {
+async function renameWith(source, options = {}, newUri = NEW) {
     const counter = options.count;
     const index = new WorkspaceIndex();
 
@@ -58,7 +62,7 @@ async function renameWith(source, options = {}) {
             getDocument: uri => documents.get(uri),
             log: () => undefined
         },
-        [{ oldUri: OLD, newUri: NEW }]
+        [{ oldUri: OLD, newUri }]
     );
 
     if (stop) {
@@ -66,7 +70,7 @@ async function renameWith(source, options = {}) {
     }
     const edits = edit?.changes?.[USER] || [];
 
-    return { edits, text: apply(source, edits) };
+    return { edit, edits, text: apply(source, edits) };
 }
 
 /** Применить правки к тексту: с конца, чтобы позиции не разъезжались. */
@@ -130,6 +134,46 @@ test("ExecMacroFile без расширения, с путём и в скобк�
             source.replace("lib", "other"), written
         );
     }
+});
+
+test("закрытый файл читается с диска; комментарий не ссылка", async () => {
+    /* У внешней сводки нет ни текста, ни токенов — только имя файла. */
+    const directory = temporaryDirectory("rsl-rename-");
+    const uriOf = name => pathToFileURL(path.join(directory, name)).href;
+    const index = new WorkspaceIndex();
+    const files = {
+        "lib.mac": "Macro Helper()\nEnd;\n",
+        "user.mac": "Import lib;\n/* lib.mac */\nMacro Run()\n" +
+            '  ExecMacroFile("lib.mac", "Go");\nEnd;\n',
+        "other.mac": "Macro Alone()\nEnd;\n"
+    };
+
+    index.registerWorkspaceFiles(Object.keys(files).map(uriOf));
+
+    for (const [name, text] of Object.entries(files)) {
+        fs.writeFileSync(path.join(directory, name), text);
+        index.updateExternalModule(uriOf(name), text, 1);
+    }
+
+    const { changes } = await buildRslFileRenameEdit(
+        { index, getDocument: () => undefined, log: () => undefined },
+        [{ oldUri: uriOf("lib.mac"), newUri: uriOf("helpers.mac") }]
+    );
+
+    assert.deepStrictEqual(Object.keys(changes), [uriOf("user.mac")]);
+    assert.strictEqual(
+        apply(files["user.mac"], changes[uriOf("user.mac")]),
+        "Import helpers;\n/* lib.mac */\nMacro Run()\n" +
+            '  ExecMacroFile("helpers.mac", "Go");\nEnd;\n'
+    );
+});
+
+test("перенос в другой каталог имени не меняет", async () => {
+    const { edit } = await renameWith(
+        "Import lib;" + TAIL, {}, "file:///d:/rename/nested/lib.mac"
+    );
+
+    assert.strictEqual(edit, null);
 });
 
 test("ExecMacroFile", async () => {

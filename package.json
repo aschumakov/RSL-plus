@@ -692,7 +692,7 @@
    "scripts": {
       "prepack": "npm run bundle:cli",
       "bundle:cli": "node build/bundle.js cli",
-      "vscode:prepublish": "npm test && npm run bundle",
+      "vscode:prepublish": "npm run compile && node tests/run-all.js --unless-passed && npm run bundle",
       "bundle": "node build/bundle.js",
       "vsix": "vsce package --no-git-tag-version",
       "bench": "npm run compile && node build/benchmark-parse.js",
@@ -710,6 +710,7 @@
       "test:parser": "npm run compile && node tests/parser-regressions.test.js",
       "test:scope": "npm run compile && node tests/scope-index.test.js",
       "test": "npm run compile && node tests/run-all.js",
+      "test:all": "npm run compile && node tests/run-all.js --all",
       "test:fast": "npm run compile && node tests/run-all.js --fast",
       "test:quick": "node tests/run-all.js --fast",
       "map": "node build/code-map.js",

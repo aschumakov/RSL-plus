@@ -20,6 +20,7 @@ const {
     manualClaudeCommands,
     syncClaudePlugin
 } = require("../client/out/claudePlugin");
+const { removeTree } = require("./helpers/temp");
 
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-claude-plugin-"));
 
@@ -92,7 +93,7 @@ async function testInterruptedSyncIsRepaired() {
 
     /* Копирование 1.5.1 оборвалось на навыке: каталог навыка — файл. */
     const skill = path.join(home, "claude-plugin", "skills", "rsl-code");
-    fs.rmSync(skill, { recursive: true, force: true });
+    removeTree(skill);
     fs.writeFileSync(skill, "мешает");
     fs.chmodSync(skill, 0o444);
 

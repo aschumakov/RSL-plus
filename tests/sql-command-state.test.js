@@ -13,10 +13,11 @@ const { runRslCheck } = require("../server/out/cli/checkCommand");
 const { lexRsl, syntaxTokens } = require("../server/out/parsing/lexer");
 const { assertLinearGrowth } = require("./measure");
 const { test } = require("./helpers/suite");
+const { removeTree } = require("./helpers/temp");
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "rsl-plus-command-"));
 
-process.on("exit", () => fs.rmSync(root, { recursive: true, force: true }));
+process.on("exit", () => removeTree(root));
 
 /** Сообщения о запросе: `missing:2` — код без начала и строка в процедуре. */
 function found(lines) {

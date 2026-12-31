@@ -32,6 +32,7 @@ const {
 } = require("../server/out/core/editorSettingsFile");
 const { projectLibraryPaths } = require("../server/out/cli/queryArguments");
 const { runRslQuery } = require("../server/out/cli/queryCommands");
+const { removeTree } = require("./helpers/temp");
 
 function write(file, text) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -106,7 +107,7 @@ function testFolderSettingsAndProjectFileWin() {
     assert.deepStrictEqual(projectLibraryPaths(PROJECT), [LIBRARY]);
 
     fs.rmSync(path.join(PROJECT, "rsl-plus.json"));
-    fs.rmSync(path.join(PROJECT, ".vscode"), { recursive: true });
+    removeTree(path.join(PROJECT, ".vscode"));
     console.log("[OK] настройка папки сильнее пользовательской, rsl-plus.json сильнее обеих");
 }
 

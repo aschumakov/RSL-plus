@@ -26,6 +26,7 @@ const {
 const { RSL_MESSAGE_GROUPS } = require("../server/out/language/rslMessages");
 const { runRslCli } = require("../server/out/cli/main");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTreeAsync } = require("./helpers/temp");
 
 const URI = "file:///d:/rules/main.mac";
 
@@ -393,16 +394,7 @@ test("CLI и редактор применяют уровни и подавле�
             "подавленная строка не публикуется: " + fromCli.join(", ")
         );
     } finally {
-        await fs.promises.rm(directory, {
-            recursive: true,
-            force: true,
-            /*
-             * Повторы обязательны на Windows: rm падает с ENOTEMPTY, если
-             * файл в каталоге создан только что — дескриптор ещё держится.
-             */
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(directory);
     }
 });
 

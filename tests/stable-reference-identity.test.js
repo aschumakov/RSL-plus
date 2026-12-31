@@ -40,6 +40,7 @@ const {
     buildRslRenameEdit
 } = require("../server/out/features/renameProvider");
 const { plan: test, runPlanned } = require("./helpers/suite");
+const { removeTreeAsync } = require("./helpers/temp");
 
 /** Библиотека: Filler выше, Alpha ниже — сдвигать будем Alpha. */
 function library(fillerBody) {
@@ -225,12 +226,7 @@ test("сдвиг объявления не отменяет постоянные
         );
     } finally {
         await settle();
-        await fs.promises.rm(project.directory, {
-            recursive: true,
-            force: true,
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(project.directory);
     }
 });
 
@@ -287,12 +283,7 @@ test("Rename после сдвига переписывает всё", async () 
         );
     } finally {
         await settle();
-        await fs.promises.rm(project.directory, {
-            recursive: true,
-            force: true,
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(project.directory);
     }
 });
 
@@ -354,12 +345,7 @@ test("записи прежнего формата отбрасываются", 
         );
     } finally {
         await settle();
-        await fs.promises.rm(project.directory, {
-            recursive: true,
-            force: true,
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(project.directory);
     }
 });
 
@@ -410,12 +396,7 @@ test("инкрементальный ответ равен сканирован�
         );
     } finally {
         await settle();
-        await fs.promises.rm(project.directory, {
-            recursive: true,
-            force: true,
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(project.directory);
     }
 });
 
@@ -524,12 +505,7 @@ test("WorkspaceEdit после сдвига содержит и объявлен
         );
     } finally {
         await settle();
-        await fs.promises.rm(project.directory, {
-            recursive: true,
-            force: true,
-            maxRetries: 20,
-            retryDelay: 25
-        });
+        await removeTreeAsync(project.directory);
     }
 });
 
