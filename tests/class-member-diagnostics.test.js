@@ -1211,7 +1211,7 @@ test("неизвестный базовый класс — ошибка, тол�
     }
 });
 
-test("повтор имени в классе и в макросе — ошибка, непроверенное — предупреждение", () => {
+test("повтор имени в одной области — ошибка", () => {
     const levels = source => diagnose(source).diagnostics
         .filter(item => item.code === "duplicate-declaration")
         .map(item => item.severity);
@@ -1232,27 +1232,20 @@ test("повтор имени в классе и в макросе — ошиб�
         inClass("  Var Calc;", method),
         inMacro("  Var x;", "  Var x;", "  Return x;"),
         inMacro("  Var q;", "  Return q;"),
-        /* Один и тот же блок — то же самое. */
-        inMacro("  If (q)", "    Var x = 1;", "    Var x = 2;", "  End;")
+        /* У ветки и цикла своей области нет. */
+        inMacro("  If (q)", "    Var x = 1;", "  Else", "    Var x = 2;", "  End;"),
+        inMacro(
+            "  For (Var i, 0, 3)", "  End;", "  For (Var i, 0, 3)", "  End;"),
+        "Class TDoc(id)\n  Var Id = id;\nEnd;\n",
+        "Private Var x = 1;\nPrivate Var x = 2;\n",
+        "Private Macro A()\nEnd;\nPrivate Macro A()\nEnd;\n"
     ]) {
         assert.deepStrictEqual(levels(source), [1], source);
     }
 
     assert.deepStrictEqual(
         levels(inClass("  Var Calc;", method, method)), [1, 1]);
-    /* Сравнивать надо со всеми объявлениями выше, а не только с первым. */
-    assert.deepStrictEqual(levels(inMacro(
-        "  If (q)", "    Var x = 1;", "  End;", "  Var x = 2;", "  Var x = 3;"
-    )), [1, 2]);
-
-    /* На RS-Bank не проверено. */
-    for (const source of [
-        inMacro("  If (q)", "    Var x = 1;", "  Else", "    Var x = 2;", "  End;"),
-        inMacro(
-            "  For (Var i, 0, 3)", "  End;", "  For (Var i, 0, 3)", "  End;"),
-        "Class TDoc(id)\n  Var Id = id;\nEnd;\n",
-        "Private Var x = 1;\nPrivate Var x = 2;\n"
-    ]) {
-        assert.deepStrictEqual(levels(source), [2], source);
-    }
+    /* В разных областях имя своё. */
+    assert.deepStrictEqual(levels(
+        "Macro A()\n  Var x;\nEnd;\nMacro B()\n  Var x;\nEnd;\n"), []);
 });

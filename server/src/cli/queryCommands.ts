@@ -10,9 +10,11 @@ import { errorMessage } from "../core/errorText";
 import { resolveRslIndexDirectory } from "../core/indexDirectory";
 import { type IRslCheckOutput, RSL_CHECK_EXIT } from "./cliOutput";
 import {
+    declarationsByMask,
     definitions,
     filesByMask,
     isFileMask,
+    isMask,
     outline,
     symbols,
     withLinks
@@ -210,6 +212,10 @@ async function commandAnswer(
 
             if (isFileMask(name)) {
                 return filesByMask(catalog, name);
+            }
+
+            if (isMask(name)) {
+                return declarationsByMask(args, catalog, name);
             }
 
             let found = definitions(args, catalog, name);

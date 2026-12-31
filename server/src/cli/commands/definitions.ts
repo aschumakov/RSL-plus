@@ -1,4 +1,5 @@
 import * as fs from "fs";
+import * as path from "path";
 
 import { rslFileHeader } from "../../analysis/fileHeader";
 import type {
@@ -182,18 +183,32 @@ export function symbols(
 
 /** Больше файлов по маске не показываем: шапку читают из каждого. */
 const MASK_LIMIT = 300;
+/** Столько файлов названо в ответе об объявлениях. */
+const NAMED_LIMIT = 60;
 
-/** Имя со звёздочкой — маска файлов: в имени RSL её не бывает. */
-export const isFileMask = (name: string): boolean => name.includes("*");
+/** `*` и `|` в имени RSL не бывает: это маска, `*Конверт*|*Валют*`. */
+export const isMask = (name: string): boolean => /[*|]/u.test(name);
+
+/** Маска файлов, а не объявлений: в ней есть расширение или каталог. */
+export const isFileMask = (name: string): boolean =>
+    isMask(name) && /[\\/]|\.(?:mac|inc|\*)(?:$|\|)/iu.test(name);
+
+/** Любой из вариантов через `|`, без учёта регистра. */
+const maskPattern = (mask: string, tail = ""): RegExp =>
+    new RegExp("^(?:" + mask.split("|")
+        .map(item => item.trim())
+        .filter(item => item)
+        .map(item => item
+            .replace(/[.+?^${}()[\]\\]/gu, "\\$&")
+            .replace(/\*+/gu, ".*"))
+        .join("|") + ")" + tail + "$", "iu");
 
 /** Файлы проекта по маске (`b155*.mac`, `custom/b15*`) и о чём каждый. */
 export function filesByMask(
     catalog: RslCliCatalog,
     mask: string
 ): IQueryAnswer {
-    const pattern = new RegExp("^" + mask.replace(/\\/gu, "/")
-        .replace(/[.+?^${}()|[\]]/gu, "\\$&")
-        .replace(/\*+/gu, ".*") + "(?:\\.\\w+)?$", "iu");
+    const pattern = maskPattern(mask.replace(/\\/gu, "/"), "(?:\\.\\w+)?");
     const whole = /[\\/]/u.test(mask);
     const found = catalog.files.map(file => ({
         file, relative: catalog.relative(file)
@@ -214,6 +229,72 @@ export function filesByMask(
         lines: shown.map(({ file, relative }) => ({
             file: relative, line: 1, text: headerText(file)
         }))
+    };
+}
+
+/**
+ * Объявления проекта по маске имени: файл — одна строка с именами.
+ *
+ * Поиск текста на такой вопрос отвечает сотнями сообщений и комментариев, а
+ * имена процедур показывают, где само дело сделано. Файлы с подходящим
+ * именем названы тоже: у `ret_conv_scroll.mac` процедуры зовутся иначе.
+ */
+export function declarationsByMask(
+    args: IRslQueryArguments,
+    catalog: RslCliCatalog,
+    mask: string
+): IQueryAnswer {
+    const pattern = maskPattern(mask);
+    const named = catalog.files
+        .filter(file => pattern.test(path.parse(file).name))
+        .map(file => catalog.relative(file))
+        .sort((left, right) => left.localeCompare(right));
+    const files: Array<{ relative: string; names: string[] }> = [];
+    let total = 0;
+
+    for (const { file, record } of catalog.allRecords()) {
+        const names = [
+            ...publicDeclarations(file, record.declarations),
+            ...hiddenDeclarations(file, record.details?.hidden)
+        ].filter(({ declaration }) => (args.kind
+            ? declaration.kind === args.kind
+            : declaration.kind === "macro" || declaration.kind === "class") &&
+            pattern.test(declaration.name))
+            .sort((left, right) =>
+                left.declaration.startLine - right.declaration.startLine)
+            .map(({ declaration, container }) =>
+                (container?.name ? container.name + "." : "") +
+                declaration.name + ":" + (declaration.startLine + 1));
+
+        if (names.length > 0) {
+            total += names.length;
+            files.push({ relative: catalog.relative(file), names });
+        }
+    }
+
+    files.sort((left, right) => left.relative.localeCompare(right.relative));
+
+    const shown = files.slice(0, MASK_LIMIT);
+
+    return {
+        summary: [
+            (args.kind === "variable"
+                ? "переменные"
+                : args.kind === "class" ? "классы" : "процедуры, методы и классы") +
+            " «" + mask + "»: " + total + " в файлах: " + files.length +
+            (shown.length < files.length
+                ? ", показано файлов " + shown.length + " — уточните маску"
+                : "") +
+            "; " + searched(catalog) + ", включая private; после имени — строка",
+            ...named.length > 0
+                ? ["файлов с таким именем " + named.length + ": " +
+                    named.slice(0, NAMED_LIMIT).join(", ") +
+                    (named.length > NAMED_LIMIT
+                        ? " и ещё " + (named.length - NAMED_LIMIT) : "")]
+                : []
+        ],
+        lines: shown.map(({ relative, names }) =>
+            ({ file: "", line: 0, text: relative + "  " + names.join(", ") }))
     };
 }
 

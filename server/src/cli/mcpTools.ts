@@ -14,6 +14,7 @@ import {
     type IRslMacFile
 } from "../core/macFile";
 import { runRslCheck } from "./checkCommand";
+import { isMask } from "./commands/definitions";
 import { RslEditReview } from "./editReview";
 import { hidesNumbers } from "./hiddenNumbers";
 import { findRslUnit, replaceRslMacro } from "./macroEdit";
@@ -56,9 +57,9 @@ export const RSL_MCP_TOOLS = [
             "библиотеках; нет — похожие. Единственный макрос — сразу " +
             "с текстом, кого зовёт и кто зовёт его. Имена платформы " +
             "(SubStr, RsdRecordset, osfile.d32) — с составом и Import. Ответ полон, " +
-            "grep не нужен. b15*.mac — файлы и о чём они. text вместо name — где есть текст (сообщение, SQL, ошибка RSL) " +
-            "и в каком макросе. table — кто меняет и кто читает таблицу. " +
-            "page — следующая часть.",
+            "grep не нужен. *Курс*|*Валют* — имена по маске, b15*.mac — файлы. " +
+            "text вместо name — где есть текст (сообщение, SQL, ошибка RSL) " +
+            "и в каком макросе. table — кто меняет и кто читает таблицу.",
         inputSchema: {
             type: "object",
             properties: {
@@ -349,9 +350,9 @@ export class RslMcpTools {
 
         /*
          * Одна строка — только итог «не найдено»: имя могли помнить неточно.
-         * У маски файлов это и есть весь ответ.
+         * У маски это и есть весь ответ.
          */
-        return found.length > 1 || from || name.includes("*")
+        return found.length > 1 || from || isMask(name)
             ? found
             : [
                 ...found,
@@ -385,7 +386,9 @@ export class RslMcpTools {
             /* `b1551` — начало имени файла: показать, какие есть. */
             const files = name.length < 3 || isRslFileName(name)
                 ? []
-                : await this.session.query("def", name + "*");
+                : await this.session.query(
+                    "def", name + "*.mac|" + name + "*.inc"
+                );
 
             return files.length > 1 ? files : [];
         }

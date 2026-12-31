@@ -84,7 +84,7 @@ function testWordAndFolder() {
     assert.doesNotMatch(second, /… дальше/u);
     assert.notStrictEqual(/^\S+:\d+ /mu.exec(limited)[0], /^\S+:\d+ /mu.exec(second)[0]);
     assert.throws(() => run("t_name", "--limit", "1", "--page", "3"), /страницы 3 нет: мест 2/u);
-    assert.match(limited, /^# ещё в файлах: \S+ \(1\)$/mu);
+    assert.match(limited, /^# ещё в файлах — .*посмотрите подходящие по имени: \S+ \(1\)$/mu);
     assert.match(
         run("t_name", "--folder", "loans/doc.mac"),
         /в файле loans\/doc\.mac: совпадений 1 /u

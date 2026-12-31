@@ -103,7 +103,9 @@ export function textMatches(
             .sort((left, right) => right[1] - left[1]);
 
         if (rest.length > 0) {
-            summary.push("ещё в файлах: " + rest.slice(0, 30)
+            /* Без пояснения строку принимают за справку и мимо неё проходят. */
+            summary.push("ещё в файлах — текст есть и там, но строки не " +
+                "показаны; посмотрите подходящие по имени: " + rest.slice(0, 30)
                 .map(([file, count]) => catalog.relative(file) + " (" + count + ")")
                 .join(", ") + (rest.length > 30 ? " и ещё " + (rest.length - 30) : ""));
         }

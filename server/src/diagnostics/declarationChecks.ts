@@ -894,69 +894,14 @@ function onErrorNameStarts(module: IIndexedModule): ReadonlySet<number> {
 
 const onErrorStartsByRoot = new WeakMap<object, ReadonlySet<number>>();
 
-/** Где стоит объявление внутри своей области. */
-interface IDeclarationPlace {
-    /** Самый внутренний IF, FOR, WHILE; undefined — само тело. */
-    block: IRslSyntaxNode | undefined;
-    /** Параметр конструктора: в методах класса он не виден. */
-    classParameter: boolean;
-}
-
-const BLOCK_KINDS = new Set<string>([
-    "IfStatement", "ElseIfClause", "ElseClause", "ForStatement",
-    "WhileStatement", "WithStatement", "OnErrorClause"
-]);
-
-function declarationPlace(
-    module: IIndexedModule,
-    scope: RslSymbol,
-    item: RslSymbol
-): IDeclarationPlace {
-    const at = item.selectionRange.start;
-    let block: IRslSyntaxNode | undefined;
-    let parameter = false;
-    let node: IRslSyntaxNode | undefined = module.syntax.root;
-
-    while (
-        (node = node.children.find(({ start, end }) => start <= at && at < end))
-    ) {
-        if (node.start > scope.range.start) {
-            block = BLOCK_KINDS.has(node.kind) ? node : block;
-            parameter ||= node.kind === "Parameter";
-        }
-    }
-
-    return {
-        block,
-        classParameter: parameter && scope.kind === CompletionItemKind.Class
-    };
-}
-
 /**
- * Точно ли второе объявление остановит макрос: «переопределение
- * идентификатора».
+ * Повторные имена внутри одной области видимости.
  *
- * Запуском проверены повторы в классе (параметры, открытые и закрытые
- * свойства и методы, свойство и метод) и в макросе (параметры, Var, Var
- * поверх параметра). Не проверены разные ветки IF, два FOR (Var i, …),
- * параметр конструктора и свойство, верхний уровень файла: о них —
- * предупреждение.
+ * Всегда ошибка: RSL не запускает такой макрос. Проверено запуском для
+ * параметров, свойств и методов класса, Var и параметров макроса, разных
+ * веток IF, двух FOR (Var i, …) и верхнего уровня файла: у блока своей
+ * области нет, а Private повтора не спасает.
  */
-function isRejectedRepeat(
-    scope: RslSymbol,
-    first: IDeclarationPlace,
-    second: IDeclarationPlace
-): boolean {
-    return (
-        scope.kind === CompletionItemKind.Class ||
-        scope.kind === CompletionItemKind.Function ||
-        scope.kind === CompletionItemKind.Method
-    ) &&
-        first.block === second.block &&
-        first.classParameter === second.classParameter;
-}
-
-/** Повторные имена внутри одной области видимости. */
 export function addDuplicateDeclarationDiagnostics(
     module: IIndexedModule,
     scope: RslSymbol,
@@ -987,27 +932,17 @@ export function addDuplicateDeclarationDiagnostics(
             return;
         }
 
-        /* Все объявления выше, а не только первое. */
-        const above = [declarationPlace(module, scope, items[0])];
-
         items.slice(1).forEach(item => {
             const nameRange = findObjectNameRange(module, item);
-            const place = declarationPlace(module, scope, item);
-            const rejected = above.some(earlier =>
-                isRejectedRepeat(scope, earlier, place));
 
-            above.push(place);
             result.push(createOffsetDiagnostic(
                 module,
                 nameRange.start,
                 nameRange.end,
-                rejected
-                    ? DiagnosticSeverity.Error
-                    : DiagnosticSeverity.Warning,
+                DiagnosticSeverity.Error,
                 `Имя ${item.name} повторно объявлено в той же области ` +
-                    "видимости" + (rejected
-                    ? ": макрос не запустится, «переопределение идентификатора»"
-                    : ""),
+                    "видимости: макрос не запустится, " +
+                    "«переопределение идентификатора»",
                 "duplicate-declaration"
             ));
         });

@@ -446,9 +446,9 @@ test("названные строки и маска файлов — одним 
         /^# файлы проекта «ran\*\.mac»: 1;[^]*range\.mac:1 {2}Проверка длинного диапазона$/u);
     /* Нет объявления, но так начинается имя файла. */
     assert.match((await server.call("rsl_find", { name: "rang" })).text,
-        /не найдено[^]*файлы проекта «rang\*»: 1;/u);
-    assert.strictEqual((await server.call("rsl_find", { name: "zzz*" })).text,
-        "# файлы проекта «zzz*»: 0");
+        /не найдено[^]*файлы проекта «rang\*\.mac\|rang\*\.inc»: 1;/u);
+    assert.strictEqual((await server.call("rsl_find", { name: "zzz*.mac" })).text,
+        "# файлы проекта «zzz*.mac»: 0");
 });
 
 test("сервер завершается, когда клиент закрыл ввод", async () => {

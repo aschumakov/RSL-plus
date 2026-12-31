@@ -815,13 +815,40 @@ withProject("файлы по маске и шапка в составе файл
     assert.deepStrictEqual(found.stdout, ["lib/b155.mac:1  Операции с залогами"]);
     assert.strictEqual((await run(project, "def", "lib/*")).stdout.length, 3);
     assert.strictEqual((await run(project, "def", "lib\\b1*")).stdout.length, 1);
-    /* Маска без каталога — только имя файла, точка в ней — просто точка. */
-    assert.strictEqual((await run(project, "def", "li*")).stdout.length, 0);
-    assert.strictEqual((await run(project, "def", "b1*5xmac")).stdout.length, 0);
+    /* Маска без каталога — только имя файла. */
+    assert.strictEqual((await run(project, "def", "li*.mac")).stdout.length, 0);
+    assert.strictEqual(
+        (await run(project, "def", "b1*.mac|ma*.mac")).stdout.length, 2);
 
     assert.match((await run(project, "outline", "lib/b155.mac")).summary,
         /# шапка: Операции с залогами/u);
     assert.doesNotMatch((await run(project, "outline", "lib/base.mac")).summary, /шапка/u);
+});
+
+withProject("объявления по маске: строка на файл, без текста и переменных", async project => {
+    fs.writeFileSync(path.join(project.root, "z.mac"), "\uFEFF" + [
+        "// Конвертация", "Var конвертер;",
+        "Private Macro КонвертФИ()", "  Println(\"конверт\");", "End;",
+        "Class TRate()", "  Macro ПолучитьКонверт()", "  End;", "End;"
+    ].join("\r\n"), "utf8");
+
+    const found = await run(project, "def", "*конверт*|help*");
+
+    assert.strictEqual(found.code, 0);
+    assert.match(found.summary, /«\*конверт\*\|help\*»: 3 в файлах: 2;/u);
+    assert.deepStrictEqual(found.stdout, [
+        "lib/base.mac  Helper:7",
+        "z.mac  КонвертФИ:3, TRate.ПолучитьКонверт:7"
+    ]);
+    assert.deepStrictEqual(
+        (await run(project, "def", "*конверт*", "--kind", "var")).stdout,
+        ["z.mac  конвертер:2"]);
+    /* Процедуры зовутся иначе, а имя файла подходит. */
+    assert.match((await run(project, "def", "*deriv*")).summary,
+        /файлов с таким именем 1: lib\/derived\.mac/u);
+    assert.doesNotMatch(found.summary, /файлов с таким именем/u);
+    /* Маска — всё имя, а не его часть. */
+    assert.deepStrictEqual((await run(project, "def", "elp*")).stdout, []);
 });
 
 withProject("точку входа шага операции зовёт ядро, а не проект", async project => {
