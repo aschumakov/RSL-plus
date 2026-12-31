@@ -78,8 +78,9 @@ import { errorSummary } from "../core/errorText";
  * строже условия, при которых процедура запускает переданный ей SQL.
  * Версия 17: закрытые классы лежат среди объявлений, а не у Macro, который
  * отдаёт их объект.
+ * Версия 18: сводка return раскрывает закрытые и вложенные процедуры.
  */
-const CACHE_VERSION = 17;
+const CACHE_VERSION = 18;
 const SAVE_DEBOUNCE_MS = 3000;
 
 /**

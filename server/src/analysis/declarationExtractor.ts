@@ -40,9 +40,11 @@ import {
 import { readClassDeclarationHeader } from "../parsing/classDeclarationHeader";
 import {
     getImportNamesFromSyntax,
+    parseRslSyntax,
     type IRslParseResult,
     type IRslSyntaxNode
 } from "../parsing/syntaxParser";
+import { rslReturnsOf, type IRslReturnScope } from "./returnHints";
 import { mayFillCommand, mayRunSql } from "./sql/sqlNames";
 import { sqlRunnerOf } from "./sql/sqlRunnerBody";
 import {
@@ -172,6 +174,7 @@ interface IBlockFrame {
     /** Имя Macro или Class: нужно и у пропущенных объявлений. */
     name?: string;
     descriptor?: IRslDeclarationDescriptor;
+    scope?: CompactReturnScope;
 }
 
 export interface ICompactDeclarationOptions {
@@ -263,6 +266,7 @@ export function extractCompactDeclarations(
     const hidden: IRslHiddenDeclaration[] = [];
     const rootSymbols: IRslDeclarationDescriptor[] = [];
     const blocks: IBlockFrame[] = [];
+    const file = new CompactReturnScope(tokens, sourceTokens);
     let canStartStatement = true;
     let currentLine = -1;
     /* Глубина скобок: ключевое слово внутри вызова предложения не начинает. */
@@ -330,6 +334,9 @@ export function extractCompactDeclarations(
 
         if (word === "end") {
             const closed = blocks.pop();
+            if (closed?.scope) {
+                closed.scope.end = token.end;
+            }
             if (closed?.descriptor) {
                 /*
                  * До END растягивается только смещение: из него строится
@@ -525,7 +532,18 @@ export function extractCompactDeclarations(
                 });
             }
 
-            blocks.push({ keyword, name: nameInfo?.token.value, descriptor });
+            blocks.push({
+                keyword,
+                name: nameInfo?.token.value,
+                descriptor,
+                scope: nameInfo && options.skipReturnHints !== true
+                    ? new CompactReturnScope(
+                        tokens, sourceTokens, keywordToken.start,
+                        nameInfo.index, keyword === "class", descriptor,
+                        findScope(blocks) || file
+                    )
+                    : undefined
+            });
             if (nameInfo) {
                 index = nameInfo.index;
             }
@@ -613,7 +631,11 @@ export function extractCompactDeclarations(
     markSqlRunners(rootSymbols, tokens);
 
     if (options.skipReturnHints !== true) {
-        markReturnHints(rootSymbols, collectRslReturnFacts(sourceTokens));
+        let all: readonly IRslDeclarationDescriptor[] | undefined;
+
+        markReturnHints(file, () => all ??= extractDeclarationsFromSyntax(
+            text, parseRslSyntax(text, undefined, { buildExpressionTree: false })
+        ).declarations);
     }
 
     return {
@@ -857,22 +879,28 @@ function collectRslAssignments(
  * только форма значения: вызов `Имя(...)`, имя процедуры без скобок,
  * переменная, которой присваивали один и тот же вызов или которой написан
  * тип. NULL и пустой return типа не задают. Всё прочее — литерал,
- * выражение, обращение к члену, вложенная процедура — и сводки нет вовсе:
- * неполная сводка дала бы неверный тип.
+ * выражение, обращение к члену — и сводки нет вовсе: неполная сводка дала бы
+ * неверный тип.
  */
 export function scanRslReturnHints(
     facts: IRslReturnFacts,
+    /** За именем процедуры. */
     start: number,
-    end: number
+    end: number,
+    /** Где кончается вложенное объявление, внутри которого это место. */
+    nestedEndAt: (offset: number) => number | undefined
 ): string[] | undefined {
     const tokens = facts.tokens;
     const hints = new Map<string, string>();
     const add = (hint: string): void => {
         hints.set(hint.toLowerCase(), hint);
     };
-    const first = lowerBoundTokenIndex(tokens, start);
 
-    for (let index = first; index < tokens.length; index++) {
+    for (
+        let index = lowerBoundTokenIndex(tokens, start);
+        index < tokens.length;
+        index++
+    ) {
         const token = tokens[index];
 
         if (token.start >= end) {
@@ -886,8 +914,15 @@ export function scanRslReturnHints(
         const word = normalizeIdentifier(token.value);
 
         /* Вложенная процедура: её return к этой не относятся. */
-        if (word === "macro" && index > first) {
-            return undefined;
+        if (word === "macro" || word === "class") {
+            const nested = nestedEndAt(token.start);
+
+            if (nested === undefined) {
+                return undefined;
+            }
+
+            index = lowerBoundTokenIndex(tokens, nested) - 1;
+            continue;
         }
 
         if (word !== "return") {
@@ -1039,26 +1074,150 @@ export function rslReturnValueSpan(
     return { first, last, stop };
 }
 
-/** Сводка return у каждого Macro без объявленного типа результата. */
-function markReturnHints(
-    descriptors: readonly IRslDeclarationDescriptor[],
-    facts: IRslReturnFacts
-): void {
-    for (const item of descriptors) {
-        if (
-            item.kind === "macro" &&
-            !item.isParameter &&
-            isVariantTypeName(item.returnType)
-        ) {
-            const hints = scanRslReturnHints(facts, item.start, item.end);
+/** Macro или Class компактного прохода: см. IRslReturnScope. */
+class CompactReturnScope implements IRslReturnScope<CompactReturnScope> {
+    readonly item = this;
+    readonly children: CompactReturnScope[] = [];
+    private readonly byName = new Map<string, CompactReturnScope>();
+    private known?: { hints?: string[] };
+    /** До END; не закрыт — до конца файла. */
+    end = Infinity;
 
-            if (hints) {
-                item.returnHints = hints;
+    constructor(
+        private readonly tokens: IRslToken[],
+        /** Поток файла целиком: по нему сводка помнит свои присваивания. */
+        private readonly source: readonly IRslToken[],
+        readonly start = 0,
+        private readonly nameIndex = 0,
+        readonly isClass = true,
+        readonly descriptor?: IRslDeclarationDescriptor,
+        readonly parent?: CompactReturnScope
+    ) {
+        if (parent) {
+            const name = normalizeIdentifier(tokens[nameIndex].value);
+
+            parent.children.push(this);
+
+            if (!parent.byName.has(name)) {
+                parent.byName.set(name, this);
             }
         }
-
-        markReturnHints(item.children, facts);
     }
+
+    get name(): string {
+        return this.tokens[this.nameIndex].value;
+    }
+
+    get nameStart(): number {
+        return this.tokens[this.nameIndex].start;
+    }
+
+    get isShown(): boolean {
+        return !this.parent || this.descriptor !== undefined;
+    }
+
+    get returnType(): string {
+        return this.descriptor?.returnType ?? scanCallableReturnType(
+            this.tokens,
+            findParameterRange("", this.tokens, this.nameIndex)?.endIndex ??
+                this.nameIndex
+        );
+    }
+
+    get hints(): string[] | undefined {
+        this.known ??= { hints: this.isClass ? undefined : scanRslReturnHints(
+            collectRslReturnFacts(this.source),
+            this.tokens[this.nameIndex].end,
+            this.descriptor?.end ?? this.end,
+            offset => this.children.find(({ start, end }) =>
+                start <= offset && offset < end)?.end
+        ) };
+
+        return this.known.hints;
+    }
+
+    child(name: string): CompactReturnScope | undefined {
+        return this.byName.get(name);
+    }
+}
+
+/** Сводка return у каждого Macro без объявленного типа результата. */
+function markReturnHints(
+    scope: CompactReturnScope,
+    /** Полный состав файла: нужен, лишь если наружу отдают класс из Macro. */
+    readAll: () => readonly IRslDeclarationDescriptor[]
+): void {
+    const { children, descriptor, isClass } = scope;
+
+    if (descriptor && !isClass && isVariantTypeName(descriptor.returnType)) {
+        const returned = rslReturnsOf(scope);
+
+        if (returned) {
+            descriptor.returnHints = returned.hints;
+        }
+
+        for (const { item } of returned?.classes || []) {
+            const found = descriptorAt(readAll(), item.nameStart);
+
+            if (found) {
+                descriptor.children.push(shownPart(found));
+            }
+        }
+    }
+
+    children.forEach(child => markReturnHints(child, readAll));
+}
+
+function descriptorAt(
+    descriptors: readonly IRslDeclarationDescriptor[],
+    nameStart: number
+): IRslDeclarationDescriptor | undefined {
+    for (const item of descriptors) {
+        const found = item.selectionStart === nameStart
+            ? item : descriptorAt(item.children, nameStart);
+
+        if (found) {
+            return found;
+        }
+    }
+
+    return undefined;
+}
+
+/** Класс без того, чего в сводке файла не бывает: см. isExternal. */
+function shownPart(item: IRslDeclarationDescriptor): IRslDeclarationDescriptor {
+    return {
+        ...item,
+        children: item.kind !== "class" ? [] : item.children
+            .filter(({ kind, visibility }) =>
+                kind === "class" || visibility !== "local")
+            .map(shownPart)
+    };
+}
+
+/** Где кончается объявление внутри node, которому принадлежит это место. */
+function nestedEnd(
+    node: IRslSyntaxNode,
+    offset: number
+): number | undefined {
+    const inside = node.children
+        .find(({ start, end }) => start <= offset && offset < end);
+
+    return !inside ? undefined : inside.kind === "MacroDeclaration" ||
+        inside.kind === "ClassDeclaration" ? inside.end
+        : nestedEnd(inside, offset);
+}
+
+function findScope(
+    blocks: readonly IBlockFrame[]
+): CompactReturnScope | undefined {
+    for (let at = blocks.length - 1; at >= 0; at--) {
+        if (blocks[at].scope) {
+            return blocks[at].scope;
+        }
+    }
+
+    return undefined;
 }
 
 /** Имя ближайшего объемлющего Macro. */
@@ -1540,21 +1699,15 @@ function stripQuotes(value: string): string {
     return text;
 }
 
-export interface ISyntaxDeclarationOptions {
-    externalOnly?: boolean;
-}
-
 /** Полный parser и compact scanner сходятся в одном declaration contract. */
 export function extractDeclarationsFromSyntax(
     source: string,
-    syntax: IRslParseResult,
-    options: ISyntaxDeclarationOptions = {}
+    syntax: IRslParseResult
 ): IRslDeclarationSnapshot {
     const declarations: IRslDeclarationDescriptor[] = [];
     const extractor = new SyntaxDeclarationExtractor(
         source,
-        syntax.lex.tokens,
-        options.externalOnly === true
+        syntax.lex.tokens
     );
     extractor.populate(declarations, syntax.root, undefined);
     return {
@@ -1761,8 +1914,7 @@ class SyntaxDeclarationExtractor {
 
     constructor(
         private source: string,
-        private tokens: readonly IRslToken[],
-        private externalOnly: boolean
+        private tokens: readonly IRslToken[]
     ) {}
 
     private factsForReturns(): IRslReturnFacts {
@@ -1802,10 +1954,10 @@ class SyntaxDeclarationExtractor {
                 this.addCallable(target, node, container, true);
                 return;
             case "VariableDeclarator":
-                if (!this.externalOnly && (
+                if (
                     node.variableRole === "for" ||
                     node.variableRole === "onerror"
-                )) {
+                ) {
                     this.append(target, container, this.variableDescriptor(
                         node,
                         false,
@@ -1819,27 +1971,10 @@ class SyntaxDeclarationExtractor {
             case "Parameter":
                 return;
             default:
-                if (!this.externalOnly) {
-                    node.children.forEach(child =>
-                        this.visit(target, child, container)
-                    );
-                }
+                node.children.forEach(child =>
+                    this.visit(target, child, container)
+                );
         }
-    }
-
-    /**
-     * Не входит ли объявление во внешний состав.
-     *
-     * Приватный член класса и закрытый класс входят: см. isExternal у
-     * компактного сканера.
-     */
-    private isHidden(
-        visibility: RslSymbolVisibility,
-        container: IRslDeclarationDescriptor | undefined,
-        isClass = false
-    ): boolean {
-        return this.externalOnly && !isClass && visibility !== "public" &&
-            !(visibility === "private" && container?.kind === "class");
     }
 
     private addVariables(
@@ -1848,9 +1983,6 @@ class SyntaxDeclarationExtractor {
         container: IRslDeclarationDescriptor | undefined
     ): void {
         const visibility = nodeVisibility(node);
-        if (this.isHidden(visibility, container)) {
-            return;
-        }
         const isProperty = container?.kind === "class" &&
             visibility !== "local";
         node.children
@@ -1884,7 +2016,7 @@ class SyntaxDeclarationExtractor {
         container: IRslDeclarationDescriptor | undefined
     ): void {
         const visibility = nodeVisibility(node);
-        if (!node.name || this.isHidden(visibility, container)) {
+        if (!node.name) {
             return;
         }
         this.append(target, container, this.variableDescriptor(
@@ -1902,7 +2034,7 @@ class SyntaxDeclarationExtractor {
         isClass: boolean
     ): void {
         const visibility = nodeVisibility(node);
-        if (!node.name || this.isHidden(visibility, container, isClass)) {
+        if (!node.name) {
             return;
         }
         const nameToken = this.findNameToken(node);
@@ -1926,8 +2058,9 @@ class SyntaxDeclarationExtractor {
             ...(!isClass && !node.typeName
                 ? optionalHints(scanRslReturnHints(
                     this.factsForReturns(),
-                    node.start,
-                    node.end
+                    nameToken?.end ?? node.start,
+                    node.end,
+                    offset => nestedEnd(node, offset)
                 ))
                 : {}),
             baseClassName: node.baseClassName,
@@ -1957,15 +2090,7 @@ class SyntaxDeclarationExtractor {
 
         node.children
             .filter(child => child.kind !== "Parameter")
-            .forEach(child => {
-                if (this.externalOnly && !isClass) {
-                    return;
-                }
-                if (this.externalOnly && isClass && !isDeclaration(child)) {
-                    return;
-                }
-                this.visit(target, child, descriptor);
-            });
+            .forEach(child => this.visit(target, child, descriptor));
     }
 
     private variableDescriptor(
@@ -2076,15 +2201,6 @@ function nodeVisibility(node: IRslSyntaxNode): RslSymbolVisibility {
         : node.modifier === "private"
             ? "private"
             : "public";
-}
-
-function isDeclaration(node: IRslSyntaxNode): boolean {
-    return node.kind === "VariableDeclaration" ||
-        node.kind === "ArrayDeclaration" ||
-        node.kind === "FileDeclaration" ||
-        node.kind === "RecordDeclaration" ||
-        node.kind === "MacroDeclaration" ||
-        node.kind === "ClassDeclaration";
 }
 
 const normalizeType = canonicalTypeName;

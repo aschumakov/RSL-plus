@@ -239,6 +239,65 @@ function typeAt(context, text, shift) {
             .some(item => item.name === "CSvc" && item.isPrivate));
     });
 
+    await test("сводка раскрывает процедуры, которых снаружи не видно", () => {
+        const text = [
+            "Class TDoc()", "End;",
+            "Private Macro Mk()", "  return TDoc();", "End;",
+            "Private Macro Typed(): TDoc", "  return Load();", "End;",
+            "Private Macro Loop()", "  return Loop();", "End;",
+            "Macro A()", "  return Mk();", "End;",
+            "Macro B()", "  return Typed();", "End;",
+            "Macro C()", "  return Loop();", "End;",
+            "Macro D()", "  Macro In()", "    return 1;", "  End;",
+            "  return TDoc();", "End;",
+            "Macro E()", "  Class (TDoc) TIn()", "    Private Var id;",
+            "    Local Var tmp;", "    Macro Go(p)", "    End;", "  End;",
+            "  return TIn();", "End;",
+            "Macro F()", "  Class TIn()", "  End;", "End;",
+            "Macro A()", "  return TDoc();", "End;", ""
+        ].join("\n");
+        const uri = "file:///d:/infer/hidden.mac";
+        const index = new WorkspaceIndex();
+
+        index.registerWorkspaceFiles([uri]);
+        index.updateOpenModule(uri, text, 1);
+
+        const byText = createExternalModuleSummary(text);
+        const closed = index.compactModule(uri);
+        const shape = ({ children, name, returnHints }) =>
+            [name, returnHints.join(), children.map(shape)];
+
+        assert.deepStrictEqual(byText.symbolTree.children.map(shape), [
+            ["TDoc", "", []],
+            ["A", "call:TDoc", []],
+            ["B", "type:TDoc", []],
+            ["C", "", []],
+            ["D", "call:TDoc", []],
+            ["E", "call:TIn", [["TIn", "", [["id", "", []], ["Go", "", []]]]]],
+            ["F", "", []],
+            ["A", "call:TDoc", []]
+        ]);
+        /* Файл, закрытый после правки, обязан дать то же самое. */
+        assert.deepStrictEqual(
+            closed.symbolTree.children.map(shape),
+            byText.symbolTree.children.map(shape)
+        );
+    });
+
+    await test("правка закрытой процедуры меняет интерфейс, если её отдают", () => {
+        const text = "Private Macro Mk()\n  return TOne();\nEnd;\n" +
+            "Macro Go()\n  return Mk();\nEnd;\n";
+        const print = source => {
+            const index = new WorkspaceIndex();
+
+            return computeRslModuleInterface(index.updateOpenModule(
+                "file:///d:/infer/open.mac", source, 1
+            )).fingerprint;
+        };
+
+        assert.notStrictEqual(print(text), print(text.replace("TOne", "TTwo")));
+    });
+
     await test("правка return меняет интерфейс модуля", () => {
         const before = computeRslModuleInterface(
             createExternalModuleSummary(SOURCE)

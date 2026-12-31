@@ -76,7 +76,9 @@ export async function findRslUsageConflict(
     declaration: number,
     edit: WorkspaceEdit,
     newName: string,
-    isCancelled: () => boolean = () => false
+    isCancelled: () => boolean = () => false,
+    /** Сюда — обращения, про которые не узнать, к нашему ли они члену. */
+    unknown: IRslUnknownObject[] = []
 ): Promise<string | undefined> {
     const owner = index.getModule(declarationUri);
     const target = owner && targetAt(owner, declaration);
@@ -143,11 +145,43 @@ export async function findRslUsageConflict(
 
     const unseen = beside.filter(uri => !isOpen(uri));
 
-    return await read(newName, closed) ||
+    const conflict = await read(newName, closed) ||
         /* Нового имени в тексте нет, но файл видит его по-другому. */
         await read(target.symbol.name, check.suspects(closed)) ||
         await read(newName, unseen, WITH) ||
         await read(target.symbol.name, unseen);
+
+    unknown.push(...check.unknown.values());
+    return conflict;
+}
+
+/** Обращение к члену у объекта, класс которого неизвестен. */
+export interface IRslUnknownObject {
+    uri: string;
+    /** С нуля. */
+    line: number;
+}
+
+/**
+ * Предупреждение о таких обращениях. F2 их не меняет: метод с тем же именем
+ * бывает и у чужого класса. Но и молчать нельзя — вызов со старым именем
+ * сломается при запуске.
+ */
+export function rslUnknownObjectsMessage(
+    oldName: string,
+    unknown: readonly IRslUnknownObject[]
+): string {
+    const shown = [...unknown]
+        .sort((left, right) => left.uri < right.uri ? -1
+            : left.uri > right.uri ? 1 : left.line - right.line)
+        .slice(0, SHOWN_UNKNOWN)
+        .map(({ uri, line }) => `${uriFileName(uri)}, строка ${line + 1}`)
+        .join("; ");
+    const rest = unknown.length - SHOWN_UNKNOWN;
+
+    return `F2 не изменит обращения к ${oldName}, где класс объекта ` +
+        `неизвестен (${unknown.length}). Проверьте их сами: ${shown}` +
+        (rest > 0 ? ` и ещё ${rest}` : "");
 }
 
 interface IRenameTarget {
@@ -179,7 +213,12 @@ function targetAt(
     return undefined;
 }
 
+/** Сколько мест называет предупреждение. */
+const SHOWN_UNKNOWN = 5;
+
 class RenameCheck {
+    /** Файл читается и дважды, поэтому по месту. */
+    readonly unknown = new Map<string, IRslUnknownObject>();
     private readonly wanted: string;
     private readonly before: RslImporterNames;
     /** То же, но новое имя уже объявлено. */
@@ -470,9 +509,16 @@ class RenameCheck {
 
         const doubts = new RslObjectDoubts(module, this.resolver);
 
-        for (const { line, objects, start } of this.memberPlaces(module)) {
+        for (const { isInWith, line, objects, start } of
+            this.memberPlaces(module)) {
             for (const chain of objects) {
                 const isRenamed = renamed.has(start);
+
+                if (!isRenamed && !isInWith &&
+                    !this.isKnownMember(module, chain, start)) {
+                    this.unknown.set(uriKey(module.uri) + ":" + String(start),
+                        { uri: module.uri, line });
+                }
 
                 if (isRenamed && this.hasNewMember(module, chain, start)) {
                     return this.captured(module.uri, line);
@@ -502,6 +548,8 @@ class RenameCheck {
     private memberPlaces(module: IIndexedModule): Array<{
         start: number;
         line: number;
+        /** Имя без точки: чьё оно, решает ofWith. */
+        isInWith: boolean;
         objects: ReadonlyArray<readonly IRslAccessSegment[]>;
     }> {
         const { tokens } = module.syntax;
@@ -516,17 +564,18 @@ class RenameCheck {
                     ? []
                     : isAfterDot(tokens, at)
                         ? [{
-                            start, line,
+                            start, line, isInWith: false,
                             objects: [readRslAccessChain(tokens, at - 1)]
                         }]
                         : hasWith ? [{
-                            start, line,
+                            start, line, isInWith: true,
                             objects: this.resolver.withObjectsAt(module, start)
                         }] : []),
             ...[...this.sitesOf(module).values()].flatMap(site =>
                 site.kind !== "r2m" || site.receiverOffset === undefined ||
                 normalizeIdentifier(site.targetName) !== old ? [] : [{
                     start: site.start, line: lineAt(site.start),
+                    isInWith: false,
                     objects: [readRslAccessChain(tokens, lowerBoundTokenIndex(
                         tokens, site.receiverOffset) + 1)]
                 }])
@@ -536,6 +585,26 @@ class RenameCheck {
     private isHeir({ uri, symbol: { name } }: IIndexedSymbol): boolean {
         return this.heirs.some(heir => sameUri(heir.uri, uri) &&
             normalizeIdentifier(heir.path) === normalizeIdentifier(name));
+    }
+
+    /**
+     * Известно ли, к чему ведёт обращение со старым именем: у класса такой
+     * член есть, и он не наш. У библиотечного класса состав бывает неполным,
+     * но нашего члена в нём нет точно.
+     */
+    private isKnownMember(
+        module: IIndexedModule,
+        chain: readonly IRslAccessSegment[],
+        offset: number
+    ): boolean {
+        const owner = chain.length > 0 ? this.resolver.typeOfChain(
+            module.uri, module.symbolTree, chain
+        )?.found : undefined;
+
+        return owner !== undefined && (owner.uri === RSL_BUILTIN_URI ||
+            this.resolver.memberOf(
+                module, owner, this.target.symbol.name, offset
+            ) !== undefined);
     }
 
     /**

@@ -32,7 +32,11 @@ import {
     prepareRslRename,
     type IRslPrepareRenameResult
 } from "../renameProvider";
-import { findRslUsageConflict } from "../renameConflicts";
+import {
+    findRslUsageConflict,
+    rslUnknownObjectsMessage,
+    type IRslUnknownObject
+} from "../renameConflicts";
 
 /*
  * Использования символа: подсветка вхождений, поиск ссылок, переименование.
@@ -56,6 +60,7 @@ export interface IRslSymbolUsageEnvironment {
         mode?: ParseWaitMode
     ): Promise<RslSymbol | undefined>;
     noteInteractiveActivity?(): void;
+    warn?(message: string): void;
 }
 
 export interface IRslSymbolUsageHandlers {
@@ -284,6 +289,7 @@ export function createRslSymbolUsageHandlers(
                 model.symbolTree,
                 offset
             );
+            const unknown: IRslUnknownObject[] = [];
             const usageConflict = edit && target && await findRslUsageConflict(
                 environment.index,
                 environment.referenceIndex,
@@ -292,7 +298,8 @@ export function createRslSymbolUsageHandlers(
                 target.symbol.selectionRange.start,
                 edit,
                 params.newName,
-                isCancelled
+                isCancelled,
+                unknown
             );
 
             if (usageConflict) {
@@ -302,7 +309,17 @@ export function createRslSymbolUsageHandlers(
                 );
             }
 
-            return isCancelled() ? null : edit;
+            if (isCancelled()) {
+                return null;
+            }
+
+            if (target && unknown.length > 0) {
+                environment.warn?.(
+                    rslUnknownObjectsMessage(target.symbol.name, unknown)
+                );
+            }
+
+            return edit;
         }
     };
 }

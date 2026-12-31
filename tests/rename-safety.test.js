@@ -26,7 +26,8 @@ const {
     RslRenameRefusal
 } = require("../server/out/features/renameProvider");
 const {
-    findRslUsageConflict
+    findRslUsageConflict,
+    rslUnknownObjectsMessage
 } = require("../server/out/features/renameConflicts");
 const { ReferenceIndex } = require("../server/out/analysis/referenceIndex");
 const { RslScopeResolver } = require("../server/out/scopeResolver");
@@ -435,12 +436,19 @@ async function renameSymbol(
             return [name, lines.join("\n")];
         });
 
+        const unknown = [];
+        const conflict = await findRslUsageConflict(
+            index, referenceIndex, resolver, target.uri,
+            target.symbol.selectionRange.start, edit, newName,
+            () => false, unknown
+        );
+
         return {
             texts: Object.fromEntries(texts),
-            conflict: await findRslUsageConflict(
-                index, referenceIndex, resolver, target.uri,
-                target.symbol.selectionRange.start, edit, newName
-            )
+            conflict,
+            warning: unknown.length > 0 ? rslUnknownObjectsMessage(
+                target.symbol.name, unknown
+            ) : ""
         };
     } finally {
         fs.rmSync(directory, { recursive: true, force: true });
@@ -514,6 +522,71 @@ for (const [name, kid, use, expected] of [
         }
     });
 }
+
+/* Откуда берётся объект, не зависит от того, открыт ли файл процедуры. */
+const INNER = "Class (TDoc) TInner()\n  End;\n";
+const KID = "Import main;\nClass (TDoc) TKid()\nEnd;\n";
+
+for (const [name, kid] of [
+    ["класс внутри Macro",
+        "Import main;\nMacro MakeDoc()\n  " + INNER + "  Return TInner();\nEnd;\n"],
+    ["класс внутри Macro через переменную",
+        "Import main;\nMacro MakeDoc()\n  " + INNER +
+        "  Var x = TInner();\n  Return x;\nEnd;\n"],
+    ["класс внутри закрытой процедуры",
+        "Import main;\nPrivate Macro Mk()\n  " + INNER +
+        "  Return TInner();\nEnd;\nMacro MakeDoc()\n  Return Mk();\nEnd;\n"],
+    ["закрытая процедура", KID + "Private Macro Mk()\n  Return TKid();\nEnd;\n" +
+        "Macro MakeDoc()\n  Return Mk();\nEnd;\n"],
+    ["закрытая процедура с типом", KID +
+        "Private Macro Mk(): TKid\n  Return Load();\nEnd;\n" +
+        "Macro MakeDoc()\n  Return Mk();\nEnd;\n"],
+    ["процедура внутри процедуры", KID + "Macro MakeDoc()\n" +
+        "  Macro Mk()\n    Return TKid();\n  End;\n  Return Mk();\nEnd;\n"]
+]) {
+    test("F2 видит объект из процедуры другого файла: " + name, async () => {
+        for (const use of [
+            "Import kid;\nVar k = MakeDoc();\nk.GetFee();\n",
+            "Import kid;\nMakeDoc().GetFee();\n",
+            "Import kid;\nVar k;\nk = MakeDoc();\nk.GetFee();\n"
+        ]) {
+            for (const others of [
+                [], ["use.mac"], ["kid.mac"], ["use.mac", "kid.mac"]
+            ]) {
+                const { conflict, texts, warning } = await renameSymbol(
+                    { "main.mac": DOC, "kid.mac": kid, "use.mac": use },
+                    "NewFee", { open: ["main.mac", ...others] }
+                );
+
+                assert.strictEqual(conflict, undefined, String(others));
+                assert.strictEqual(texts["use.mac"],
+                    use.replace("GetFee", "NewFee"), String(others));
+                assert.strictEqual(warning, "", String(others));
+            }
+        }
+    });
+}
+
+test("F2 называет обращения, где класс объекта неизвестен", async () => {
+    const files = {
+        "main.mac": DOC,
+        "use.mac": "Import main;\nClass TOther()\n  Macro GetFee()\n  End;\n" +
+            "End;\nMacro Go(doc, other: TOther)\n  doc.GetFee();\n" +
+            "  other.GetFee();\n  Return TDoc().GetFee();\nEnd;\n",
+        /* Класс отсюда не виден: его объекта здесь не ждут. */
+        "far.mac": "Macro Go(doc)\n  doc.GetFee();\nEnd;\n"
+    };
+
+    for (const open of [["main.mac"], ["main.mac", "use.mac"]]) {
+        const { conflict, texts, warning } =
+            await renameSymbol(files, "NewFee", { open });
+
+        assert.strictEqual(conflict, undefined);
+        assert.match(texts["use.mac"], /TDoc\(\)\.NewFee/);
+        assert.strictEqual(warning, "F2 не изменит обращения к GetFee, где " +
+            "класс объекта неизвестен (1). Проверьте их сами: use.mac, строка 7");
+    }
+});
 
 test("имя проверяется в файле, где символ объявлен", async () => {
     assert.match(

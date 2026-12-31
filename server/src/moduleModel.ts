@@ -19,6 +19,7 @@ import {
     type IRslDefinitionRanges
 } from "./analysis/declarationExtractor";
 import { CompletionItemKind } from "vscode-languageserver";
+import { isRslShownOutside, RslSymbolReturns } from "./analysis/returnHints";
 import { RslSymbol, isCallableKind } from "./symbols/rslSymbol";
 
 export type RslModuleModelKind = "open" | "external";
@@ -155,6 +156,7 @@ export function createExternalModuleSummaryFromOpenModel(
         sourceLength: model.sourceLength,
         symbolTree: withoutCallableParameters(
             model.symbolTree,
+            new RslSymbolReturns(model.symbolTree),
             model.definitionRanges,
             definitionRanges
         ),
@@ -174,31 +176,26 @@ export function createExternalModuleSummaryFromOpenModel(
  */
 function withoutCallableParameters(
     symbol: RslSymbol,
+    returns: RslSymbolReturns,
     /* Диапазоны прежнего дерева и карта, которую заполняет обход. */
     source: IRslDefinitionRanges | undefined,
     target: Map<RslSymbol, IExternalLocationRange> | undefined
 ): RslSymbol {
-    const children = isCallableKind(symbol.kind)
-        ? []
-        : symbol.children
-            /*
-             * Непубличное во внешнюю сводку не входит — кроме закрытых
-             * классов и приватных членов: их видит наследник из другого
-             * файла. Правило то же, что у компактного сканирования: иначе
-             * состав файла зависел бы от того, открывали его или нет.
-             */
-            .filter(child => !child.isPrivate ||
-                child.kind === CompletionItemKind.Class || (
-                symbol.kind === CompletionItemKind.Class &&
-                child.visibility === "private"
-            ))
-            .map(child => withoutCallableParameters(
-                child,
-                source,
-                target
-            ));
+    const returned = returns.of(symbol);
+    /*
+     * Правило то же, что у компактного сканирования: иначе состав файла
+     * зависел бы от того, открывали его или нет.
+     */
+    const children = (isCallableKind(symbol.kind)
+        ? (returned?.classes || []).map(({ item }) => item)
+        : symbol.children.filter(child => isRslShownOutside(
+            child, symbol.kind === CompletionItemKind.Class
+        ))
+    ).map(child => withoutCallableParameters(child, returns, source, target));
     const sameChildren = children.length === symbol.children.length &&
-        children.every((child, at) => child === symbol.children[at]);
+        children.every((child, at) => child === symbol.children[at]) &&
+        symbol.returnHints.length === (returned?.hints.length ?? 0) &&
+        symbol.returnHints.every((hint, at) => hint === returned?.hints[at]);
 
     const compacted = sameChildren
         ? symbol
@@ -219,7 +216,7 @@ function withoutCallableParameters(
         sqlRunner: symbol.sqlRunner,
         parameter: symbol.isParameter,
         baseClassName: symbol.baseClassName,
-        returnHints: symbol.returnHints,
+        returnHints: returned?.hints,
         children
     });
     const range = source?.get(symbol);

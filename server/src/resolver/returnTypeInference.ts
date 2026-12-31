@@ -295,13 +295,18 @@ export class RslReturnTypeInference extends RslResolverPart {
         value: RslAccessStep,
         typeName: string
     ): IIndexedSymbol | undefined {
-        if (!typeName || normalizeIdentifier(typeName) === "variant") {
+        const isNamed = typeName !== "" &&
+            normalizeIdentifier(typeName) !== "variant";
+
+        /* `Return this;` у наследника отдаёт объект наследника. */
+        if (!isNamed && normalizeIdentifier(value.name) === "this") {
             return undefined;
         }
 
         const found = this.parts.members.typeOfChain(uri, tree, [value])?.found;
 
-        return found && normalizeIdentifier(found.symbol.name) ===
+        /* Класса внутри Macro по имени не найти: его знает только объект. */
+        return !isNamed || found && normalizeIdentifier(found.symbol.name) ===
             normalizeIdentifier(typeName)
             ? found
             : this.parts.classes.findClassSymbol(uri, tree, typeName);

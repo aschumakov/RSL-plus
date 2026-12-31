@@ -104,8 +104,9 @@ export interface IRslCatalogStoreStats {
  * 13: какая процедура передаёт команде массив.
  * 14: ExecMacroFile с неизвестным файлом; строже условия запуска SQL.
  * 16: закрытые классы лежат среди объявлений, а не среди скрытых.
+ * 17: сводка return раскрывает закрытые и вложенные процедуры.
  */
-const STORE_VERSION = 16;
+const STORE_VERSION = 17;
 /** Версия корзин: командная строка читает их сама, см. indexing/projectCatalog. */
 export const RSL_CATALOG_STORE_VERSION = STORE_VERSION;
 const DEFAULT_BUCKETS = 32;

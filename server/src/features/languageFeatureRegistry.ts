@@ -107,7 +107,9 @@ export class RslLanguageFeatureRegistry {
             ensureDocumentParsed: (document, mode) =>
                 environment.ensureDocumentParsed(document, mode),
             noteInteractiveActivity: () =>
-                environment.noteInteractiveActivity?.()
+                environment.noteInteractiveActivity?.(),
+            warn: message =>
+                void environment.connection.window.showWarningMessage(message)
         });
         this.interactive = createRslInteractiveHandlers({
             documents: environment.documents,

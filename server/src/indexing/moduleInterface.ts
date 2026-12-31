@@ -1,5 +1,6 @@
 import { CompletionItemKind } from "vscode-languageserver";
 
+import { isRslShownOutside, RslSymbolReturns } from "../analysis/returnHints";
 import { moduleIdOf } from "../core/identity/uriKey";
 import type { IRslModuleModel } from "../moduleModel";
 
@@ -123,15 +124,13 @@ export function computeRslModuleInterface(
     mix("imports", ITEM_MARK);
 
     let declarationCount = 0;
+    const returns = new RslSymbolReturns(model.symbolTree);
     const append = (
         symbol: RslSymbol,
         level: number,
         member = false
     ): void => {
-        if (
-            symbol.isPrivate && symbol.kind !== CompletionItemKind.Class &&
-            !(member && symbol.visibility === "private")
-        ) {
+        if (!isRslShownOutside(symbol, member)) {
             /*
              * Непубличное снаружи не видно вовсе. Исключения — приватный член
              * класса, доступный наследнику, и закрытый класс, объекты и
@@ -173,19 +172,20 @@ export function computeRslModuleInterface(
          * результата Macro без объявленного типа. Правка return меняет
          * подсказку в файлах, которые его импортируют.
          */
-        for (const hint of symbol.returnHints) {
+        const returned = returns.of(symbol);
+
+        for (const hint of returned?.hints || []) {
             mix(hint, ITEM_MARK);
         }
 
-        for (const child of symbol.children) {
-            /*
-             * У вызываемых объявлений дети — это параметры и локальные имена.
-             * Снаружи их не видно: подпись уже учтена отдельным полем.
-             */
-            if (isCallableKind(symbol.kind)) {
-                break;
-            }
-
+        /*
+         * У вызываемых объявлений дети — это параметры и локальные имена.
+         * Снаружи видно только класс, объект которого процедура отдаёт:
+         * подпись уже учтена отдельным полем.
+         */
+        for (const child of isCallableKind(symbol.kind)
+            ? (returned?.classes || []).map(({ item }) => item)
+            : symbol.children) {
             append(child, level + 1, symbol.kind === CompletionItemKind.Class);
         }
     };
